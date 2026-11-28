@@ -14,6 +14,7 @@ import { Pressable, View } from "react-native";
 
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu.android";
 import { AndroidHeaderIconButton } from "./AndroidScreenHeader.android";
+import type { AppBarAction } from "./AppBar.types";
 import { AppText } from "./AppText";
 import { NativeAppBar } from "./NativeAppBar.android";
 import { useControlTheme } from "./useControlTheme";
@@ -29,6 +30,8 @@ const ACTION_END_INSET = 4;
 export interface WorkspaceAppBarProps {
   readonly title: string;
   readonly titleContent?: ReactNode;
+  /** Lead search, and leave the bar while searching. */
+  readonly actions?: ReadonlyArray<Pick<AppBarAction, "accessibilityLabel" | "icon" | "onPress">>;
   readonly search?: {
     readonly accessibilityLabel: string;
     readonly active: boolean;
@@ -129,7 +132,7 @@ export function WorkspaceAppBar(props: WorkspaceAppBarProps) {
  */
 function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
   const gt = useGT();
-  const { search, filter } = props;
+  const { search, filter, actions = [] } = props;
   const searching = search?.active === true;
   const { colors } = useControlTheme();
   const tint = colors["--color-header-foreground"];
@@ -200,6 +203,12 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
             // other children's new props, so changing the slot count drew the wrong glyph mid-switch.
             nativeActions={
               <>
+                {actions.map((action) => (
+                  <Box
+                    key={action.accessibilityLabel}
+                    modifiers={[size(ACTION_SIZE, ACTION_SIZE)]}
+                  />
+                ))}
                 <IconButton
                   enabled={search !== undefined}
                   onClick={search?.onOpen}
@@ -222,6 +231,20 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
               </>
             }
           />
+          {actions.map((action, index) => (
+            <View
+              key={action.accessibilityLabel}
+              className="absolute items-center justify-center"
+              style={{
+                right: ACTION_END_INSET + (actions.length - index + 1) * ACTION_SIZE,
+                top: (height - ACTION_SIZE) / 2,
+                width: ACTION_SIZE,
+                height: ACTION_SIZE,
+              }}
+            >
+              <AndroidHeaderIconButton {...action} />
+            </View>
+          ))}
           {filter ? (
             <View
               className="absolute"

@@ -12,6 +12,7 @@ import {
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
+import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { resolveWorkspaceTabOrder } from "./workspace-tabs-state";
 
@@ -54,6 +55,14 @@ export function useUserHiddenNavigationTabs() {
   return userHiddenNavigationTabs(
     AsyncResult.isSuccess(preferences) ? preferences.value.hiddenNavigationTabs : undefined,
   );
+}
+
+/** Opens pull requests from the Threads header while the user keeps them out of the bar. */
+export function useOpenHiddenPullRequests() {
+  const selectTab = useSelectWorkspaceTab();
+  return useUserHiddenNavigationTabs().includes("pullRequests")
+    ? () => selectTab("pullRequests")
+    : null;
 }
 
 export function useEnabledNavigationTabs() {

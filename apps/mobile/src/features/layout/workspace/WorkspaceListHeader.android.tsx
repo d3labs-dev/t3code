@@ -6,6 +6,8 @@ import { BackHandler, Keyboard } from "react-native";
 import { AppBar } from "../../../components/ui/AppBar";
 import { useWorkspaceConnectionState } from "../../../state/workspace";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
+import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
+import { useOpenHiddenPullRequests } from "./navigation-tabs";
 import { WorkspaceBrandTitle } from "./WorkspaceBrandTitle";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import {
@@ -22,6 +24,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   const listFocused =
     homeFocused && (workspace === null || workspace.state.selectedTab === "threads");
   const connectionState = useWorkspaceConnectionState();
+  const openPullRequests = useOpenHiddenPullRequests();
   const { search, sidebar } = props;
   const onSearchQueryChange = search.onChangeText;
   const [searchOpen, setSearchOpen] = useState(false);
@@ -66,6 +69,17 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
           accessibilityLabel={props.accessibilityLabel}
           onOpenEnvironments={props.onOpenEnvironments}
         />
+      }
+      actions={
+        openPullRequests
+          ? [
+              {
+                accessibilityLabel: gt("Pull requests"),
+                icon: PullRequestGlyph.pullRequest,
+                onPress: openPullRequests,
+              },
+            ]
+          : undefined
       }
       search={{
         value: search.value,
