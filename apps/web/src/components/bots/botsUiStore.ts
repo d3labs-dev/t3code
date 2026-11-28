@@ -1,5 +1,5 @@
 import { type BotVisualStyle, DEFAULT_BOT_VISUAL_STYLE } from "@t3tools/client-runtime/bot-avatar";
-import type { BotId, EnvironmentId } from "@t3tools/contracts";
+import type { BotId, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -15,8 +15,11 @@ export interface BotSettingsTarget {
   readonly tab: BotSettingsTab;
 }
 
-interface BotsUiState {
+export interface BotsUiState {
   sidebarMode: BotsSidebarMode;
+  /** What each view last showed, reopened when you switch back to it. */
+  lastBotChat: ScopedThreadRef | null;
+  lastThreadsHref: string | null;
   visualStyle: BotVisualStyle;
   collapsedGroups: Record<string, boolean>;
   expandedBotThreads: Record<string, boolean>;
@@ -50,6 +53,8 @@ export const useBotsUiStore = create<BotsUiState>()(
   persist(
     (set) => ({
       sidebarMode: "bots",
+      lastBotChat: null,
+      lastThreadsHref: null,
       visualStyle: DEFAULT_BOT_VISUAL_STYLE,
       collapsedGroups: {},
       expandedBotThreads: {},
