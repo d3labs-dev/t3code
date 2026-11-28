@@ -89,12 +89,8 @@ export function SettingsNavigationRouteScreen() {
                 disabled={!ready}
                 onPress={() => {
                   void save({
-                    transform: (current) => ({
-                      hiddenNavigationTabs: toggleNavigationTabVisibility(
-                        current.hiddenNavigationTabs,
-                        tab,
-                      ),
-                    }),
+                    transform: (current) =>
+                      toggleNavigationTabVisibility(current.hiddenNavigationTabs, tab),
                   });
                 }}
               />

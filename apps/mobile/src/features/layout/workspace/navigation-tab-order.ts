@@ -93,7 +93,11 @@ export function toggleNavigationTabVisibility(
   tab: NavigationTab,
 ) {
   const hidden = resolveHiddenNavigationTabs(saved);
-  return hidden.includes(tab) ? hidden.filter((candidate) => candidate !== tab) : [...hidden, tab];
+  return {
+    hiddenNavigationTabs: hidden.includes(tab)
+      ? hidden.filter((candidate) => candidate !== tab)
+      : [...hidden, tab],
+  };
 }
 
 export function enabledNavigationTabs(saved?: readonly unknown[], hidden?: readonly unknown[]) {
