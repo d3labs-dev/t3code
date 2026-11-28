@@ -4,7 +4,7 @@ import {
   type BotRecord,
   CommandId,
   MessageId,
-  type ProjectId,
+  type OrchestrationV2AppThread,
   resolveProjectProviderInstanceEnabled,
   type RunId,
   ThreadId,
@@ -78,7 +78,7 @@ export const make = Effect.gen(function* () {
 
   const createScoutThread = Effect.fn("BotHeartbeatService.createScoutThread")(function* (
     bot: BotRecord,
-    projectId: ProjectId,
+    mainThread: OrchestrationV2AppThread,
   ) {
     const threadId = ThreadId.make(`thread:bot-scout:${bot.id}:${yield* randomUuidV4}`);
     yield* orchestrator
@@ -86,9 +86,9 @@ export const make = Effect.gen(function* () {
         type: "thread.create",
         commandId: CommandId.make(`server:bot-scout-thread:${threadId}`),
         threadId,
-        projectId,
+        projectId: mainThread.projectId,
         title: `${bot.name} check-in`,
-        modelSelection: scoutModelSelectionFor(bot.modelSelection),
+        modelSelection: scoutModelSelectionFor(mainThread.modelSelection),
         runtimeMode: bot.runtimeMode,
         interactionMode: "default",
         branch: null,
@@ -111,7 +111,7 @@ export const make = Effect.gen(function* () {
         !resolveProjectProviderInstanceEnabled(
           yield* settings.getSettings,
           mainThread.projectId,
-          bot.modelSelection.instanceId,
+          mainThread.modelSelection.instanceId,
         )
       )
         return;
@@ -148,7 +148,7 @@ export const make = Effect.gen(function* () {
         })
       )
         return;
-      const threadId = scoutThreadId ?? (yield* createScoutThread(bot, mainThread.projectId));
+      const threadId = scoutThreadId ?? (yield* createScoutThread(bot, mainThread));
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make(`server:bot-scout:${bot.id}:${tickMs}`),
@@ -157,7 +157,7 @@ export const make = Effect.gen(function* () {
         text: BOT_SCOUT_PROMPT,
         attachments: [],
         freshContext: true,
-        modelSelection: scoutModelSelectionFor(bot.modelSelection),
+        modelSelection: scoutModelSelectionFor(mainThread.modelSelection),
         createdBy: "agent",
         creationSource: "server",
         dispatchMode: { type: "start_immediately" },
