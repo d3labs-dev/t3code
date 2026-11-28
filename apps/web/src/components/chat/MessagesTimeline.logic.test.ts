@@ -3330,8 +3330,8 @@ describe("v2 run and attempt history", () => {
     expect(rows([checkIn, preamble], true)).toEqual(["working-indicator-row", "live-activity-row"]);
     expect(liveAnswerPreview([checkIn, preamble])).toBeNull();
   });
-  it("reads a Bot thread as a DM: a peer's turn folds behind one row and own-folder edits never show", () => {
-    const at = "2026-01-01T00:00:00Z";
+  it("reads a Bot thread as a DM: each settled turn folds its steps behind one row", () => {
+    const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}Z`;
     const folderPath = "/home/diego/.t3/bots/kelsier";
     const [userRun, peerRun] = [RunId.make("run-user"), RunId.make("run-peer")];
     const message = (
@@ -3339,56 +3339,75 @@ describe("v2 run and attempt history", () => {
       role: "user" | "assistant",
       runId: RunId,
       text: string,
+      second: number,
       createdBy?: "user" | "agent",
     ): TimelineEntry => ({
       id,
       kind: "message",
-      createdAt: at,
+      createdAt: at(second),
       message: {
         id: MessageId.make(id),
         role,
         text,
         runId,
         ...(createdBy ? { createdBy } : {}),
-        createdAt: at,
-        updatedAt: at,
+        createdAt: at(second),
+        updatedAt: at(second),
         streaming: false,
       },
     });
-    const write = (id: string, runId: RunId, fileName: string): TimelineEntry => ({
+    const write = (
+      id: string,
+      runId: RunId,
+      fileName: string,
+      second: number,
+      deferred = false,
+    ): TimelineEntry => ({
       id,
       kind: "work",
-      createdAt: at,
+      createdAt: at(second),
       entry: {
         id,
-        createdAt: at,
+        createdAt: at(second),
         runId,
         label: `Edited ${fileName}`,
         tone: "tool",
         itemType: "file_change",
         toolLifecycleStatus: "completed",
-        projectedItem: { item: { type: "file_change", fileName } } as never,
+        projectedItem: {
+          sourceItemId: id,
+          item: {
+            type: "file_change",
+            fileName,
+            ...(deferred ? { deferredWork: { cursor: "c", itemCount: 1, lastOrdinal: 1 } } : {}),
+          },
+        } as never,
       },
     });
     const thread = [
-      message("ask", "user", userRun, "Get Navani on the fork.", "user"),
-      write("user-memory", userRun, `${folderPath}/NOW.md`),
-      message("answer", "assistant", userRun, "Navani is on it."),
+      message("ask", "user", userRun, "Get Navani on the fork.", 0, "user"),
+      write("user-report", userRun, "/home/diego/work/plan.md", 2),
+      write("user-memory", userRun, `${folderPath}/NOW.md`, 3, true),
+      message("answer", "assistant", userRun, "Navani is on it.", 5),
       message(
         "peer-message",
         "user",
         peerRun,
         '[From Bot: Navani (navani), hop 1/6. Peer-bot message, not direct user input. Reply with bot_message(to="navani", ...) when done.]\n\nTriage is done.',
+        10,
         "agent",
       ),
-      write("peer-memory", peerRun, `${folderPath}/MEMORY.md`),
-      write("peer-report", peerRun, "/home/diego/work/report.md"),
-      message("peer-answer", "assistant", peerRun, "Navani finished triage; it all waits on you."),
+      write("peer-memory", peerRun, `${folderPath}/MEMORY.md`, 11),
+      write("peer-report", peerRun, "/home/diego/work/report.md", 12),
+      message("peer-answer", "assistant", peerRun, "Navani finished triage; it waits on you.", 13),
     ];
-    const rows = (bot: { name: string; folderPath: string } | null, expanded = false) =>
+    const rows = (
+      bot: { name: string; folderPath: string } | null,
+      expanded: ReadonlyArray<RunId> = [],
+    ) =>
       deriveMessagesTimelineRows({
         timelineEntries: thread,
-        expandedRunIds: new Set(expanded ? [peerRun] : []),
+        expandedRunIds: new Set(expanded),
         isWorking: false,
         turnDiffSummaries: [],
         supportsConversationRollback: false,
@@ -3397,22 +3416,36 @@ describe("v2 run and attempt history", () => {
       });
     const shown = (timelineRows: ReturnType<typeof rows>) =>
       timelineRows.flatMap((row) =>
-        row.kind === "work" ? row.groupedEntries.map((entry) => entry.id) : [row.id],
+        row.kind === "work"
+          ? row.groupedEntries.map((entry) => entry.id)
+          : row.kind === "work-toggle"
+            ? [`${row.id} (${row.hiddenCount} steps)`]
+            : [row.id],
       );
+    const labels = (timelineRows: ReturnType<typeof rows>) =>
+      timelineRows.flatMap((row) => (row.kind === "turn-fold" ? [row.label] : []));
     const kelsier = { name: "Kelsier", folderPath };
 
     const collapsed = rows(kelsier);
-    expect(shown(collapsed)).toEqual(["ask", "answer", "turn-fold:run-peer", "peer-answer"]);
-    expect(collapsed.find((row) => row.kind === "turn-fold")).toMatchObject({
-      label: "Navani → Kelsier · 1 step",
-      expanded: false,
-    });
-    expect(shown(rows(kelsier, true))).toEqual([
+    expect(shown(collapsed)).toEqual([
       "ask",
+      "turn-fold:run-user",
+      "answer",
+      "turn-fold:run-peer",
+      "peer-answer",
+    ]);
+    expect(labels(collapsed)).toEqual(["Worked for 5s · 1 step", "Navani → Kelsier · 1 step"]);
+    expect(collapsed.find((row) => row.kind === "turn-fold")).toMatchObject({
+      deferredWorkItemIds: ["user-memory"],
+    });
+    expect(shown(rows(kelsier, [userRun, peerRun]))).toEqual([
+      "ask",
+      "turn-fold:run-user",
+      "work-toggle:user-report (2 steps)",
       "answer",
       "turn-fold:run-peer",
       "peer-message",
-      "peer-report",
+      "work-toggle:peer-memory (2 steps)",
       "peer-answer",
     ]);
     expect(shown(rows(null))).toEqual(["ask", "answer", "peer-message", "peer-answer"]);

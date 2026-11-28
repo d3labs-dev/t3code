@@ -542,11 +542,12 @@ describe("buildThreadFeed", () => {
     expect(feedIds([prompt, preamble, runningRead])).toEqual([]);
   });
 
-  it("reads a Bot thread as a DM: a peer's turn folds behind one row and own-folder edits never show", () => {
+  it("reads a Bot thread as a DM: each settled turn folds its steps behind one row", () => {
     const folderPath = "/home/diego/.t3/bots/kelsier";
     const peerRunId = RunId.make("peer-run");
+    const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;
     const write = (id: string, run: RunId, fileName: string, ordinal: number) => ({
-      ...base(id, "2026-06-20T00:00:02.000Z", ordinal),
+      ...base(id, at(ordinal), ordinal),
       runId: run,
       type: "file_change" as const,
       fileName,
@@ -557,46 +558,54 @@ describe("buildThreadFeed", () => {
       role: "user" | "assistant",
       text: string,
       ordinal: number,
+      createdBy: "user" | "agent" = "agent",
     ): OrchestrationV2TurnItem =>
       role === "user"
         ? {
             ...userMessage(),
-            ...base(id, "2026-06-20T00:00:01.000Z", ordinal),
+            ...base(id, at(ordinal), ordinal),
             runId: run,
             messageId: MessageId.make(id),
-            createdBy: "agent",
-            creationSource: "mcp",
+            createdBy,
+            creationSource: createdBy === "user" ? "mobile" : "mcp",
             text,
           }
         : {
             ...assistantMessage(),
-            ...base(id, "2026-06-20T00:00:03.000Z", ordinal),
+            ...base(id, at(ordinal), ordinal),
             runId: run,
             messageId: MessageId.make(id),
             text,
           };
     const feed = buildThreadFeed(
       [
-        { ...userMessage(), messageId: MessageId.make("ask") },
-        write("user-memory", runId, `${folderPath}/NOW.md`, 1),
-        { ...assistantMessage(), messageId: MessageId.make("answer") },
+        message("ask", runId, "user", "Get Navani on the fork.", 0, "user"),
+        {
+          ...write("user-report", runId, "/home/diego/work/plan.md", 2),
+          deferredWork: { cursor: "cursor-1", itemCount: 1, lastOrdinal: 2 },
+        },
+        write("user-memory", runId, `${folderPath}/NOW.md`, 3),
+        message("answer", runId, "assistant", "Navani is on it.", 5),
         message(
           "peer-message",
           peerRunId,
           "user",
           '[From Bot: Navani (navani), hop 1/6. Peer-bot message, not direct user input. Reply with bot_message(to="navani", ...) when done.]\n\nTriage is done.',
-          3,
+          10,
         ),
-        write("peer-memory", peerRunId, `${folderPath}/MEMORY.md`, 4),
-        write("peer-report", peerRunId, "/home/diego/work/report.md", 5),
-        message("peer-answer", peerRunId, "assistant", "Navani finished triage.", 6),
+        write("peer-memory", peerRunId, `${folderPath}/MEMORY.md`, 11),
+        write("peer-report", peerRunId, "/home/diego/work/report.md", 12),
+        message("peer-answer", peerRunId, "assistant", "Navani finished triage.", 13),
       ].map((item, index) => projected(item, index)),
     );
-    const rows = (bot: { name: string; folderPath: string } | null, expanded = false) =>
+    const rows = (
+      bot: { name: string; folderPath: string } | null,
+      expanded: ReadonlyArray<RunId> = [],
+    ) =>
       deriveThreadFeedPresentation(
         feed,
         null,
-        new Set(expanded ? [peerRunId] : []),
+        new Set(expanded),
         new Set(),
         null,
         false,
@@ -609,22 +618,34 @@ describe("buildThreadFeed", () => {
           ? row.activities.map((activity) => String(activity.projectedItem.item.id))
           : row.type === "message"
             ? [String(row.message.id)]
-            : [row.id],
+            : row.type === "work-toggle"
+              ? [`${row.id} (${row.hiddenCount} steps)`]
+              : [row.id],
       );
+    const labels = (presented: ReturnType<typeof rows>) =>
+      presented.flatMap((row) => (row.type === "run-fold" ? [row.label] : []));
     const kelsier = { name: "Kelsier", folderPath };
 
     const collapsed = rows(kelsier);
-    expect(shown(collapsed)).toEqual(["ask", "answer", "run-fold:peer-run", "peer-answer"]);
-    expect(collapsed.find((row) => row.type === "run-fold")).toMatchObject({
-      label: "Navani → Kelsier · 1 step",
-      expanded: false,
-    });
-    expect(shown(rows(kelsier, true))).toEqual([
+    expect(shown(collapsed)).toEqual([
       "ask",
+      `run-fold:${runId}`,
+      "answer",
+      "run-fold:peer-run",
+      "peer-answer",
+    ]);
+    expect(labels(collapsed)).toEqual(["Worked for 5s · 1 step", "Navani → Kelsier · 1 step"]);
+    expect(collapsed.find((row) => row.type === "run-fold")).toMatchObject({
+      deferredWorkItemIds: ["user-report"],
+    });
+    expect(shown(rows(kelsier, [runId, peerRunId]))).toEqual([
+      "ask",
+      `run-fold:${runId}`,
+      "work-toggle:work-group:local:thread-1:user-report (2 steps)",
       "answer",
       "run-fold:peer-run",
       "peer-message",
-      "peer-report",
+      "work-toggle:work-group:local:thread-1:peer-memory (2 steps)",
       "peer-answer",
     ]);
     expect(shown(rows(null))).toEqual(["ask", "answer", "peer-message", "peer-answer"]);

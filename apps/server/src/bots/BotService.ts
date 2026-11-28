@@ -741,12 +741,12 @@ const make = Effect.gen(function* () {
           message.role === "assistant" && message.runId === runId && message.text.trim() !== "",
       ),
     );
+    const endedQuietly = finalMessage !== undefined && isBotNoReplyMessage(finalMessage.text);
     return {
       title: records.thread.title,
+      endedQuietly,
       finalMessage:
-        finalMessage === undefined || isBotNoReplyMessage(finalMessage.text)
-          ? null
-          : truncate(finalMessage.text.trim()),
+        finalMessage === undefined || endedQuietly ? null : truncate(finalMessage.text.trim()),
       error: latestRootProviderFailure(run, records.turnItems)?.message ?? null,
       pendingRequest:
         records.runtimeRequests.find((request) => request.status === "pending")?.kind ?? null,
@@ -787,6 +787,17 @@ const make = Effect.gen(function* () {
       return;
     }
     const outcome = yield* readOutcome(exchange.watchedThreadId, runId, run);
+    // The peer answers with bot_message; NO_REPLY means it has nothing more for the sender.
+    if (outcome.endedQuietly && outcome.error === null && outcome.pendingRequest === null) {
+      const resolved = yield* store.resolveExchange({
+        exchangeId: exchange.id,
+        status: "no_reply",
+        summary: "Ended with NO_REPLY, so the sender was not woken.",
+        resolvedAt: now,
+      });
+      if (resolved) yield* notifyChanged;
+      return;
+    }
     const claimed = yield* store.resolveExchange({
       exchangeId: exchange.id,
       status: "woken",

@@ -1731,7 +1731,7 @@ const DEFAULT_THREAD_FEED_DISPLAY: ThreadFeedDisplay = {
   revealedMessageId: null,
 };
 
-const NO_BOT_DM_VIEW: BotDmView = { hiddenEntryIds: new Set(), peerTurns: new Map() };
+const NO_BOT_DM_VIEW: BotDmView = { hiddenEntryIds: new Set(), turns: new Map() };
 
 function botDmEntries(entry: ThreadFeedEntry): BotDmEntry[] {
   if (entry.type === "message") return [{ kind: "message", id: entry.id, message: entry.message }];
@@ -1758,7 +1758,32 @@ function botPeerTurnLabel(source: string, bot: string, steps: number, resolve: M
       );
 }
 
-/** Drops the Bot's own-folder edits and peer messages inside the user's turns. */
+function botUserTurnLabel(duration: string | null, steps: number, resolve: MessageResolver) {
+  if (steps === 0) {
+    return duration ? resolve(msg("Worked for {duration}", { duration })) : resolve(msg("Worked"));
+  }
+  return duration
+    ? resolve(
+        msg(
+          "{steps, plural, one {Worked for {duration} · # step} other {Worked for {duration} · # steps}}",
+          { duration, steps },
+        ),
+      )
+    : resolve(msg("{steps, plural, one {Worked · # step} other {Worked · # steps}}", { steps }));
+}
+
+function feedEntryEnd(entry: ThreadFeedEntry): string {
+  return entry.type === "message" ? entry.message.updatedAt : entry.createdAt;
+}
+
+/** Whether the feed entry sits inside a folded Bot turn; an activity group by its activities. */
+function inBotDmFold(entry: ThreadFeedEntry, foldedEntryIds: ReadonlySet<string>): boolean {
+  return entry.type === "activity-group"
+    ? entry.activities.some((activity) => foldedEntryIds.has(activity.id))
+    : foldedEntryIds.has(entry.id);
+}
+
+/** Drops own-folder edits and peer messages that sit outside any folded Bot turn. */
 function withoutBotDmHidden<Entry extends ThreadFeedEntry>(
   entry: Entry,
   dm: BotDmView,
@@ -1828,6 +1853,27 @@ export function deriveThreadFeedPresentation(
         isLiveRun: (runId) => runId === activeRunId,
       })
     : NO_BOT_DM_VIEW;
+  const dmRunEntries = new Map<RunId, Array<ThreadFeedEntry>>();
+  for (const entry of dm.turns.size > 0 ? feed : []) {
+    const runId = feedEntryRunId(entry);
+    if (runId === null || !dm.turns.has(runId)) continue;
+    const entries = dmRunEntries.get(runId);
+    if (entries === undefined) dmRunEntries.set(runId, [entry]);
+    else entries.push(entry);
+  }
+  // A folded turn's row sits on its first entry; an open turn shows everything it holds.
+  const foldOwnedEntryIds = new Set<string>();
+  for (const turn of dm.turns.values()) {
+    const owned = (dmRunEntries.get(turn.runId) ?? []).filter(
+      (entry) => entry.id === turn.replyEntryId || inBotDmFold(entry, turn.foldedEntryIds),
+    );
+    const anchor = owned.find((entry) => entry.id !== turn.replyEntryId);
+    for (const entry of owned) {
+      if (entry.id === turn.replyEntryId || entry === anchor || expandedRunIds.has(turn.runId)) {
+        foldOwnedEntryIds.add(entry.id);
+      }
+    }
+  }
   for (let index = start; index < feed.length; index += 1) {
     const sourceEntry = feed[index]!;
     if (
@@ -1844,8 +1890,7 @@ export function deriveThreadFeedPresentation(
     }
     let entry = withoutBotDmHidden(sourceEntry, dm);
     if (entry === null) continue;
-    // A peer turn's own fold row decides what of it shows.
-    if (runId !== null && dm.peerTurns.has(runId)) {
+    if (foldOwnedEntryIds.has(entry.id)) {
       retainedFeed.push(entry);
       retainedFeedIndices.push(index);
       continue;
@@ -1902,29 +1947,68 @@ export function deriveThreadFeedPresentation(
             failedRunIds,
             resolve,
           ),
-        ].filter(([, fold]) => !dm.peerTurns.has(fold.runId)),
+        ].filter(([, fold]) => !dm.turns.has(fold.runId)),
   );
   const { bot } = display;
-  if (bot && dm.peerTurns.size > 0) {
-    const peerEntries = new Map<RunId, Array<(typeof sourceFeed)[number]>>();
+  if (bot && dm.turns.size > 0) {
+    const sourceByRun = new Map<RunId, Array<(typeof sourceFeed)[number]>>();
     for (const entry of sourceFeed) {
       const runId = feedEntryRunId(entry);
-      if (runId === null || !dm.peerTurns.has(runId)) continue;
-      const entries = peerEntries.get(runId);
-      if (entries === undefined) peerEntries.set(runId, [entry]);
+      if (runId === null || !dm.turns.has(runId)) continue;
+      const entries = sourceByRun.get(runId);
+      if (entries === undefined) sourceByRun.set(runId, [entry]);
       else entries.push(entry);
     }
-    for (const turn of dm.peerTurns.values()) {
-      const entries = peerEntries.get(turn.runId) ?? [];
-      const anchor = entries.find((entry) => entry.id === turn.anchorEntryId);
+    for (const turn of dm.turns.values()) {
+      const folded = (sourceByRun.get(turn.runId) ?? []).filter((entry) =>
+        inBotDmFold(entry, turn.foldedEntryIds),
+      );
+      const anchor = folded[0];
       if (anchor === undefined) continue;
+      const entries = dmRunEntries.get(turn.runId) ?? [];
+      const first = entries[0];
+      const elapsedMs =
+        latestRun?.runId === turn.runId && latestRun.startedAt && latestRun.completedAt
+          ? computeElapsedMs(latestRun.startedAt, latestRun.completedAt)
+          : first === undefined
+            ? null
+            : computeElapsedMs(
+                first.createdAt,
+                entries.reduce<string>(
+                  (end, entry) => maxIsoTimestamp(end, feedEntryEnd(entry)) ?? end,
+                  feedEntryEnd(first),
+                ),
+              );
+      const deferredWorkItemIds = entries.flatMap((entry) =>
+        entry.type === "activity-group"
+          ? entry.activities.flatMap((activity) =>
+              activity.projectedItem.item.deferredWork && turn.foldedEntryIds.has(activity.id)
+                ? [String(activity.projectedItem.sourceItemId)]
+                : [],
+            )
+          : [],
+      );
       foldsByAnchorId.set(anchor.id, {
+        ...(deferredWorkItemIds.length > 0 ? { deferredWorkItemIds } : {}),
         runId: turn.runId,
         createdAt: anchor.createdAt,
+        // Work zen still shows, such as errors and answered questions, stays out of the fold.
         hiddenEntryIds: new Set(
-          entries.flatMap((entry) => (entry.id === turn.replyEntryId ? [] : [entry.id])),
+          folded.flatMap((entry) =>
+            entry.type === "message" ||
+            (entry.type === "activity-group" && activityGroupForVisibility(entry, "zen") === null)
+              ? [entry.id]
+              : [],
+          ),
         ),
-        label: botPeerTurnLabel(botPeerTurnSource(turn.handoff), bot.name, turn.stepCount, resolve),
+        label:
+          turn.kind === "peer"
+            ? botPeerTurnLabel(botPeerTurnSource(turn.handoff), bot.name, turn.stepCount, resolve)
+            : botUserTurnLabel(
+                elapsedMs === null ? null : formatDuration(elapsedMs, resolve),
+                turn.stepCount,
+                resolve,
+              ),
       });
     }
   }

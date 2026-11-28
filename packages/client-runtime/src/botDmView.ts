@@ -35,23 +35,23 @@ export type BotDmEntry =
       readonly item: BotDmWorkItem | null;
     };
 
-/** A turn a peer Bot or coding thread started, folded into one row of the Bot's DM. */
-export interface BotPeerTurn {
+/**
+ * A settled turn the user started, or any turn a peer Bot or coding thread started, folded behind
+ * one row of the Bot's DM. The Bot's final message stays outside the fold unless it is NO_REPLY.
+ */
+export type BotDmTurn = {
   readonly runId: RunId;
-  /** The peer's message that started the turn; the folded row takes its place. */
-  readonly anchorEntryId: string;
-  readonly handoff: BotHandoffMessage;
-  /** The Bot's last word in the turn, shown under the row because it reads as a DM. */
   readonly replyEntryId: string | null;
-  /** Everything the row hides until it is expanded, the anchor included. */
+  /** Everything the row hides until it is expanded, own-folder edits included. */
   readonly foldedEntryIds: ReadonlySet<string>;
+  /** Tool calls and in-between messages, leaving out thinking and own-folder edits. */
   readonly stepCount: number;
-}
+} & ({ readonly kind: "user" } | { readonly kind: "peer"; readonly handoff: BotHandoffMessage });
 
 export interface BotDmView {
-  /** Never shown in the DM: the Bot's edits to its own folder and peer messages inside your turns. */
+  /** Shown nowhere: own-folder edits and peer messages outside any folded turn. */
   readonly hiddenEntryIds: ReadonlySet<string>;
-  readonly peerTurns: ReadonlyMap<RunId, BotPeerTurn>;
+  readonly turns: ReadonlyMap<RunId, BotDmTurn>;
 }
 
 const STEP_ITEM_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
@@ -64,37 +64,38 @@ const STEP_ITEM_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
 ]);
 
 /**
- * A Bot thread reads as a DM between the user and the Bot. Turns the user started keep their
- * messages and replies; a turn a peer Bot or coding thread started folds behind one row, with the
- * Bot's final message below it unless that message is NO_REPLY. Nothing is removed from the thread.
+ * A Bot thread reads as a DM between the user and the Bot: the user's messages and the Bot's
+ * replies, with each turn's other steps folded behind a row. A turn the user started folds once
+ * it settles and only when it has something to hide; a peer's turn folds from its first message.
  */
 export function deriveBotDmView(
   entries: Iterable<BotDmEntry>,
   options: { readonly folderPath: string; readonly isLiveRun: (runId: RunId) => boolean },
 ): BotDmView {
-  const hiddenEntryIds = new Set<string>();
   const entriesByRun = new Map<RunId, Array<BotDmEntry>>();
-  const triggerByRun = new Map<RunId, { entryId: string; handoff: BotHandoffMessage }>();
+  const handoffByRun = new Map<RunId, BotHandoffMessage>();
   const userRunIds = new Set<RunId>();
-  const handoffEntries: Array<{ readonly id: string; readonly runId: RunId | null }> = [];
+  const userMessageIds = new Set<string>();
+  const folderEditIds = new Set<string>();
+  const handoffIds = new Set<string>();
 
   for (const entry of entries) {
-    if (entry.kind === "work" && entry.item !== null) {
-      if (isBotFolderEdit(entry.item, options.folderPath)) {
-        hiddenEntryIds.add(entry.id);
-        continue;
-      }
-    }
     const runId = entry.kind === "message" ? entry.message.runId : entry.runId;
+    if (
+      entry.kind === "work" &&
+      entry.item !== null &&
+      isBotFolderEdit(entry.item, options.folderPath)
+    ) {
+      folderEditIds.add(entry.id);
+    }
     if (entry.kind === "message" && entry.message.role === "user") {
       const handoff = parseBotHandoffMessage(entry.message);
       if (handoff !== null) {
-        handoffEntries.push({ id: entry.id, runId });
-        if (runId !== null && !triggerByRun.has(runId)) {
-          triggerByRun.set(runId, { entryId: entry.id, handoff });
-        }
-      } else if (runId !== null && entry.message.createdBy === "user") {
-        userRunIds.add(runId);
+        handoffIds.add(entry.id);
+        if (runId !== null && !handoffByRun.has(runId)) handoffByRun.set(runId, handoff);
+      } else if (entry.message.createdBy === "user") {
+        userMessageIds.add(entry.id);
+        if (runId !== null) userRunIds.add(runId);
       }
     }
     if (runId === null) continue;
@@ -103,10 +104,10 @@ export function deriveBotDmView(
     else runEntries.push(entry);
   }
 
-  const peerTurns = new Map<RunId, BotPeerTurn>();
-  for (const [runId, trigger] of triggerByRun) {
-    if (userRunIds.has(runId)) continue;
-    const runEntries = entriesByRun.get(runId) ?? [];
+  const turns = new Map<RunId, BotDmTurn>();
+  for (const [runId, runEntries] of entriesByRun) {
+    const handoff = userRunIds.has(runId) ? undefined : handoffByRun.get(runId);
+    if (handoff === undefined && (!userRunIds.has(runId) || options.isLiveRun(runId))) continue;
     const reply = runEntries.findLast(
       (entry) => entry.kind === "message" && entry.message.role === "assistant",
     );
@@ -120,29 +121,32 @@ export function deriveBotDmView(
     const foldedEntryIds = new Set<string>();
     let stepCount = 0;
     for (const entry of runEntries) {
-      if (entry.id === replyEntryId) continue;
+      if (entry.id === replyEntryId || userMessageIds.has(entry.id)) continue;
       foldedEntryIds.add(entry.id);
       if (
         entry.kind === "message"
           ? entry.message.role === "assistant" && !isBotNoReplyMessage(entry.message.text)
-          : entry.item !== null && STEP_ITEM_TYPES.has(entry.item.type)
+          : entry.item !== null &&
+            STEP_ITEM_TYPES.has(entry.item.type) &&
+            !folderEditIds.has(entry.id)
       ) {
         stepCount += 1;
       }
     }
-    peerTurns.set(runId, {
+    if (foldedEntryIds.size === 0) continue;
+    const turn = { runId, replyEntryId, foldedEntryIds, stepCount };
+    turns.set(
       runId,
-      anchorEntryId: trigger.entryId,
-      handoff: trigger.handoff,
-      replyEntryId,
-      foldedEntryIds,
-      stepCount,
-    });
+      handoff === undefined ? { ...turn, kind: "user" } : { ...turn, kind: "peer", handoff },
+    );
   }
-  for (const { id, runId } of handoffEntries) {
-    if (runId === null || !peerTurns.has(runId)) hiddenEntryIds.add(id);
+
+  const hiddenEntryIds = new Set<string>();
+  for (const id of [...folderEditIds, ...handoffIds]) hiddenEntryIds.add(id);
+  for (const turn of turns.values()) {
+    for (const id of turn.foldedEntryIds) hiddenEntryIds.delete(id);
   }
-  return { hiddenEntryIds, peerTurns };
+  return { hiddenEntryIds, turns };
 }
 
 export function botPeerTurnSource(handoff: BotHandoffMessage): string {

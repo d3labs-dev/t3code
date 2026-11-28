@@ -52,6 +52,7 @@ const CODING_STATUS_DOT_CLASS: Record<BotExchangeStatus, string> = {
   pending: "bg-primary",
   woken: "bg-success",
   replied: "bg-success",
+  no_reply: "bg-foreground-muted/40",
   cancelled: "bg-foreground-muted/40",
 };
 

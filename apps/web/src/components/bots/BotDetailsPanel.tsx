@@ -63,6 +63,7 @@ const EXCHANGE_STATUS_VARIANT: Record<BotExchangeStatus, "info" | "success" | "s
   pending: "info",
   woken: "success",
   replied: "success",
+  no_reply: "secondary",
   cancelled: "secondary",
 };
 

@@ -1612,7 +1612,27 @@ function botDmEntry(entry: TimelineEntry): BotDmEntry {
 
 type BotDmBot = Pick<BotRecord, "name" | "folderPath">;
 
-const NO_BOT_DM_VIEW: BotDmView = { hiddenEntryIds: new Set(), peerTurns: new Map() };
+function botDmEntryRunId(entry: TimelineEntry): RunId | null {
+  const dmEntry = botDmEntry(entry);
+  return dmEntry.kind === "message" ? dmEntry.message.runId : dmEntry.runId;
+}
+
+function entriesByBotDmTurn(
+  entries: ReadonlyArray<TimelineEntry>,
+  dm: BotDmView,
+): ReadonlyMap<RunId, ReadonlyArray<TimelineEntry>> {
+  const byRun = new Map<RunId, Array<TimelineEntry>>();
+  for (const entry of dm.turns.size > 0 ? entries : []) {
+    const runId = botDmEntryRunId(entry);
+    if (runId === null || !dm.turns.has(runId)) continue;
+    const runEntries = byRun.get(runId);
+    if (runEntries === undefined) byRun.set(runId, [entry]);
+    else runEntries.push(entry);
+  }
+  return byRun;
+}
+
+const NO_BOT_DM_VIEW: BotDmView = { hiddenEntryIds: new Set(), turns: new Map() };
 
 /** A Bot thread reads as a DM: peer turns fold behind one row and own-folder edits never show. */
 function withBotDmView(
@@ -1645,6 +1665,7 @@ function timelineRowEntries(
     | "runningRunId"
     | "pendingApprovalRequestIds"
     | "bot"
+    | "expandedRunIds"
   >,
 ) {
   const visibility = input.toolCallVisibility ?? "showAll";
@@ -1656,13 +1677,17 @@ function timelineRowEntries(
     input.bot,
     activeRunId,
   );
-  const peerTurnEntryIds = new Set(
-    [...dm.peerTurns.values()].flatMap((turn) =>
-      turn.replyEntryId === null
-        ? [...turn.foldedEntryIds]
-        : [...turn.foldedEntryIds, turn.replyEntryId],
-    ),
-  );
+  // A folded turn's row sits on its first entry; an open turn shows everything it holds.
+  const foldOwnedEntryIds = new Set<string>();
+  const turnEntries = entriesByBotDmTurn(entries, dm);
+  for (const turn of dm.turns.values()) {
+    if (turn.replyEntryId !== null) foldOwnedEntryIds.add(turn.replyEntryId);
+    const shownWhole = input.expandedRunIds?.has(turn.runId) === true;
+    const anchor = turnEntries.get(turn.runId)?.find((entry) => turn.foldedEntryIds.has(entry.id));
+    for (const id of shownWhole ? turn.foldedEntryIds : anchor ? [anchor.id] : []) {
+      foldOwnedEntryIds.add(id);
+    }
+  }
   let shown = entries;
   if (visibility === "zen") {
     const answering = input.isWorking && input.latestRun?.turnEnded !== true;
@@ -1674,8 +1699,7 @@ function timelineRowEntries(
     const steerAnswerIds = deriveInFlightSteerAnswerIds(entries);
     const retainedReplyIds = retainedAssistantReplyEntryIds(entries);
     shown = entries.filter((entry, index) => {
-      // A peer turn's own fold row decides what of it shows.
-      if (peerTurnEntryIds.has(entry.id)) return true;
+      if (foldOwnedEntryIds.has(entry.id)) return true;
       if (entry.kind !== "message") {
         return workShownAsFinalAnswerOnly(entry, input.pendingApprovalRequestIds);
       }
@@ -1693,7 +1717,9 @@ function timelineRowEntries(
   } else if (visibility !== "showAll") {
     shown = entries.filter(
       (entry) =>
-        entry.kind !== "work" || !workEntryHiddenByToolCallVisibility(entry.entry, visibility),
+        foldOwnedEntryIds.has(entry.id) ||
+        entry.kind !== "work" ||
+        !workEntryHiddenByToolCallVisibility(entry.entry, visibility),
     );
   }
   return { entries: withoutSubagentDelegationRows(settleSupersededReasoning(shown)), dm };
@@ -1711,11 +1737,56 @@ function botPeerTurnLabel(source: string, bot: string, steps: number, resolve: M
       );
 }
 
-/** Completed turns fold behind "Worked for" outside zen; a Bot's peer turns always fold. */
+function botUserTurnLabel(duration: string | null, steps: number, resolve: MessageResolver) {
+  if (steps === 0) {
+    return duration ? resolve(msg("Worked for {duration}", { duration })) : resolve(msg("Worked"));
+  }
+  return duration
+    ? resolve(
+        msg(
+          "{steps, plural, one {Worked for {duration} · # step} other {Worked for {duration} · # steps}}",
+          { duration, steps },
+        ),
+      )
+    : resolve(msg("{steps, plural, one {Worked · # step} other {Worked · # steps}}", { steps }));
+}
+
+function botTurnDuration(
+  runEntries: ReadonlyArray<TimelineEntry>,
+  latestRun: TimelineLatestRun | null,
+  runId: RunId,
+  resolve: MessageResolver,
+): string | null {
+  const first = runEntries[0];
+  if (first === undefined) return null;
+  const elapsedMs =
+    latestRun?.runId === runId && latestRun.startedAt && latestRun.completedAt
+      ? computeElapsedMs(latestRun.startedAt, latestRun.completedAt)
+      : computeElapsedMs(
+          first.createdAt,
+          runEntries.reduce<string>(
+            (end, entry) => maxIsoTimestamp(end, timelineEntryEnd(entry)) ?? end,
+            timelineEntryEnd(first),
+          ),
+        );
+  return elapsedMs === null ? null : formatDuration(elapsedMs, resolve);
+}
+
+/**
+ * Completed turns fold behind "Worked for" outside zen. In a Bot's thread every settled turn
+ * folds, zen or not; work zen would still show, such as errors and approvals, stays out of it.
+ */
 function deriveTimelineFolds(
   input: Pick<
     MessagesTimelineRowsInput,
-    "latestRun" | "isWorking" | "runlessWorkActive" | "runningRunId" | "toolCallVisibility" | "bot"
+    | "timelineEntries"
+    | "latestRun"
+    | "isWorking"
+    | "runlessWorkActive"
+    | "runningRunId"
+    | "toolCallVisibility"
+    | "bot"
+    | "pendingApprovalRequestIds"
   >,
   timelineEntries: ReadonlyArray<TimelineEntry>,
   dm: BotDmView,
@@ -1739,7 +1810,7 @@ function deriveTimelineFolds(
             unfoldedRunIds: new Set([
               ...activeVisualResponseRunIds,
               ...failedRunIds,
-              ...dm.peerTurns.keys(),
+              ...dm.turns.keys(),
             ]),
             runlessWorkActive: input.isWorking && input.runlessWorkActive === true,
             liveSubagentEntryIds: liveSubagentCardEntryIds(timelineEntries),
@@ -1747,24 +1818,47 @@ function deriveTimelineFolds(
             resolve,
           }),
         );
-  if (dm.peerTurns.size === 0 || !input.bot) return folds;
-  const entryById = new Map(timelineEntries.map((entry) => [entry.id, entry]));
-  for (const turn of dm.peerTurns.values()) {
-    const anchor = entryById.get(turn.anchorEntryId);
+  const { bot } = input;
+  if (dm.turns.size === 0 || !bot) return folds;
+  const shownByRun = entriesByBotDmTurn(timelineEntries, dm);
+  const allByRun = entriesByBotDmTurn(input.timelineEntries, dm);
+  for (const turn of dm.turns.values()) {
+    const folded = (shownByRun.get(turn.runId) ?? []).filter((entry) =>
+      turn.foldedEntryIds.has(entry.id),
+    );
+    const anchor = folded[0];
     if (anchor === undefined) continue;
-    const entryIds = new Set([...turn.foldedEntryIds].filter((id) => entryById.has(id)));
+    const hiddenEntryIds = new Set(
+      folded.flatMap((entry) =>
+        entry.kind === "message" ||
+        !workShownAsFinalAnswerOnly(entry, input.pendingApprovalRequestIds)
+          ? [entry.id]
+          : [],
+      ),
+    );
     folds.set(anchor.id, {
       runId: turn.runId,
       anchorEntryId: anchor.id,
       createdAt: anchor.createdAt,
-      hiddenEntryIds: entryIds,
-      entryIds,
-      label: botPeerTurnLabel(
-        botPeerTurnSource(turn.handoff),
-        input.bot.name,
-        turn.stepCount,
-        resolve,
+      hiddenEntryIds,
+      entryIds: new Set(
+        (allByRun.get(turn.runId) ?? []).flatMap((entry) =>
+          turn.foldedEntryIds.has(entry.id) ? [entry.id] : [],
+        ),
       ),
+      label:
+        turn.kind === "peer"
+          ? botPeerTurnLabel(botPeerTurnSource(turn.handoff), bot.name, turn.stepCount, resolve)
+          : botUserTurnLabel(
+              botTurnDuration(
+                allByRun.get(turn.runId) ?? [],
+                input.latestRun ?? null,
+                turn.runId,
+                resolve,
+              ),
+              turn.stepCount,
+              resolve,
+            ),
     });
   }
   return folds;
@@ -1781,6 +1875,8 @@ function deriveTimelineTurnFolds(
     | "toolCallVisibility"
     | "revealedMessageId"
     | "bot"
+    | "expandedRunIds"
+    | "pendingApprovalRequestIds"
   >,
 ) {
   const { entries, dm } = timelineRowEntries(input);
@@ -1864,7 +1960,8 @@ export function deriveMessagesTimelineRows(
   });
   const runlessWorkActive = input.isWorking && input.runlessWorkActive === true;
   const foldsByAnchorEntryId = deriveTimelineFolds(input, timelineEntries, dm, resolve);
-  const timelineEntryById = new Map(timelineEntries.map((entry) => [entry.id, entry]));
+  // Folds list entries the visibility filter dropped too, so their deferred work still loads.
+  const timelineEntryById = new Map(input.timelineEntries.map((entry) => [entry.id, entry]));
   const collapsedEntryIds = new Set<string>();
   const collapsedFoldMemberIds = new Set<string>();
   for (const fold of foldsByAnchorEntryId.values()) {

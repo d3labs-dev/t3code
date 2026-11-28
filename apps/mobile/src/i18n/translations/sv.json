@@ -1644,6 +1644,8 @@
   "1c5ef2320090a15c": "Tidigare arbete",
   "69ff08bf4c636db9": "{source} → {bot}",
   "4abba5f04cb94469": "{steps, plural, one {{source} → {bot} · # steg} other {{source} → {bot} · # steg}}",
+  "4dc3fcad8321b2ad": "{steps, plural, one {Arbetade i {duration} · # steg} other {Arbetade i {duration} · # steg}}",
+  "1005839d9be2f0a1": "{steps, plural, one {Arbetade · # steg} other {Arbetade · # steg}}",
   "dc8ddcad32e2a50c": "Kör {program}",
   "f0db8caadd8f120e": "Misslyckades: {program}",
   "9a4cc1d1df413b99": "Avböjde {program}",

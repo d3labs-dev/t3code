@@ -1644,6 +1644,8 @@
   "1c5ef2320090a15c": "以前の作業",
   "69ff08bf4c636db9": "{source} → {bot}",
   "4abba5f04cb94469": "{steps, plural, other {{source} → {bot} · # ステップ}}",
+  "4dc3fcad8321b2ad": "{steps, plural, other {{duration}作業しました · # ステップ}}",
+  "1005839d9be2f0a1": "{steps, plural, other {作業しました · # ステップ}}",
   "dc8ddcad32e2a50c": "{program} を実行中",
   "f0db8caadd8f120e": "{program} が失敗しました",
   "9a4cc1d1df413b99": "{program} が拒否されました",

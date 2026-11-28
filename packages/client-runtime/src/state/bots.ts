@@ -85,12 +85,14 @@ export const BOT_EXCHANGE_STATUS_LABEL: {
     pending: "Watching",
     woken: "Update sent",
     replied: "Replied",
+    no_reply: "No reply",
     cancelled: "Stopped watching",
   },
   bot_message: {
     pending: "Pending",
     woken: "Delivered",
     replied: "Replied",
+    no_reply: "No reply",
     cancelled: "Cancelled",
   },
 };

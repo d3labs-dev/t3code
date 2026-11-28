@@ -46,6 +46,7 @@ const CODING_LINK_DOT_CLASS: Record<BotExchangeStatus, string> = {
   pending: "bg-info",
   woken: "bg-success",
   replied: "bg-success",
+  no_reply: "bg-muted-foreground/40",
   cancelled: "bg-muted-foreground/40",
 };
 

@@ -39,6 +39,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as BotFolders from "./BotFolders.ts";
+import { BOT_NO_REPLY_TOKEN } from "@t3tools/shared/botProactive";
 import { resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
@@ -632,6 +633,27 @@ it.effect(
     ),
 );
 
+it.effect("tells every Bot to write to the user as a DM in its own voice", () =>
+  withBots((_harness, bots) =>
+    Effect.gen(function* () {
+      const bot = (yield* bots.create({ name: "Writer", modelSelection })).bot;
+      const { staticInstructions } = Option.getOrThrow(
+        yield* resolveBotHarnessProfile(bot.threadId),
+      );
+
+      for (const rule of [
+        `call them "you" and don't use their name, not even as a greeting`,
+        "Keep your own bookkeeping out of replies to the user.",
+        `reply with exactly ${BOT_NO_REPLY_TOKEN} when nothing needs them`,
+        "Voice changes how you say things, never what you say. Your first line carries the answer, and every fact stays exact.",
+        "SOUL.md sets your voice. This section sets what a DM contains. When they pull apart, keep the voice and follow this section.",
+      ]) {
+        assert.include(staticInstructions, rule);
+      }
+    }),
+  ),
+);
+
 it.effect(
   "builds a harness profile only for bot threads, with the bot's tools, MCP servers and auth",
   () =>
@@ -924,8 +946,8 @@ it.effect("wakes the sender once when the peer's run ends", () =>
   ),
 );
 
-it.effect("wakes the sender without the peer's NO_REPLY when it ends quietly", () =>
-  withBots((harness, bots) =>
+it.effect("leaves the sender asleep when the peer's turn ends with NO_REPLY", () =>
+  withBots((harness, bots, store) =>
     Effect.gen(function* () {
       yield* bots.startReactor();
       const alpha = (yield* bots.create({ name: "Alpha", modelSelection })).bot;
@@ -951,12 +973,9 @@ it.effect("wakes the sender without the peer's NO_REPLY when it ends quietly", (
       }
 
       yield* Queue.offer(harness.events, runUpdated(beta.threadId, runId, "completed"));
-      const wake = yield* Queue.take(harness.sent);
-      assert.strictEqual(
-        wake.text,
-        "[Bot reply from Beta (beta), status: completed]\n\n(No reply text.)",
-      );
       yield* harness.flushReactor(alpha);
+      assert.strictEqual(yield* exchangeStatus(store, alpha, exchange.id), "no_reply");
+      assert.strictEqual((yield* readBot(store, alpha)).hopCount, 0);
     }),
   ),
 );

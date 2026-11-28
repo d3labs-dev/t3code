@@ -1644,6 +1644,8 @@
   "1c5ef2320090a15c": "Trabalho anterior",
   "69ff08bf4c636db9": "{source} → {bot}",
   "4abba5f04cb94469": "{steps, plural, one {{source} → {bot} · # etapa} other {{source} → {bot} · # etapas}}",
+  "4dc3fcad8321b2ad": "{steps, plural, one {Trabalhou por {duration} · # etapa} other {Trabalhou por {duration} · # etapas}}",
+  "1005839d9be2f0a1": "{steps, plural, one {Trabalhou · # etapa} other {Trabalhou · # etapas}}",
   "dc8ddcad32e2a50c": "Executando {program}",
   "f0db8caadd8f120e": "{program} falhou",
   "9a4cc1d1df413b99": "{program} recusado",

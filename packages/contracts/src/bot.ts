@@ -117,7 +117,14 @@ export type BotStatus = typeof BotStatus.Type;
 export const BotExchangeKind = Schema.Literals(["bot_message", "coding_thread"]);
 export type BotExchangeKind = typeof BotExchangeKind.Type;
 
-export const BotExchangeStatus = Schema.Literals(["pending", "replied", "woken", "cancelled"]);
+/** `no_reply`: the peer's turn ended with NO_REPLY, so the sender was left asleep. */
+export const BotExchangeStatus = Schema.Literals([
+  "pending",
+  "replied",
+  "woken",
+  "no_reply",
+  "cancelled",
+]);
 export type BotExchangeStatus = typeof BotExchangeStatus.Type;
 
 const BotEditableFields = {

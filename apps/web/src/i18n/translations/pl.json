@@ -4225,6 +4225,8 @@
   "8571e67ea1596019": "Kontynuował",
   "69ff08bf4c636db9": "{source} → {bot}",
   "4abba5f04cb94469": "{steps, plural, one {{source} → {bot} · # krok} few {{source} → {bot} · # kroki} many {{source} → {bot} · # kroków} other {{source} → {bot} · # kroku}}",
+  "4dc3fcad8321b2ad": "{steps, plural, one {Działał przez {duration} · # krok} few {Działał przez {duration} · # kroki} many {Działał przez {duration} · # kroków} other {Działał przez {duration} · # kroku}}",
+  "1005839d9be2f0a1": "{steps, plural, one {Działał · # krok} few {Działał · # kroki} many {Działał · # kroków} other {Działał · # kroku}}",
   "d956ea9d4e3f0ade": "Kontekst skompaktowany po {age} bezczynności",
   "9996f59c86ed715e": "Zastąpiona próba",
   "c88ed561ea1c8880": "Kompaktowanie kontekstu",
