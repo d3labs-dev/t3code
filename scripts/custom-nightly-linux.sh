@@ -1,8 +1,9 @@
 #!/bin/bash
 # Publishes the fork's custom nightly from this machine: builds the Linux x64
 # CLI archive of the customization branch, which Chamaquita keeps merged with
-# upstream's nightlies, attaches it to a new release, and installs that build
-# on this machine's T3 Code server.
+# upstream's nightlies, attaches it to a new release, installs that build on
+# this machine's T3 Code server, then builds the signed Android APK and
+# attaches it too. The APK needs the Android SDK and the signing directory.
 # Runs from a dedicated worktree, which it resets on every run, so never point
 # it at a checkout you work in. Install the timer with `--install`; remove it
 # with `--uninstall`.
@@ -16,6 +17,11 @@ readonly github_account="DiegoJohnsonL"
 readonly branch="custom-nightly"
 readonly state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/d3code-nightly"
 readonly unit_name="d3code-nightly"
+readonly android_sdk="${ANDROID_HOME:-$HOME/Android/Sdk}"
+# The container's HOME is not ours, so the container runner passes this path in.
+readonly android_signing_dir="${D3CODE_ANDROID_SIGNING_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/d3code-nightly/android}"
+# Android refuses an update signed with any other key.
+readonly android_certificate_sha256="c4dec69aca9c6c1da72b2bf83d506222359bf69067ca34dec29c88603ab0df20"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly repo_root
@@ -36,14 +42,14 @@ Type=oneshot
 Nice=10
 ExecStart=/bin/bash $repo_root/scripts/custom-nightly-linux.sh
 EOF
-  # A push to the branch reaches this machine within minutes. A run that finds
-  # it already published costs one fetch and one API call.
+  # A push to the branch starts a build within a minute. A run that finds it
+  # already published costs one fetch and one API call.
   cat > "$unit_dir/$unit_name.timer" <<EOF
 [Unit]
-Description=Check for a new D3 Code custom nightly every 5 minutes
+Description=Check for a new D3 Code custom nightly every minute
 
 [Timer]
-OnCalendar=*:0/5
+OnCalendar=minutely
 
 [Install]
 WantedBy=timers.target
@@ -127,28 +133,70 @@ build_cli_archive() {
   (cd "$output_dir" && sha256sum t3-*.tar.gz > SHA256SUMS)
 }
 
-# The container sees the worktree, its git directory, and the state directory at
-# their host paths, and runs as this user so every file it writes stays ours.
-build_in_container() {
-  local version="$1" output_dir="$2"
+build_android() {
+  local version="$1" version_code="$2" output_dir="$3"
+  local apk="$output_dir/T3-Code-$version-android-arm64.apk"
+  mkdir -p "$output_dir"
+  vp install --filter=@t3tools/mobile... --filter=@t3tools/scripts...
+
+  T3CODE_ANDROID_KEYSTORE="$android_signing_dir/release.p12"
+  T3CODE_ANDROID_KEYSTORE_PASSWORD="$(< "$android_signing_dir/keystore-password")"
+  export T3CODE_ANDROID_KEYSTORE T3CODE_ANDROID_KEYSTORE_PASSWORD
+  if [[ -f "$android_signing_dir/google-services.json" ]]; then
+    export T3CODE_ANDROID_GOOGLE_SERVICES_FILE="$android_signing_dir/google-services.json"
+  fi
+  if [[ -f "$android_signing_dir/expo.env" ]]; then
+    set -a && source "$android_signing_dir/expo.env" && set +a
+  fi
+  scripts/build-custom-android-apk.sh "$version" "$version_code" "$apk"
+
+  local build_tools
+  build_tools="$(find "$android_sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+  "$build_tools/aapt2" dump badging "$apk" \
+    | grep -F "package: name='com.t3tools.t3code.preview' versionCode='$version_code'"
+  "$build_tools/apksigner" verify --print-certs "$apk" \
+    | grep -F "certificate SHA-256 digest: $android_certificate_sha256"
+}
+
+# Runs this script with the given arguments in the builder image. The container
+# sees the worktree, its git directory, the state directory, and the Android SDK
+# and signing directory when they exist, all at their host paths. It runs as
+# this user so every file it writes stays ours. The SDK is writable because AGP
+# installs components it misses. Java ignores HOME, so GRADLE_USER_HOME keeps
+# Gradle's cache in the state directory instead of the discarded container.
+run_in_container() {
   local image="d3code-nightly-builder"
   local git_common_dir
   git_common_dir="$(git -C "$repo_root" rev-parse --path-format=absolute --git-common-dir)"
   mkdir -p "$state_dir/home"
+  local android_mounts=()
+  if [[ -d "$android_sdk" ]]; then
+    android_mounts+=(--volume "$android_sdk:$android_sdk")
+  fi
+  if [[ -d "$android_signing_dir" ]]; then
+    android_mounts+=(--volume "$android_signing_dir:$android_signing_dir:ro")
+  fi
   docker build --quiet --tag "$image" \
     --build-arg "NODE_VERSION=$(jq -r .engines.node "$repo_root/package.json")" \
     --build-arg "VITE_PLUS_VERSION=$(sed -nE 's/^  vite-plus: ([0-9][^ ]*)$/\1/p' "$repo_root/pnpm-workspace.yaml")" \
     --build-arg "PNPM_VERSION=$(jq -r '.packageManager | sub("^pnpm@"; "")' "$repo_root/package.json")" \
     --file "$repo_root/scripts/custom-nightly-linux.Dockerfile" "$repo_root/scripts"
+  # The APK build peaks near 10 GiB; the cap keeps it from pushing the T3 server and agents into OOM.
   docker run --rm \
+    --memory 12g \
     --user "$(id -u):$(id -g)" \
     --env HOME="$state_dir/home" \
+    --env GRADLE_USER_HOME="$state_dir/home/.gradle" \
+    --env JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+    --env ANDROID_HOME="$android_sdk" \
+    --env D3CODE_ANDROID_SIGNING_DIR="$android_signing_dir" \
     --volume "$repo_root:$repo_root" \
     --volume "$git_common_dir:$git_common_dir:ro" \
     --volume "$state_dir:$state_dir" \
+    "${android_mounts[@]}" \
     --workdir "$repo_root" \
     "$image" \
-    bash scripts/custom-nightly-linux.sh --build-cli-archive "$version" "$output_dir"
+    bash scripts/custom-nightly-linux.sh "$@"
 }
 
 # Draft first so servers, which take the newest published nightly, never see
@@ -157,7 +205,7 @@ publish_release() {
   local version="$1" upstream_tag="$2" commit="$3" upstream_changes="$4" assets_dir="$5"
   local notes_file="$state_dir/release-notes.md"
   cat > "$notes_file" <<EOF
-Automated custom build of T3 Code for Linux x64. The macOS app and Android APK are attached once the Mac builder finishes them.
+Automated custom build of T3 Code for Linux x64. The Android APK and the macOS app are attached once they are built.
 
 Upstream release: \`${upstream_tag}\`
 
@@ -188,6 +236,21 @@ install_build() {
     t3="$t3_home/runtime/versions/$(jq -r .activeVersion "$service_state")/t3"
   fi
   "$t3" update "$version" --yes
+}
+
+# Called as an `if` condition, where bash ignores `set -e`, so every step checks
+# its own failure. The Android app offers a release only when its notes carry
+# the version-code marker next to an uploaded APK.
+attach_android() {
+  local version="$1" version_code="$2" apk_dir="$3"
+  local version_code_marker="<!-- android-version-code: $version_code -->"
+  local notes_file="$state_dir/release-notes.md"
+  gh release view "v$version" --repo "$repository" --json body --jq .body > "$notes_file" || return
+  if ! grep -qF "$version_code_marker" "$notes_file"; then
+    printf '\n%s\n' "$version_code_marker" >> "$notes_file" || return
+    gh release edit "v$version" --repo "$repository" --notes-file "$notes_file" || return
+  fi
+  gh release upload "v$version" "$apk_dir"/*.apk --repo "$repository" --clobber
 }
 
 publish_nightly() {
@@ -258,21 +321,41 @@ publish_nightly() {
   rm -f "$failed_marker"
   log "Published v${version}."
 
-  if ! install_build "$version"; then
+  local failed=false
+  if install_build "$version"; then
+    log "Installed v${version} on this machine."
+  else
     report_failure "Custom nightly install of v${version} failed" \
       "The Linux builder published \`v$version\` but could not install it on this machine. The update button or \`t3 update $version\` can install it." \
       "$log_file"
-    return 1
+    failed=true
   fi
-  log "Installed v${version} on this machine."
+
+  # Minutes since the epoch keep version codes increasing across builds.
+  local version_code=$(($(date -u +%s) / 60))
+  local android_dir="$state_dir/android"
+  rm -rf "$android_dir"
+  if bash "$repo_root/scripts/custom-nightly-linux.sh" --build-android-in-container "$version" "$version_code" "$android_dir" \
+    && attach_android "$version" "$version_code" "$android_dir"; then
+    log "Attached the Android APK to v${version}."
+  else
+    report_failure "Custom nightly APK of v${version} failed" \
+      "The Linux builder published \`v$version\` without its Android APK, so phones keep their version. It retries once \`$branch\` moves." \
+      "$log_file"
+    failed=true
+  fi
+  git reset --quiet --hard
+  [[ "$failed" == false ]]
 }
 
 main() {
   case "${1:-}" in
     --install) install_timer ;;
     --uninstall) uninstall_timer ;;
-    --build-in-container) build_in_container "$2" "$3" ;;
+    --build-in-container) run_in_container --build-cli-archive "$2" "$3" ;;
+    --build-android-in-container) run_in_container --build-android "$2" "$3" "$4" ;;
     --build-cli-archive) cd "$repo_root" && build_cli_archive "$2" "$3" ;;
+    --build-android) cd "$repo_root" && build_android "$2" "$3" "$4" ;;
     *) publish_nightly ;;
   esac
 }

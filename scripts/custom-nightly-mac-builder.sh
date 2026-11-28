@@ -1,9 +1,10 @@
 #!/bin/bash
-# Builds the custom nightly's macOS app and Android APK on this Mac and attaches
-# them to the newest release that lacks them. scripts/custom-nightly-linux.sh
-# creates the releases on the Linux machine. Runs from a dedicated clone, which
-# it resets to each release's commit, so never point it at a checkout you work
-# in. Install the launch agent with `--install`; remove it with `--uninstall`.
+# Builds the custom nightly's macOS app on this Mac and attaches it to the newest
+# release that lacks it. scripts/custom-nightly-linux.sh creates the releases on
+# the Linux machine and attaches the Linux CLI archive and the Android APK. Runs
+# from a dedicated clone, which it resets to each release's commit, so never
+# point it at a checkout you work in. Install the launch agent with `--install`;
+# remove it with `--uninstall`.
 
 set -euo pipefail
 
@@ -14,13 +15,6 @@ readonly builder_home="$HOME/.local/share/d3code-builder"
 readonly label="com.diegojohnson.d3code.builder"
 readonly launch_agent_path="$HOME/Library/LaunchAgents/$label.plist"
 readonly signing_identity="${T3CODE_LOCAL_SIGNING_IDENTITY:-T3 Code Local Development}"
-readonly android_keystore="$HOME/Library/Application Support/T3 Code Custom Android/release.p12"
-readonly android_keystore_password_item="T3 Code Custom Android signing"
-readonly android_certificate_sha256="c4dec69aca9c6c1da72b2bf83d506222359bf69067ca34dec29c88603ab0df20"
-# Optional: google-services.json and expo.env (T3CODE_EXPO_PROJECT_ID) turn on
-# agent notifications.
-readonly google_services_file="$builder_home/google-services.json"
-readonly expo_env_file="$builder_home/expo.env"
 readonly built_root="$builder_home/built"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -37,6 +31,7 @@ notify() {
 
 install_agent() {
   mkdir -p "$builder_home" "$(dirname "$launch_agent_path")"
+  # macOS throttles the CPU and I/O of a Background ProcessType, which stretches builds.
   cat > "$launch_agent_path" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -55,11 +50,11 @@ install_agent() {
     <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <key>StartInterval</key>
-  <integer>900</integer>
+  <integer>120</integer>
   <key>RunAtLoad</key>
   <true/>
   <key>ProcessType</key>
-  <string>Background</string>
+  <string>Standard</string>
   <key>StandardOutPath</key>
   <string>$builder_home/builder.log</string>
   <key>StandardErrorPath</key>
@@ -145,41 +140,6 @@ build_mac() {
   stage_build "$tag" mac release/*.dmg release/*.zip release/*.blockmap release/nightly-mac.yml release/*.zip.sha256
 }
 
-build_android() {
-  local tag="$1" version="${1#v}"
-  cd "$repo_root"
-  use_toolchain
-  vp install --filter=@t3tools/mobile... --filter=@t3tools/scripts...
-
-  # Minutes since the epoch keep version codes increasing across builds.
-  local version_code=$(($(date -u +%s) / 60))
-  local apk="$builder_home/T3-Code-$version-android-arm64.apk"
-  JAVA_HOME="$(/usr/libexec/java_home -v 17)"
-  ANDROID_HOME="$HOME/Library/Android/sdk"
-  T3CODE_ANDROID_KEYSTORE="$android_keystore"
-  T3CODE_ANDROID_KEYSTORE_PASSWORD="$(security find-generic-password -s "$android_keystore_password_item" -w)"
-  export JAVA_HOME ANDROID_HOME T3CODE_ANDROID_KEYSTORE T3CODE_ANDROID_KEYSTORE_PASSWORD
-  if [[ -f "$google_services_file" ]]; then
-    export T3CODE_ANDROID_GOOGLE_SERVICES_FILE="$google_services_file"
-  fi
-  if [[ -f "$expo_env_file" ]]; then
-    set -a && source "$expo_env_file" && set +a
-  fi
-  rm -f "$apk"
-  scripts/build-custom-android-apk.sh "$version" "$version_code" "$apk"
-
-  local build_tools
-  build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-  "$build_tools/aapt2" dump badging "$apk" \
-    | grep -F "package: name='com.t3tools.t3code.preview' versionCode='$version_code'"
-  "$build_tools/apksigner" verify --print-certs "$apk" \
-    | grep -F "certificate SHA-256 digest: $android_certificate_sha256"
-
-  local markers="$builder_home/release-notes-markers"
-  printf '<!-- android-version-code: %s -->\n' "$version_code" > "$markers"
-  stage_build "$tag" android "$apk" "$markers"
-}
-
 # Keeps a verified build until its upload succeeds, so a failed upload retries
 # without rebuilding. The folder appears whole or not at all.
 stage_build() {
@@ -198,20 +158,6 @@ upload_mac() {
   gh release upload "$tag" "$built_root/$tag/mac"/* --repo "$repository" --clobber
 }
 
-# Runs inside an `if`, where `set -e` is off, so every step checks its own
-# failure. The app only offers releases whose notes carry these markers next to
-# an uploaded APK. The APK goes last because its presence marks the release built.
-upload_android() {
-  local tag="$1" built="$built_root/$1/android"
-  local notes_file="$builder_home/release-notes.md"
-  gh release view "$tag" --repo "$repository" --json body --jq .body > "$notes_file" || return
-  if ! grep -qF "$(head -1 "$built/release-notes-markers")" "$notes_file"; then
-    { printf '\n' && cat "$built/release-notes-markers"; } >> "$notes_file" || return
-    gh release edit "$tag" --repo "$repository" --notes-file "$notes_file" || return
-  fi
-  gh release upload "$tag" "$built"/*.apk --repo "$repository" --clobber
-}
-
 # Prints the tag, commit, and missing platforms of the newest custom nightly.
 newest_release() {
   gh api "repos/${repository}/releases?per_page=30" --jq '
@@ -220,8 +166,7 @@ newest_release() {
     | [
         .tag_name,
         (.body | capture("<!-- custom-commit: (?<c>[^ ]+) -->").c),
-        (if any(.assets[]; .name == "nightly-mac.yml") then "" else "mac" end),
-        (if any(.assets[]; .name | endswith(".apk")) then "" else "android" end)
+        (if any(.assets[]; .name == "nightly-mac.yml") then "" else "mac" end)
       ]
     | @tsv'
 }
@@ -234,21 +179,21 @@ run_builds() {
   fi
   export GH_TOKEN
 
-  local tag commit missing_mac missing_android
-  IFS=$'\t' read -r tag commit missing_mac missing_android < <(newest_release) || true
+  local tag commit missing_mac
+  IFS=$'\t' read -r tag commit missing_mac < <(newest_release) || true
   if [[ -z "${tag:-}" ]]; then
     log "No custom nightly release was found."
     return
   fi
   find "$built_root" -mindepth 1 -maxdepth 1 ! -name "$tag" -exec rm -rf {} +
 
-  if [[ -z "$missing_mac$missing_android" ]]; then
+  if [[ -z "$missing_mac" ]]; then
     log "$tag has every build."
     return
   fi
 
   local platform failed=false
-  for platform in $missing_mac $missing_android; do
+  for platform in $missing_mac; do
     local built="$built_root/$tag/$platform"
     local failed_marker="$builder_home/failed-$platform"
     if [[ ! -d "$built" ]]; then
@@ -281,7 +226,7 @@ run_builds() {
       log "Uploading the $platform build of $tag failed; retrying next run."
       if [[ ! -e "$built/.upload-failure-notified" ]]; then
         touch "$built/.upload-failure-notified"
-        notify "Uploading the $platform build of $tag failed; it retries every 15 minutes. See $builder_home/builder.log."
+        notify "Uploading the $platform build of $tag failed; it retries every 2 minutes. See $builder_home/builder.log."
       fi
       failed=true
     fi
@@ -294,7 +239,6 @@ main() {
     --install) install_agent ;;
     --uninstall) uninstall_agent ;;
     --build-mac) build_mac "$2" ;;
-    --build-android) build_android "$2" ;;
     *) run_builds ;;
   esac
 }
