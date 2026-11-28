@@ -88,16 +88,17 @@ export function resolveHiddenNavigationTabs(saved?: readonly unknown[]): readonl
   return [...new Set(saved?.filter(isNavigationTab) ?? [])];
 }
 
+/** Showing a list of the shared slot again puts it in the slot, so the bar shows what came back. */
 export function toggleNavigationTabVisibility(
   saved: readonly unknown[] | undefined,
   tab: NavigationTab,
 ) {
   const hidden = resolveHiddenNavigationTabs(saved);
-  return {
-    hiddenNavigationTabs: hidden.includes(tab)
-      ? hidden.filter((candidate) => candidate !== tab)
-      : [...hidden, tab],
-  };
+  if (!hidden.includes(tab)) return { hiddenNavigationTabs: [...hidden, tab] };
+  const hiddenNavigationTabs = hidden.filter((candidate) => candidate !== tab);
+  return isSharedSlotTab(tab)
+    ? { hiddenNavigationTabs, sharedSlotTab: tab }
+    : { hiddenNavigationTabs };
 }
 
 export function enabledNavigationTabs(saved?: readonly unknown[], hidden?: readonly unknown[]) {
