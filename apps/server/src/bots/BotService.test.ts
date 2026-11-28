@@ -11,6 +11,7 @@ import {
   DEFAULT_BOT_PROACTIVE_CONFIG,
   EventId,
   MessageId,
+  type ModelSelection,
   type OrchestrationV2Actor,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
@@ -54,6 +55,7 @@ interface FakeThread {
   readonly title: string;
   readonly relationshipToParent: OrchestrationV2ThreadShell["lineage"]["relationshipToParent"];
   status: OrchestrationV2ThreadShell["status"];
+  modelSelection: ModelSelection;
   readonly messages: Array<OrchestrationV2ConversationMessage>;
   pullRequestUrl: string | null;
 }
@@ -149,6 +151,7 @@ const makeHarness = Effect.gen(function* () {
   const addThread = (
     title: string,
     relationshipToParent: FakeThread["relationshipToParent"] = null,
+    threadModelSelection: ModelSelection = modelSelection,
   ) => {
     const threadId = ThreadId.make(nextId("thread"));
     threads.set(threadId, {
@@ -156,6 +159,7 @@ const makeHarness = Effect.gen(function* () {
       title,
       relationshipToParent,
       status: "idle",
+      modelSelection: threadModelSelection,
       messages: [],
       pullRequestUrl: null,
     });
@@ -173,6 +177,7 @@ const makeHarness = Effect.gen(function* () {
               projectId: thread.projectId,
               title: thread.title,
               status: thread.status,
+              modelSelection: thread.modelSelection,
               pendingRuntimeRequest: null,
               lineage: { relationshipToParent: thread.relationshipToParent },
             } as never);
@@ -224,6 +229,10 @@ const makeHarness = Effect.gen(function* () {
     dispatch: (command) =>
       Effect.sync(() => {
         dispatched.push(command);
+        const thread = "threadId" in command ? threads.get(command.threadId) : undefined;
+        if (command.type === "thread.model-selection.set" && thread !== undefined) {
+          thread.modelSelection = command.modelSelection;
+        }
         return {} as never;
       }),
     streamDomainEvents: Stream.fromQueue(events),
@@ -233,7 +242,11 @@ const makeHarness = Effect.gen(function* () {
     launch: (input) =>
       Effect.sync(() => {
         launches.push(input);
-        return { threadId: addThread(input.title), projection: {} as never, resumed: false };
+        return {
+          threadId: addThread(input.title, null, input.modelSelection),
+          projection: {} as never,
+          resumed: false,
+        };
       }),
   });
 
@@ -563,6 +576,37 @@ it.effect(
         assert.strictEqual(conflict.code, "slug_conflict");
       }),
     ),
+);
+
+it.effect("reports the model its thread runs on, including one picked in the Bot's chat", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      const bot = (yield* bots.create({ name: "Scout", modelSelection })).bot;
+      yield* bots.startReactor();
+      const updates = yield* bots.subscribeList({}).pipe(Stream.toQueue({ capacity: "unbounded" }));
+      yield* Queue.take(updates);
+
+      const pickedInChat: ModelSelection = {
+        instanceId: modelSelection.instanceId,
+        model: "claude-opus-5-5",
+        options: [{ id: "effort", value: "high" }],
+      };
+      harness.threads.get(bot.threadId)!.modelSelection = pickedInChat;
+      yield* Queue.offer(harness.events, {
+        id: EventId.make("event"),
+        threadId: bot.threadId,
+        occurredAt: at,
+        type: "thread.model-selection-updated",
+        payload: {} as never,
+      });
+
+      assert.deepStrictEqual((yield* bots.get({ botId: bot.id })).bot.modelSelection, pickedInChat);
+      assert.deepStrictEqual(
+        (yield* Queue.take(updates)).bots[0]?.bot.modelSelection,
+        pickedInChat,
+      );
+    }),
+  ),
 );
 
 it.effect(
