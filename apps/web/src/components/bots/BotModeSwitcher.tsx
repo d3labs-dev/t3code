@@ -2,6 +2,7 @@ import { msg, useGT, useMessages } from "gt-react";
 
 import { cn } from "../../lib/utils";
 import { useBotsIndex } from "../../state/bots";
+import { useSwitchSidebarMode } from "./botActions";
 import { type BotsSidebarMode, useBotsUiStore } from "./botsUiStore";
 
 const MODES = [
@@ -22,7 +23,7 @@ export function BotModeSwitcher() {
   const gt = useGT();
   const resolve = useMessages();
   const mode = useBotsUiStore((state) => state.sidebarMode);
-  const setMode = useBotsUiStore((state) => state.setSidebarMode);
+  const switchMode = useSwitchSidebarMode();
   const activeWork = useActiveBotWork();
   return (
     <div
@@ -38,7 +39,7 @@ export function BotModeSwitcher() {
             type="button"
             role="tab"
             aria-selected={selected}
-            onClick={() => setMode(option.id)}
+            onClick={() => switchMode(option.id)}
             className={cn(
               "flex h-full min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none",
               selected

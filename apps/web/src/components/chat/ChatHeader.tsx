@@ -47,6 +47,7 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { BotAvatar } from "../bots/BotAvatar";
+import { useSwitchSidebarMode } from "../bots/botActions";
 import { useBotsUiStore } from "../bots/botsUiStore";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -95,7 +96,7 @@ export const ChatHeader = memo(function ChatHeader({
   const activeProjectName = activeProject?.isScratch ? gt("No project") : activeProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
-  const setSidebarMode = useBotsUiStore((state) => state.setSidebarMode);
+  const switchSidebarMode = useSwitchSidebarMode();
   const openBotSettings = useBotsUiStore((state) => state.openBotSettings);
   const shownTitle = activeBot?.bot.name ?? activeThreadTitle;
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
@@ -277,7 +278,7 @@ export const ChatHeader = memo(function ChatHeader({
             <WorkspaceBreadcrumbItem className="shrink-0">
               <button
                 type="button"
-                onClick={() => setSidebarMode("bots")}
+                onClick={() => switchSidebarMode("bots")}
                 className="inline-flex cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
                 <WorkspaceBreadcrumbText>

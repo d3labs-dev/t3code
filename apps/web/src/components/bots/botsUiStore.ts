@@ -27,8 +27,6 @@ export interface BotsUiState {
   /** Kept through the close animation; botSettingsOpen drives the dialog. */
   botSettings: BotSettingsTarget | null;
   botSettingsOpen: boolean;
-  setSidebarMode: (mode: BotsSidebarMode) => void;
-  toggleSidebarMode: () => void;
   setVisualStyle: (style: BotVisualStyle) => void;
   toggleGroupCollapsed: (groupKey: string) => void;
   toggleBotThreadsExpanded: (botKey: string) => void;
@@ -61,9 +59,6 @@ export const useBotsUiStore = create<BotsUiState>()(
       newBotDialogOpen: false,
       botSettings: null,
       botSettingsOpen: false,
-      setSidebarMode: (sidebarMode) => set({ sidebarMode }),
-      toggleSidebarMode: () =>
-        set((state) => ({ sidebarMode: state.sidebarMode === "bots" ? "threads" : "bots" })),
       setVisualStyle: (visualStyle) => set({ visualStyle }),
       toggleGroupCollapsed: (groupKey) =>
         set((state) => ({ collapsedGroups: toggleKey(state.collapsedGroups, groupKey) })),
