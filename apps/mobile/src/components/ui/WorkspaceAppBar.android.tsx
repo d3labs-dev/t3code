@@ -199,16 +199,12 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
                 </View>
               </RNHostView>
             }
-            // Both slots always exist: Expo UI applies a child insert or removal a frame before the
-            // other children's new props, so changing the slot count drew the wrong glyph mid-switch.
+            // Every slot always exists, and the leading actions share one that only resizes: Expo UI
+            // applies a child insert or removal a frame before the other children's new props, so
+            // changing the slot count drew the wrong glyph or none mid-switch.
             nativeActions={
               <>
-                {actions.map((action) => (
-                  <Box
-                    key={action.accessibilityLabel}
-                    modifiers={[size(ACTION_SIZE, ACTION_SIZE)]}
-                  />
-                ))}
+                <Box modifiers={[size(actions.length * ACTION_SIZE, ACTION_SIZE)]} />
                 <IconButton
                   enabled={search !== undefined}
                   onClick={search?.onOpen}
