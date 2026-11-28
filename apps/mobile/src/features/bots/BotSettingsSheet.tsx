@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   type BotDocumentDrafts,
   type BotSettingsPatch,
@@ -20,12 +20,11 @@ import {
   type BotExchange,
   type BotProactiveConfig,
   EnvironmentId,
-  type ModelSelection,
 } from "@t3tools/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -48,6 +47,7 @@ import { useQuietThreadShell } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BotAvatar } from "./BotAvatar";
 import {
+  botModelPicksFamily,
   reportBotCommandFailure,
   useBotModelChoice,
   useBotVisualStyle,
@@ -143,12 +143,13 @@ function BotSettingsSheetBody(props: {
   const [tab, setTab] = useState<BotSettingsTab>(props.initialTab);
   const [patch, setPatch] = useState<BotSettingsPatch>({});
   const [documentDrafts, setDocumentDrafts] = useState<BotDocumentDrafts>({});
-  const [showModelList, setShowModelList] = useState(false);
+  const formKey = useId();
+  const [modelPicks, setModelPicks] = useAtom(botModelPicksFamily(formKey));
   const [busy, setBusy] = useState(false);
 
   const savedDocuments = detail.data?.documents ?? null;
   const { shown, nameMissing, changeCount, dirtyDocuments, pendingDrafts, saveInput } =
-    botSettingsForm(bot, patch, savedDocuments, documentDrafts);
+    botSettingsForm(bot, { ...patch, ...modelPicks }, savedDocuments, documentDrafts);
   if (pendingDrafts !== documentDrafts) setDocumentDrafts(pendingDrafts);
   const editable = canUpdate && !busy;
 
@@ -183,6 +184,7 @@ function BotSettingsSheetBody(props: {
     }
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setPatch({});
+    setModelPicks({});
   };
 
   const handleToggleArchive = async () => {
@@ -389,11 +391,15 @@ function BotSettingsSheetBody(props: {
               <ListSection title={gt("Model")}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityState={{ expanded: showModelList }}
                   disabled={!editable || model.options.length === 0}
                   onPress={() => {
                     void Haptics.selectionAsync();
-                    setShowModelList((value) => !value);
+                    navigation.navigate("BotModel", {
+                      formKey,
+                      environmentId: String(environmentId),
+                      modelSelection: shown.modelSelection,
+                      runtimeMode: shown.runtimeMode,
+                    });
                   }}
                   className="flex-row items-center justify-between gap-2 px-4 py-3 active:opacity-75"
                 >
@@ -401,47 +407,11 @@ function BotSettingsSheetBody(props: {
                     {model.label ?? shown.modelSelection.model}
                   </Text>
                   <SymbolView
-                    name={showModelList ? "chevron.up" : "chevron.down"}
+                    name="chevron.right"
                     size={12}
                     tintColorClassName="accent-foreground-muted"
                   />
                 </Pressable>
-                {showModelList
-                  ? model.options.map((option) => {
-                      const selected =
-                        shown.modelSelection.instanceId === option.selection.instanceId &&
-                        shown.modelSelection.model === option.selection.model;
-                      return (
-                        <Pressable
-                          key={option.key}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected }}
-                          onPress={() => {
-                            void Haptics.selectionAsync();
-                            setField({ modelSelection: option.selection as ModelSelection });
-                            setShowModelList(false);
-                          }}
-                          className="flex-row items-center justify-between gap-2 border-t border-border-subtle px-4 py-2.5 active:opacity-75"
-                        >
-                          <View className="min-w-0 flex-1">
-                            <Text className="text-sm text-foreground" numberOfLines={1}>
-                              {option.label}
-                            </Text>
-                            <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
-                              {option.providerLabel}
-                            </Text>
-                          </View>
-                          {selected ? (
-                            <SymbolView
-                              name="checkmark"
-                              size={14}
-                              tintColorClassName="accent-primary-text"
-                            />
-                          ) : null}
-                        </Pressable>
-                      );
-                    })
-                  : null}
               </ListSection>
 
               <ListSection title={gt("Behavior")}>
