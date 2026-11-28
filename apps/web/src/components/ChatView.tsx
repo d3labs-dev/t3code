@@ -3700,7 +3700,7 @@ export default function ChatView(props: ChatViewProps) {
                   activeThreadKey={activeThreadKey}
                   syncing={threadSyncPhase !== null}
                   detailLoading={threadDetailLoading}
-                  toolCallVisibilityOverride={activeBot ? "zen" : undefined}
+                  bot={activeBot?.bot ?? null}
                   citationRequest={citationRequest}
                   citationHistory={citationHistory}
                   onCiteAssistantText={citeAssistantTextStable}

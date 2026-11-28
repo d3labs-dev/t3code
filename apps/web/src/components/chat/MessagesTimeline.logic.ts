@@ -4,6 +4,12 @@ import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setu
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
 import {
+  type BotDmEntry,
+  type BotDmView,
+  botPeerTurnSource,
+  deriveBotDmView,
+} from "@t3tools/client-runtime/bot-dm-view";
+import {
   isLiveSubagentTurnItem,
   waitingOnSubagentsLabel,
 } from "@t3tools/client-runtime/state/subagentRuntime";
@@ -70,6 +76,7 @@ import {
 } from "@t3tools/contracts";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
+import type { BotRecord } from "@t3tools/contracts";
 import { serverBotPromptKind } from "@t3tools/shared/botProactive";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
@@ -1586,6 +1593,47 @@ function withoutBotBackgroundRuns(
   });
 }
 
+function botDmEntry(entry: TimelineEntry): BotDmEntry {
+  if (entry.kind === "message") return { kind: "message", id: entry.id, message: entry.message };
+  if (entry.kind === "event") {
+    const { item } = entry.projectedItem;
+    return { kind: "work", id: entry.id, runId: item.runId, item };
+  }
+  if (entry.kind === "work") {
+    return {
+      kind: "work",
+      id: entry.id,
+      runId: entry.entry.runId ?? null,
+      item: entry.entry.projectedItem?.item ?? null,
+    };
+  }
+  return { kind: "work", id: entry.id, runId: timelineEntryRunId(entry), item: null };
+}
+
+type BotDmBot = Pick<BotRecord, "name" | "folderPath">;
+
+const NO_BOT_DM_VIEW: BotDmView = { hiddenEntryIds: new Set(), peerTurns: new Map() };
+
+/** A Bot thread reads as a DM: peer turns fold behind one row and own-folder edits never show. */
+function withBotDmView(
+  entries: ReadonlyArray<TimelineEntry>,
+  bot: BotDmBot | null | undefined,
+  activeRunId: RunId | null,
+): { readonly entries: ReadonlyArray<TimelineEntry>; readonly dm: BotDmView } {
+  if (!bot) return { entries, dm: NO_BOT_DM_VIEW };
+  const dm = deriveBotDmView(entries.map(botDmEntry), {
+    folderPath: bot.folderPath,
+    isLiveRun: (runId) => runId === activeRunId,
+  });
+  return {
+    entries:
+      dm.hiddenEntryIds.size === 0
+        ? entries
+        : entries.filter((entry) => !dm.hiddenEntryIds.has(entry.id)),
+    dm,
+  };
+}
+
 function timelineRowEntries(
   input: Pick<
     MessagesTimelineRowsInput,
@@ -1596,15 +1644,24 @@ function timelineRowEntries(
     | "latestRun"
     | "runningRunId"
     | "pendingApprovalRequestIds"
+    | "bot"
   >,
 ) {
   const visibility = input.toolCallVisibility ?? "showAll";
-  const entries = withoutBotBackgroundRuns(
-    input.timelineEntries,
-    input.pendingApprovalRequestIds,
-    input.isWorking
-      ? deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null)
-      : null,
+  const activeRunId = input.isWorking
+    ? deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null)
+    : null;
+  const { entries, dm } = withBotDmView(
+    withoutBotBackgroundRuns(input.timelineEntries, input.pendingApprovalRequestIds, activeRunId),
+    input.bot,
+    activeRunId,
+  );
+  const peerTurnEntryIds = new Set(
+    [...dm.peerTurns.values()].flatMap((turn) =>
+      turn.replyEntryId === null
+        ? [...turn.foldedEntryIds]
+        : [...turn.foldedEntryIds, turn.replyEntryId],
+    ),
   );
   let shown = entries;
   if (visibility === "zen") {
@@ -1617,6 +1674,8 @@ function timelineRowEntries(
     const steerAnswerIds = deriveInFlightSteerAnswerIds(entries);
     const retainedReplyIds = retainedAssistantReplyEntryIds(entries);
     shown = entries.filter((entry, index) => {
+      // A peer turn's own fold row decides what of it shows.
+      if (peerTurnEntryIds.has(entry.id)) return true;
       if (entry.kind !== "message") {
         return workShownAsFinalAnswerOnly(entry, input.pendingApprovalRequestIds);
       }
@@ -1637,7 +1696,78 @@ function timelineRowEntries(
         entry.kind !== "work" || !workEntryHiddenByToolCallVisibility(entry.entry, visibility),
     );
   }
-  return withoutSubagentDelegationRows(settleSupersededReasoning(shown));
+  return { entries: withoutSubagentDelegationRows(settleSupersededReasoning(shown)), dm };
+}
+
+function botPeerTurnLabel(source: string, bot: string, steps: number, resolve: MessageResolver) {
+  return steps === 0
+    ? resolve(msg("{source} → {bot}", { source, bot }))
+    : resolve(
+        msg("{steps, plural, one {{source} → {bot} · # step} other {{source} → {bot} · # steps}}", {
+          source,
+          bot,
+          steps,
+        }),
+      );
+}
+
+/** Completed turns fold behind "Worked for" outside zen; a Bot's peer turns always fold. */
+function deriveTimelineFolds(
+  input: Pick<
+    MessagesTimelineRowsInput,
+    "latestRun" | "isWorking" | "runlessWorkActive" | "runningRunId" | "toolCallVisibility" | "bot"
+  >,
+  timelineEntries: ReadonlyArray<TimelineEntry>,
+  dm: BotDmView,
+  resolve: MessageResolver,
+): Map<string, TurnFold> {
+  const unsettledRunId = deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null);
+  const failedRunIds = failedTimelineRunIds(timelineEntries, input.latestRun ?? null);
+  const activeVisualResponseRunIds = deriveActiveVisualResponseRunIds({
+    timelineEntries,
+    unsettledRunId,
+    isWorking: input.isWorking,
+  });
+  const folds =
+    input.toolCallVisibility === "zen"
+      ? new Map<string, TurnFold>()
+      : new Map(
+          deriveTurnFolds({
+            timelineEntries,
+            terminalAssistantMessageIds: deriveTerminalAssistantMessageIds(timelineEntries),
+            latestRun: input.latestRun ?? null,
+            unfoldedRunIds: new Set([
+              ...activeVisualResponseRunIds,
+              ...failedRunIds,
+              ...dm.peerTurns.keys(),
+            ]),
+            runlessWorkActive: input.isWorking && input.runlessWorkActive === true,
+            liveSubagentEntryIds: liveSubagentCardEntryIds(timelineEntries),
+            retainedAssistantReplyEntryIds: retainedAssistantReplyEntryIds(timelineEntries),
+            resolve,
+          }),
+        );
+  if (dm.peerTurns.size === 0 || !input.bot) return folds;
+  const entryById = new Map(timelineEntries.map((entry) => [entry.id, entry]));
+  for (const turn of dm.peerTurns.values()) {
+    const anchor = entryById.get(turn.anchorEntryId);
+    if (anchor === undefined) continue;
+    const entryIds = new Set([...turn.foldedEntryIds].filter((id) => entryById.has(id)));
+    folds.set(anchor.id, {
+      runId: turn.runId,
+      anchorEntryId: anchor.id,
+      createdAt: anchor.createdAt,
+      hiddenEntryIds: entryIds,
+      entryIds,
+      label: botPeerTurnLabel(
+        botPeerTurnSource(turn.handoff),
+        input.bot.name,
+        turn.stepCount,
+        resolve,
+      ),
+    });
+  }
+  return folds;
 }
 
 function deriveTimelineTurnFolds(
@@ -1650,27 +1780,11 @@ function deriveTimelineTurnFolds(
     | "runningRunId"
     | "toolCallVisibility"
     | "revealedMessageId"
+    | "bot"
   >,
 ) {
-  if (input.toolCallVisibility === "zen") return new Map<string, TurnFold>();
-  const timelineEntries = timelineRowEntries(input);
-  const unsettledRunId = deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null);
-  const failedRunIds = failedTimelineRunIds(timelineEntries, input.latestRun ?? null);
-  const activeVisualResponseRunIds = deriveActiveVisualResponseRunIds({
-    timelineEntries,
-    unsettledRunId,
-    isWorking: input.isWorking,
-  });
-  return deriveTurnFolds({
-    timelineEntries,
-    terminalAssistantMessageIds: deriveTerminalAssistantMessageIds(timelineEntries),
-    latestRun: input.latestRun ?? null,
-    unfoldedRunIds: new Set([...activeVisualResponseRunIds, ...failedRunIds]),
-    runlessWorkActive: input.isWorking && input.runlessWorkActive === true,
-    liveSubagentEntryIds: liveSubagentCardEntryIds(timelineEntries),
-    retainedAssistantReplyEntryIds: retainedAssistantReplyEntryIds(timelineEntries),
-    resolve: m,
-  });
+  const { entries, dm } = timelineRowEntries(input);
+  return deriveTimelineFolds(input, entries, dm, m);
 }
 
 export function deriveMessagesTimelineRows(
@@ -1695,10 +1809,12 @@ export function deriveMessagesTimelineRows(
     worktreeSetup?: WorktreeSetupSnapshot | null;
     toolCallVisibility?: ToolCallVisibility;
     revealedMessageId?: MessageId | null;
+    /** Set in a Bot's thread, which reads as a DM with the Bot. */
+    bot?: BotDmBot | null;
   },
   resolve: MessageResolver = m,
 ): MessagesTimelineRow[] {
-  const timelineEntries = timelineRowEntries(input);
+  const { entries: timelineEntries, dm } = timelineRowEntries(input);
   const embeddedResultRunIds = new Set<RunId>();
   for (const entry of timelineEntries) {
     if ((entry.kind === "html-render" || entry.kind === "mcp-app") && entry.runId !== null) {
@@ -1747,19 +1863,7 @@ export function deriveMessagesTimelineRows(
     isWorking: input.isWorking,
   });
   const runlessWorkActive = input.isWorking && input.runlessWorkActive === true;
-  const foldsByAnchorEntryId =
-    input.toolCallVisibility === "zen"
-      ? new Map<string, TurnFold>()
-      : deriveTurnFolds({
-          timelineEntries: timelineEntries,
-          terminalAssistantMessageIds,
-          latestRun: input.latestRun ?? null,
-          unfoldedRunIds: new Set([...activeVisualResponseRunIds, ...failedRunIds]),
-          runlessWorkActive,
-          liveSubagentEntryIds,
-          retainedAssistantReplyEntryIds: retainedAssistantReplyIds,
-          resolve,
-        });
+  const foldsByAnchorEntryId = deriveTimelineFolds(input, timelineEntries, dm, resolve);
   const timelineEntryById = new Map(timelineEntries.map((entry) => [entry.id, entry]));
   const collapsedEntryIds = new Set<string>();
   const collapsedFoldMemberIds = new Set<string>();
@@ -2601,6 +2705,7 @@ export function timelineTurnFoldRunIdsByEntryId(
     | "runningRunId"
     | "toolCallVisibility"
     | "revealedMessageId"
+    | "bot"
   >,
 ): ReadonlyMap<string, RunId> {
   const byEntryId = new Map<string, RunId>();

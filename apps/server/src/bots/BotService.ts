@@ -40,7 +40,7 @@ import {
   slugifyBotName,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
-import { serverBotPromptKind } from "@t3tools/shared/botProactive";
+import { isBotNoReplyMessage, serverBotPromptKind } from "@t3tools/shared/botProactive";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Context from "effect/Context";
@@ -743,7 +743,10 @@ const make = Effect.gen(function* () {
     );
     return {
       title: records.thread.title,
-      finalMessage: finalMessage === undefined ? null : truncate(finalMessage.text.trim()),
+      finalMessage:
+        finalMessage === undefined || isBotNoReplyMessage(finalMessage.text)
+          ? null
+          : truncate(finalMessage.text.trim()),
       error: latestRootProviderFailure(run, records.turnItems)?.message ?? null,
       pendingRequest:
         records.runtimeRequests.find((request) => request.status === "pending")?.kind ?? null,

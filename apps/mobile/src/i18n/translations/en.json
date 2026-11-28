@@ -1642,6 +1642,8 @@
   "cbf71f6bf85f65e4": "Continued for {duration}",
   "8571e67ea1596019": "Continued",
   "1c5ef2320090a15c": "Earlier work",
+  "69ff08bf4c636db9": "{source} → {bot}",
+  "4abba5f04cb94469": "{steps, plural, one {{source} → {bot} · # step} other {{source} → {bot} · # steps}}",
   "dc8ddcad32e2a50c": "Running {program}",
   "f0db8caadd8f120e": "Failed {program}",
   "9a4cc1d1df413b99": "Declined {program}",

@@ -111,6 +111,10 @@
       "types": "./src/botBackgroundRuns.ts",
       "default": "./src/botBackgroundRuns.ts"
     },
+    "./bot-dm-view": {
+      "types": "./src/botDmView.ts",
+      "default": "./src/botDmView.ts"
+    },
     "./bot-form": {
       "types": "./src/botForm.ts",
       "default": "./src/botForm.ts"

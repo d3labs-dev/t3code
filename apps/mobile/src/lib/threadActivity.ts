@@ -3,6 +3,12 @@ import type {
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
+import {
+  type BotDmEntry,
+  type BotDmView,
+  botPeerTurnSource,
+  deriveBotDmView,
+} from "@t3tools/client-runtime/bot-dm-view";
 import { linkRequestTargetName } from "@t3tools/client-runtime/link-request";
 import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
@@ -61,7 +67,13 @@ import type {
   ScheduledTaskId,
   TurnItemId,
 } from "@t3tools/contracts";
-import { idleCompactionOf, isCompactionCommandMessage, RunId, ThreadId } from "@t3tools/contracts";
+import {
+  type BotRecord,
+  idleCompactionOf,
+  isCompactionCommandMessage,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
 import {
   classifyToolActivity,
   collectToolFilePaths,
@@ -1557,6 +1569,7 @@ function presentationRestart(
     previous.runlessWorkActive !== runlessWorkActive ||
     previous.display.toolCallVisibility !== display.toolCallVisibility ||
     previous.display.revealedMessageId !== display.revealedMessageId ||
+    previous.display.bot !== display.bot ||
     !setsEqual(previous.expandedRunIds, expandedRunIds) ||
     !setsEqual(previous.expandedWorkGroupIds, expandedWorkGroupIds)
   ) {
@@ -1709,12 +1722,53 @@ function liveAnswerPreview(feed: ReadonlyArray<ThreadFeedEntry>): string | null 
 export interface ThreadFeedDisplay {
   readonly toolCallVisibility: ToolCallVisibility;
   readonly revealedMessageId: MessageId | null;
+  /** Set in a Bot's thread, which reads as a DM with the Bot. */
+  readonly bot?: Pick<BotRecord, "name" | "folderPath"> | null;
 }
 
 const DEFAULT_THREAD_FEED_DISPLAY: ThreadFeedDisplay = {
   toolCallVisibility: "showAll",
   revealedMessageId: null,
 };
+
+const NO_BOT_DM_VIEW: BotDmView = { hiddenEntryIds: new Set(), peerTurns: new Map() };
+
+function botDmEntries(entry: ThreadFeedEntry): BotDmEntry[] {
+  if (entry.type === "message") return [{ kind: "message", id: entry.id, message: entry.message }];
+  if (entry.type === "activity-group") {
+    return entry.activities.map((activity) => ({
+      kind: "work",
+      id: activity.id,
+      runId: activity.runId,
+      item: activity.projectedItem.item,
+    }));
+  }
+  return [{ kind: "work", id: entry.id, runId: entry.runId, item: null }];
+}
+
+function botPeerTurnLabel(source: string, bot: string, steps: number, resolve: MessageResolver) {
+  return steps === 0
+    ? resolve(msg("{source} → {bot}", { source, bot }))
+    : resolve(
+        msg("{steps, plural, one {{source} → {bot} · # step} other {{source} → {bot} · # steps}}", {
+          source,
+          bot,
+          steps,
+        }),
+      );
+}
+
+/** Drops the Bot's own-folder edits and peer messages inside the user's turns. */
+function withoutBotDmHidden<Entry extends ThreadFeedEntry>(
+  entry: Entry,
+  dm: BotDmView,
+): Entry | null {
+  if (dm.hiddenEntryIds.size === 0) return entry;
+  if (entry.type !== "activity-group") return dm.hiddenEntryIds.has(entry.id) ? null : entry;
+  const activities = entry.activities.filter((activity) => !dm.hiddenEntryIds.has(activity.id));
+  if (activities.length === 0) return null;
+  return activities.length === entry.activities.length ? entry : { ...entry, activities };
+}
 
 export function deriveThreadFeedPresentation(
   feed: ReadonlyArray<ThreadFeedEntry>,
@@ -1768,19 +1822,33 @@ export function deriveThreadFeedPresentation(
   const zenAnswerIds = zen
     ? zenAnswerMessageIds(feed, start, answering, answering ? activeRunId : null)
     : null;
+  const dm = display.bot
+    ? deriveBotDmView(feed.flatMap(botDmEntries), {
+        folderPath: display.bot.folderPath,
+        isLiveRun: (runId) => runId === activeRunId,
+      })
+    : NO_BOT_DM_VIEW;
   for (let index = start; index < feed.length; index += 1) {
-    let entry = feed[index]!;
+    const sourceEntry = feed[index]!;
     if (
-      entry.type === "run-fold" ||
-      entry.type === "work-toggle" ||
-      entry.type === "thinking" ||
-      entry.type === "viewed-images"
+      sourceEntry.type === "run-fold" ||
+      sourceEntry.type === "work-toggle" ||
+      sourceEntry.type === "thinking" ||
+      sourceEntry.type === "viewed-images"
     )
       continue;
-    const runId = feedEntryRunId(entry);
+    const runId = feedEntryRunId(sourceEntry);
     if (runId !== null) {
       if (!firstEntryByRun.has(runId)) firstEntryByRun.set(runId, index);
       lastEntryByRun.set(runId, index);
+    }
+    let entry = withoutBotDmHidden(sourceEntry, dm);
+    if (entry === null) continue;
+    // A peer turn's own fold row decides what of it shows.
+    if (runId !== null && dm.peerTurns.has(runId)) {
+      retainedFeed.push(entry);
+      retainedFeedIndices.push(index);
+      continue;
     }
     if (entry.type === "activity-group" && toolCallVisibility !== "showAll") {
       const shown = activityGroupForVisibility(entry, toolCallVisibility);
@@ -1823,15 +1891,43 @@ export function deriveThreadFeedPresentation(
       compactionItemRunIds.add(entry.runId);
     }
   }
-  const foldsByAnchorId = zen
-    ? new Map<string, ThreadFeedRunFold>()
-    : deriveThreadFeedRunFolds(
-        sourceFeed,
-        latestRun,
-        isWorking && runlessWorkActive,
-        failedRunIds,
-        resolve,
-      );
+  const foldsByAnchorId = new Map(
+    zen
+      ? []
+      : [
+          ...deriveThreadFeedRunFolds(
+            sourceFeed,
+            latestRun,
+            isWorking && runlessWorkActive,
+            failedRunIds,
+            resolve,
+          ),
+        ].filter(([, fold]) => !dm.peerTurns.has(fold.runId)),
+  );
+  const { bot } = display;
+  if (bot && dm.peerTurns.size > 0) {
+    const peerEntries = new Map<RunId, Array<(typeof sourceFeed)[number]>>();
+    for (const entry of sourceFeed) {
+      const runId = feedEntryRunId(entry);
+      if (runId === null || !dm.peerTurns.has(runId)) continue;
+      const entries = peerEntries.get(runId);
+      if (entries === undefined) peerEntries.set(runId, [entry]);
+      else entries.push(entry);
+    }
+    for (const turn of dm.peerTurns.values()) {
+      const entries = peerEntries.get(turn.runId) ?? [];
+      const anchor = entries.find((entry) => entry.id === turn.anchorEntryId);
+      if (anchor === undefined) continue;
+      foldsByAnchorId.set(anchor.id, {
+        runId: turn.runId,
+        createdAt: anchor.createdAt,
+        hiddenEntryIds: new Set(
+          entries.flatMap((entry) => (entry.id === turn.replyEntryId ? [] : [entry.id])),
+        ),
+        label: botPeerTurnLabel(botPeerTurnSource(turn.handoff), bot.name, turn.stepCount, resolve),
+      });
+    }
+  }
   const collapsedEntryIds = new Set<string>();
   for (const fold of foldsByAnchorId.values()) {
     if (!expandedRunIds.has(fold.runId)) {

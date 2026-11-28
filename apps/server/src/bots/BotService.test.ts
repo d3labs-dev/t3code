@@ -924,6 +924,43 @@ it.effect("wakes the sender once when the peer's run ends", () =>
   ),
 );
 
+it.effect("wakes the sender without the peer's NO_REPLY when it ends quietly", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const alpha = (yield* bots.create({ name: "Alpha", modelSelection })).bot;
+      const beta = (yield* bots.create({ name: "Beta", modelSelection })).bot;
+      const { exchange } = yield* bots.sendMessage({
+        fromBotId: alpha.id,
+        to: beta.slug,
+        message: "Review the plan.",
+      });
+      yield* Queue.take(harness.sent);
+      const runId = exchange.targetRunId!;
+      for (const text of ["Checking the plan.", "NO_REPLY"]) {
+        harness.threads.get(beta.threadId)!.messages.push(
+          message({
+            id: harness.nextId("message"),
+            threadId: beta.threadId,
+            runId,
+            role: "assistant",
+            text,
+            createdBy: "agent",
+          }),
+        );
+      }
+
+      yield* Queue.offer(harness.events, runUpdated(beta.threadId, runId, "completed"));
+      const wake = yield* Queue.take(harness.sent);
+      assert.strictEqual(
+        wake.text,
+        "[Bot reply from Beta (beta), status: completed]\n\n(No reply text.)",
+      );
+      yield* harness.flushReactor(alpha);
+    }),
+  ),
+);
+
 it.effect("skips the wake when the peer already replied with bot_message", () =>
   withBots((harness, bots, store) =>
     Effect.gen(function* () {

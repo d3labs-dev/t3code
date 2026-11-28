@@ -10,7 +10,11 @@ import { ListSection } from "../../components/ui/ListSection";
 import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitationSelection";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
-import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
+import {
+  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
+  type AssistantCitation,
+  type BotRecord,
+} from "@t3tools/contracts";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
@@ -3246,6 +3250,11 @@ function ThreadFeedPlaceholder(props: {
   );
 }
 
+/** A Bot's thread reads as a DM, so it shows final answers only. */
+function threadFeedToolCallVisibility(props: ThreadFeedProps, bot: BotRecord | null) {
+  return bot ? "zen" : (props.toolCallVisibility ?? "showAll");
+}
+
 // A hook's return value is frozen to the compiler, so ThreadFeed's later
 // hooks can't drag this derivation into an uncached scope.
 function useThreadFeedPresentation(
@@ -3253,6 +3262,7 @@ function useThreadFeedPresentation(
   expandedTurnIds: ReadonlySet<RunId>,
   expandedWorkGroups: Record<string, boolean>,
   revealedMessageId: MessageId | null,
+  bot: BotRecord | null,
 ) {
   const [feedCache] = useState(createThreadFeedCache);
   const messages = useMessages();
@@ -3270,7 +3280,7 @@ function useThreadFeedPresentation(
       props.activeWorkStartedAt,
       props.runlessWorkActive ?? false,
       feedCache,
-      { toolCallVisibility: props.toolCallVisibility ?? "showAll", revealedMessageId },
+      { toolCallVisibility: threadFeedToolCallVisibility(props, bot), revealedMessageId, bot },
       messages,
       locale,
     ),
@@ -4117,8 +4127,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const [appendPendingTurn] = useState(createPendingTurnAppender);
   const presentedFeed = appendGuestPendingMessages(
     appendPendingTurn(
-      useThreadFeedPresentation(props, expandedTurnIds, expandedWorkGroups, revealedMessageId),
-      { zen: props.toolCallVisibility === "zen" },
+      useThreadFeedPresentation(
+        props,
+        expandedTurnIds,
+        expandedWorkGroups,
+        revealedMessageId,
+        bot?.bot ?? null,
+      ),
+      { zen: threadFeedToolCallVisibility(props, bot?.bot ?? null) === "zen" },
       m,
     ),
     guestShare,

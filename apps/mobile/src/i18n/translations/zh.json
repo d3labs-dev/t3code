@@ -1643,6 +1643,8 @@
   "cbf71f6bf85f65e4": "继续工作了 {duration}",
   "8571e67ea1596019": "继续工作",
   "1c5ef2320090a15c": "更早的工作",
+  "69ff08bf4c636db9": "{source} → {bot}",
+  "4abba5f04cb94469": "{steps, plural, other {{source} → {bot} · # 步}}",
   "dc8ddcad32e2a50c": "正在运行 {program}",
   "f0db8caadd8f120e": "{program} 失败",
   "9a4cc1d1df413b99": "已拒绝 {program}",

@@ -15,6 +15,7 @@ import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import {
   type AssistantCitation,
+  type BotRecord,
   type EnvironmentId,
   type MessageId,
   type OrchestrationV2TurnItem,
@@ -103,7 +104,7 @@ import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
-import { type TimestampFormat, type ToolCallVisibility } from "@t3tools/contracts/settings";
+import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 
@@ -348,8 +349,8 @@ interface MessagesTimelineProps {
   findQuery?: string;
   activeFindMatch?: ThreadFindMatch | null;
   findNavigationId?: number;
-  /** Forces a specific timeline density for specialized threads (e.g. quiet Bot chats). */
-  toolCallVisibilityOverride?: ToolCallVisibility | undefined;
+  /** Set in a Bot's thread, which reads as a DM: final answers only, peer turns folded. */
+  bot?: Pick<BotRecord, "name" | "folderPath"> | null;
 }
 
 export function MessagesTimeline(props: MessagesTimelineProps) {
@@ -398,7 +399,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   findQuery = "",
   activeFindMatch = null,
   findNavigationId = 0,
-  toolCallVisibilityOverride,
+  bot = null,
   latestRun,
   usageLimitRunId = null,
   announcedRun = null,
@@ -663,7 +664,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   }
 
   const settingsToolCallVisibility = useClientSettings((settings) => settings.toolCallVisibility);
-  const preferredToolCallVisibility = toolCallVisibilityOverride ?? settingsToolCallVisibility;
+  const preferredToolCallVisibility = bot ? "zen" : settingsToolCallVisibility;
   const screenReaderAnnouncements = useClientSettings(
     (settings) => settings.screenReaderAnnouncements,
   );
@@ -680,6 +681,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         runlessWorkActive,
         toolCallVisibility,
         revealedMessageId,
+        bot,
       })
     : null;
   const activeFindRunId =
@@ -724,6 +726,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         runlessWorkActive,
         toolCallVisibility,
         revealedMessageId,
+        bot,
       })
     ).get(citedEntry.id);
     setCitationExpandedFor(citationRequest.key);
@@ -785,6 +788,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     worktreeSetup,
     toolCallVisibility,
     revealedMessageId,
+    bot,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
   const matchedApprovalRequestIds = new Set<string>();
@@ -1373,6 +1377,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     isWorking,
     runlessWorkActive,
     toolCallVisibility,
+    bot,
     rows,
     contentInsetEndAdjustment,
   });

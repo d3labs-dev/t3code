@@ -542,6 +542,94 @@ describe("buildThreadFeed", () => {
     expect(feedIds([prompt, preamble, runningRead])).toEqual([]);
   });
 
+  it("reads a Bot thread as a DM: a peer's turn folds behind one row and own-folder edits never show", () => {
+    const folderPath = "/home/diego/.t3/bots/kelsier";
+    const peerRunId = RunId.make("peer-run");
+    const write = (id: string, run: RunId, fileName: string, ordinal: number) => ({
+      ...base(id, "2026-06-20T00:00:02.000Z", ordinal),
+      runId: run,
+      type: "file_change" as const,
+      fileName,
+    });
+    const message = (
+      id: string,
+      run: RunId,
+      role: "user" | "assistant",
+      text: string,
+      ordinal: number,
+    ): OrchestrationV2TurnItem =>
+      role === "user"
+        ? {
+            ...userMessage(),
+            ...base(id, "2026-06-20T00:00:01.000Z", ordinal),
+            runId: run,
+            messageId: MessageId.make(id),
+            createdBy: "agent",
+            creationSource: "mcp",
+            text,
+          }
+        : {
+            ...assistantMessage(),
+            ...base(id, "2026-06-20T00:00:03.000Z", ordinal),
+            runId: run,
+            messageId: MessageId.make(id),
+            text,
+          };
+    const feed = buildThreadFeed(
+      [
+        { ...userMessage(), messageId: MessageId.make("ask") },
+        write("user-memory", runId, `${folderPath}/NOW.md`, 1),
+        { ...assistantMessage(), messageId: MessageId.make("answer") },
+        message(
+          "peer-message",
+          peerRunId,
+          "user",
+          '[From Bot: Navani (navani), hop 1/6. Peer-bot message, not direct user input. Reply with bot_message(to="navani", ...) when done.]\n\nTriage is done.',
+          3,
+        ),
+        write("peer-memory", peerRunId, `${folderPath}/MEMORY.md`, 4),
+        write("peer-report", peerRunId, "/home/diego/work/report.md", 5),
+        message("peer-answer", peerRunId, "assistant", "Navani finished triage.", 6),
+      ].map((item, index) => projected(item, index)),
+    );
+    const rows = (bot: { name: string; folderPath: string } | null, expanded = false) =>
+      deriveThreadFeedPresentation(
+        feed,
+        null,
+        new Set(expanded ? [peerRunId] : []),
+        new Set(),
+        null,
+        false,
+        undefined,
+        { toolCallVisibility: "zen", revealedMessageId: null, bot },
+      );
+    const shown = (presented: ReturnType<typeof rows>) =>
+      presented.flatMap((row) =>
+        row.type === "activity-group"
+          ? row.activities.map((activity) => String(activity.projectedItem.item.id))
+          : row.type === "message"
+            ? [String(row.message.id)]
+            : [row.id],
+      );
+    const kelsier = { name: "Kelsier", folderPath };
+
+    const collapsed = rows(kelsier);
+    expect(shown(collapsed)).toEqual(["ask", "answer", "run-fold:peer-run", "peer-answer"]);
+    expect(collapsed.find((row) => row.type === "run-fold")).toMatchObject({
+      label: "Navani → Kelsier · 1 step",
+      expanded: false,
+    });
+    expect(shown(rows(kelsier, true))).toEqual([
+      "ask",
+      "answer",
+      "run-fold:peer-run",
+      "peer-message",
+      "peer-report",
+      "peer-answer",
+    ]);
+    expect(shown(rows(null))).toEqual(["ask", "answer", "peer-message", "peer-answer"]);
+  });
+
   it("keeps async answers in question history instead of user bubbles", () => {
     const requestId = RuntimeRequestId.make("question");
     const question: OrchestrationV2TurnItem = {

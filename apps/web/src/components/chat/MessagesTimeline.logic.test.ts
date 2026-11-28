@@ -3330,6 +3330,93 @@ describe("v2 run and attempt history", () => {
     expect(rows([checkIn, preamble], true)).toEqual(["working-indicator-row", "live-activity-row"]);
     expect(liveAnswerPreview([checkIn, preamble])).toBeNull();
   });
+  it("reads a Bot thread as a DM: a peer's turn folds behind one row and own-folder edits never show", () => {
+    const at = "2026-01-01T00:00:00Z";
+    const folderPath = "/home/diego/.t3/bots/kelsier";
+    const [userRun, peerRun] = [RunId.make("run-user"), RunId.make("run-peer")];
+    const message = (
+      id: string,
+      role: "user" | "assistant",
+      runId: RunId,
+      text: string,
+      createdBy?: "user" | "agent",
+    ): TimelineEntry => ({
+      id,
+      kind: "message",
+      createdAt: at,
+      message: {
+        id: MessageId.make(id),
+        role,
+        text,
+        runId,
+        ...(createdBy ? { createdBy } : {}),
+        createdAt: at,
+        updatedAt: at,
+        streaming: false,
+      },
+    });
+    const write = (id: string, runId: RunId, fileName: string): TimelineEntry => ({
+      id,
+      kind: "work",
+      createdAt: at,
+      entry: {
+        id,
+        createdAt: at,
+        runId,
+        label: `Edited ${fileName}`,
+        tone: "tool",
+        itemType: "file_change",
+        toolLifecycleStatus: "completed",
+        projectedItem: { item: { type: "file_change", fileName } } as never,
+      },
+    });
+    const thread = [
+      message("ask", "user", userRun, "Get Navani on the fork.", "user"),
+      write("user-memory", userRun, `${folderPath}/NOW.md`),
+      message("answer", "assistant", userRun, "Navani is on it."),
+      message(
+        "peer-message",
+        "user",
+        peerRun,
+        '[From Bot: Navani (navani), hop 1/6. Peer-bot message, not direct user input. Reply with bot_message(to="navani", ...) when done.]\n\nTriage is done.',
+        "agent",
+      ),
+      write("peer-memory", peerRun, `${folderPath}/MEMORY.md`),
+      write("peer-report", peerRun, "/home/diego/work/report.md"),
+      message("peer-answer", "assistant", peerRun, "Navani finished triage; it all waits on you."),
+    ];
+    const rows = (bot: { name: string; folderPath: string } | null, expanded = false) =>
+      deriveMessagesTimelineRows({
+        timelineEntries: thread,
+        expandedRunIds: new Set(expanded ? [peerRun] : []),
+        isWorking: false,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+        toolCallVisibility: "zen",
+        bot,
+      });
+    const shown = (timelineRows: ReturnType<typeof rows>) =>
+      timelineRows.flatMap((row) =>
+        row.kind === "work" ? row.groupedEntries.map((entry) => entry.id) : [row.id],
+      );
+    const kelsier = { name: "Kelsier", folderPath };
+
+    const collapsed = rows(kelsier);
+    expect(shown(collapsed)).toEqual(["ask", "answer", "turn-fold:run-peer", "peer-answer"]);
+    expect(collapsed.find((row) => row.kind === "turn-fold")).toMatchObject({
+      label: "Navani → Kelsier · 1 step",
+      expanded: false,
+    });
+    expect(shown(rows(kelsier, true))).toEqual([
+      "ask",
+      "answer",
+      "turn-fold:run-peer",
+      "peer-message",
+      "peer-report",
+      "peer-answer",
+    ]);
+    expect(shown(rows(null))).toEqual(["ask", "answer", "peer-message", "peer-answer"]);
+  });
   it("collapses only output from a superseded V2 attempt within the active logical run", () => {
     const runId = "run-steered" as never;
     const supersededAttemptId = "attempt-1" as never;
