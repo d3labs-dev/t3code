@@ -7,11 +7,18 @@ import {
   createBotsEnvironmentAtoms,
   indexBotsAcrossEnvironments,
 } from "@t3tools/client-runtime/state/bots";
-import type { BotId, BotListResult, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ThreadId,
+  type BotId,
+  type BotListResult,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { appAtomRegistry } from "./atom-registry";
 import { connectedEnvironmentIdsAtom } from "./presentation";
 import { useEnvironmentQuery } from "./query";
 
@@ -36,6 +43,16 @@ export const botsIndexAtom = Atom.make((get): BotsIndex => {
   const entries = get(botListResultsAtom);
   return entries.length === 0 ? EMPTY_BOTS_INDEX : indexBotsAcrossEnvironments(entries);
 }).pipe(Atom.withLabel("mobile-bots:index"));
+
+/** A chat belongs to the Bots tab exactly when it is a Bot's chat. */
+export function isBotChat(chat: { readonly environmentId: string; readonly threadId: string }) {
+  return appAtomRegistry.get(botsIndexAtom).botByThreadKey.has(
+    scopedThreadKey({
+      environmentId: EnvironmentId.make(chat.environmentId),
+      threadId: ThreadId.make(chat.threadId),
+    }),
+  );
+}
 
 const NULL_ATOM = Atom.make(null).pipe(Atom.withLabel("mobile-bots:null"));
 

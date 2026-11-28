@@ -82,18 +82,18 @@ const PullRequestListPreferences = Schema.Struct({
 });
 export type PullRequestListPreferences = typeof PullRequestListPreferences.Type;
 
+const ChatSelection = Schema.Struct({
+  environmentId: Schema.String,
+  threadId: Schema.String,
+  key: Schema.optional(Schema.String),
+});
 /**
  * The page each workspace tab last showed, reopened when the tab returns with columns. `key` is
  * that page's route key: reopening under the same key reuses the screen a tab kept mounted.
  */
 const WorkspaceSelections = Schema.Struct({
-  threads: Schema.optional(
-    Schema.Struct({
-      environmentId: Schema.String,
-      threadId: Schema.String,
-      key: Schema.optional(Schema.String),
-    }),
-  ),
+  threads: Schema.optional(ChatSelection),
+  bots: Schema.optional(ChatSelection),
   pullRequests: Schema.optional(
     Schema.Struct({
       environmentId: Schema.String,

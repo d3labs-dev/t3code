@@ -62,9 +62,8 @@ import {
   nativeInspectorColumnWidth,
 } from "../../lib/layout";
 import type { ThreadListFilters } from "../../persistence/mobile-preferences";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { botsIndexAtom } from "../../state/bots";
+import { isBotChat } from "../../state/bots";
 import { useProjects } from "../../state/entities";
 import { environmentThreadShells } from "../../state/threads";
 import { withKnownPullRequestSummary } from "../../state/use-thread-pr";
@@ -593,12 +592,10 @@ function AdaptiveWorkspaceLayoutContent(
         detail.name === "Thread" &&
         detail.params?.environmentId &&
         detail.params?.threadId &&
-        appAtomRegistry.get(botsIndexAtom).botByThreadKey.has(
-          scopedThreadKey({
-            environmentId: EnvironmentId.make(detail.params.environmentId),
-            threadId: ThreadId.make(detail.params.threadId),
-          }),
-        )
+        isBotChat({
+          environmentId: detail.params.environmentId,
+          threadId: detail.params.threadId,
+        })
           ? "bots"
           : workspaceTabOf(detail.name);
       workspace?.dispatch({ type: "select", tab: targetTab });

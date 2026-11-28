@@ -33,13 +33,14 @@ const { StackRouter } = NodeModule.createRequire(
   readonly StackRouter: typeof import("@react-navigation/native").StackRouter;
 };
 const available = { thread: () => true, pullRequest: () => true, issue: () => true };
+const noBotChats = () => false;
 const names = (state: { routes: readonly { name: string }[] }) =>
   state.routes.map((route) => route.name);
 
 describe("workspace tab selections", () => {
   it("remembers the chat, pull request and Settings page each tab showed", () => {
-    const afterThread = workspaceSelectionsIn([home, thread], {});
-    const afterPullRequest = workspaceSelectionsIn([home, pullRequest], afterThread);
+    const afterThread = workspaceSelectionsIn([home, thread], {}, noBotChats);
+    const afterPullRequest = workspaceSelectionsIn([home, pullRequest], afterThread, noBotChats);
     expect(afterPullRequest).toMatchObject({
       threads: thread.params,
       pullRequests: pullRequest.params,
@@ -47,16 +48,17 @@ describe("workspace tab selections", () => {
     const afterSettings = workspaceSelectionsIn(
       [home, settings, { key: "appearance", name: "SettingsAppearance" }],
       afterPullRequest,
+      noBotChats,
     );
     expect(afterSettings.settings).toBe("SettingsAppearance");
-    expect(workspaceSelectionsIn([home, thread], afterSettings)).toBe(afterSettings);
+    expect(workspaceSelectionsIn([home, thread], afterSettings, noBotChats)).toBe(afterSettings);
   });
 
   it("doesn't remember pages a Settings row doesn't open", () => {
     for (const name of ["SettingsEnvironmentNew", "SettingsProjectOverview", "SettingsAuth"]) {
-      expect(workspaceSelectionsIn([home, settings, { key: name, name }], {}).settings).toBe(
-        undefined,
-      );
+      expect(
+        workspaceSelectionsIn([home, settings, { key: name, name }], {}, noBotChats).settings,
+      ).toBe(undefined);
     }
   });
 });
@@ -139,7 +141,7 @@ describe("opening a workspace tab", () => {
 
   it("reopens a tab's page under the key it had, so its kept screen is reused", () => {
     const columnsAvailable = { columns: true, check: available };
-    let selections = workspaceSelectionsIn([home, thread], {});
+    let selections = workspaceSelectionsIn([home, thread], {}, noBotChats);
     const away = workspaceTabNavigationState(
       { routes: [home, thread] },
       "pullRequests",
@@ -149,7 +151,7 @@ describe("opening a workspace tab", () => {
         check: available,
       },
     );
-    selections = workspaceSelectionsIn(away.routes, selections);
+    selections = workspaceSelectionsIn(away.routes, selections, noBotChats);
     const back = workspaceTabNavigationState(away, "threads", selections, columnsAvailable);
     expect(back.routes.at(-1)).toMatchObject({ key: "thread", params: thread.params });
   });
@@ -196,7 +198,8 @@ describe("opening a workspace tab", () => {
     const draft = { key: "draft", name: "Thread", params: { draft: { requestId: "r" } } };
     const withDraft = workspaceSelectionsIn(
       [home, draft],
-      workspaceSelectionsIn([home, thread], {}),
+      workspaceSelectionsIn([home, thread], {}, noBotChats),
+      noBotChats,
     );
     const back = workspaceTabNavigationState(
       { routes: [home, settings] },
@@ -205,7 +208,7 @@ describe("opening a workspace tab", () => {
       columns,
     );
     expect(back.routes.at(-1)).toEqual(draft);
-    const afterChat = workspaceSelectionsIn([home, thread], withDraft);
+    const afterChat = workspaceSelectionsIn([home, thread], withDraft, noBotChats);
     const again = workspaceTabNavigationState(
       { routes: [home, settings] },
       "threads",
