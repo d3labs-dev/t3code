@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
 import {
   type AtomCommandResult,
@@ -9,21 +9,23 @@ import {
   AuthOrchestrationOperateScope,
   type BotUpdateInput,
   type EnvironmentId,
+  type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";
-import { botsEnvironment } from "../../state/bots";
+import { botsEnvironment, readBotsIndex } from "../../state/bots";
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../../state/environments";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { buildThreadRouteParams } from "../../threadRoutes";
+import { buildThreadRouteParams, resolveThreadRouteRef } from "../../threadRoutes";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { useBotsUiStore } from "./botsUiStore";
+import { type BotsSidebarMode, useBotsUiStore } from "./botsUiStore";
+import { switchSidebarMode } from "./sidebarMode.logic";
 
 const NO_PERMISSION_ATOM = Atom.make(false).pipe(Atom.withLabel("web-bots:no-permission"));
 
@@ -56,17 +58,39 @@ export function reportBotFailure(title: string, result: AtomCommandResult<unknow
   );
 }
 
+/** Every switch between Bots and Threads goes through here; `chat` opens instead of the last page. */
+export function useSwitchSidebarMode() {
+  const router = useRouter();
+  return (to: BotsSidebarMode, chat?: ScopedThreadRef) => {
+    const bots = readBotsIndex();
+    const here = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
+    const step = switchSidebarMode(
+      useBotsUiStore.getState(),
+      {
+        href: router.state.location.href,
+        botChat: here !== null && bots.botByThreadKey.has(scopedThreadKey(here)) ? here : null,
+      },
+      to,
+      bots,
+    );
+    useBotsUiStore.setState(step.state);
+    const destination = chat ?? step.destination;
+    if (typeof destination === "string") {
+      void router.navigate({ href: destination });
+    } else if (destination !== null) {
+      void router.navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(destination),
+      });
+    }
+  };
+}
+
 /** Bot threads live in Bots mode, coding threads in Threads mode; opening one moves the sidebar. */
 export function useOpenThreadInMode() {
-  const navigate = useNavigate();
-  const setSidebarMode = useBotsUiStore((state) => state.setSidebarMode);
-  return (mode: "threads" | "bots", environmentId: EnvironmentId, threadId: ThreadId) => {
-    setSidebarMode(mode);
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
-    });
-  };
+  const switchSidebarMode = useSwitchSidebarMode();
+  return (mode: BotsSidebarMode, environmentId: EnvironmentId, threadId: ThreadId) =>
+    switchSidebarMode(mode, scopeThreadRef(environmentId, threadId));
 }
 
 export function useUpdateBot() {

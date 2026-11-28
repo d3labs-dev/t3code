@@ -284,6 +284,7 @@ import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openUseInAnotherApp } from "./mcp/UseInAnotherAppDialog";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { toggleBackgroundStudio } from "~/customBackground/backgroundStudioStore";
+import { useSwitchSidebarMode } from "./bots/botActions";
 import { useBotsUiStore } from "./bots/botsUiStore";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
@@ -494,6 +495,7 @@ function OpenCommandPaletteDialog(props: {
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const sidebarMode = useBotsUiStore((state) => state.sidebarMode);
+  const switchSidebarMode = useSwitchSidebarMode();
   const createProject = useAtomCommand(projectEnvironment.create, {
     reportFailure: false,
   });
@@ -1907,7 +1909,7 @@ function OpenCommandPaletteDialog(props: {
     title: sidebarMode === "bots" ? gt("Switch to Threads") : gt("Switch to Bots"),
     icon: <BotIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
-      useBotsUiStore.getState().toggleSidebarMode();
+      switchSidebarMode(sidebarMode === "bots" ? "threads" : "bots");
     },
   });
 

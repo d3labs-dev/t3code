@@ -12,6 +12,7 @@ import * as Equal from "effect/Equal";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "./presentation";
 import { useEnvironmentQuery } from "./query";
 
@@ -54,6 +55,10 @@ const supervisorByThreadKeyAtom = Atom.family((threadKey: string) =>
 
 export function useBotsIndex(): BotsIndex {
   return useAtomValue(botsIndexAtom);
+}
+
+export function readBotsIndex(): BotsIndex {
+  return appAtomRegistry.get(botsIndexAtom);
 }
 
 export function useBotForThread(ref: ScopedThreadRef | null): ScopedBotEntry | null {
