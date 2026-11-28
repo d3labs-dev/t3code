@@ -578,35 +578,52 @@ it.effect(
     ),
 );
 
-it.effect("reports the model its thread runs on, including one picked in the Bot's chat", () =>
-  withBots((harness, bots) =>
-    Effect.gen(function* () {
-      const bot = (yield* bots.create({ name: "Scout", modelSelection })).bot;
-      yield* bots.startReactor();
-      const updates = yield* bots.subscribeList({}).pipe(Stream.toQueue({ capacity: "unbounded" }));
-      yield* Queue.take(updates);
+it.effect(
+  "reports the model and runtime mode its thread runs on, including ones set in the Bot's chat",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const bot = (yield* bots.create({ name: "Scout", modelSelection })).bot;
+        yield* bots.startReactor();
+        const updates = yield* bots
+          .subscribeList({})
+          .pipe(Stream.toQueue({ capacity: "unbounded" }));
+        yield* Queue.take(updates);
 
-      const pickedInChat: ModelSelection = {
-        instanceId: modelSelection.instanceId,
-        model: "claude-opus-5-5",
-        options: [{ id: "effort", value: "high" }],
-      };
-      harness.threads.get(bot.threadId)!.modelSelection = pickedInChat;
-      yield* Queue.offer(harness.events, {
-        id: EventId.make("event"),
-        threadId: bot.threadId,
-        occurredAt: at,
-        type: "thread.model-selection-updated",
-        payload: {} as never,
-      });
+        const pickedInChat: ModelSelection = {
+          instanceId: modelSelection.instanceId,
+          model: "claude-opus-5-5",
+          options: [{ id: "effort", value: "high" }],
+        };
+        const thread = harness.threads.get(bot.threadId)!;
+        thread.modelSelection = pickedInChat;
+        thread.runtimeMode = "approval-required";
+        yield* Queue.offer(harness.events, {
+          id: EventId.make("event"),
+          threadId: bot.threadId,
+          occurredAt: at,
+          type: "thread.model-selection-updated",
+          payload: {} as never,
+        });
 
-      assert.deepStrictEqual((yield* bots.get({ botId: bot.id })).bot.modelSelection, pickedInChat);
-      assert.deepStrictEqual(
-        (yield* Queue.take(updates)).bots[0]?.bot.modelSelection,
-        pickedInChat,
-      );
-    }),
-  ),
+        const reported = (yield* bots.get({ botId: bot.id })).bot;
+        assert.deepStrictEqual(reported.modelSelection, pickedInChat);
+        assert.strictEqual(reported.runtimeMode, "approval-required");
+        assert.deepStrictEqual(
+          (yield* Queue.take(updates)).bots[0]?.bot.modelSelection,
+          pickedInChat,
+        );
+
+        yield* bots.update({ botId: bot.id, runtimeMode: bot.runtimeMode });
+        assert.deepInclude(
+          harness.dispatched.map((command) => [
+            command.type,
+            "threadId" in command ? command.threadId : null,
+          ]),
+          ["thread.runtime-mode.set", bot.threadId],
+        );
+      }),
+    ),
 );
 
 it.effect(
