@@ -63,17 +63,14 @@ describe("workspace root navigation", () => {
     expect(workspaceUsesColumns("pullRequests")).toBe(true);
   });
 
-  it("keeps the registered defaults while customization is unavailable", () => {
-    expect(resolveWorkspaceTabOrder(undefined)).toEqual([
-      "bots",
-      "threads",
-      "pullRequests",
-      "issues",
+  it("applies the saved tab order", () => {
+    expect(resolveWorkspaceTabOrder(["home", "usage", "issues", "threads"])).toEqual([
       "usage",
+      "issues",
+      "threads",
+      "bots",
+      "pullRequests",
     ]);
-    expect(resolveWorkspaceTabOrder(["home", "usage", "issues", "threads"])).toEqual(
-      resolveWorkspaceTabOrder(undefined),
-    );
   });
 
   it("retains separate queries and positions across tabs, and cancels only the current search", () => {
