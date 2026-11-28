@@ -89,7 +89,7 @@ export const make = Effect.gen(function* () {
         projectId: mainThread.projectId,
         title: `${bot.name} check-in`,
         modelSelection: scoutModelSelectionFor(mainThread.modelSelection),
-        runtimeMode: bot.runtimeMode,
+        runtimeMode: mainThread.runtimeMode,
         interactionMode: "default",
         branch: null,
         worktreePath: bot.folderPath,

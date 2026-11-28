@@ -56,6 +56,7 @@ interface FakeThread {
   readonly relationshipToParent: OrchestrationV2ThreadShell["lineage"]["relationshipToParent"];
   status: OrchestrationV2ThreadShell["status"];
   modelSelection: ModelSelection;
+  runtimeMode: OrchestrationV2ThreadShell["runtimeMode"];
   readonly messages: Array<OrchestrationV2ConversationMessage>;
   pullRequestUrl: string | null;
 }
@@ -152,6 +153,7 @@ const makeHarness = Effect.gen(function* () {
     title: string,
     relationshipToParent: FakeThread["relationshipToParent"] = null,
     threadModelSelection: ModelSelection = modelSelection,
+    runtimeMode: OrchestrationV2ThreadShell["runtimeMode"] = "full-access",
   ) => {
     const threadId = ThreadId.make(nextId("thread"));
     threads.set(threadId, {
@@ -160,6 +162,7 @@ const makeHarness = Effect.gen(function* () {
       relationshipToParent,
       status: "idle",
       modelSelection: threadModelSelection,
+      runtimeMode,
       messages: [],
       pullRequestUrl: null,
     });
@@ -178,6 +181,7 @@ const makeHarness = Effect.gen(function* () {
               title: thread.title,
               status: thread.status,
               modelSelection: thread.modelSelection,
+              runtimeMode: thread.runtimeMode,
               pendingRuntimeRequest: null,
               lineage: { relationshipToParent: thread.relationshipToParent },
             } as never);
@@ -233,6 +237,9 @@ const makeHarness = Effect.gen(function* () {
         if (command.type === "thread.model-selection.set" && thread !== undefined) {
           thread.modelSelection = command.modelSelection;
         }
+        if (command.type === "thread.runtime-mode.set" && thread !== undefined) {
+          thread.runtimeMode = command.runtimeMode;
+        }
         return {} as never;
       }),
     streamDomainEvents: Stream.fromQueue(events),
@@ -243,7 +250,7 @@ const makeHarness = Effect.gen(function* () {
       Effect.sync(() => {
         launches.push(input);
         return {
-          threadId: addThread(input.title, null, input.modelSelection),
+          threadId: addThread(input.title, null, input.modelSelection, input.runtimeMode),
           projection: {} as never,
           resumed: false,
         };
