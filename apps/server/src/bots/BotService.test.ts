@@ -8,6 +8,7 @@ import {
   type BotListResult,
   type BotRecord,
   BotSlug,
+  ClaudeSettings,
   DEFAULT_BOT_PROACTIVE_CONFIG,
   EventId,
   MessageId,
@@ -30,10 +31,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
@@ -43,6 +46,7 @@ import { resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
+const defaultClaudeSettings = Schema.decodeSync(ClaudeSettings)({});
 const at = DateTime.makeUnsafe("2026-11-26T00:00:00.000Z");
 const modelSelection = {
   instanceId: ProviderInstanceId.make("claudeAgent"),
@@ -369,6 +373,7 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
         "Bash",
         "WebSearch",
         "WebFetch",
+        "AskUserQuestion",
       ]);
       assert.strictEqual(engineer.runtimeMode, "full-access");
       assert.strictEqual(engineer.systemPromptMode, "custom");
@@ -776,6 +781,32 @@ it.effect(
         assert.include(scout.dynamicContext, "## HEARTBEAT.md\n\n- Watch CI on main.");
         assert.notInclude(scout.dynamicContext, "MEMORY.md");
         assert.notInclude(scout.dynamicContext, "Bot roster");
+      }),
+    ),
+);
+
+it.effect(
+  "lets a default Bot ask structured questions in Claude while its check-ins stay read-only",
+  () =>
+    withBots((harness, bots, store) =>
+      Effect.gen(function* () {
+        const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const profile = Option.getOrThrow(yield* resolveBotHarnessProfile(engineer.threadId));
+
+        const options = makeClaudeQueryOptions({
+          modelSelection,
+          nativeThreadId: "bot-native-thread",
+          resume: false,
+          cwd: null,
+          settings: defaultClaudeSettings,
+          botProfile: profile,
+        });
+        assert.isTrue(Array.isArray(options.tools) && options.tools.includes("AskUserQuestion"));
+
+        const scoutThreadId = harness.addThread("Engineer check-in");
+        yield* store.setHeartbeatThreadId({ botId: engineer.id, threadId: scoutThreadId });
+        const scout = Option.getOrThrow(yield* resolveBotHarnessProfile(scoutThreadId));
+        assert.notInclude(scout.tools, "AskUserQuestion");
       }),
     ),
 );
