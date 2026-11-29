@@ -186,6 +186,8 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
       }
       if (yield* hasColumn("bot_exchanges", "hop_count")) {
         yield* sql`ALTER TABLE bot_exchanges RENAME COLUMN hop_count TO depth`;
+        // A hop count was a per-Bot message counter, not a chain depth.
+        yield* sql`UPDATE bot_exchanges SET depth = 0`;
       }
     }),
   );
