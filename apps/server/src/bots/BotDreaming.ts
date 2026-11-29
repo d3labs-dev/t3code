@@ -9,9 +9,9 @@ export const BOT_DREAMING_MIN_TOKENS = 80_000;
 export const BOT_DREAMING_FALLBACK_TURNS = 16;
 // Without native compaction the context stays large after a dream, so tokens alone would re-dream every idle spell.
 export const BOT_DREAMING_NON_COMPACT_COOLDOWN_TURNS = 12;
+// Quiet time after the last turn before a dream, on every driver. Claude's 5-minute prompt cache is
+// cold by then, which costs one cache write per dream; dreaming mid-conversation costs more.
 export const BOT_DREAMING_IDLE_DELAY_MS = 15 * 60_000;
-// Twice idle compaction's lead: the dream finishes and its `/compact` still lands on a warm cache.
-export const BOT_DREAMING_CACHE_LEAD_MS = 4 * 60_000;
 
 export type BotDreamingRecords = IdleCompactionRecords;
 type BotDreamingRun = BotDreamingRecords["runs"][number];
@@ -24,8 +24,8 @@ export type BotDreamingAction =
 const NATIVE_COMPACTION_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
 
 /**
- * What an idle Bot thread should do next: consolidate its memory files, compact natively right
- * after a consolidation, or nothing. Claude consolidates only while its prompt cache is warm.
+ * What an idle Bot thread should do next: consolidate its memory files once the thread has been
+ * quiet for the idle delay, compact natively right after a consolidation, or nothing.
  */
 export function botDreamingAction(
   {
@@ -101,14 +101,12 @@ export function botDreamingAction(
       : null;
   }
   const largeContext = (usage?.usedTokens ?? 0) >= BOT_DREAMING_MIN_TOKENS;
-  if (driver === "claudeAgent") {
-    if (!largeContext || !claudeCacheWarm) return null;
-    return {
-      kind: "dream",
-      runId: latestRun.id,
-      startMs: Math.max(cacheExpiryMs - BOT_DREAMING_CACHE_LEAD_MS, nowMs),
-    };
-  }
+  const dream = {
+    kind: "dream",
+    runId: latestRun.id,
+    startMs: DateTime.toEpochMillis(latestRun.completedAt) + BOT_DREAMING_IDLE_DELAY_MS,
+  } as const;
+  if (driver === "claudeAgent") return largeContext ? dream : null;
   const lastMaintenanceIndex = startedRuns.findIndex(isMaintenanceRun);
   const turnsSinceMaintenance = (
     lastMaintenanceIndex === -1 ? startedRuns : startedRuns.slice(0, lastMaintenanceIndex)
@@ -120,9 +118,5 @@ export function botDreamingAction(
     turnsSinceMaintenance < BOT_DREAMING_NON_COMPACT_COOLDOWN_TURNS
   )
     return null;
-  return {
-    kind: "dream",
-    runId: latestRun.id,
-    startMs: DateTime.toEpochMillis(latestRun.completedAt) + BOT_DREAMING_IDLE_DELAY_MS,
-  };
+  return dream;
 }

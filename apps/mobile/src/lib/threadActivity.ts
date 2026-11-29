@@ -1764,7 +1764,11 @@ export function deriveThreadFeedPresentation(
   const isWorking = activeWorkStartedAt !== null && latestRun?.status !== "preparing";
   const activeRunId = unsettledRunId(latestRun);
   const zen = toolCallVisibility === "zen";
-  const answering = isWorking && latestRun?.turnEnded !== true;
+  // A Bot's background run shows nothing, so the reply before it is still the latest answer.
+  const liveRunShown =
+    activeRunId === null ||
+    feed.findLastIndex((entry) => feedEntryRunId(entry) === activeRunId) !== -1;
+  const answering = isWorking && latestRun?.turnEnded !== true && liveRunShown;
   const zenAnswerIds = zen
     ? zenAnswerMessageIds(feed, start, answering, answering ? activeRunId : null)
     : null;
@@ -1986,7 +1990,7 @@ export function deriveThreadFeedPresentation(
         activeRunId,
         waitingOn > 0
           ? waitingOnSubagentsLabel(waitingOn, resolve)
-          : zen
+          : zen && liveRunShown
             ? liveAnswerPreview(feed)
             : null,
         latestRun?.providerStartingLabelMsg === undefined

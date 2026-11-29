@@ -103,7 +103,13 @@ const CODING_THREAD_LINK_LIMIT = 200;
 export class BotStore extends Context.Service<
   BotStore,
   {
-    readonly insert: (bot: BotRecord) => Effect.Effect<void, BotStoreError>;
+    /** `createdByThreadId` records the thread that made the Bot, counted by `countCreatedBy`. */
+    readonly insert: (
+      bot: BotRecord,
+      createdByThreadId?: ThreadId,
+    ) => Effect.Effect<void, BotStoreError>;
+    /** Bots this thread has made, including ones deleted since. */
+    readonly countCreatedBy: (threadId: ThreadId) => Effect.Effect<number, BotStoreError>;
     /** Replaces every record column; a primary bot clears the others in the same write. */
     readonly update: (bot: BotRecord) => Effect.Effect<void, BotStoreError>;
     /** Cancels pending exchanges that involve the bot, then removes it. */
@@ -219,6 +225,16 @@ const setup = Effect.fn("BotStore.setup")(function* () {
     ON bot_exchanges (watched_thread_id, status)
   `;
   yield* sql`CREATE INDEX IF NOT EXISTS bot_exchanges_status ON bot_exchanges (status)`;
+  // Its own table, so existing databases need no new column on bots.
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS bot_creations (
+      bot_id TEXT PRIMARY KEY,
+      created_by_thread_id TEXT NOT NULL
+    )
+  `;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS bot_creations_thread ON bot_creations (created_by_thread_id)
+  `;
   yield* sql`CREATE INDEX IF NOT EXISTS bot_exchanges_from_bot ON bot_exchanges (from_bot_id)`;
   yield* sql`CREATE INDEX IF NOT EXISTS bot_exchanges_to_bot ON bot_exchanges (to_bot_id)`;
   // message.updated repeats for one message; a coding thread's run is watched once per bot.
@@ -364,16 +380,42 @@ const make = Effect.gen(function* () {
     updated_at: encoded.updatedAt,
   });
 
-  const insert: BotStore["Service"]["insert"] = Effect.fn("BotStore.insert")(function* (bot) {
+  const insert: BotStore["Service"]["insert"] = Effect.fn("BotStore.insert")(function* (
+    bot,
+    createdByThreadId,
+  ) {
     const encoded = yield* encodeBot(bot);
     yield* sql.withTransaction(
       clearOtherPrimaries(bot).pipe(
         Effect.andThen(
           sql`INSERT INTO bots ${sql.insert({ bot_id: encoded.id, ...botColumns(encoded) })}`,
         ),
+        Effect.andThen(
+          createdByThreadId === undefined
+            ? Effect.void
+            : sql`INSERT INTO bot_creations ${sql.insert({
+                bot_id: encoded.id,
+                created_by_thread_id: createdByThreadId,
+              })}`,
+        ),
       ),
     );
   }, mapError("insert"));
+
+  const selectCreationCount = SqlSchema.findOne({
+    Request: ThreadId,
+    Result: Schema.Struct({ count: Schema.Number }),
+    execute: (threadId) => sql`
+      SELECT COUNT(*) AS "count" FROM bot_creations WHERE created_by_thread_id = ${threadId}
+    `,
+  });
+
+  const countCreatedBy: BotStore["Service"]["countCreatedBy"] = Effect.fn(
+    "BotStore.countCreatedBy",
+  )(function* (threadId) {
+    const row = yield* selectCreationCount(threadId).pipe(NodeSqliteClient.readOnly);
+    return row.count;
+  }, mapError("countCreatedBy"));
 
   const update: BotStore["Service"]["update"] = Effect.fn("BotStore.update")(function* (bot) {
     const encoded = yield* encodeBot(bot);
@@ -518,6 +560,7 @@ const make = Effect.gen(function* () {
 
   return BotStore.of({
     insert,
+    countCreatedBy,
     update,
     delete: deleteBot,
     get,

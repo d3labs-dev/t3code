@@ -72,6 +72,16 @@ export function isProviderSignOutPrompt(message: {
   return message.attachments.length === 0 && message.text.trim().toLowerCase() === "/logout";
 }
 
+/** Housekeeping the server sends only into an idle thread; it yields to any run that got there first. */
+export function startsOnlyOnIdleThread(
+  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+): boolean {
+  return (
+    command.idleCompaction === "beforeCacheExpires" ||
+    serverBotPromptKind({ ...command, role: "user" }) === "dreaming"
+  );
+}
+
 export function isNativeMaintenanceCommand(message: {
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;

@@ -308,14 +308,14 @@ function BotEntry(props: {
             featured
               ? "gap-3 rounded-xl border border-sidebar-border/60 bg-sidebar-control-surface/40 p-2.5"
               : "gap-2.5 rounded-lg px-2 py-1.5",
-            links.length > 0 ? "pe-24" : "pe-14",
+            links.length > 0 ? "pe-24" : "pe-12",
           )}
         >
           <BotAvatar
             icon={bot.icon}
             color={bot.color}
             owner={entry}
-            size={featured ? "lg" : "md"}
+            size="lg"
             status={status}
             muted={bot.muted}
             interactive

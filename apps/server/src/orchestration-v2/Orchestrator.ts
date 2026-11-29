@@ -140,6 +140,7 @@ import {
   providerTurnCapabilities,
   resolveMessageDispatch,
   resolveMessageDispatchIntent,
+  startsOnlyOnIdleThread,
 } from "./CommandPolicy.ts";
 import { CommandReceiptStoreV2, type CommandReceiptV2 } from "./CommandReceiptStore.ts";
 import {
@@ -7407,12 +7408,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
     // A compacted thread reads every run, but attempts, nodes, messages, provider turns and prompts
-    // only for its recent runs and the runs this command names. An idle compaction reads in full:
+    // only for its recent runs and the runs this command names. Idle-only housekeeping reads in full:
     // its busy check below looks for a delegated result's message under any old run.
+    const onlyWhenIdle = startsOnlyOnIdleThread(command);
     let projection = yield* getProjectionWithPendingEvents(
       command.threadId,
       events,
-      command.idleCompaction === undefined
+      command.idleCompaction === undefined && !onlyWhenIdle
         ? {
             keepRunIds: [
               command.manualContinuationOfRunId,
@@ -7576,9 +7578,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     // The service checked idleness before this command; a run or a delegated result that landed
-    // since makes the thread busy, and that turn refreshes the cache anyway.
+    // since makes the thread busy, and that turn's completion schedules the housekeeping again.
     if (
-      command.idleCompaction === "beforeCacheExpires" &&
+      onlyWhenIdle &&
       projection.runs.some(
         (run) =>
           run.status === "queued" ||

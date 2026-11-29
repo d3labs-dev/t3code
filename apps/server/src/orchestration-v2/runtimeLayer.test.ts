@@ -1,6 +1,7 @@
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import { PullRequestUnavailableError, SourceControlProviderKind } from "@t3tools/contracts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
+import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -12968,6 +12969,67 @@ it.layer(layerTest)("snooze queued runs", (it) => {
           assert.equal(DateTime.formatIso(thread.snoozedUntil!), snoozedUntil);
         }
       }),
+  );
+  it.effect("drops a Bot memory consolidation that arrives after the user's message", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("runtime-layer-dream-after-user");
+      const projectId = ProjectId.make(`${threadId}:project`);
+      yield* seedProject({
+        projectId,
+        title: "Bot project",
+        workspaceRoot: process.cwd(),
+        defaultModelSelection: modelSelection,
+        createdAt: "2026-07-24T10:00:00.000Z",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId,
+        title: "Bot thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const messageId = MessageId.make(`${threadId}:message-1`);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`${threadId}:user`),
+        messageId,
+        threadId,
+        text: "Are you there?",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const runIds = (yield* orchestrator.getThreadProjection(threadId)).runs.map((run) => run.id);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`${threadId}:dream`),
+        messageId: MessageId.make(`${threadId}:dream`),
+        threadId,
+        text: BOT_DREAMING_PROMPT,
+        attachments: [],
+        createdBy: "agent",
+        creationSource: "server",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(
+        projection.runs.map((run) => run.id),
+        runIds,
+      );
+      assert.deepEqual(
+        projection.messages.map((message) => message.id),
+        [messageId],
+      );
+    }),
   );
 });
 

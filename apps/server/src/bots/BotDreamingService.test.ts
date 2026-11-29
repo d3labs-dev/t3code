@@ -28,7 +28,7 @@ import * as IdleCompactionService from "../orchestration-v2/IdleCompactionServic
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { BOT_DREAMING_CACHE_LEAD_MS } from "./BotDreaming.ts";
+import { BOT_DREAMING_IDLE_DELAY_MS } from "./BotDreaming.ts";
 import {
   at,
   botProjection,
@@ -83,10 +83,10 @@ const completed = (run: ReturnType<typeof botRecords>["runs"][number]) =>
   }) satisfies OrchestrationV2DomainEvent;
 
 describe("BotDreamingService", () => {
-  it.effect("consolidates a warm Claude Bot before its cache expires, then compacts natively", () =>
+  it.effect("consolidates an idle Claude Bot, then compacts natively", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW_MS);
-      let records = botRecords({ cacheExpiresInMs: 10 * MINUTE_MS });
+      let records = botRecords({ cacheExpiresInMs: BOT_DREAMING_IDLE_DELAY_MS + 5 * MINUTE_MS });
       const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
       const dispatched: Array<{ commandId: string; text: string }> = [];
       const dreamed = yield* Deferred.make<void>();
@@ -119,7 +119,7 @@ describe("BotDreamingService", () => {
         const service = yield* BotDreamingService.make;
         yield* service.start();
         yield* Queue.offer(events, completed(records.runs[0]!));
-        yield* TestClock.adjust(10 * MINUTE_MS - BOT_DREAMING_CACHE_LEAD_MS);
+        yield* TestClock.adjust(BOT_DREAMING_IDLE_DELAY_MS);
         yield* Deferred.await(dreamed);
 
         const dreamRun = {
