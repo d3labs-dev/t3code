@@ -4,7 +4,6 @@ import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
 import * as DateTime from "effect/DateTime";
 
 import {
-  BOT_DREAMING_CACHE_LEAD_MS,
   BOT_DREAMING_FALLBACK_TURNS,
   BOT_DREAMING_IDLE_DELAY_MS,
   BOT_DREAMING_MIN_TOKENS,
@@ -18,23 +17,19 @@ const idle = { hasPendingBotExchanges: false };
 const lastRunId = (records: ReturnType<typeof botRecords>) => records.runs.at(-1)!.id;
 
 describe("botDreamingAction", () => {
-  it("dreams on Claude just before the prompt cache expires and never once it is cold", () => {
-    const warm = botRecords({ cacheExpiresInMs: 60 * MINUTE_MS });
+  it("dreams on Claude only after the idle delay, whether its 5-minute cache is warm or cold", () => {
+    const warm = botRecords({ cacheExpiresInMs: 5 * MINUTE_MS });
     expect(botDreamingAction(warm, activeBot, idle, NOW_MS)).toEqual({
       kind: "dream",
       runId: lastRunId(warm),
-      startMs: NOW_MS + 60 * MINUTE_MS - BOT_DREAMING_CACHE_LEAD_MS,
+      startMs: NOW_MS + BOT_DREAMING_IDLE_DELAY_MS,
     });
-    const insideLead = botRecords({ cacheExpiresInMs: 2 * MINUTE_MS });
-    expect(botDreamingAction(insideLead, activeBot, idle, NOW_MS)).toMatchObject({
-      kind: "dream",
-      startMs: NOW_MS,
-    });
-    expect(botDreamingAction(insideLead, activeBot, idle, NOW_MS + 2 * MINUTE_MS)).toBeNull();
-    expect(botDreamingAction(botRecords(), activeBot, idle, NOW_MS)).toBeNull();
+    expect(
+      botDreamingAction(botRecords(), activeBot, idle, NOW_MS + BOT_DREAMING_IDLE_DELAY_MS),
+    ).toMatchObject({ kind: "dream", startMs: NOW_MS + BOT_DREAMING_IDLE_DELAY_MS });
     expect(
       botDreamingAction(
-        botRecords({ cacheExpiresInMs: 60 * MINUTE_MS, usedTokens: BOT_DREAMING_MIN_TOKENS - 1 }),
+        botRecords({ cacheExpiresInMs: 5 * MINUTE_MS, usedTokens: BOT_DREAMING_MIN_TOKENS - 1 }),
         activeBot,
         idle,
         NOW_MS,
