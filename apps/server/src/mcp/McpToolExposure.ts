@@ -5,6 +5,9 @@ import * as Effect from "effect/Effect";
 export const TOOL_SEARCH = "tool_search";
 export const TOOL_CALL = "tool_call";
 
+/** Claude Code defers MCP tools behind ToolSearch; this asks it to send the schema from the first request. */
+export const ALWAYS_LOAD = { "anthropic/alwaysLoad": true } as const;
+
 /** What a deferring client lists before it searches. Pi's extension declares the same three. */
 const DIRECT_TOOLS: ReadonlySet<string> = new Set([
   "orchestrator_capabilities",

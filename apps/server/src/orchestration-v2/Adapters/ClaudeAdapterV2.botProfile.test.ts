@@ -83,7 +83,7 @@ describe("ClaudeAdapterV2 bot harness profile", () => {
       prompt: ["You are Scout.", SYSTEM_PROMPT_DYNAMIC_BOUNDARY, "Roster: scout, builder."],
       snapshot: true,
     });
-    assert.deepEqual(options.tools, []);
+    assert.deepEqual(options.tools, ["ToolSearch"]);
     assert.deepEqual(options.settingSources, []);
     assert.isTrue(options.strictMcpConfig);
     assert.deepEqual(options.skills, ["research"]);
@@ -125,7 +125,7 @@ describe("ClaudeAdapterV2 bot harness profile", () => {
       tools: ClaudeAdapterV2.CLAUDE_READ_ONLY_ALLOWED_TOOLS,
       botProfile: { ...BOT_PROFILE, tools: ["Read", "Grep", "Bash", "Write"] },
     });
-    assert.deepEqual(options.tools, ["Read", "Grep"]);
+    assert.deepEqual(options.tools, ["Read", "Grep", "ToolSearch"]);
   });
 
   it("restarts the query when bot tools change but not when its prompt text does", () => {
