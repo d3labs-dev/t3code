@@ -1552,6 +1552,7 @@ const BACKGROUND_RUN_KEPT_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>(
   "user_input_request",
   "link_request",
   "secret_request",
+  "feedback_request",
 ]);
 
 function entryStaysFromBackgroundRun(entry: ThreadFeedEntry): boolean {
@@ -2702,14 +2703,15 @@ export function buildThreadFeed(
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "todo_list" || item.type === "checkpoint") continue;
-    // Bot consolidations and check-ins run in the background: only errors, pending requests, link
-    // and secret cards and a check-in's answer show.
+    // Bot consolidations and check-ins run in the background: only errors, pending requests, link,
+    // secret and feedback cards and a check-in's answer show.
     if (
       item.runId !== null &&
       backgroundRunIds.has(item.runId) &&
       item.type !== "error" &&
       item.type !== "link_request" &&
       item.type !== "secret_request" &&
+      item.type !== "feedback_request" &&
       !(item.type === "assistant_message" && checkInAnswerIds.has(item.messageId)) &&
       !(
         (item.type === "approval_request" || item.type === "user_input_request") &&

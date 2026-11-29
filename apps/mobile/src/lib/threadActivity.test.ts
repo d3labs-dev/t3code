@@ -529,6 +529,11 @@ describe("buildThreadFeed", () => {
       }),
       dreamItem("link-answered", 7, { type: "link_request", reason: "VPS", linkStatus: "linked" }),
       dreamItem("secret-answered", 8, { type: "secret_request", status: "completed" }),
+      dreamItem("feedback-sent", 9, {
+        type: "feedback_request",
+        feedbackStatus: "sent",
+        preview: { subject: "Sync drops edits" },
+      }),
       {
         ...assistantMessage("2026-06-20T00:00:09.000Z"),
         id: TurnItemId.make("dream-reply"),
@@ -551,6 +556,7 @@ describe("buildThreadFeed", () => {
       "link-pending",
       "link-answered",
       "secret-answered",
+      "feedback-sent",
     ]);
   });
 
