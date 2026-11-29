@@ -262,7 +262,9 @@ const ThreadReadTool = Tool.make("t3_thread_read", {
   .annotate(Tool.Strict, true)
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  // Bots use this on most turns, so Claude Code keeps it out from behind ToolSearch.
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true });
 
 const ThreadUpdateTool = Tool.make("t3_thread_update", {
   description:
@@ -292,7 +294,9 @@ const ThreadSendTool = Tool.make("t3_thread_send", {
 })
   .annotate(Tool.Title, "Send to a T3 thread")
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  // Bots use this on most turns, so Claude Code keeps it out from behind ToolSearch.
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true });
 
 const ThreadWaitTool = Tool.make("t3_thread_wait", {
   description:

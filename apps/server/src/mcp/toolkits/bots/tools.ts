@@ -97,7 +97,9 @@ const BotMessageTool = Tool.make("bot_message", {
 })
   .annotate(Tool.Title, "Message a Bot")
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  // Bots use this on most turns, so Claude Code keeps it out from behind ToolSearch.
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true });
 
 const BotCreateTool = Tool.make("bot_create", {
   ...shared,
