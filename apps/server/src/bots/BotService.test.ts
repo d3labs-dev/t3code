@@ -382,7 +382,6 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
         "WebSearch",
         "WebFetch",
         "AskUserQuestion",
-        "ToolSearch",
       ]);
       assert.strictEqual(engineer.runtimeMode, "full-access");
       assert.strictEqual(engineer.systemPromptMode, "custom");
@@ -795,7 +794,7 @@ it.effect(
 );
 
 it.effect(
-  "lets a default Bot ask structured questions and defer MCP schemas in Claude while its check-ins stay read-only",
+  "lets a default Bot ask structured questions in Claude while its check-ins stay read-only",
   () =>
     withBots((harness, bots, store) =>
       Effect.gen(function* () {
@@ -809,24 +808,65 @@ it.effect(
           cwd: null,
           settings: defaultClaudeSettings,
           botProfile: profile,
-          toolSearchOverride: "true",
         });
-        assert.includeMembers(Array.isArray(options.tools) ? options.tools : [], [
-          "AskUserQuestion",
-          "ToolSearch",
-        ]);
-        assert.strictEqual(
-          typeof options.settings === "object"
-            ? options.settings.env?.ENABLE_TOOL_SEARCH
-            : undefined,
-          "true",
-        );
+        assert.isTrue(Array.isArray(options.tools) && options.tools.includes("AskUserQuestion"));
 
         const scoutThreadId = harness.addThread("Engineer check-in");
         yield* store.setHeartbeatThreadId({ botId: engineer.id, threadId: scoutThreadId });
         const scout = Option.getOrThrow(yield* resolveBotHarnessProfile(scoutThreadId));
         assert.notInclude(scout.tools, "AskUserQuestion");
-        assert.notInclude(scout.tools, "ToolSearch");
+      }),
+    ),
+);
+
+it.effect(
+  "defers MCP schemas for a Bot and its check-ins whenever the session has MCP servers",
+  () =>
+    withBots((harness, bots, store) =>
+      Effect.gen(function* () {
+        const engineer = (yield* bots.create({
+          name: "Engineer",
+          modelSelection,
+          tools: ["Read", "Bash"],
+        })).bot;
+        const scoutThreadId = harness.addThread("Engineer check-in");
+        yield* store.setHeartbeatThreadId({ botId: engineer.id, threadId: scoutThreadId });
+        const claudeOptions = (threadId: ThreadId, withT3Mcp: boolean) =>
+          resolveBotHarnessProfile(threadId).pipe(
+            Effect.map((profile) =>
+              makeClaudeQueryOptions({
+                modelSelection,
+                nativeThreadId: "bot-native-thread",
+                resume: false,
+                cwd: null,
+                settings: defaultClaudeSettings,
+                botProfile: Option.getOrThrow(profile),
+                toolSearchOverride: "true",
+                ...(withT3Mcp
+                  ? {
+                      mcpServers: {
+                        "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" },
+                      },
+                    }
+                  : {}),
+              }),
+            ),
+          );
+
+        const bot = yield* claudeOptions(engineer.threadId, true);
+        assert.deepStrictEqual(bot.tools, ["Read", "Bash", "ToolSearch"]);
+        assert.strictEqual(
+          typeof bot.settings === "object" ? bot.settings.env?.ENABLE_TOOL_SEARCH : undefined,
+          "true",
+        );
+        assert.deepStrictEqual((yield* claudeOptions(scoutThreadId, true)).tools, [
+          "Read",
+          "ToolSearch",
+        ]);
+        assert.deepStrictEqual((yield* claudeOptions(engineer.threadId, false)).tools, [
+          "Read",
+          "Bash",
+        ]);
       }),
     ),
 );

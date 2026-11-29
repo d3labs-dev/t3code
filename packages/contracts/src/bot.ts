@@ -50,7 +50,6 @@ export const BOT_DEFAULT_TOOLS = [
   "WebSearch",
   "WebFetch",
   "AskUserQuestion",
-  "ToolSearch",
 ] as const;
 export const BOT_DEFAULT_ICON = "squircle";
 export const BOT_DEFAULT_COLOR = "#6366f1";

@@ -48,6 +48,7 @@ import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolExposure from "../../McpToolExposure.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 
@@ -217,8 +218,8 @@ const RequestSecretTool = Tool.make("request_secret", {
 })
   .annotate(Tool.Title, "Request a secret from the user")
   .annotate(Tool.Destructive, false)
-  // Claude Code defers MCP tools behind ToolSearch; agents that never load this one ask in chat.
-  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
+  // Agents that never load this one ask in chat.
+  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const CreateThreadsTool = Tool.make("create_threads", {
@@ -263,8 +264,7 @@ const ThreadReadTool = Tool.make("t3_thread_read", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  // Bots use this on most turns, so Claude Code keeps it out from behind ToolSearch.
-  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true });
+  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD);
 
 const ThreadUpdateTool = Tool.make("t3_thread_update", {
   description:
@@ -295,8 +295,7 @@ const ThreadSendTool = Tool.make("t3_thread_send", {
   .annotate(Tool.Title, "Send to a T3 thread")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
-  // Bots use this on most turns, so Claude Code keeps it out from behind ToolSearch.
-  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true });
+  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD);
 
 const ThreadWaitTool = Tool.make("t3_thread_wait", {
   description:
