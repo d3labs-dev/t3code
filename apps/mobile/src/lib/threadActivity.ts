@@ -1546,6 +1546,24 @@ function feedEntryRunId(entry: ThreadFeedEntry): RunId | null {
   return entry.type === "message" ? (entry.message.runId ?? null) : entry.runId;
 }
 
+const BACKGROUND_RUN_KEPT_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
+  "error",
+  "approval_request",
+  "user_input_request",
+  "link_request",
+  "secret_request",
+  "feedback_request",
+]);
+
+function entryStaysFromBackgroundRun(entry: ThreadFeedEntry): boolean {
+  return (
+    entry.type === "activity-group" &&
+    entry.activities.every((activity) =>
+      BACKGROUND_RUN_KEPT_ITEM_TYPES.has(activity.projectedItem.item.type),
+    )
+  );
+}
+
 function isUserMessageEntry(entry: ThreadFeedEntry | undefined): boolean {
   return entry?.type === "message" && entry.message.role === "user";
 }
@@ -1784,10 +1802,13 @@ export function deriveThreadFeedPresentation(
   const isWorking = activeWorkStartedAt !== null && latestRun?.status !== "preparing";
   const activeRunId = unsettledRunId(latestRun);
   const zen = toolCallVisibility === "zen";
-  // A Bot's background run shows nothing, so the reply before it is still the latest answer.
+  // A Bot's background run hides its prompt, so the cards it keeps leave the reply before it as
+  // the latest answer.
   const liveRunShown =
     activeRunId === null ||
-    feed.findLastIndex((entry) => feedEntryRunId(entry) === activeRunId) !== -1;
+    feed.findLastIndex(
+      (entry) => feedEntryRunId(entry) === activeRunId && !entryStaysFromBackgroundRun(entry),
+    ) !== -1;
   const answering = isWorking && latestRun?.turnEnded !== true && liveRunShown;
   // A Bot's settled turns fold, so only its live turn stays quiet the way zen does.
   const zenFrom = zen
@@ -2682,12 +2703,15 @@ export function buildThreadFeed(
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "todo_list" || item.type === "checkpoint") continue;
-    // Bot consolidations and check-ins run in the background: only errors, pending requests and a
-    // check-in's answer show.
+    // Bot consolidations and check-ins run in the background: only errors, pending requests, link,
+    // secret and feedback cards and a check-in's answer show.
     if (
       item.runId !== null &&
       backgroundRunIds.has(item.runId) &&
       item.type !== "error" &&
+      item.type !== "link_request" &&
+      item.type !== "secret_request" &&
+      item.type !== "feedback_request" &&
       !(item.type === "assistant_message" && checkInAnswerIds.has(item.messageId)) &&
       !(
         (item.type === "approval_request" || item.type === "user_input_request") &&
