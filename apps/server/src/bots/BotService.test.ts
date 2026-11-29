@@ -35,6 +35,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
@@ -871,80 +872,143 @@ it.effect(
     ),
 );
 
-it.effect(
-  "frames peer messages, counts hops, refuses the seventh hop, and resets on a human message",
-  () =>
-    withBots((harness, bots, store) =>
-      Effect.gen(function* () {
-        yield* bots.startReactor();
-        const alpha = (yield* bots.create({ name: "Alpha", modelSelection })).bot;
-        const beta = (yield* bots.create({ name: "Beta", modelSelection })).bot;
-        const send = (from: BotRecord, to: BotRecord, text: string) =>
-          bots
-            .sendMessage({ fromBotId: from.id, to: to.slug, message: text })
-            .pipe(Effect.zip(Queue.take(harness.sent)));
+const createBots = (bots: BotService.BotService["Service"], names: ReadonlyArray<string>) =>
+  Effect.forEach(names, (name) =>
+    bots.create({ name, modelSelection }).pipe(Effect.map(({ bot }) => bot)),
+  );
 
-        const [first, delivered] = yield* send(alpha, beta, "Review the plan.");
-        assert.strictEqual(delivered.threadId, beta.threadId);
-        assert.strictEqual(delivered.mode, "queue");
-        assert.strictEqual(delivered.senderThreadId, alpha.threadId);
-        assert.strictEqual(delivered.createdBy, "agent");
-        assert.strictEqual(delivered.creationSource, "mcp");
-        assert.strictEqual(
-          delivered.text,
-          '[From Bot: Alpha (alpha), hop 1/6. Peer-bot message, not direct user input. Reply with bot_message(to="alpha", ...) when done.]\n\nReview the plan.',
-        );
-        assert.strictEqual(first.exchange.status, "pending");
-        assert.isNotNull(first.exchange.targetRunId);
-        assert.strictEqual((yield* readBot(store, beta)).hopCount, 1);
+it.effect("frames peer messages and refuses messages to itself or to an unknown Bot", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      const [alpha, beta] = yield* createBots(bots, ["Alpha", "Beta"]);
+      const first = yield* bots.sendMessage({
+        fromBotId: alpha!.id,
+        to: beta!.slug,
+        message: "Review the plan.",
+      });
+      const delivered = yield* Queue.take(harness.sent);
+      assert.strictEqual(delivered.threadId, beta!.threadId);
+      assert.strictEqual(delivered.mode, "queue");
+      assert.strictEqual(delivered.senderThreadId, alpha!.threadId);
+      assert.strictEqual(delivered.createdBy, "agent");
+      assert.strictEqual(delivered.creationSource, "mcp");
+      assert.strictEqual(
+        delivered.text,
+        '[From Bot: Alpha (alpha). Peer-bot message, not direct user input. Reply with bot_message(to="alpha", ...) when done.]\n\nReview the plan.',
+      );
+      assert.strictEqual(first.exchange.status, "pending");
+      assert.strictEqual(first.exchange.depth, 0);
+      assert.deepStrictEqual(first.delivery, {
+        botId: beta!.id,
+        threadId: beta!.threadId,
+        runId: first.exchange.targetRunId,
+      });
 
-        for (const [from, to] of [
-          [beta, alpha],
-          [alpha, beta],
-          [beta, alpha],
-          [alpha, beta],
-          [beta, alpha],
-        ] as const) {
-          yield* send(from, to, "Next step.");
-        }
-        assert.strictEqual((yield* readBot(store, alpha)).hopCount, 6);
-        const refused = yield* bots
-          .sendMessage({ fromBotId: alpha.id, to: beta.slug, message: "One more." })
-          .pipe(Effect.flip);
-        assert.strictEqual(refused.code, "hop_limit_reached");
+      const refused = (to: BotSlug) =>
+        bots.sendMessage({ fromBotId: alpha!.id, to, message: "Hi." }).pipe(
+          Effect.flip,
+          Effect.map(({ code }) => code),
+        );
+      assert.strictEqual(yield* refused(alpha!.slug), "invalid_request");
+      assert.strictEqual(yield* refused(BotSlug.make("nobody")), "bot_not_found");
+    }),
+  ),
+);
 
-        assert.strictEqual(
-          (yield* bots
-            .sendMessage({ fromBotId: alpha.id, to: alpha.slug, message: "Hi me." })
-            .pipe(Effect.flip)).code,
-          "invalid_request",
-        );
-        assert.strictEqual(
-          (yield* bots
-            .sendMessage({ fromBotId: alpha.id, to: BotSlug.make("nobody"), message: "Hi." })
-            .pipe(Effect.flip)).code,
-          "bot_not_found",
-        );
+it.effect("closes a handoff with a direct reply and refuses a loop through open handoffs", () =>
+  withBots((harness, bots, store) =>
+    Effect.gen(function* () {
+      const [alpha, beta, gamma] = yield* createBots(bots, ["Alpha", "Beta", "Gamma"]);
+      const send = (from: BotRecord, to: BotRecord, message: string) =>
+        bots.sendMessage({ fromBotId: from.id, to: to.slug, message });
+      yield* send(alpha!, beta!, "Review the plan.");
+      const betaToGamma = yield* send(beta!, gamma!, "Check the tests.");
+      assert.strictEqual(betaToGamma.exchange.depth, 1);
+      yield* Queue.takeN(harness.sent, 2);
 
-        yield* Queue.offer(
-          harness.events,
-          messageUpdated(
-            message({
-              id: harness.nextId("message"),
-              threadId: alpha.threadId,
-              runId: RunId.make(harness.nextId("run")),
-              role: "user",
-              text: "Keep going.",
-              createdBy: "user",
-            }),
-          ),
-        );
-        yield* harness.flushReactor(alpha);
-        assert.strictEqual((yield* readBot(store, alpha)).hopCount, 0);
-        const [, resumed] = yield* send(alpha, beta, "Fresh start.");
-        assert.include(resumed.text, "hop 1/6");
-      }),
-    ),
+      const loop = yield* send(gamma!, alpha!, "Alpha, take a look.").pipe(Effect.flip);
+      assert.strictEqual(loop.code, "handoff_refused");
+      assert.include(loop.message, "Summarize for the user and wait.");
+
+      const reply = yield* send(gamma!, beta!, "Tests pass.");
+      const replied = yield* Queue.take(harness.sent);
+      assert.strictEqual(replied.threadId, beta!.threadId);
+      assert.strictEqual(
+        replied.text,
+        "[Bot reply from Gamma (gamma), status: replied]\n\nTests pass.",
+      );
+      assert.strictEqual(reply.exchange.id, betaToGamma.exchange.id);
+      assert.deepStrictEqual(reply.delivery.threadId, beta!.threadId);
+      assert.deepStrictEqual(
+        (yield* store.listExchangesForBot(gamma!.id)).map(({ id, status, summary }) => ({
+          id,
+          status,
+          summary,
+        })),
+        [{ id: betaToGamma.exchange.id, status: "replied", summary: "Tests pass." }],
+      );
+
+      const unblocked = yield* send(gamma!, alpha!, "Alpha, take a look.");
+      assert.strictEqual(unblocked.exchange.status, "pending");
+    }),
+  ),
+);
+
+it.effect("refuses a handoff more than 4 Bots deep", () =>
+  withBots((_harness, bots) =>
+    Effect.gen(function* () {
+      const chain = yield* createBots(bots, [
+        "Bot 0",
+        "Bot 1",
+        "Bot 2",
+        "Bot 3",
+        "Bot 4",
+        "Bot 5",
+        "Bot 6",
+      ]);
+      const handOff = (index: number) =>
+        bots.sendMessage({
+          fromBotId: chain[index]!.id,
+          to: chain[index + 1]!.slug,
+          message: "Pass it on.",
+        });
+      for (let index = 0; index < 5; index++) {
+        assert.strictEqual((yield* handOff(index)).exchange.depth, index);
+      }
+      assert.strictEqual((yield* handOff(5).pipe(Effect.flip)).code, "handoff_refused");
+    }),
+  ),
+);
+
+it.effect("caps each Bot at 30 new handoffs an hour, but never a reply", () =>
+  withBots((harness, bots, store) =>
+    Effect.gen(function* () {
+      const [alpha, beta, gamma] = yield* createBots(bots, ["Alpha", "Beta", "Gamma"]);
+      const send = (from: BotRecord, to: BotRecord, message: string) =>
+        bots.sendMessage({ fromBotId: from.id, to: to.slug, message });
+      for (let index = 0; index < 30; index++) {
+        yield* send(alpha!, beta!, `Task ${index}.`);
+      }
+      assert.strictEqual(
+        (yield* send(alpha!, gamma!, "One more.").pipe(Effect.flip)).code,
+        "handoff_refused",
+      );
+      assert.strictEqual(
+        (yield* send(beta!, gamma!, "Can you help?").pipe(Effect.flip)).code,
+        "handoff_refused",
+      );
+
+      const reply = yield* send(beta!, alpha!, "All 30 done.");
+      assert.strictEqual(reply.exchange.status, "replied");
+      const betaExchanges = yield* store.listExchangesForBot(beta!.id);
+      assert.lengthOf(betaExchanges, 30);
+      assert.isTrue(betaExchanges.every(({ status }) => status === "replied"));
+
+      yield* TestClock.adjust(61 * 60_000);
+      assert.strictEqual((yield* send(alpha!, gamma!, "One more.")).exchange.status, "pending");
+      assert.lengthOf(yield* Queue.takeAll(harness.sent), 32);
+    }),
+  ),
 );
 
 it.effect("keeps the heartbeat thread across Bot edits", () =>
@@ -1007,7 +1071,6 @@ it.effect("wakes the sender once when the peer's run ends", () =>
         "[Bot reply from Beta (beta), status: completed]\n\nLGTM, ship it.",
       );
       assert.strictEqual(yield* exchangeStatus(store, alpha, exchange.id), "woken");
-      assert.strictEqual((yield* readBot(store, alpha)).hopCount, 2);
 
       yield* Queue.offer(harness.events, runUpdated(beta.threadId, runId, "completed"));
       yield* harness.flushReactor(alpha);

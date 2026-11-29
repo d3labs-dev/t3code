@@ -7,7 +7,6 @@ import {
   botKey,
 } from "@t3tools/client-runtime/state/bots";
 import {
-  BOT_MAX_HOPS,
   type BotExchange,
   type BotExchangeStatus,
   type BotStatus,
@@ -352,11 +351,7 @@ function BotExchangesSection({ entry }: { readonly entry: ScopedBotEntry }) {
                       {exchange.summary}
                     </p>
                   ) : null}
-                  <span className="flex items-center gap-1.5 text-2xs text-muted-foreground tabular-nums">
-                    <span>
-                      {gt("hop {hop}/{maxHops}", { hop: exchange.hopCount, maxHops: BOT_MAX_HOPS })}
-                    </span>
-                    <span aria-hidden>·</span>
+                  <span className="text-2xs text-muted-foreground tabular-nums">
                     <RelativeTime timestamp={exchange.createdAt} />
                   </span>
                 </div>

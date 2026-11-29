@@ -65,7 +65,6 @@ const bot = (
   muted: false,
   threadId: ThreadId.make(`thread-${slug}`),
   folderPath: `/bots/${slug}`,
-  hopCount: 0,
   archivedAt: null,
   createdAt: "2026-11-26T00:00:00.000Z",
   updatedAt: "2026-11-26T00:00:00.000Z",

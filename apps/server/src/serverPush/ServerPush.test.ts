@@ -161,7 +161,6 @@ function bot(threadId: ThreadId, overrides: Partial<BotRecord> = {}): BotRecord 
     muted: false,
     threadId,
     folderPath: "/bots/kelsier",
-    hopCount: 0,
     archivedAt: null,
     createdAt: "2026-09-29T00:00:00.000Z",
     updatedAt: "2026-09-29T00:00:00.000Z",

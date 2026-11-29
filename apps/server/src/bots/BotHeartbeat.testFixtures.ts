@@ -34,7 +34,6 @@ export const primaryBot: BotRecord = {
   muted: false,
   threadId: botThreadId,
   folderPath: "/bots/kelsier",
-  hopCount: 0,
   archivedAt: null,
   createdAt: DateTime.formatIso(at()),
   updatedAt: DateTime.formatIso(at()),
