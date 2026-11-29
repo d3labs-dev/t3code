@@ -757,7 +757,12 @@ function BotExchangeRow(props: {
   const { exchange } = props;
   const gt = useGT();
   const resolve = useMessages();
-  const kindLabel = exchange.kind === "coding_thread" ? gt("Coding thread") : gt("Bot message");
+  const kindLabel =
+    exchange.kind === "coding_thread"
+      ? gt("Coding thread")
+      : exchange.kind === "mention"
+        ? gt("Mention", { $context: "a person mentioned this Bot in a thread" })
+        : gt("Bot message");
   return (
     <Pressable
       accessibilityRole="button"
