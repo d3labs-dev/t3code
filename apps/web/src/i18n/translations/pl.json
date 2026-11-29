@@ -4217,6 +4217,7 @@
   "9a4cc1d1df413b99": "Odrzucono {program}",
   "f2661cb679537d7c": "Zatrzymano {program}",
   "a265d829e76c30fb": "Uruchomiono {program}",
+  "69ff08bf4c636db9": "{source} → {bot}",
   "3b8635b46a63c2f0": "Zatrzymałeś po {duration}",
   "abebe26bc3e613e8": "Zatrzymałeś tę odpowiedź",
   "cf180966ebd1c307": "Działał przez {duration}",

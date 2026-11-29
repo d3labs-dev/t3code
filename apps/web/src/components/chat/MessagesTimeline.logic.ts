@@ -3,6 +3,7 @@ import { msg } from "gt-react";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
+import { botHandoffSource } from "@t3tools/client-runtime/bot-handoff-message";
 import {
   isLiveSubagentTurnItem,
   waitingOnSubagentsLabel,
@@ -70,7 +71,7 @@ import {
 } from "@t3tools/contracts";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
-import { serverBotPromptKind } from "@t3tools/shared/botProactive";
+import { isBotNoReplyMessage, serverBotPromptKind } from "@t3tools/shared/botProactive";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
@@ -1093,6 +1094,7 @@ function deriveTurnFolds(input: {
   liveSubagentEntryIds: ReadonlySet<string>;
   retainedAssistantReplyEntryIds: ReadonlySet<string>;
   resolve: MessageResolver;
+  botName?: string | undefined;
 }): ReadonlyMap<string, TurnFold> {
   const interruptedRunIds = new Set<RunId>();
   const promptIndexByRunId = new Map<RunId, number>();
@@ -1126,12 +1128,14 @@ function deriveTurnFolds(input: {
   }
   const groupsByRunId = new Map<RunId, TurnGroup>();
   const runlessFailedKeys = new Set<RunId>();
+  const handoffLabelByRunId = new Map<RunId, string>();
 
   // Key runless responses per prompt to prevent V2 runs unfolding imported turns.
   let runlessKey: RunId | null = null;
   let responseKey: RunId | null = null;
   let pendingBoundary: { createdAt: string; anchorEntryId: string } | null = null;
   for (const [index, entry] of input.timelineEntries.entries()) {
+    let handoffSource: string | null = null;
     if (timelineEntryStartsResponse(entry)) {
       const nextEntry = input.timelineEntries[index + 1];
       pendingBoundary = nextEntry
@@ -1140,7 +1144,17 @@ function deriveTurnFolds(input: {
       const boundaryRunId = responseBoundaryRunId(entry);
       runlessKey = boundaryRunId == null ? RunId.make(`runless:${entry.id}`) : null;
       responseKey = boundaryRunId ?? runlessKey;
-      continue;
+      handoffSource =
+        input.botName !== undefined && entry.kind === "message"
+          ? botHandoffSource(entry.message)
+          : null;
+      if (handoffSource === null || responseKey === null) continue;
+      // A peer's wake-up folds with the turn it started, so the turn reads as one row.
+      handoffLabelByRunId.set(
+        responseKey,
+        input.resolve(msg("{source} → {bot}", { source: handoffSource, bot: input.botName })),
+      );
+      pendingBoundary = { createdAt: entry.createdAt, anchorEntryId: entry.id };
     }
     if (entry.kind === "message" && timelineEntryIsSteer(entry)) {
       const steerRunId = entry.message.runId ?? responseKey;
@@ -1154,7 +1168,8 @@ function deriveTurnFolds(input: {
       }
       continue;
     }
-    const ownRunId = timelineEntryFoldRunId(entry, runlessKey);
+    const ownRunId =
+      handoffSource === null ? timelineEntryFoldRunId(entry, runlessKey) : responseKey;
     if (!ownRunId) {
       continue;
     }
@@ -1210,6 +1225,14 @@ function deriveTurnFolds(input: {
     // Folded dividers lose their place in the turn, so only the latest stays visible.
     const visibleCompactionId = group.entries.findLast(timelineEntryIsCompaction)?.id;
     for (const [index, entry] of group.entries.entries()) {
+      if (
+        input.botName !== undefined &&
+        entry.kind === "message" &&
+        isBotNoReplyMessage(entry.message.text)
+      ) {
+        hiddenEntryIds.add(entry.id);
+        continue;
+      }
       if (entry.id === group.terminalEntry?.id) {
         continue;
       }
@@ -1295,7 +1318,7 @@ function deriveTurnFolds(input: {
       createdAt: group.startBoundary ?? firstEntry.createdAt,
       hiddenEntryIds: segmentHiddenIds(firstSegment),
       entryIds: new Set(firstSegment.map((entry) => entry.id)),
-      label,
+      label: handoffLabelByRunId.get(runId) ?? label,
     });
     for (const [index, { startIndex, steer }] of group.steerSegments.entries()) {
       const entries = group.entries.slice(startIndex, group.steerSegments[index + 1]?.startIndex);
@@ -1608,6 +1631,7 @@ function timelineRowEntries(
     | "latestRun"
     | "runningRunId"
     | "pendingApprovalRequestIds"
+    | "botName"
   >,
 ) {
   const visibility = input.toolCallVisibility ?? "showAll";
@@ -1619,21 +1643,29 @@ function timelineRowEntries(
       : null,
   );
   let shown = entries;
-  if (visibility === "zen") {
-    const unsettledRunId = deriveUnsettledRunId(
-      input.latestRun ?? null,
-      input.runningRunId ?? null,
-    );
-    const answering =
-      input.isWorking &&
-      input.latestRun?.turnEnded !== true &&
-      liveRunStartsShownResponse(entries, unsettledRunId);
+  const unsettledRunId = deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null);
+  const answering =
+    input.isWorking &&
+    input.latestRun?.turnEnded !== true &&
+    liveRunStartsShownResponse(entries, unsettledRunId);
+  // A Bot's settled turns fold, so only its live turn stays quiet the way zen does.
+  const zenFrom =
+    visibility === "zen"
+      ? 0
+      : input.botName !== undefined && answering
+        ? lastResponseBoundaryIndex(entries)
+        : entries.length;
+  if (zenFrom < entries.length) {
     const answeringRunId = answering ? unsettledRunId : null;
     const answeringFrom = answering ? lastResponseBoundaryIndex(entries) + 1 : entries.length;
     const terminalIds = deriveTerminalAssistantMessageIds(entries);
     const steerAnswerIds = deriveInFlightSteerAnswerIds(entries);
     const retainedReplyIds = retainedAssistantReplyEntryIds(entries);
     shown = entries.filter((entry, index) => {
+      if (index < zenFrom) return true;
+      if (index === zenFrom && input.botName !== undefined && entry.kind === "message") {
+        return botHandoffSource(entry.message) === null;
+      }
       if (entry.kind !== "message") {
         return workShownAsFinalAnswerOnly(entry, input.pendingApprovalRequestIds);
       }
@@ -1667,6 +1699,7 @@ function deriveTimelineTurnFolds(
     | "runningRunId"
     | "toolCallVisibility"
     | "revealedMessageId"
+    | "botName"
   >,
 ) {
   if (input.toolCallVisibility === "zen") return new Map<string, TurnFold>();
@@ -1687,6 +1720,7 @@ function deriveTimelineTurnFolds(
     liveSubagentEntryIds: liveSubagentCardEntryIds(timelineEntries),
     retainedAssistantReplyEntryIds: retainedAssistantReplyEntryIds(timelineEntries),
     resolve: m,
+    botName: input.botName,
   });
 }
 
@@ -1712,6 +1746,7 @@ export function deriveMessagesTimelineRows(
     worktreeSetup?: WorktreeSetupSnapshot | null;
     toolCallVisibility?: ToolCallVisibility;
     revealedMessageId?: MessageId | null;
+    botName?: string | undefined;
   },
   resolve: MessageResolver = m,
 ): MessagesTimelineRow[] {
@@ -1776,6 +1811,7 @@ export function deriveMessagesTimelineRows(
           liveSubagentEntryIds,
           retainedAssistantReplyEntryIds: retainedAssistantReplyIds,
           resolve,
+          botName: input.botName,
         });
   const timelineEntryById = new Map(timelineEntries.map((entry) => [entry.id, entry]));
   const collapsedEntryIds = new Set<string>();
@@ -2619,6 +2655,7 @@ export function timelineTurnFoldRunIdsByEntryId(
     | "runningRunId"
     | "toolCallVisibility"
     | "revealedMessageId"
+    | "botName"
   >,
 ): ReadonlyMap<string, RunId> {
   const byEntryId = new Map<string, RunId>();

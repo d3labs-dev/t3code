@@ -542,6 +542,67 @@ describe("buildThreadFeed", () => {
     expect(feedIds([prompt, preamble, runningRead])).toEqual([]);
   });
 
+  it("reads a Bot thread as a DM: peer turns fold behind one row, action cards stay out", () => {
+    const [peerRun, quietRun] = [RunId.make("peer-run"), RunId.make("quiet-run")];
+    const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;
+    const item = (id: string, run: RunId, second: number, fields: object) =>
+      ({ ...fields, ...base(id, at(second), second), runId: run }) as OrchestrationV2TurnItem;
+    const say = (id: string, run: RunId, second: number, text: string) =>
+      item(id, run, second, {
+        ...(text.startsWith("[From")
+          ? { ...userMessage(), createdBy: "agent" }
+          : assistantMessage()),
+        messageId: MessageId.make(id),
+        text,
+      });
+    const feed = buildThreadFeed(
+      [
+        userMessage(at(0)),
+        item("check", runId, 1, command()),
+        say("answer", runId, 2, "Navani is on it."),
+        say("peer-wake", peerRun, 10, "[From Bot: Navani (navani), hop 1/6.]\n\nTriage done."),
+        item("now-write", peerRun, 11, { type: "file_change", fileName: "/bots/kelsier/NOW.md" }),
+        item("link", peerRun, 12, { type: "link_request", reason: "VPS", linkStatus: "pending" }),
+        say("peer-reply", peerRun, 14, "Triage is done; the merge is your call."),
+        say("quiet-wake", quietRun, 20, "[From Bot: Navani (navani), hop 2/6.]\n\nThanks."),
+        say("quiet-reply", quietRun, 21, "NO_REPLY"),
+      ].map((item, position) => projected(item, position)),
+    );
+    const shown = (botName?: string, expanded: ReadonlyArray<RunId> = []) => {
+      const display = { toolCallVisibility: "showAll", revealedMessageId: null, botName } as const;
+      return deriveThreadFeedPresentation(
+        feed,
+        null,
+        new Set(expanded),
+        new Set(),
+        null,
+        false,
+        undefined,
+        display,
+      )
+        .flatMap((row) =>
+          row.type === "activity-group"
+            ? row.activities.map((activity) => String(activity.projectedItem.item.id))
+            : row.type === "run-fold"
+              ? [row.label]
+              : row.type === "message"
+                ? [String(row.message.id)]
+                : [],
+        )
+        .join(" | ");
+    };
+
+    expect(shown("Kelsier")).toBe(
+      "message-user | Worked for 2s | answer | Navani → Kelsier | link | peer-reply | Navani → Kelsier",
+    );
+    expect(shown("Kelsier", [peerRun])).toContain(
+      "Navani → Kelsier | peer-wake | now-write | link | peer-reply",
+    );
+    expect(shown()).toBe(
+      "message-user | Worked for 2s | answer | peer-wake | Worked for 4s | link | peer-reply | quiet-wake | quiet-reply",
+    );
+  });
+
   it("keeps async answers in question history instead of user bubbles", () => {
     const requestId = RuntimeRequestId.make("question");
     const question: OrchestrationV2TurnItem = {

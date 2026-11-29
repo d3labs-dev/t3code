@@ -3253,6 +3253,7 @@ function useThreadFeedPresentation(
   expandedTurnIds: ReadonlySet<RunId>,
   expandedWorkGroups: Record<string, boolean>,
   revealedMessageId: MessageId | null,
+  botName: string | undefined,
 ) {
   const [feedCache] = useState(createThreadFeedCache);
   const messages = useMessages();
@@ -3270,7 +3271,12 @@ function useThreadFeedPresentation(
       props.activeWorkStartedAt,
       props.runlessWorkActive ?? false,
       feedCache,
-      { toolCallVisibility: props.toolCallVisibility ?? "showAll", revealedMessageId },
+      {
+        toolCallVisibility:
+          botName === undefined ? (props.toolCallVisibility ?? "showAll") : "showAll",
+        revealedMessageId,
+        botName,
+      },
       messages,
       locale,
     ),
@@ -4117,8 +4123,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const [appendPendingTurn] = useState(createPendingTurnAppender);
   const presentedFeed = appendGuestPendingMessages(
     appendPendingTurn(
-      useThreadFeedPresentation(props, expandedTurnIds, expandedWorkGroups, revealedMessageId),
-      { zen: props.toolCallVisibility === "zen" },
+      useThreadFeedPresentation(
+        props,
+        expandedTurnIds,
+        expandedWorkGroups,
+        revealedMessageId,
+        bot?.bot.name,
+      ),
+      { zen: bot === null && props.toolCallVisibility === "zen" },
       m,
     ),
     guestShare,
