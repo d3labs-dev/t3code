@@ -17,6 +17,7 @@ import {
   ContextTransferId,
   EnvironmentId,
   EventId,
+  IDLE_COMPACTION_TEXT,
   IssueTrackerKind,
   MessageId,
   NodeId,
@@ -1501,6 +1502,111 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const retried = yield* orchestrator.getThreadProjection(threadId);
       assert.isNull(retried.thread.rollbackFailure);
     }),
+  );
+
+  it.effect("compacts a Bot right after its dream, while the dream's capture is pending", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-dream-compact-" });
+      const threadId = ThreadId.make("runtime-layer-compact-after-dream");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId: ProjectId.make(`${threadId}:project`),
+        title: "Bot thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: cwd,
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`${threadId}:dream`),
+        messageId: MessageId.make(`${threadId}:dream`),
+        threadId,
+        text: BOT_DREAMING_PROMPT,
+        attachments: [],
+        createdBy: "agent",
+        creationSource: "server",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const dreaming = yield* orchestrator.getThreadProjection(threadId);
+      const dream = dreaming.runs[0]!;
+      const node = dreaming.nodes.find((candidate) => candidate.id === dream.rootNodeId)!;
+      // The provider completion is the fixture boundary; the capture runs as a real effect.
+      yield* outbox.cancelUnsettled({
+        threadId,
+        effectTypes: ["provider-turn.start"],
+        reason: "provider completion supplied by fixture",
+      });
+      const now = yield* DateTime.now;
+      const completeCommandId = CommandId.make(`${threadId}:dream-complete`);
+      yield* eventSink.writeWithEffects({
+        commandId: completeCommandId,
+        events: [
+          {
+            id: EventId.make(`${threadId}:dream-node`),
+            type: "node.updated",
+            threadId,
+            runId: dream.id,
+            nodeId: node.id,
+            occurredAt: now,
+            payload: { ...node, status: "completed", completedAt: now },
+          },
+          {
+            id: EventId.make(`${threadId}:dream-run`),
+            type: "run.updated",
+            threadId,
+            runId: dream.id,
+            occurredAt: now,
+            payload: { ...dream, status: "completed", startedAt: now, completedAt: now },
+          },
+        ],
+        effects: [
+          {
+            id: `effect:checkpoint.capture:${dream.id}`,
+            commandId: completeCommandId,
+            threadId,
+            request: {
+              type: "checkpoint.capture",
+              runId: dream.id,
+              scopeId: node.checkpointScopeId!,
+            },
+          },
+        ],
+      });
+
+      const compactMessageId = MessageId.make(`${threadId}:compact`);
+      const compact = yield* orchestrator
+        .dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${threadId}:compact`),
+          messageId: compactMessageId,
+          threadId,
+          text: IDLE_COMPACTION_TEXT,
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "server",
+          idleCompaction: "beforeCacheExpires",
+          dispatchMode: { type: "start_immediately" },
+        })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* worker.drain(1);
+      yield* Fiber.join(compact);
+
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const compactRun = projection.runs.find((run) => run.userMessageId === compactMessageId);
+      assert.isDefined(compactRun);
+      assert.notEqual(compactRun!.status, "queued");
+    }).pipe(Effect.provide(Layer.merge(Layer.fresh(layerTest), NodeServices.layer))),
   );
 
   it.effect("captures and repeatedly rewinds non-Git conversations without losing run links", () =>
