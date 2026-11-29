@@ -656,14 +656,49 @@ describe("buildThreadFeed", () => {
     };
 
     expect(shown("Kelsier")).toBe(
-      "message-user | Worked for 2s | answer | Navani → Kelsier | link | approved | peer-reply | Navani → Kelsier",
+      "message-user | Worked for 2s | answer | Navani → Kelsier | link | peer-reply | Navani → Kelsier",
     );
     expect(shown("Kelsier", [peerRun])).toContain(
       "Navani → Kelsier | peer-wake | now-write | link | approved | peer-reply",
     );
     expect(shown()).toBe(
-      "message-user | Worked for 2s | answer | peer-wake | Worked for 4s | link | approved | peer-reply | quiet-wake | quiet-reply",
+      "message-user | Worked for 2s | answer | peer-wake | Worked for 4s | link | peer-reply | quiet-wake | quiet-reply",
     );
+  });
+
+  it("folds a settled turn that contains an answered approval into one row", () => {
+    const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;
+    const step = (id: string, second: number, fields: object) =>
+      ({ ...base(id, at(second), second), ...fields }) as OrchestrationV2TurnItem;
+    const feed = buildThreadFeed(
+      [
+        userMessage(at(0)),
+        step("read-a", 1, { type: "file_search", query: "a", results: [] }),
+        step("read-b", 2, { type: "file_search", query: "b", results: [] }),
+        step("approved", 3, { type: "approval_request", requestKind: "command" }),
+        step("push", 4, command()),
+        step("test", 5, command()),
+        { ...assistantMessage(at(6)), id: TurnItemId.make("answer") },
+      ].map((item, position) => projected(item, position)),
+    );
+    const rows = deriveThreadFeedPresentation(
+      feed,
+      null,
+      new Set(),
+      new Set(),
+      null,
+      false,
+      undefined,
+      { toolCallVisibility: "showAll", revealedMessageId: null },
+    ).map((row) =>
+      row.type === "run-fold"
+        ? row.label
+        : row.type === "message"
+          ? String(row.message.id)
+          : row.type,
+    );
+
+    expect(rows).toEqual(["message-user", "Worked for 6s", "message-assistant"]);
   });
 
   it("keeps async answers in question history instead of user bubbles", () => {

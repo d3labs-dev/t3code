@@ -3560,14 +3560,45 @@ describe("v2 run and attempt history", () => {
         .join(" | ");
 
     expect(shown("Kelsier")).toBe(
-      "ask | Worked for 2s | answer | Navani → Kelsier | link | approved | approval | peer-reply | Navani → Kelsier",
+      "ask | Worked for 2s | answer | Navani → Kelsier | link | approval | peer-reply | Navani → Kelsier",
     );
     expect(shown("Kelsier", [peerRun])).toContain(
       "Navani → Kelsier | peer-wake | now-write | link | approved | approval | peer-reply",
     );
     expect(shown()).toBe(
-      "ask | Worked for 2s | answer | peer-wake | Worked for 4s | link | approved | approval | peer-reply | quiet-wake | quiet-reply",
+      "ask | Worked for 2s | answer | peer-wake | Worked for 4s | link | approval | peer-reply | quiet-wake | quiet-reply",
     );
+  });
+  it("folds a settled turn that contains an answered approval into one row", () => {
+    const run = RunId.make("supervised");
+    const source = makeStreamingTimelineFixture().visibleTurnItems[0]!;
+    const item = (id: string, second: number, fields: object) => {
+      const at = DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, 0, second));
+      const ids = { id: TurnItemId.make(id), messageId: MessageId.make(id), runId: run };
+      const overrides = { ...ids, startedAt: at, updatedAt: at, ...fields };
+      return { ...source, item: { ...source.item, ...overrides } as OrchestrationV2TurnItem };
+    };
+    const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [
+        item("ask", 0, {}),
+        item("read", 1, { type: "command_execution", input: "cat a", output: "" }),
+        item("approved", 2, {
+          type: "approval_request",
+          requestId: RuntimeRequestId.make("approved"),
+        }),
+        item("push", 3, { type: "command_execution", input: "git push", output: "" }),
+        item("answer", 4, { type: "assistant_message", text: "Pushed." }),
+      ].map((projected, position) => ({ ...projected, position })),
+      optimisticMessages: [],
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries,
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    }).map((row) => (row.kind === "turn-fold" ? row.label : row.id));
+
+    expect(rows).toEqual(["ask", "Worked for 4s", "answer"]);
   });
   it("collapses only output from a superseded V2 attempt within the active logical run", () => {
     const runId = "run-steered" as never;
