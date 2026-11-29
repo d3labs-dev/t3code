@@ -100,3 +100,11 @@ export function botHandoffStatusLabel(handoff: BotHandoffMessage): string | null
   if (handoff.kind === "bot_reply" && handoff.status === "completed") return null;
   return BOT_HANDOFF_STATUS_LABELS[handoff.status] ?? handoff.status;
 }
+
+export function botHandoffSource(
+  message: Parameters<typeof parseBotHandoffMessage>[0],
+): string | null {
+  const handoff = parseBotHandoffMessage(message);
+  if (handoff === null) return null;
+  return handoff.kind === "coding_thread_update" ? handoff.title : handoff.botName;
+}

@@ -23,6 +23,7 @@ export function useThreadFindPositionReader({
   isWorking,
   runlessWorkActive,
   toolCallVisibility,
+  botName,
   rows,
   contentInsetEndAdjustment,
 }: {
@@ -36,6 +37,7 @@ export function useThreadFindPositionReader({
   readonly isWorking: boolean;
   readonly runlessWorkActive: boolean;
   readonly toolCallVisibility: ToolCallVisibility;
+  readonly botName: string | undefined;
   readonly rows: MessagesTimelineRow[];
   readonly contentInsetEndAdjustment: number;
 }) {
@@ -53,6 +55,7 @@ export function useThreadFindPositionReader({
           isWorking,
           runlessWorkActive,
           toolCallVisibility,
+          botName,
         });
       const entryById = new Map(timelineEntries.map((entry) => [entry.id, entry]));
       return readThreadFindPosition(
@@ -92,6 +95,7 @@ export function useThreadFindPositionReader({
     };
     return attachThreadFindTimeline({ threadKey, readPosition: read, navigate });
   }, [
+    botName,
     contentInsetEndAdjustment,
     findFoldRunIds,
     isWorking,

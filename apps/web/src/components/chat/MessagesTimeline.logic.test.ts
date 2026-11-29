@@ -3383,6 +3383,73 @@ describe("v2 run and attempt history", () => {
     expect(rows([checkIn, preamble], true)).toEqual(["working-indicator-row", "live-activity-row"]);
     expect(liveAnswerPreview([checkIn, preamble])).toBeNull();
   });
+  it("reads a Bot thread as a DM: peer turns fold behind one row, action cards stay out", () => {
+    const [userRun, peerRun, quietRun] = [
+      RunId.make("user"),
+      RunId.make("peer"),
+      RunId.make("quiet"),
+    ];
+    const source = makeStreamingTimelineFixture().visibleTurnItems[0]!;
+    const approval = RuntimeRequestId.make("approval");
+    const item = (id: string, runId: RunId, second: number, fields: object) => {
+      const at = DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, 0, second));
+      const ids = { id: TurnItemId.make(id), messageId: MessageId.make(id), runId };
+      const overrides = { ...ids, startedAt: at, updatedAt: at, ...fields };
+      return { ...source, item: { ...source.item, ...overrides } as OrchestrationV2TurnItem };
+    };
+    const say = (id: string, runId: RunId, second: number, text: string) =>
+      item(id, runId, second, {
+        text,
+        ...(text.startsWith("[From") ? { createdBy: "agent" } : { type: "assistant_message" }),
+      });
+    const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [
+        item("ask", userRun, 0, {}),
+        item("check", userRun, 1, { type: "command_execution", input: "gh pr view", output: "" }),
+        say("answer", userRun, 2, "Navani is on it."),
+        say("peer-wake", peerRun, 10, "[From Bot: Navani (navani), hop 1/6.]\n\nTriage done."),
+        item("now-write", peerRun, 11, { type: "file_change", fileName: "/bots/kelsier/NOW.md" }),
+        item("link", peerRun, 12, { type: "link_request", reason: "VPS", linkStatus: "pending" }),
+        item("approved", peerRun, 12, {
+          type: "approval_request",
+          requestId: RuntimeRequestId.make("approved"),
+        }),
+        item("approval", peerRun, 13, { type: "approval_request", requestId: approval }),
+        say("peer-reply", peerRun, 14, "Triage is done; the merge is your call."),
+        say("quiet-wake", quietRun, 20, "[From Bot: Navani (navani), hop 2/6.]\n\nThanks."),
+        say("quiet-reply", quietRun, 21, "NO_REPLY"),
+      ].map((projected, position) => ({ ...projected, position })),
+      optimisticMessages: [],
+    });
+    const shown = (botName?: string, expanded: ReadonlyArray<RunId> = []) =>
+      deriveMessagesTimelineRows({
+        timelineEntries,
+        expandedRunIds: new Set(expanded),
+        pendingApprovalRequestIds: new Set([approval]),
+        isWorking: false,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+        botName,
+      })
+        .flatMap((row) =>
+          row.kind === "turn-fold"
+            ? [row.label]
+            : row.kind === "work"
+              ? row.groupedEntries.map((entry) => entry.id)
+              : [row.id],
+        )
+        .join(" | ");
+
+    expect(shown("Kelsier")).toBe(
+      "ask | Worked for 2s | answer | Navani → Kelsier | link | approved | approval | peer-reply | Navani → Kelsier",
+    );
+    expect(shown("Kelsier", [peerRun])).toContain(
+      "Navani → Kelsier | peer-wake | now-write | link | approved | approval | peer-reply",
+    );
+    expect(shown()).toBe(
+      "ask | Worked for 2s | answer | peer-wake | Worked for 4s | link | approved | approval | peer-reply | quiet-wake | quiet-reply",
+    );
+  });
   it("collapses only output from a superseded V2 attempt within the active logical run", () => {
     const runId = "run-steered" as never;
     const supersededAttemptId = "attempt-1" as never;
