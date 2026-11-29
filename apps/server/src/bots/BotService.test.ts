@@ -12,6 +12,7 @@ import {
   DEFAULT_BOT_PROACTIVE_CONFIG,
   EventId,
   MessageId,
+  NodeId,
   type OrchestrationV2Actor,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
@@ -20,7 +21,9 @@ import {
   type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderInstanceId,
+  ProviderSessionId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -126,6 +129,42 @@ const runUpdated = (
     contextHandoffId: null,
   },
 });
+
+/** The ways a person answers in a Bot's thread, as the reactor sees them. */
+const humanInputs = {
+  "a typed message": (threadId: ThreadId, now: DateTime.Utc) =>
+    messageUpdated({
+      ...message({
+        id: "message:typed",
+        threadId,
+        runId: RunId.make("run:typed"),
+        role: "user",
+        text: "Carry on.",
+        createdBy: "user",
+      }),
+      createdAt: now,
+    }),
+  "an answer to a question card": (
+    threadId: ThreadId,
+    now: DateTime.Utc,
+  ): OrchestrationV2DomainEvent => ({
+    id: EventId.make("event"),
+    threadId,
+    occurredAt: now,
+    type: "runtime-request.updated",
+    payload: {
+      id: RuntimeRequestId.make("request:question"),
+      nodeId: NodeId.make("node:question"),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input",
+      status: "resolved",
+      responseCapability: { type: "live", providerSessionId: ProviderSessionId.make("session") },
+      createdAt: now,
+      resolvedAt: now,
+    },
+  }),
+};
 
 /** A PNG header is all a Bot avatar check reads; `padding` grows the file past it. */
 const pngAvatar = (side: number, padding = 0) => {
@@ -980,23 +1019,62 @@ it.effect("refuses a handoff more than 4 Bots deep", () =>
   ),
 );
 
-it.effect("caps each Bot at 30 new handoffs an hour, but never a reply", () =>
+it.effect.each(Object.entries(humanInputs))(
+  "starts a Bot's handoff chain afresh after %s in its thread",
+  ([, humanInput]) =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const chain = yield* createBots(
+          bots,
+          Array.from({ length: 7 }, (_, index) => `Bot ${index}`),
+        );
+        const handOff = (from: number, to: number) =>
+          bots.sendMessage({
+            fromBotId: chain[from]!.id,
+            to: chain[to]!.slug,
+            message: "Pass it on.",
+          });
+        for (let index = 0; index < 5; index++) yield* handOff(index, index + 1);
+        assert.strictEqual((yield* handOff(5, 6).pipe(Effect.flip)).code, "handoff_refused");
+
+        yield* TestClock.adjust(1_000);
+        yield* Queue.offer(harness.events, humanInput(chain[5]!.threadId, yield* DateTime.now));
+        yield* Queue.takeAll(harness.sent);
+        yield* harness.flushReactor(chain[0]!);
+        yield* TestClock.adjust(1_000);
+
+        assert.strictEqual((yield* handOff(5, 6)).exchange.depth, 0);
+        assert.strictEqual((yield* handOff(6, 0).pipe(Effect.flip)).code, "handoff_refused");
+      }),
+    ),
+);
+
+it.effect("caps a Bot at 30 handoffs an hour, never a reply, even after a person speaks", () =>
   withBots((harness, bots, store) =>
     Effect.gen(function* () {
+      yield* bots.startReactor();
       const [alpha, beta, gamma] = yield* createBots(bots, ["Alpha", "Beta", "Gamma"]);
       const send = (from: BotRecord, to: BotRecord, message: string) =>
         bots.sendMessage({ fromBotId: from.id, to: to.slug, message });
       for (let index = 0; index < 30; index++) {
         yield* send(alpha!, beta!, `Task ${index}.`);
       }
-      assert.strictEqual(
-        (yield* send(alpha!, gamma!, "One more.").pipe(Effect.flip)).code,
-        "handoff_refused",
+      const capped = (from: BotRecord, to: BotRecord) =>
+        send(from, to, "One more.").pipe(
+          Effect.flip,
+          Effect.map(({ code }) => code),
+        );
+      assert.strictEqual(yield* capped(alpha!, gamma!), "handoff_refused");
+      assert.strictEqual(yield* capped(beta!, gamma!), "handoff_refused");
+
+      yield* Queue.offer(
+        harness.events,
+        humanInputs["a typed message"](alpha!.threadId, yield* DateTime.now),
       );
-      assert.strictEqual(
-        (yield* send(beta!, gamma!, "Can you help?").pipe(Effect.flip)).code,
-        "handoff_refused",
-      );
+      assert.lengthOf(yield* Queue.takeAll(harness.sent), 30);
+      yield* harness.flushReactor(alpha!);
+      assert.strictEqual(yield* capped(alpha!, gamma!), "handoff_refused");
 
       const reply = yield* send(beta!, alpha!, "All 30 done.");
       assert.strictEqual(reply.exchange.status, "replied");
@@ -1006,7 +1084,7 @@ it.effect("caps each Bot at 30 new handoffs an hour, but never a reply", () =>
 
       yield* TestClock.adjust(61 * 60_000);
       assert.strictEqual((yield* send(alpha!, gamma!, "One more.")).exchange.status, "pending");
-      assert.lengthOf(yield* Queue.takeAll(harness.sent), 32);
+      assert.lengthOf(yield* Queue.takeAll(harness.sent), 2);
     }),
   ),
 );

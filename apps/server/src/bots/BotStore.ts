@@ -131,6 +131,13 @@ export class BotStore extends Context.Service<
     readonly list: (options: {
       readonly includeArchived: boolean;
     }) => Effect.Effect<ReadonlyArray<BotRecord>, BotStoreError>;
+    /** When a person last spoke in the Bot's thread; older handoffs to it add no depth. */
+    readonly getChainStartedAt: (botId: BotId) => Effect.Effect<IsoDateTime | null, BotStoreError>;
+    /** A no-op for a thread that isn't a Bot's. */
+    readonly startFreshChain: (input: {
+      readonly threadId: ThreadId;
+      readonly at: IsoDateTime;
+    }) => Effect.Effect<void, BotStoreError>;
     /** False when an exchange with the same id, or a coding-thread watch of the same run, exists. */
     readonly insertExchange: (exchange: BotExchange) => Effect.Effect<boolean, BotStoreError>;
     /** Moves a pending exchange to a final status; false when it was no longer pending. */
@@ -165,18 +172,19 @@ export class BotStore extends Context.Service<
   }
 >()("t3/bots/BotStore") {}
 
-// Bots once counted hops; exchanges now record a handoff depth and bots keep no counter.
-const replaceHopCounts = Effect.fn("BotStore.replaceHopCounts")(function* (
-  sql: SqlClient.SqlClient,
-) {
-  const hasHopCount = (table: string) =>
-    sql`SELECT 1 FROM pragma_table_info(${table}) WHERE name = 'hop_count'`.pipe(
+// `CREATE TABLE IF NOT EXISTS` leaves an older database's columns as they were.
+const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlClient.SqlClient) {
+  const hasColumn = (table: string, column: string) =>
+    sql`SELECT 1 FROM pragma_table_info(${table}) WHERE name = ${column}`.pipe(
       Effect.map((rows) => rows.length > 0),
     );
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      if (yield* hasHopCount("bots")) yield* sql`ALTER TABLE bots DROP COLUMN hop_count`;
-      if (yield* hasHopCount("bot_exchanges")) {
+      if (yield* hasColumn("bots", "hop_count")) yield* sql`ALTER TABLE bots DROP COLUMN hop_count`;
+      if (!(yield* hasColumn("bots", "chain_started_at"))) {
+        yield* sql`ALTER TABLE bots ADD COLUMN chain_started_at TEXT`;
+      }
+      if (yield* hasColumn("bot_exchanges", "hop_count")) {
         yield* sql`ALTER TABLE bot_exchanges RENAME COLUMN hop_count TO depth`;
       }
     }),
@@ -209,6 +217,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       system_prompt_mode TEXT NOT NULL,
       proactive_json TEXT NOT NULL,
       heartbeat_thread_id TEXT,
+      chain_started_at TEXT,
       muted INTEGER NOT NULL DEFAULT 0,
       thread_id TEXT NOT NULL,
       folder_path TEXT NOT NULL,
@@ -239,7 +248,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       resolved_at TEXT
     )
   `;
-  yield* replaceHopCounts(sql);
+  yield* migrateColumns(sql);
   yield* sql`
     CREATE INDEX IF NOT EXISTS bot_exchanges_watched_thread
     ON bot_exchanges (watched_thread_id, status)
@@ -562,6 +571,21 @@ const make = Effect.gen(function* () {
     );
   }, mapError("list"));
 
+  const getChainStartedAt: BotStore["Service"]["getChainStartedAt"] = Effect.fn(
+    "BotStore.getChainStartedAt",
+  )(function* (botId) {
+    const [row] = yield* sql<{ readonly chainStartedAt: IsoDateTime | null }>`
+      SELECT chain_started_at AS "chainStartedAt" FROM bots WHERE bot_id = ${botId}
+    `.pipe(NodeSqliteClient.readOnly);
+    return row?.chainStartedAt ?? null;
+  }, mapError("getChainStartedAt"));
+
+  const startFreshChain: BotStore["Service"]["startFreshChain"] = Effect.fn(
+    "BotStore.startFreshChain",
+  )(function* (input) {
+    yield* sql`UPDATE bots SET chain_started_at = ${input.at} WHERE thread_id = ${input.threadId}`;
+  }, mapError("startFreshChain"));
+
   const listExchangesForBot: BotStore["Service"]["listExchangesForBot"] = Effect.fn(
     "BotStore.listExchangesForBot",
   )(function* (botId) {
@@ -613,6 +637,8 @@ const make = Effect.gen(function* () {
     getHeartbeatThreadId,
     setHeartbeatThreadId,
     list,
+    getChainStartedAt,
+    startFreshChain,
     insertExchange,
     resolveExchange,
     retargetExchange,

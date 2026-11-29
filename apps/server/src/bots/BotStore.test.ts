@@ -67,6 +67,7 @@ it.effect("opens a database from before handoff rules with its rows", () =>
       const sql = yield* SqlClient.SqlClient;
       yield* sql`ALTER TABLE bots ADD COLUMN hop_count INTEGER NOT NULL DEFAULT 0`;
       yield* sql`UPDATE bots SET hop_count = 3`;
+      yield* sql`ALTER TABLE bots DROP COLUMN chain_started_at`;
       yield* sql`ALTER TABLE bot_exchanges RENAME COLUMN depth TO hop_count`;
       yield* sql`
         INSERT INTO bot_exchanges VALUES (
@@ -92,14 +93,18 @@ it.effect("opens a database from before handoff rules with its rows", () =>
       createdAt: at,
       resolvedAt: null,
     };
-    const [bots, kept, inserted] = yield* withStore((store) =>
+    const [bots, kept, inserted, chainStartedAt] = yield* withStore((store) =>
       Effect.all([
         store.list({ includeArchived: true }),
         store.listOpenHandoffs(),
         store.insertExchange(handoff),
+        store
+          .startFreshChain({ threadId: engineer.threadId, at })
+          .pipe(Effect.andThen(store.getChainStartedAt(engineer.id))),
       ]),
     );
     assert.deepStrictEqual(bots, [engineer, reviewer]);
+    assert.strictEqual(chainStartedAt, at);
     assert.deepStrictEqual(
       kept.map(({ id, depth }) => ({ id, depth })),
       [{ id: BotExchangeId.make("legacy"), depth: 2 }],

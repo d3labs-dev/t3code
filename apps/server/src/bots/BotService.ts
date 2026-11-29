@@ -108,7 +108,10 @@ export class BotService extends Context.Service<
       readonly limit?: number | undefined;
       readonly includeCodingThreads?: boolean | undefined;
     }) => Effect.Effect<{ readonly matches: ReadonlyArray<BotHistoryMatch> }, BotError>;
-    /** Wakes bots when the work they wait on ends. */
+    /**
+     * Starts a Bot's handoff chain afresh when a person answers in its thread, and wakes bots
+     * when the work they wait on ends.
+     */
     readonly startReactor: () => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/bots/BotService") {}
@@ -664,6 +667,7 @@ const make = Effect.gen(function* () {
               fromBotId: sender.id,
               toBotId: target.id,
               open: yield* store.listOpenHandoffs(),
+              chainStartedAt: yield* store.getChainStartedAt(sender.id),
               recentHandoffs: yield* store.countHandoffsSince({
                 botId: sender.id,
                 since: DateTime.formatIso(DateTime.subtract(nowDate, { hours: 1 })),
@@ -891,10 +895,18 @@ const make = Effect.gen(function* () {
     });
   });
 
+  // Every way a person answers in a Bot's thread lands here, so its next handoff is at depth 0.
+  const onHumanInput = Effect.fnUntraced(function* (threadId: ThreadId, at: DateTime.Utc) {
+    yield* store.startFreshChain({ threadId, at: DateTime.formatIso(at) });
+  });
+
   // The reactor sees every domain event; these handlers stay untraced and return before any read
   // for the common events they ignore.
   const onUserMessage = Effect.fnUntraced(function* (message: OrchestrationV2ConversationMessage) {
     if (serverBotPromptKind(message) !== null || isCompactionCommandMessage(message)) return;
+    if (message.createdBy === "user" && message.senderThreadId === undefined) {
+      return yield* onHumanInput(message.threadId, message.createdAt);
+    }
     if (message.senderThreadId === undefined || message.runId === null) return;
     const sender = yield* store.findByThreadId(message.senderThreadId);
     if (Option.isNone(sender)) return;
@@ -993,6 +1005,10 @@ const make = Effect.gen(function* () {
           if (WAKING_RUN_STATUSES.has(event.payload.status)) yield* onRunEnded(event.payload);
           return;
         case "runtime-request.updated":
+          // A live answer to a question writes no message, only this resolution.
+          if (event.payload.status === "resolved" && event.payload.kind === "user_input") {
+            return yield* onHumanInput(event.threadId, event.occurredAt);
+          }
           if (event.payload.status !== "pending") return;
           yield* notifyIfBotThread(event.threadId);
           if (event.runId !== undefined) yield* onRequestPending(event.threadId, event.runId);
