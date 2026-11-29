@@ -79,8 +79,16 @@ export class BotService extends Context.Service<
     readonly getByThreadId: (
       threadId: ThreadId,
     ) => Effect.Effect<Option.Option<BotRecord>, BotError>;
-    /** Starts the bot's thread idle: no turn runs until someone messages it. */
-    readonly create: (input: BotCreateInput) => Effect.Effect<BotDetailResult, BotError>;
+    /**
+     * Starts the bot's thread idle: no turn runs until someone messages it. A `createdByThreadId`
+     * counts against that thread's `BOT_CREATIONS_PER_THREAD`.
+     */
+    readonly create: (
+      input: BotCreateInput,
+      createdByThreadId?: ThreadId,
+    ) => Effect.Effect<BotDetailResult, BotError>;
+    /** Fails once the thread has made `BOT_CREATIONS_PER_THREAD` Bots. */
+    readonly assertCanCreateFrom: (threadId: ThreadId) => Effect.Effect<void, BotError>;
     readonly update: (input: BotUpdateInput) => Effect.Effect<BotDetailResult, BotError>;
     /** The file holding the image a Bot's icon names, or null once it names another or is gone. */
     readonly avatarPath: (input: {
@@ -118,6 +126,11 @@ const WAKING_RUN_STATUSES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
   "cancelled",
 ]);
 const MAX_WAKE_TEXT_LENGTH = 4000;
+/**
+ * How many Bots one thread may make. Each needs the user's approval, so this only stops an agent
+ * that loops from burying the user in approval cards. More come from the Bots screen.
+ */
+export const BOT_CREATIONS_PER_THREAD = 3;
 
 const statusOf = (shell: OrchestrationV2ThreadShell | null): BotStatus => {
   if (shell === null) return "idle";
@@ -326,7 +339,24 @@ const make = Effect.gen(function* () {
   const getByThreadId: BotService["Service"]["getByThreadId"] = (threadId) =>
     store.findByThreadId(threadId).pipe(Effect.mapError(failed("Couldn't read the Bot.")));
 
-  const create: BotService["Service"]["create"] = Effect.fn("BotService.create")(function* (input) {
+  const assertCanCreateFrom: BotService["Service"]["assertCanCreateFrom"] = Effect.fn(
+    "BotService.assertCanCreateFrom",
+  )(function* (threadId) {
+    const created = yield* store
+      .countCreatedBy(threadId)
+      .pipe(Effect.mapError(failed("Couldn't count this thread's Bots.")));
+    if (created >= BOT_CREATIONS_PER_THREAD) {
+      return yield* invalidRequest(
+        `This thread already made ${created} Bots, the most one thread may make. The user can create more from the Bots screen or another thread.`,
+      );
+    }
+  });
+
+  const create: BotService["Service"]["create"] = Effect.fn("BotService.create")(function* (
+    input,
+    createdByThreadId,
+  ) {
+    if (createdByThreadId !== undefined) yield* assertCanCreateFrom(createdByThreadId);
     const existing = yield* store
       .list({ includeArchived: true })
       .pipe(Effect.mapError(failed("Couldn't list Bots.")));
@@ -397,7 +427,9 @@ const make = Effect.gen(function* () {
       createdAt: now,
       updatedAt: now,
     };
-    yield* store.insert(bot).pipe(Effect.mapError(failed("Couldn't save the Bot.")));
+    yield* store
+      .insert(bot, createdByThreadId)
+      .pipe(Effect.mapError(failed("Couldn't save the Bot.")));
     yield* notifyChanged;
     return yield* detail(bot);
   }, rosterLock.withPermits(1));
@@ -977,6 +1009,7 @@ const make = Effect.gen(function* () {
     getBySlug,
     getByThreadId,
     create,
+    assertCanCreateFrom,
     update,
     avatarPath,
     delete: deleteBot,
