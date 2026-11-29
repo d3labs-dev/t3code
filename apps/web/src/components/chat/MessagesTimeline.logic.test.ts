@@ -3410,6 +3410,10 @@ describe("v2 run and attempt history", () => {
         say("peer-wake", peerRun, 10, "[From Bot: Navani (navani), hop 1/6.]\n\nTriage done."),
         item("now-write", peerRun, 11, { type: "file_change", fileName: "/bots/kelsier/NOW.md" }),
         item("link", peerRun, 12, { type: "link_request", reason: "VPS", linkStatus: "pending" }),
+        item("approved", peerRun, 12, {
+          type: "approval_request",
+          requestId: RuntimeRequestId.make("approved"),
+        }),
         item("approval", peerRun, 13, { type: "approval_request", requestId: approval }),
         say("peer-reply", peerRun, 14, "Triage is done; the merge is your call."),
         say("quiet-wake", quietRun, 20, "[From Bot: Navani (navani), hop 2/6.]\n\nThanks."),
@@ -3437,13 +3441,13 @@ describe("v2 run and attempt history", () => {
         .join(" | ");
 
     expect(shown("Kelsier")).toBe(
-      "ask | Worked for 2s | answer | Navani → Kelsier | link | approval | peer-reply | Navani → Kelsier",
+      "ask | Worked for 2s | answer | Navani → Kelsier | link | approved | approval | peer-reply | Navani → Kelsier",
     );
     expect(shown("Kelsier", [peerRun])).toContain(
-      "Navani → Kelsier | peer-wake | now-write | link | approval | peer-reply",
+      "Navani → Kelsier | peer-wake | now-write | link | approved | approval | peer-reply",
     );
     expect(shown()).toBe(
-      "ask | Worked for 2s | answer | peer-wake | Worked for 4s | link | approval | peer-reply | quiet-wake | quiet-reply",
+      "ask | Worked for 2s | answer | peer-wake | Worked for 4s | link | approved | approval | peer-reply | quiet-wake | quiet-reply",
     );
   });
   it("collapses only output from a superseded V2 attempt within the active logical run", () => {

@@ -563,6 +563,7 @@ describe("buildThreadFeed", () => {
         say("peer-wake", peerRun, 10, "[From Bot: Navani (navani), hop 1/6.]\n\nTriage done."),
         item("now-write", peerRun, 11, { type: "file_change", fileName: "/bots/kelsier/NOW.md" }),
         item("link", peerRun, 12, { type: "link_request", reason: "VPS", linkStatus: "pending" }),
+        item("approved", peerRun, 13, { type: "approval_request", requestKind: "command" }),
         say("peer-reply", peerRun, 14, "Triage is done; the merge is your call."),
         say("quiet-wake", quietRun, 20, "[From Bot: Navani (navani), hop 2/6.]\n\nThanks."),
         say("quiet-reply", quietRun, 21, "NO_REPLY"),
@@ -593,13 +594,13 @@ describe("buildThreadFeed", () => {
     };
 
     expect(shown("Kelsier")).toBe(
-      "message-user | Worked for 2s | answer | Navani → Kelsier | link | peer-reply | Navani → Kelsier",
+      "message-user | Worked for 2s | answer | Navani → Kelsier | link | approved | peer-reply | Navani → Kelsier",
     );
     expect(shown("Kelsier", [peerRun])).toContain(
-      "Navani → Kelsier | peer-wake | now-write | link | peer-reply",
+      "Navani → Kelsier | peer-wake | now-write | link | approved | peer-reply",
     );
     expect(shown()).toBe(
-      "message-user | Worked for 2s | answer | peer-wake | Worked for 4s | link | peer-reply | quiet-wake | quiet-reply",
+      "message-user | Worked for 2s | answer | peer-wake | Worked for 4s | link | approved | peer-reply | quiet-wake | quiet-reply",
     );
   });
 
