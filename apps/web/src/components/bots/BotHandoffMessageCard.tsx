@@ -6,7 +6,7 @@ import {
 } from "@t3tools/client-runtime/bot-handoff-message";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { T, useGT } from "gt-react";
-import { ArrowUpRightIcon, ChevronDownIcon, CodeXmlIcon } from "lucide-react";
+import { ArrowUpRightIcon, AtSignIcon, ChevronDownIcon, CodeXmlIcon } from "lucide-react";
 import { use, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -46,7 +46,7 @@ export function BotHandoffMessageCard({
   const environmentId = ctx.activeThreadEnvironmentId;
   const senderThreadId = row.message.senderThreadId;
   const peerBot =
-    handoff.kind === "coding_thread_update"
+    handoff.kind === "coding_thread_update" || handoff.kind === "mention"
       ? null
       : ((senderThreadId !== undefined
           ? index.botByThreadKey.get(scopedThreadKey(scopeThreadRef(environmentId, senderThreadId)))
@@ -57,9 +57,10 @@ export function BotHandoffMessageCard({
         ) ??
         null);
 
-  const targetMode = handoff.kind === "coding_thread_update" ? "threads" : "bots";
+  const linksThread = handoff.kind === "coding_thread_update" || handoff.kind === "mention";
+  const targetMode = linksThread ? "threads" : "bots";
   const targetThreadId =
-    handoff.kind === "coding_thread_update"
+    handoff.kind === "coding_thread_update" || handoff.kind === "mention"
       ? handoff.threadId
       : (peerBot?.bot.threadId ?? senderThreadId ?? null);
 
@@ -68,11 +69,19 @@ export function BotHandoffMessageCard({
       ? gt("From {name}", { name: peerBot?.bot.name ?? handoff.botName })
       : handoff.kind === "bot_reply"
         ? gt("Reply from {name}", { name: peerBot?.bot.name ?? handoff.botName })
-        : handoff.title;
+        : handoff.kind === "mention"
+          ? gt("Mentioned in {title}", { title: handoff.title })
+          : handoff.title;
+  const openLabel =
+    handoff.kind === "coding_thread_update"
+      ? gt("Open coding thread {title}", { title: handoff.title })
+      : gt("Open {name}", {
+          name: handoff.kind === "mention" ? handoff.title : (peerBot?.bot.name ?? handoff.botName),
+        });
 
   const statusLabel = botHandoffStatusLabel(handoff);
   const statusVariant =
-    handoff.kind === "from_bot"
+    handoff.kind === "from_bot" || handoff.kind === "mention"
       ? "secondary"
       : (STATUS_BADGE_VARIANT[handoff.status] ?? "secondary");
 
@@ -94,9 +103,13 @@ export function BotHandoffMessageCard({
           onClick={() => setExpanded((current) => !current)}
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
-          {handoff.kind === "coding_thread_update" ? (
+          {linksThread ? (
             <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted-foreground">
-              <CodeXmlIcon className="size-3.5" aria-hidden />
+              {handoff.kind === "mention" ? (
+                <AtSignIcon className="size-3.5" aria-hidden />
+              ) : (
+                <CodeXmlIcon className="size-3.5" aria-hidden />
+              )}
             </span>
           ) : (
             <BotAvatar
@@ -151,11 +164,7 @@ export function BotHandoffMessageCard({
                 <Button
                   size="icon-xs"
                   variant="ghost-muted"
-                  aria-label={
-                    handoff.kind === "coding_thread_update"
-                      ? gt("Open coding thread {title}", { title: handoff.title })
-                      : gt("Open {name}", { name: peerBot?.bot.name ?? handoff.botName })
-                  }
+                  aria-label={openLabel}
                   onClick={() => openThreadInMode(targetMode, environmentId, targetThreadId)}
                 />
               }
@@ -163,9 +172,7 @@ export function BotHandoffMessageCard({
               <ArrowUpRightIcon aria-hidden />
             </TooltipTrigger>
             <TooltipPopup>
-              {handoff.kind === "coding_thread_update"
-                ? gt("Open coding thread")
-                : gt("Open {name}", { name: peerBot?.bot.name ?? handoff.botName })}
+              {handoff.kind === "coding_thread_update" ? gt("Open coding thread") : openLabel}
             </TooltipPopup>
           </Tooltip>
         ) : null}

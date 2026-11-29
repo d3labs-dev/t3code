@@ -1,4 +1,6 @@
 import {
+  BotId,
+  BotSlug,
   ComposerContextId,
   type ComposerContextRecord,
   EnvironmentId,
@@ -10,8 +12,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { serializeAssistantCitation } from "./assistantCitations.ts";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  botContextRecord,
   collectComposerContextReferences,
   formatComposerContextHref,
+  formatComposerContextReference,
   isImageReferencesOnly,
   parseComposerContextHref,
   projectComposerContextForProvider,
@@ -456,6 +460,25 @@ describe("provider projection", () => {
     expect(projected).toContain("environmentId: environment-vps");
     expect(projected).toContain("t3_environment_link with this environmentId");
     expect(projected).not.toMatch(/https?:/);
+  });
+
+  it("projects a mentioned Bot as a card with its slug, role and thread", () => {
+    const record = botContextRecord({
+      id: BotId.make("bot-1"),
+      name: "Reviewer",
+      slug: BotSlug.make("reviewer"),
+      role: "Reviews pull requests\nbefore merge",
+      threadId: ThreadId.make("thread-reviewer"),
+    });
+    const projected = projectComposerContextForProvider({
+      text: `Ask ${formatComposerContextReference(record)} later`,
+      records: [record],
+    });
+    expect(projected.startsWith(`Ask [Bot: Reviewer; ref=${record.contextId}] later`)).toBe(true);
+    expect(projected).toContain(`<context kind="bot" id="${record.contextId}">`);
+    expect(projected).toContain("Bot: Reviewer (@reviewer)");
+    expect(projected).toContain("role: Reviews pull requests before merge");
+    expect(projected).toContain("Bot threadId: thread-reviewer");
   });
 
   it("marks duplicate identities unavailable instead of choosing one payload", () => {

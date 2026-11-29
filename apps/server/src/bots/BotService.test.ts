@@ -11,6 +11,7 @@ import {
   ClaudeSettings,
   DEFAULT_BOT_PROACTIVE_CONFIG,
   EventId,
+  GuestMessageId,
   MessageId,
   NodeId,
   type OrchestrationV2Actor,
@@ -27,6 +28,10 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  botContextRecord,
+  formatComposerContextReference,
+} from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -48,6 +53,7 @@ import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as BotFolders from "./BotFolders.ts";
 import { resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
+import { MAX_HANDOFFS_PER_HOUR } from "./BotHandoff.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
@@ -1373,6 +1379,243 @@ it.effect("leaves a delegate_task child to wake its parent itself", () =>
         exchanges.map(({ watchedThreadId }) => watchedThreadId),
         childThreadId,
       );
+    }),
+  ),
+);
+
+const mentioning = (
+  input: Parameters<typeof message>[0] & { readonly guest?: boolean },
+  bot: BotRecord,
+): OrchestrationV2ConversationMessage => {
+  const record = botContextRecord(bot);
+  return {
+    ...message({
+      ...input,
+      text: input.text.replace("@", formatComposerContextReference(record)),
+    }),
+    context: {
+      version: 1,
+      records: [record],
+      ...(input.guest === true
+        ? {
+            guest: {
+              guestMessageId: GuestMessageId.make("guest-1"),
+              name: "Sam",
+              text: input.text,
+            },
+          }
+        : {}),
+    },
+  };
+};
+
+it.effect(
+  "notifies a mentioned Bot once in its own thread, starts nothing in the source thread, and records the acknowledgement",
+  () =>
+    withBots((harness, bots, store) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const reviewer = (yield* bots.create({
+          name: "Reviewer",
+          role: "Reviews PRs",
+          modelSelection,
+        })).bot;
+        const scribe = (yield* bots.create({ name: "Scribe", modelSelection })).bot;
+        const sourceThreadId = harness.addThread("Fix login");
+        const mention = messageUpdated(
+          mentioning(
+            {
+              id: harness.nextId("message"),
+              threadId: sourceThreadId,
+              runId: RunId.make(harness.nextId("run")),
+              role: "user",
+              text: "Ask @ to review this later.",
+              createdBy: "user",
+            },
+            reviewer,
+          ),
+        );
+        yield* Queue.offer(harness.events, mention);
+        yield* Queue.offer(harness.events, mention);
+
+        const notice = yield* Queue.take(harness.sent);
+        assert.strictEqual(notice.threadId, reviewer.threadId);
+        assert.strictEqual(notice.senderThreadId, sourceThreadId);
+        assert.strictEqual(notice.creationSource, "server");
+        assert.isTrue(
+          notice.text.startsWith(
+            `[Mention from the user in thread: Fix login (${sourceThreadId}). This is a notice, not a task.`,
+          ),
+        );
+        assert.include(notice.text, "make your final message exactly NO_REPLY");
+        assert.include(notice.text, `t3_thread_read({"threadId":"${sourceThreadId}","limit":3})`);
+        assert.isTrue(notice.text.endsWith(".]\n\nAsk Reviewer to review this later."));
+        const delivered = harness.threads.get(reviewer.threadId)!.messages.at(-1)!;
+        yield* Queue.offer(harness.events, messageUpdated(delivered));
+        yield* harness.flushReactor(scribe);
+
+        assert.deepStrictEqual(harness.threads.get(sourceThreadId)!.messages, []);
+        const [exchange, ...others] = yield* store.listExchangesForBot(reviewer.id);
+        assert.deepStrictEqual(others, []);
+        assert.deepStrictEqual(
+          {
+            kind: exchange?.kind,
+            fromBotId: exchange?.fromBotId,
+            toBotId: exchange?.toBotId,
+            sourceThreadId: exchange?.sourceThreadId,
+            targetRunId: exchange?.targetRunId,
+            status: exchange?.status,
+          },
+          {
+            kind: "mention",
+            fromBotId: reviewer.id,
+            toBotId: null,
+            sourceThreadId,
+            targetRunId: delivered.runId,
+            status: "pending",
+          },
+        );
+
+        harness.threads.get(reviewer.threadId)!.messages.push(
+          message({
+            id: harness.nextId("message"),
+            threadId: reviewer.threadId,
+            runId: delivered.runId!,
+            role: "assistant",
+            text: "Noted. I'll review it when you ask.",
+            createdBy: "agent",
+          }),
+        );
+        yield* Queue.offer(
+          harness.events,
+          runUpdated(reviewer.threadId, delivered.runId!, "completed"),
+        );
+        yield* harness.flushReactor(scribe);
+        const [resolved] = yield* store.listExchangesForBot(reviewer.id);
+        assert.strictEqual(resolved?.status, "replied");
+        assert.strictEqual(resolved?.summary, "Noted. I'll review it when you ask.");
+
+        yield* Queue.offer(
+          harness.events,
+          messageUpdated(
+            mentioning(
+              {
+                id: harness.nextId("message"),
+                threadId: sourceThreadId,
+                runId: RunId.make(harness.nextId("run")),
+                role: "user",
+                text: "FYI @, this shipped.",
+                createdBy: "user",
+              },
+              reviewer,
+            ),
+          ),
+        );
+        yield* Queue.take(harness.sent);
+        const quietRunId = harness.threads.get(reviewer.threadId)!.messages.at(-1)!.runId!;
+        harness.threads.get(reviewer.threadId)!.messages.push(
+          message({
+            id: harness.nextId("message"),
+            threadId: reviewer.threadId,
+            runId: quietRunId,
+            role: "assistant",
+            text: "**NO_REPLY**",
+            createdBy: "agent",
+          }),
+        );
+        yield* Queue.offer(harness.events, runUpdated(reviewer.threadId, quietRunId, "completed"));
+        yield* harness.flushReactor(scribe);
+        const [quiet] = yield* store.listExchangesForBot(reviewer.id);
+        assert.strictEqual(quiet?.status, "replied");
+        assert.strictEqual(quiet?.summary, "Acknowledged");
+      }),
+    ),
+);
+
+it.effect("ignores mentions of an archived Bot, of a Bot in its own thread, and from a guest", () =>
+  withBots((harness, bots, store) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const reviewer = (yield* bots.create({ name: "Reviewer", modelSelection })).bot;
+      const retired = (yield* bots.create({ name: "Retired", modelSelection })).bot;
+      yield* bots.update({ botId: retired.id, archived: true });
+      const scribe = (yield* bots.create({ name: "Scribe", modelSelection })).bot;
+      const sourceThreadId = harness.addThread("Fix login");
+      const mentionIn = (threadId: ThreadId, bot: BotRecord, guest = false) =>
+        Queue.offer(
+          harness.events,
+          messageUpdated(
+            mentioning(
+              {
+                id: harness.nextId("message"),
+                threadId,
+                runId: RunId.make(harness.nextId("run")),
+                role: "user",
+                text: "Hey @, take a look.",
+                createdBy: "user",
+                guest,
+              },
+              bot,
+            ),
+          ),
+        );
+
+      yield* mentionIn(sourceThreadId, retired);
+      yield* mentionIn(reviewer.threadId, reviewer);
+      yield* mentionIn(sourceThreadId, reviewer, true);
+      yield* harness.flushReactor(scribe);
+
+      assert.deepStrictEqual(yield* store.listExchangesForBot(reviewer.id), []);
+      assert.deepStrictEqual(yield* store.listExchangesForBot(retired.id), []);
+    }),
+  ),
+);
+
+it.effect("counts mentions toward a Bot's hourly cap and records one over it as cancelled", () =>
+  withBots((harness, bots, store) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const [alpha, reviewer, scribe] = yield* createBots(bots, ["Alpha", "Reviewer", "Scribe"]);
+      for (let index = 0; index < MAX_HANDOFFS_PER_HOUR - 1; index++) {
+        yield* bots.sendMessage({
+          fromBotId: alpha!.id,
+          to: reviewer!.slug,
+          message: `Task ${index}.`,
+        });
+      }
+      yield* Queue.takeN(harness.sent, MAX_HANDOFFS_PER_HOUR - 1);
+      const sourceThreadId = harness.addThread("Fix login");
+      const mention = () =>
+        Queue.offer(
+          harness.events,
+          messageUpdated(
+            mentioning(
+              {
+                id: harness.nextId("message"),
+                threadId: sourceThreadId,
+                runId: RunId.make(harness.nextId("run")),
+                role: "user",
+                text: "Ask @ to review this later.",
+                createdBy: "user",
+              },
+              reviewer!,
+            ),
+          ),
+        );
+
+      yield* mention();
+      assert.strictEqual((yield* Queue.take(harness.sent)).threadId, reviewer!.threadId);
+      yield* mention();
+      yield* harness.flushReactor(scribe!);
+
+      const [capped] = yield* store.listExchangesForBot(reviewer!.id);
+      assert.strictEqual(capped?.kind, "mention");
+      assert.strictEqual(capped?.status, "cancelled");
+      assert.include(capped?.summary, "Not delivered");
+      const refused = yield* bots
+        .sendMessage({ fromBotId: reviewer!.id, to: scribe!.slug, message: "Can you help?" })
+        .pipe(Effect.flip);
+      assert.strictEqual(refused.code, "handoff_refused");
     }),
   ),
 );

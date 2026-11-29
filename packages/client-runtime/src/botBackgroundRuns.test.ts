@@ -73,4 +73,32 @@ describe("botBackgroundRuns", () => {
     expect(answers(reply("final", checkInRun, "PR #286", true))).toEqual([]);
     expect(answers(final, checkInRun)).toEqual([]);
   });
+
+  it("hides a finished mention run only when the Bot answered it quietly", () => {
+    const mentionRun = RunId.make("mention");
+    const notice = prompt(
+      "notice",
+      mentionRun,
+      "[Mention from the user in thread: Fix login (thread-7). This is a notice, not a task.]\n\nFYI, this shipped.",
+    );
+    const hidden = (last: ReturnType<typeof reply>, liveRunId: RunId | null = null) =>
+      botBackgroundRuns([notice, last], (runId) => runId === liveRunId).backgroundRunIds.has(
+        mentionRun,
+      );
+
+    expect(hidden(reply("ack", mentionRun, "NO_REPLY"))).toBe(true);
+    expect(hidden(reply("ack", mentionRun, "Noted, I'll review it when you ask."))).toBe(false);
+    expect(hidden(reply("ack", mentionRun, "NO_REPLY", true))).toBe(false);
+    expect(hidden(reply("ack", mentionRun, "NO_REPLY"), mentionRun)).toBe(false);
+    expect(
+      botBackgroundRuns(
+        [
+          notice,
+          prompt("typed", mentionRun, "What did they ask?", "web"),
+          reply("ack", mentionRun, "NO_REPLY"),
+        ],
+        () => false,
+      ).backgroundRunIds,
+    ).toEqual(new Set());
+  });
 });

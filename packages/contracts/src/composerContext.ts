@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { SnapShotSource } from "./chatAttachment.ts";
 
 import { AssistantCitation } from "./assistantCitations.ts";
+import { BotId, BotSlug } from "./bot.ts";
 import {
   EnvironmentId,
   ForwardCompatibleArray,
@@ -30,6 +31,7 @@ export const COMPOSER_CONTEXT_KINDS = [
   "thread",
   "environment",
   "response",
+  "bot",
 ] as const;
 export type KnownComposerContextKind = (typeof COMPOSER_CONTEXT_KINDS)[number];
 
@@ -254,6 +256,17 @@ export const ResponseContextRecord = Schema.Struct({
 });
 export type ResponseContextRecord = typeof ResponseContextRecord.Type;
 
+/** A Bot the user mentioned. `label` is its name and `threadId` is the Bot's own thread. */
+export const BotContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("bot"),
+  botId: BotId,
+  slug: BotSlug,
+  role: ShortString,
+  threadId: ThreadId,
+});
+export type BotContextRecord = typeof BotContextRecord.Type;
+
 const isJson = Schema.is(Schema.Json);
 
 /** Excludes known discriminators so malformed known records fail their own schema. */
@@ -286,6 +299,7 @@ export const KnownComposerContextRecord = Schema.Union([
   ThreadContextRecord,
   EnvironmentContextRecord,
   ResponseContextRecord,
+  BotContextRecord,
 ]);
 export type KnownComposerContextRecord = typeof KnownComposerContextRecord.Type;
 

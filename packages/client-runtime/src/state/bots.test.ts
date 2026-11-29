@@ -34,6 +34,7 @@ import {
   createBotsEnvironmentAtoms,
   groupBotsForSidebar,
   indexBotsAcrossEnvironments,
+  mentionableBotItems,
   projectKey,
   type ScopedBotEntry,
   withoutBotsModeThreads,
@@ -197,6 +198,38 @@ describe("indexBotsAcrossEnvironments", () => {
     expect(index.supervisorByCodingThreadKey.size).toBe(0);
     expect(index.backingProjectKeys.size).toBe(0);
     expect(index.activeCodingThreadCount).toBe(0);
+  });
+});
+
+describe("mentionableBotItems", () => {
+  it("offers the environment's live Bots whose slug or name matches, except the composer's own", () => {
+    const entry = (environmentId: EnvironmentId, record: BotRecord): ScopedBotEntry => ({
+      environmentId,
+      bot: record,
+      status: "idle",
+    });
+    const designer = { ...bot("design"), name: "Review Designer" };
+    const reviewer = { ...bot("reviewer"), name: "Reviewer", role: " Reviews PRs " };
+    const roster = [
+      entry(local, designer),
+      entry(local, reviewer),
+      entry(local, bot("reviewer-old", { archivedAt: "2026-11-01T00:00:00.000Z" })),
+      entry(remote, bot("reviewer-remote")),
+      entry(local, bot("writer")),
+    ];
+
+    expect(mentionableBotItems(roster, local, "@Review", null)).toEqual([
+      { id: "bot:bot-design", bot: designer, label: "Review Designer", description: "@design" },
+      {
+        id: "bot:bot-reviewer",
+        bot: reviewer,
+        label: "Reviewer",
+        description: "@reviewer · Reviews PRs",
+      },
+    ]);
+    expect(
+      mentionableBotItems(roster, local, "", reviewer.threadId).map(({ bot }) => bot.slug),
+    ).toEqual(["design", "writer"]);
   });
 });
 

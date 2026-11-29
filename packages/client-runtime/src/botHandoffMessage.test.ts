@@ -66,6 +66,18 @@ describe("parseBotHandoffMessage", () => {
       status: "completed",
       body: "Working tree is clean.\n\nBranch is main.",
     });
+
+    expect(
+      parseBotHandoffMessage({
+        createdBy: "agent",
+        text: '[Mention from the user in thread: Fix login (thread-7). This is a notice, not a task. Read that thread with t3_thread_read({"threadId":"thread-7"}) if you need its context. If this needs nothing from the user, make your final message exactly NO_REPLY. Otherwise acknowledge it briefly.]\n\nAsk Reviewer to look at this later.',
+      }),
+    ).toEqual({
+      kind: "mention",
+      title: "Fix login",
+      threadId: "thread-7",
+      body: "Ask Reviewer to look at this later.",
+    });
   });
 
   it("extracts the first non-empty preview line", () => {

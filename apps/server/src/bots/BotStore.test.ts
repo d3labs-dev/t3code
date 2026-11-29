@@ -50,7 +50,7 @@ const bot = (slug: string): BotRecord => ({
 });
 
 it.effect(
-  "opens a database from before handoff rules with its rows and without old hop counts as depth",
+  "opens a database from before handoff rules and mentions with its rows and without old hop counts as depth",
   () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -75,6 +75,7 @@ it.effect(
         yield* sql`UPDATE bots SET hop_count = 3`;
         yield* sql`ALTER TABLE bots DROP COLUMN chain_started_at`;
         yield* sql`ALTER TABLE bot_exchanges RENAME COLUMN depth TO hop_count`;
+        yield* sql`ALTER TABLE bot_exchanges DROP COLUMN source_thread_id`;
         yield* sql`
         INSERT INTO bot_exchanges VALUES (
           'legacy', 'bot_message', ${engineer.id}, ${reviewer.id}, ${reviewer.threadId}, 'run-1',
@@ -91,6 +92,7 @@ it.effect(
         fromBotId: reviewer.id,
         toBotId: engineer.id,
         watchedThreadId: engineer.threadId,
+        sourceThreadId: null,
         targetRunId: null,
         depth: 3,
         expectReply: true,
@@ -99,11 +101,21 @@ it.effect(
         createdAt: at,
         resolvedAt: null,
       };
+      const mention: BotExchange = {
+        ...handoff,
+        id: BotExchangeId.make("mention"),
+        kind: "mention",
+        fromBotId: engineer.id,
+        toBotId: null,
+        sourceThreadId: ThreadId.make("thread-source"),
+        depth: 0,
+        expectReply: false,
+      };
       const [bots, kept, inserted, chainStartedAt] = yield* withStore((store) =>
         Effect.all([
           store.list({ includeArchived: true }),
           store.listOpenHandoffs(),
-          store.insertExchange(handoff),
+          store.insertExchange(handoff).pipe(Effect.andThen(store.insertExchange(mention))),
           store
             .startFreshChain({ threadId: engineer.threadId, at })
             .pipe(Effect.andThen(store.getChainStartedAt(engineer.id))),
@@ -129,9 +141,11 @@ it.effect(
       assert.deepStrictEqual(
         afterReopen.map(({ id, depth }) => ({ id, depth })),
         [
+          { id: BotExchangeId.make("mention"), depth: 0 },
           { id: BotExchangeId.make("handoff"), depth: 3 },
           { id: BotExchangeId.make("legacy"), depth: 0 },
         ],
       );
+      assert.deepStrictEqual(afterReopen[0], mention);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

@@ -114,7 +114,7 @@ export type BotSystemPromptMode = typeof BotSystemPromptMode.Type;
 export const BotStatus = Schema.Literals(["idle", "working", "waiting", "error"]);
 export type BotStatus = typeof BotStatus.Type;
 
-export const BotExchangeKind = Schema.Literals(["bot_message", "coding_thread"]);
+export const BotExchangeKind = Schema.Literals(["bot_message", "coding_thread", "mention"]);
 export type BotExchangeKind = typeof BotExchangeKind.Type;
 
 export const BotExchangeStatus = Schema.Literals(["pending", "replied", "woken", "cancelled"]);
@@ -172,9 +172,15 @@ export type BotRecord = typeof BotRecord.Type;
 export const BotExchange = Schema.Struct({
   id: BotExchangeId,
   kind: BotExchangeKind,
+  /**
+   * The Bot this exchange belongs to: the sender of a bot_message, the watcher of a coding thread,
+   * the Bot a person mentioned.
+   */
   fromBotId: BotId,
   toBotId: Schema.NullOr(BotId),
   watchedThreadId: ThreadId,
+  /** The thread where a mention was typed; null for other kinds. */
+  sourceThreadId: Schema.NullOr(ThreadId),
   targetRunId: Schema.NullOr(RunId),
   /** Open handoffs that led to this one; 0 when nothing handed off to its sender. */
   depth: NonNegativeInt,

@@ -1896,8 +1896,9 @@ function BotHandoffMessageRow(props: {
   const resolve = useMessages();
   const index = useBotsIndex();
   const openLinkedThread = useOpenLinkedThread();
+  const linksThread = handoff.kind === "coding_thread_update" || handoff.kind === "mention";
   const peerBot =
-    handoff.kind === "coding_thread_update"
+    handoff.kind === "coding_thread_update" || handoff.kind === "mention"
       ? null
       : ((senderThreadId !== undefined
           ? index.botByThreadKey.get(
@@ -1910,7 +1911,9 @@ function BotHandoffMessageRow(props: {
         ) ??
         null);
   const peerName =
-    handoff.kind === "coding_thread_update" ? null : (peerBot?.bot.name ?? handoff.botName);
+    handoff.kind === "coding_thread_update" || handoff.kind === "mention"
+      ? null
+      : (peerBot?.bot.name ?? handoff.botName);
   const statusLabel = botHandoffStatusLabel(handoff);
   const resolvedStatusLabel = statusLabel === null ? null : resolve(statusLabel);
   const heading =
@@ -1918,14 +1921,16 @@ function BotHandoffMessageRow(props: {
       ? gt("From {name}", { name: peerName })
       : handoff.kind === "bot_reply"
         ? gt("Reply from {name}", { name: peerName })
-        : handoff.title;
+        : handoff.kind === "mention"
+          ? gt("Mentioned in {title}", { title: handoff.title })
+          : handoff.title;
   const detail =
     handoff.kind === "coding_thread_update"
       ? [gt("Coding thread"), resolvedStatusLabel].filter(Boolean).join(" · ")
       : resolvedStatusLabel;
   const preview = botHandoffPreviewLine(handoff.body);
   const targetThreadId =
-    handoff.kind === "coding_thread_update"
+    handoff.kind === "coding_thread_update" || handoff.kind === "mention"
       ? handoff.threadId
       : (peerBot?.bot.threadId ?? senderThreadId ?? null);
 
@@ -1955,9 +1960,13 @@ function BotHandoffMessageRow(props: {
             props.onToggle();
           }}
         >
-          {handoff.kind === "coding_thread_update" ? (
+          {linksThread ? (
             <SymbolView
-              name="chevron.left.forwardslash.chevron.right"
+              name={
+                handoff.kind === "mention"
+                  ? "text.bubble"
+                  : "chevron.left.forwardslash.chevron.right"
+              }
               size={14}
               weight="medium"
               tintColorClassName="accent-user-bubble-foreground-muted"
@@ -2031,9 +2040,7 @@ function BotHandoffMessageRow(props: {
               }
             >
               <Text className="font-t3-medium text-xs text-foreground-secondary">
-                {handoff.kind === "coding_thread_update"
-                  ? gt("Open thread")
-                  : gt("Open {name}", { name: peerName })}
+                {linksThread ? gt("Open thread") : gt("Open {name}", { name: peerName })}
               </Text>
             </Pressable>
           ) : null}
