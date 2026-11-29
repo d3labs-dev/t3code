@@ -1587,18 +1587,29 @@ function timelineEntryOwnerRunId(entry: TimelineEntry): RunId | null {
   return timelineEntryRunId(entry);
 }
 
-/** A Bot's background run hides its own prompt, so it starts no response the timeline shows. */
+/** A Bot's background run hides its own prompt, so the cards it keeps start no response. */
 function liveRunStartsShownResponse(
   entries: ReadonlyArray<TimelineEntry>,
   liveRunId: RunId | null,
 ): boolean {
   return (
     liveRunId === null ||
-    entries.findLastIndex((entry) => timelineEntryOwnerRunId(entry) === liveRunId) !== -1
+    entries.findLastIndex(
+      (entry) =>
+        timelineEntryOwnerRunId(entry) === liveRunId && !entryStaysFromBackgroundRun(entry),
+    ) !== -1
   );
 }
 
-/** Of a Bot's background runs, only errors, pending approvals and a check-in's answer show. */
+function entryStaysFromBackgroundRun(entry: TimelineEntry): boolean {
+  return (
+    timelineEntryIsPersistentResourceCard(entry) ||
+    (entry.kind === "work" &&
+      (workEntryIsError(entry.entry) || entry.entry.itemType === "approval_request"))
+  );
+}
+
+/** Of a Bot's background runs, only errors, pending approvals, action cards and a check-in's answer show. */
 function withoutBotBackgroundRuns(
   entries: ReadonlyArray<TimelineEntry>,
   pendingApprovalRequestIds: ReadonlySet<RuntimeRequestId> | undefined,
@@ -1613,6 +1624,7 @@ function withoutBotBackgroundRuns(
     const runId = timelineEntryOwnerRunId(entry);
     if (runId === null || !backgroundRunIds.has(runId)) return true;
     if (entry.kind === "message") return checkInAnswerIds.has(entry.message.id);
+    if (timelineEntryIsPersistentResourceCard(entry)) return true;
     if (entry.kind !== "work") return false;
     const item = entry.entry.projectedItem?.item;
     return (

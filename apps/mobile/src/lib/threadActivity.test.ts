@@ -498,6 +498,62 @@ describe("buildThreadFeed", () => {
     ]);
   });
 
+  it("keeps link and secret cards raised in a Bot memory consolidation", () => {
+    const dreamRunId = RunId.make("dream-run");
+    const dreamItem = (id: string, second: number, fields: object) =>
+      ({
+        ...base(id, `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`, second),
+        runId: dreamRunId,
+        ...fields,
+      }) as OrchestrationV2TurnItem;
+    const dream: ReadonlyArray<OrchestrationV2TurnItem> = [
+      {
+        ...userMessage("2026-06-20T00:00:04.000Z"),
+        id: TurnItemId.make("dream-prompt"),
+        runId: dreamRunId,
+        messageId: MessageId.make("dream-prompt"),
+        createdBy: "agent",
+        creationSource: "server",
+        text: BOT_DREAMING_PROMPT,
+      },
+      {
+        ...command("2026-06-20T00:00:05.000Z"),
+        id: TurnItemId.make("dream-edit"),
+        runId: dreamRunId,
+      },
+      dreamItem("link-pending", 6, {
+        type: "link_request",
+        reason: "VPS",
+        linkStatus: "pending",
+        status: "waiting",
+      }),
+      dreamItem("link-answered", 7, { type: "link_request", reason: "VPS", linkStatus: "linked" }),
+      dreamItem("secret-answered", 8, { type: "secret_request", status: "completed" }),
+      {
+        ...assistantMessage("2026-06-20T00:00:09.000Z"),
+        id: TurnItemId.make("dream-reply"),
+        runId: dreamRunId,
+        messageId: MessageId.make("dream-reply"),
+        text: "NO_REPLY",
+      },
+    ];
+    const feedIds = buildThreadFeed(
+      [userMessage(), assistantMessage(), ...dream].map((item, index) => projected(item, index)),
+    ).flatMap((entry) =>
+      entry.type === "activity-group"
+        ? entry.activities.map((activity) => activity.projectedItem.item.id)
+        : [entry.id],
+    );
+
+    expect(feedIds).toEqual([
+      "message-user",
+      "message-assistant",
+      "link-pending",
+      "link-answered",
+      "secret-answered",
+    ]);
+  });
+
   it("hides a Bot check-in prompt and shows only a real reply", () => {
     const checkInRunId = RunId.make("check-in-run");
     const prompt: OrchestrationV2TurnItem = {
@@ -1635,6 +1691,55 @@ describe("buildThreadFeed", () => {
     ).map((row) => (row.type === "thinking" ? `thinking:${row.label ?? ""}` : row.id));
 
     expect(rows).toEqual(["message-user", "message-assistant", "thinking:"]);
+  });
+  it("shows a card from a live Bot memory consolidation below the finished reply", () => {
+    const dreamRunId = RunId.make("dream-run");
+    const feed = buildThreadFeed(
+      [
+        userMessage(),
+        assistantMessage(),
+        {
+          ...userMessage("2026-06-20T00:00:04.000Z"),
+          id: TurnItemId.make("dream-prompt"),
+          runId: dreamRunId,
+          messageId: MessageId.make("dream-prompt"),
+          createdBy: "agent" as const,
+          creationSource: "server" as const,
+          text: BOT_DREAMING_PROMPT,
+        },
+        {
+          ...base("link-card", "2026-06-20T00:00:05.000Z", 5),
+          runId: dreamRunId,
+          type: "link_request",
+          reason: "VPS",
+          linkStatus: "pending",
+          status: "waiting",
+        } as OrchestrationV2TurnItem,
+      ].map((item, index) => projected(item, index)),
+    );
+    const rows = deriveThreadFeedPresentation(
+      feed,
+      {
+        runId: dreamRunId,
+        status: "running",
+        startedAt: "2026-06-20T00:00:04.000Z",
+        completedAt: null,
+      },
+      new Set(),
+      new Set(),
+      "2026-06-20T00:00:04.000Z",
+      false,
+      undefined,
+      { toolCallVisibility: "zen", revealedMessageId: null },
+    ).map((row) =>
+      row.type === "thinking"
+        ? `thinking:${row.label ?? ""}`
+        : row.type === "activity-group"
+          ? row.activities.map((activity) => String(activity.projectedItem.item.id)).join("+")
+          : row.id,
+    );
+
+    expect(rows).toEqual(["message-user", "message-assistant", "link-card", "thinking:"]);
   });
   it("hides tool calls or everything but the final answer", () => {
     const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;

@@ -3274,6 +3274,72 @@ describe("v2 run and attempt history", () => {
       "dream-error",
     ]);
   });
+  it("keeps link and secret cards raised in a Bot memory consolidation", () => {
+    const at = "2026-01-01T00:00:00Z";
+    const chatRun = RunId.make("chat");
+    const dreamRun = RunId.make("dream");
+    const message = (
+      id: string,
+      role: "user" | "assistant",
+      runId: RunId,
+      text = id,
+    ): TimelineEntry => ({
+      id,
+      kind: "message",
+      createdAt: at,
+      message: {
+        id: MessageId.make(id),
+        role,
+        text,
+        runId,
+        createdBy: "agent",
+        creationSource: "server",
+        createdAt: at,
+        updatedAt: at,
+        streaming: false,
+      },
+    });
+    const card = (
+      id: string,
+      type: "link_request" | "secret_request",
+      status: "waiting" | "completed",
+    ): TimelineEntry => ({
+      id,
+      kind: "event",
+      createdAt: at,
+      projectedItem: { item: { type, status, runId: dreamRun } } as never,
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        message("user", "user", chatRun),
+        message("final", "assistant", chatRun),
+        message("dream", "user", dreamRun, BOT_DREAMING_PROMPT),
+        {
+          id: "edit-memory",
+          kind: "work",
+          createdAt: at,
+          entry: {
+            id: "edit-memory",
+            createdAt: at,
+            runId: dreamRun,
+            label: "edit-memory",
+            tone: "tool",
+            itemType: "file_change",
+          },
+        },
+        card("link-pending", "link_request", "waiting"),
+        card("link-answered", "link_request", "completed"),
+        card("secret-answered", "secret_request", "completed"),
+        message("no-reply", "assistant", dreamRun, "NO_REPLY"),
+      ],
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      toolCallVisibility: "zen",
+    }).map((row) => row.id);
+
+    expect(rows).toEqual(["user", "final", "link-pending", "link-answered", "secret-answered"]);
+  });
   it("keeps the finished reply and its card while a Bot memory consolidation runs after it", () => {
     const at = "2026-01-01T00:00:00Z";
     const chatRun = RunId.make("chat");
@@ -3323,6 +3389,59 @@ describe("v2 run and attempt history", () => {
       "user",
       "link-card",
       "final",
+      "working-indicator-row",
+      "live-activity-row",
+    ]);
+  });
+  it("shows a card from a live Bot memory consolidation below the finished reply", () => {
+    const at = "2026-01-01T00:00:00Z";
+    const chatRun = RunId.make("chat");
+    const dreamRun = RunId.make("dream");
+    const message = (
+      id: string,
+      role: "user" | "assistant",
+      runId: RunId,
+      text = id,
+    ): TimelineEntry => ({
+      id,
+      kind: "message",
+      createdAt: at,
+      message: {
+        id: MessageId.make(id),
+        role,
+        text,
+        runId,
+        createdBy: "agent",
+        creationSource: "server",
+        createdAt: at,
+        updatedAt: at,
+        streaming: false,
+      },
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        message("user", "user", chatRun),
+        message("final", "assistant", chatRun),
+        message("dream", "user", dreamRun, BOT_DREAMING_PROMPT),
+        message("thinking", "assistant", dreamRun, "Updating NOW.md"),
+        {
+          id: "link-card",
+          kind: "event",
+          createdAt: at,
+          projectedItem: { item: { type: "link_request", runId: dreamRun } } as never,
+        },
+      ],
+      isWorking: true,
+      latestRun: { runId: dreamRun, status: "running", startedAt: at, completedAt: null },
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      toolCallVisibility: "zen",
+    }).map((row) => row.id);
+
+    expect(rows).toEqual([
+      "user",
+      "final",
+      "link-card",
       "working-indicator-row",
       "live-activity-row",
     ]);
