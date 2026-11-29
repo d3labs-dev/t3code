@@ -9,12 +9,25 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  WS_METHODS,
 } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { Atom, AtomRegistry } from "effect/reactivity";
 
+import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connection/model.ts";
+import * as EnvironmentRegistry from "../connection/registry.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { scopedThreadKey } from "../environment/scoped.ts";
+import type { RpcSession } from "../rpc/session.ts";
 import {
   botKey,
+  createBotsEnvironmentAtoms,
   groupBotsForSidebar,
   indexBotsAcrossEnvironments,
   projectKey,
@@ -259,4 +272,60 @@ describe("groupBotsForSidebar", () => {
   it("returns no primary and no groups for an empty roster", () => {
     expect(groupBotsForSidebar([])).toEqual({ primary: null, groups: [] });
   });
+});
+
+describe("botExchanges", () => {
+  it.effect("reads the exchanges again when the Bot roster stream emits", () =>
+    Effect.gen(function* () {
+      const environmentId = EnvironmentId.make("environment-1");
+      const botId = BotId.make("bot-writer");
+      let status: "pending" | "replied" = "pending";
+      const roster = yield* PubSub.unbounded<BotListResult>();
+      const subscribeInputs: unknown[] = [];
+      const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+        target: new BearerConnectionTarget({ environmentId, label: "Test", connectionId: "test" }),
+        session: yield* SubscriptionRef.make(
+          Option.some({
+            client: {
+              [WS_METHODS.botsSubscribe]: (input: unknown) => {
+                subscribeInputs.push(input);
+                return Stream.fromPubSub(roster);
+              },
+              [WS_METHODS.botsListExchanges]: () =>
+                Effect.sync(() => ({ exchanges: [{ status }] })),
+            },
+          } as unknown as RpcSession),
+        ),
+        state: yield* SubscriptionRef.make({
+          ...AVAILABLE_CONNECTION_STATE,
+          phase: "connected" as const,
+        }),
+      } as EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+      const runtime = Atom.runtime(
+        Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
+          run: (_environmentId, effect) =>
+            Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          followStream: (_environmentId, stream) =>
+            Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        } as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+      );
+      const { botsLive, botExchanges } = createBotsEnvironmentAtoms(runtime);
+      const registry = AtomRegistry.make();
+      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+      const exchanges = botExchanges({ environmentId, input: { botId } });
+      const readStatus = AtomRegistry.getResult(registry, exchanges, {
+        suspendOnWaiting: true,
+      }).pipe(Effect.map((result) => (result.exchanges[0] as { status: string }).status));
+
+      registry.mount(botsLive({ environmentId, input: { includeArchived: true } }));
+      registry.mount(exchanges);
+      expect(yield* readStatus).toBe("pending");
+
+      status = "replied";
+      yield* PubSub.publish(roster, listResult({}));
+      yield* Effect.yieldNow;
+      expect(yield* readStatus).toBe("replied");
+      expect(subscribeInputs).toEqual([{ includeArchived: true }]);
+    }),
+  );
 });
