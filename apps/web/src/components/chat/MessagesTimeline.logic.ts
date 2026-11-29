@@ -1557,6 +1557,23 @@ function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId:
   return running;
 }
 
+function timelineEntryOwnerRunId(entry: TimelineEntry): RunId | null {
+  if (entry.kind === "message") return entry.message.runId;
+  if (entry.kind === "event") return entry.projectedItem.item.runId;
+  return timelineEntryRunId(entry);
+}
+
+/** A Bot's background run hides its own prompt, so it starts no response the timeline shows. */
+function liveRunStartsShownResponse(
+  entries: ReadonlyArray<TimelineEntry>,
+  liveRunId: RunId | null,
+): boolean {
+  return (
+    liveRunId === null ||
+    entries.findLastIndex((entry) => timelineEntryOwnerRunId(entry) === liveRunId) !== -1
+  );
+}
+
 /** Of a Bot's background runs, only errors, pending approvals and a check-in's answer show. */
 function withoutBotBackgroundRuns(
   entries: ReadonlyArray<TimelineEntry>,
@@ -1569,12 +1586,7 @@ function withoutBotBackgroundRuns(
   );
   if (backgroundRunIds.size === 0) return entries;
   return entries.filter((entry) => {
-    const runId =
-      entry.kind === "message"
-        ? entry.message.runId
-        : entry.kind === "event"
-          ? entry.projectedItem.item.runId
-          : timelineEntryRunId(entry);
+    const runId = timelineEntryOwnerRunId(entry);
     if (runId === null || !backgroundRunIds.has(runId)) return true;
     if (entry.kind === "message") return checkInAnswerIds.has(entry.message.id);
     if (entry.kind !== "work") return false;
@@ -1608,10 +1620,15 @@ function timelineRowEntries(
   );
   let shown = entries;
   if (visibility === "zen") {
-    const answering = input.isWorking && input.latestRun?.turnEnded !== true;
-    const answeringRunId = answering
-      ? deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null)
-      : null;
+    const unsettledRunId = deriveUnsettledRunId(
+      input.latestRun ?? null,
+      input.runningRunId ?? null,
+    );
+    const answering =
+      input.isWorking &&
+      input.latestRun?.turnEnded !== true &&
+      liveRunStartsShownResponse(entries, unsettledRunId);
+    const answeringRunId = answering ? unsettledRunId : null;
     const answeringFrom = answering ? lastResponseBoundaryIndex(entries) + 1 : entries.length;
     const terminalIds = deriveTerminalAssistantMessageIds(entries);
     const steerAnswerIds = deriveInFlightSteerAnswerIds(entries);
@@ -1796,9 +1813,10 @@ export function deriveMessagesTimelineRows(
     entry.toolLifecycleStatus === "inProgress" &&
     (entry.runId == null ? runlessWorkActive : entry.runId === unsettledRunId);
 
-  const activeTurnHeaderIndex = input.isWorking
-    ? lastResponseBoundaryIndex(timelineEntries) + 1
-    : timelineEntries.length;
+  const activeTurnHeaderIndex =
+    input.isWorking && liveRunStartsShownResponse(timelineEntries, unsettledRunId)
+      ? lastResponseBoundaryIndex(timelineEntries) + 1
+      : timelineEntries.length;
 
   const activeToolEntries: Array<Extract<TimelineEntry, { kind: "work" }>> = [];
   if (input.isWorking && (unsettledRunId !== null || runlessWorkActive)) {

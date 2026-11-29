@@ -1539,6 +1539,41 @@ describe("buildThreadFeed", () => {
       ),
     ).toEqual(["message", "run-fold", "message"]);
   });
+  it("keeps the finished reply while a Bot memory consolidation runs after it", () => {
+    const dreamRunId = RunId.make("dream-run");
+    const feed = buildThreadFeed(
+      [
+        userMessage(),
+        assistantMessage(),
+        {
+          ...userMessage("2026-06-20T00:00:04.000Z"),
+          id: TurnItemId.make("dream-prompt"),
+          runId: dreamRunId,
+          messageId: MessageId.make("dream-prompt"),
+          createdBy: "agent" as const,
+          creationSource: "server" as const,
+          text: BOT_DREAMING_PROMPT,
+        },
+      ].map((item, index) => projected(item, index)),
+    );
+    const rows = deriveThreadFeedPresentation(
+      feed,
+      {
+        runId: dreamRunId,
+        status: "running",
+        startedAt: "2026-06-20T00:00:04.000Z",
+        completedAt: null,
+      },
+      new Set(),
+      new Set(),
+      "2026-06-20T00:00:04.000Z",
+      false,
+      undefined,
+      { toolCallVisibility: "zen", revealedMessageId: null },
+    ).map((row) => (row.type === "thinking" ? `thinking:${row.label ?? ""}` : row.id));
+
+    expect(rows).toEqual(["message-user", "message-assistant", "thinking:"]);
+  });
   it("hides tool calls or everything but the final answer", () => {
     const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;
     const say = (name: string, second: number, user = false, steer = false) => ({

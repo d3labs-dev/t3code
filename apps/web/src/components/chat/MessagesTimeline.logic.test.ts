@@ -3274,6 +3274,59 @@ describe("v2 run and attempt history", () => {
       "dream-error",
     ]);
   });
+  it("keeps the finished reply and its card while a Bot memory consolidation runs after it", () => {
+    const at = "2026-01-01T00:00:00Z";
+    const chatRun = RunId.make("chat");
+    const dreamRun = RunId.make("dream");
+    const message = (
+      id: string,
+      role: "user" | "assistant",
+      runId: RunId,
+      text = id,
+    ): TimelineEntry => ({
+      id,
+      kind: "message",
+      createdAt: at,
+      message: {
+        id: MessageId.make(id),
+        role,
+        text,
+        runId,
+        createdBy: "agent",
+        creationSource: "server",
+        createdAt: at,
+        updatedAt: at,
+        streaming: false,
+      },
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        message("user", "user", chatRun),
+        {
+          id: "link-card",
+          kind: "event",
+          createdAt: at,
+          projectedItem: { item: { type: "link_request", runId: chatRun } } as never,
+        },
+        message("final", "assistant", chatRun),
+        message("dream", "user", dreamRun, BOT_DREAMING_PROMPT),
+        message("thinking", "assistant", dreamRun, "Updating NOW.md"),
+      ],
+      isWorking: true,
+      latestRun: { runId: dreamRun, status: "running", startedAt: at, completedAt: null },
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      toolCallVisibility: "zen",
+    }).map((row) => row.id);
+
+    expect(rows).toEqual([
+      "user",
+      "link-card",
+      "final",
+      "working-indicator-row",
+      "live-activity-row",
+    ]);
+  });
   it("hides a Bot check-in prompt and shows only a real reply", () => {
     const at = "2026-01-01T00:00:00Z";
     const checkInRun = RunId.make("check-in");
