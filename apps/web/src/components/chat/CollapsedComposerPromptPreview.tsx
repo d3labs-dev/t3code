@@ -4,6 +4,7 @@ import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { fileDisplayName } from "@t3tools/shared/path";
 import {
+  BotIcon,
   CircleDashedIcon,
   ImageIcon,
   MessageCircleIcon,
@@ -93,6 +94,9 @@ export function CollapsedComposerPromptPreview(props: {
           />
         );
       case "context-reference": {
+        if (segment.kind === "bot") {
+          return <ContextChipShell key={key} kind="bot" icon={<BotIcon />} label={segment.label} />;
+        }
         const entry = resolvedContextRecord(props.contextRecords, segment.kind, segment.contextId);
         return entry ? (
           <ContextChipShell
