@@ -95,9 +95,15 @@ report_failure() {
   gh issue create --repo "$repository" --assignee @me --title "$title" --body "$(printf '%s\n\n```text\n%s\n```\n' "$summary" "$(tail -n 60 "$log_file" | tail -c 6000)")"
 }
 
+# GitHub lists releases by tag text, not by date, so never trust the list's order.
+published_tag_of() {
+  gh api "repos/${repository}/releases?per_page=100" \
+    --jq "[.[] | select(.draft == false and ((.body // \"\") | contains(\"<!-- custom-commit: $1 -->\")))][0].tag_name // \"\""
+}
+
 latest_published_body() {
-  gh api "repos/${repository}/releases?per_page=30" \
-    --jq '[.[] | select(.draft == false and .prerelease == true and ((.body // "") | contains("<!-- upstream-release:")))][0].body // ""'
+  gh api "repos/${repository}/releases?per_page=100" \
+    --jq '[.[] | select(.draft == false and .prerelease == true and ((.body // "") | contains("<!-- upstream-release:")))] | sort_by(.published_at) | last | .body // ""'
 }
 
 marker() {
@@ -266,14 +272,15 @@ publish_nightly() {
   git reset --quiet --hard
   git clean --quiet -fd
 
-  local commit published_body published_upstream_tag
+  local commit published_tag
   commit="$(git rev-parse HEAD)"
-  published_body="$(latest_published_body)"
-  published_upstream_tag="$(marker upstream-release "$published_body")"
-  if [[ "$(marker custom-commit "$published_body")" == "$commit" ]]; then
-    log "${commit:0:10} is already published."
+  published_tag="$(published_tag_of "$commit")"
+  if [[ -n "$published_tag" ]]; then
+    log "${commit:0:10} is already published as ${published_tag}."
     return
   fi
+  local published_upstream_tag
+  published_upstream_tag="$(marker upstream-release "$(latest_published_body)")"
 
   local upstream_tag
   upstream_tag="$(merged_upstream_nightly)"
@@ -293,7 +300,8 @@ publish_nightly() {
   package_version="$(jq -r .version apps/desktop/package.json)"
   stable_version="${package_version%%-*}"
   IFS=. read -r major minor patch <<< "$stable_version"
-  version="${major}.${minor}.$((patch + 1))-nightly.$(date -u +%Y%m%d).$((10#$(date -u +%H%M)))"
+  # 1HHMM: fixed width without a leading zero, so tags sort by time as text and stay valid semver.
+  version="${major}.${minor}.$((patch + 1))-nightly.$(date -u +%Y%m%d).$((10000 + 10#$(date -u +%H%M)))"
 
   local upstream_changes=""
   if [[ -n "$published_upstream_tag" && "$published_upstream_tag" != "$upstream_tag" ]]; then

@@ -160,8 +160,9 @@ upload_mac() {
 
 # Prints the tag, commit, and missing platforms of the newest custom nightly.
 newest_release() {
-  gh api "repos/${repository}/releases?per_page=30" --jq '
-    [.[] | select(.draft == false and ((.body // "") | contains("<!-- custom-commit:")))][0]
+  # GitHub lists releases by tag text, not by date.
+  gh api "repos/${repository}/releases?per_page=100" --jq '
+    [.[] | select(.draft == false and ((.body // "") | contains("<!-- custom-commit:")))] | sort_by(.published_at) | last
     | select(. != null)
     | [
         .tag_name,
