@@ -106,9 +106,25 @@ const identitySection = (bot: BotRecord, extraLines: ReadonlyArray<string>) =>
     ...extraLines,
   ].join("\n");
 
+const directMessagesSection = (notes: ReadonlyArray<BotStore.DirectMessageNote>) =>
+  notes.length === 0
+    ? []
+    : [
+        [
+          "## The user's direct messages to other Bots",
+          "",
+          "Excerpts for your awareness, oldest first.",
+          "",
+          ...notes.map(
+            (note) => `- ${note.createdAt.slice(0, 16)}Z ${note.botSlug}: ${note.excerpt}`,
+          ),
+        ].join("\n"),
+      ];
+
 const buildBotHarnessProfile = (input: {
   readonly bot: BotRecord;
   readonly documents: BotDocuments;
+  readonly directMessages: ReadonlyArray<BotStore.DirectMessageNote>;
   readonly roster: ReadonlyArray<BotRosterLine>;
   readonly mcpServers: Readonly<Record<string, BotMcpServerConfig>>;
   readonly sharedDir: string;
@@ -144,6 +160,7 @@ const buildBotHarnessProfile = (input: {
       ...(bot.isPrimary && input.documents.heartbeat.trim() !== ""
         ? [documentSection("HEARTBEAT.md", input.documents.heartbeat)]
         : []),
+      ...directMessagesSection(input.directMessages),
       ...housekeepingSection(bot, input.documents),
       roster,
     ].join("\n\n"),
@@ -214,11 +231,16 @@ export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(f
     return Option.some(buildBotScoutHarnessProfile({ bot, documents, mcpServers, authSettings }));
   }
   const bot = found.value;
-  const [documents, roster, mcpServers, authSettings] = yield* Effect.all(
+  const [documents, directMessages, roster, mcpServers, authSettings] = yield* Effect.all(
     [
       folders
         .readDocuments(bot.folderPath)
         .pipe(Effect.mapError(failed("Couldn't read the Bot's documents."))),
+      bot.isPrimary
+        ? store
+            .listDirectMessages()
+            .pipe(Effect.mapError(failed("Couldn't read the user's direct messages to Bots.")))
+        : Effect.succeed([]),
       store.list({ includeArchived: false }).pipe(Effect.mapError(failed("Couldn't list Bots."))),
       folders.resolveMcpServers(bot.mcpServerNames, bot.customMcpServers),
       folders.readAuthSettings,
@@ -229,6 +251,7 @@ export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(f
     buildBotHarnessProfile({
       bot,
       documents,
+      directMessages,
       roster,
       mcpServers,
       sharedDir: folders.sharedDir,

@@ -161,6 +161,25 @@ const truncate = (text: string) =>
     ? text
     : `${text.slice(0, MAX_WAKE_TEXT_LENGTH).trimEnd()}\n\n[Truncated. Read the rest with t3_thread_read.]`;
 
+const DIRECT_MESSAGE_EXCERPT_MAX_CHARS = 140;
+
+const directMessageExcerpt = (text: string) => {
+  const chars = Array.from(text.replace(/\s+/g, " ").trim());
+  if (chars.length === 0) return "(no text)";
+  return chars.length <= DIRECT_MESSAGE_EXCERPT_MAX_CHARS
+    ? chars.join("")
+    : `${chars
+        .slice(0, DIRECT_MESSAGE_EXCERPT_MAX_CHARS - 1)
+        .join("")
+        .trimEnd()}…`;
+};
+
+// Scheduled tasks and guests also post as the user; only web and mobile mean the user typed it.
+const isTypedByUser = (message: OrchestrationV2ConversationMessage) =>
+  message.scheduledTaskId === undefined &&
+  message.context?.guest === undefined &&
+  (message.creationSource === "web" || message.creationSource === "mobile");
+
 // The delivered message keeps this id, so the run that carries it can be found after a steer moves it.
 const botMessageId = (exchangeId: BotExchangeId) => MessageId.make(`bot-message:${exchangeId}`);
 
@@ -1000,6 +1019,22 @@ const make = Effect.gen(function* () {
     for (const botId of botIds) yield* notifyMentionedBot(message, botId);
   });
 
+  const recordDirectMessage = Effect.fnUntraced(function* (
+    message: OrchestrationV2ConversationMessage,
+  ) {
+    if (!isTypedByUser(message)) return;
+    const bot = yield* store.findByThreadId(message.threadId);
+    if (Option.isNone(bot) || bot.value.isPrimary) return;
+    yield* store.recordDirectMessage({
+      messageId: message.id,
+      botId: bot.value.id,
+      excerpt: directMessageExcerpt(
+        replaceComposerContextReferences(message.text, (reference) => reference.label),
+      ),
+      createdAt: DateTime.formatIso(message.createdAt),
+    });
+  });
+
   // Every way a person answers in a Bot's thread lands here, so its next handoff is at depth 0.
   const onHumanInput = Effect.fnUntraced(function* (threadId: ThreadId, at: DateTime.Utc) {
     yield* store.startFreshChain({ threadId, at: DateTime.formatIso(at) });
@@ -1011,6 +1046,7 @@ const make = Effect.gen(function* () {
     if (serverBotPromptKind(message) !== null || isCompactionCommandMessage(message)) return;
     if (message.createdBy === "user" && message.senderThreadId === undefined) {
       yield* onHumanInput(message.threadId, message.createdAt);
+      yield* recordDirectMessage(message);
       return yield* notifyMentionedBots(message);
     }
     if (message.senderThreadId === undefined || message.runId === null) return;

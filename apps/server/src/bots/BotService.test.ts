@@ -25,8 +25,10 @@ import {
   ProviderSessionId,
   RunId,
   RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
+import { BOT_SCOUT_PROMPT, SERVER_BOT_PROMPT_PREFIXES } from "@t3tools/shared/botProactive";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   botContextRecord,
@@ -80,11 +82,14 @@ const message = (input: {
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly createdBy: OrchestrationV2Actor;
+  readonly creationSource?: OrchestrationV2ConversationMessage["creationSource"];
   readonly senderThreadId?: ThreadId | undefined;
+  readonly scheduledTaskId?: ScheduledTaskId | undefined;
 }): OrchestrationV2ConversationMessage => ({
   createdBy: input.createdBy,
-  creationSource: "web",
+  creationSource: input.creationSource ?? "web",
   ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
+  ...(input.scheduledTaskId === undefined ? {} : { scheduledTaskId: input.scheduledTaskId }),
   id: MessageId.make(input.id),
   threadId: input.threadId,
   runId: input.runId,
@@ -835,6 +840,121 @@ it.effect(
         assert.include(scout.dynamicContext, "## HEARTBEAT.md\n\n- Watch CI on main.");
         assert.notInclude(scout.dynamicContext, "MEMORY.md");
         assert.notInclude(scout.dynamicContext, "Bot roster");
+      }),
+    ),
+);
+
+it.effect(
+  "shows the primary Bot the user's latest direct messages to other Bots, and nothing else",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const primary = (yield* bots.create({ name: "Lead", role: "Leads", modelSelection })).bot;
+        const reviewer = (yield* bots.create({ name: "Reviewer", role: "Reviews", modelSelection }))
+          .bot;
+        const header = "## The user's direct messages to other Bots";
+        const contextOf = (bot: BotRecord) =>
+          resolveBotHarnessProfile(bot.threadId).pipe(
+            Effect.map((profile) => Option.getOrThrow(profile).dynamicContext),
+          );
+        const noteLines = (context: string) =>
+          context
+            .slice(context.indexOf(header))
+            .split("\n")
+            .filter((line) => line.startsWith("- "));
+        const deliver = (
+          bot: BotRecord,
+          text: string,
+          from: Partial<Parameters<typeof message>[0]> = {},
+          id = harness.nextId("message"),
+        ) =>
+          Queue.offer(
+            harness.events,
+            messageUpdated(
+              message({
+                id,
+                threadId: bot.threadId,
+                runId: RunId.make(harness.nextId("run")),
+                role: "user",
+                text,
+                createdBy: "user",
+                ...from,
+              }),
+            ),
+          );
+
+        assert.notInclude(yield* contextOf(primary), header);
+        yield* bots.startReactor();
+
+        const typedId = harness.nextId("message");
+        yield* deliver(reviewer, "Please   review\n\nPR 42 today.", {}, typedId);
+        yield* deliver(reviewer, "Please   review\n\nPR 42 today.", {}, typedId);
+        yield* deliver(reviewer, "From my phone.", { creationSource: "mobile" });
+        const mention = (text: string, guest: boolean) =>
+          Queue.offer(
+            harness.events,
+            messageUpdated(
+              mentioning(
+                {
+                  id: harness.nextId("message"),
+                  threadId: reviewer.threadId,
+                  runId: RunId.make(harness.nextId("run")),
+                  role: "user",
+                  text,
+                  createdBy: "user",
+                  guest,
+                },
+                reviewer,
+              ),
+            ),
+          );
+        yield* mention("Ask @ about PR 42.", false);
+        yield* mention("A guest pings @.", true);
+        yield* deliver(reviewer, "[From Bot: Lead] Check PR 42.", {
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: primary.threadId,
+        });
+        yield* deliver(reviewer, "[Coding thread update: Fix (t1), status: completed]", {
+          createdBy: "agent",
+          creationSource: "server",
+          senderThreadId: harness.addThread("Fix"),
+        });
+        yield* deliver(reviewer, BOT_SCOUT_PROMPT, {
+          createdBy: "agent",
+          creationSource: "server",
+        });
+        yield* deliver(reviewer, `${SERVER_BOT_PROMPT_PREFIXES.dreaming} Consolidate.`, {
+          createdBy: "agent",
+          creationSource: "server",
+        });
+        yield* deliver(reviewer, "Daily standup.", {
+          scheduledTaskId: ScheduledTaskId.make("standup"),
+        });
+        yield* deliver(primary, "Hi lead.");
+        yield* harness.flushReactor(reviewer);
+
+        const primaryContext = yield* contextOf(primary);
+        assert.include(
+          primaryContext,
+          `${header}\n\nExcerpts for your awareness, oldest first.\n\n- 2026-11-26T00:00Z reviewer: Please review PR 42 today.\n- 2026-11-26T00:00Z reviewer: From my phone.\n- 2026-11-26T00:00Z reviewer: Ask Reviewer about PR 42.\n\n`,
+        );
+        assert.strictEqual(noteLines(primaryContext).length, 3);
+        assert.notInclude(yield* contextOf(reviewer), header);
+
+        yield* deliver(reviewer, `Start ${"x".repeat(300)}\nend`);
+        yield* harness.flushReactor(reviewer);
+        const capped = noteLines(yield* contextOf(primary)).at(-1) ?? "";
+        const excerpt = capped.slice("- 2026-11-26T00:00Z reviewer: ".length);
+        assert.strictEqual(Array.from(excerpt).length, 140);
+        assert.strictEqual(excerpt, `Start ${"x".repeat(133)}…`);
+
+        for (let note = 1; note <= 21; note++) yield* deliver(reviewer, `Note ${note}`);
+        yield* harness.flushReactor(reviewer);
+        const kept = noteLines(yield* contextOf(primary));
+        assert.strictEqual(kept.length, 20);
+        assert.strictEqual(kept[0], "- 2026-11-26T00:00Z reviewer: Note 2");
+        assert.strictEqual(kept[19], "- 2026-11-26T00:00Z reviewer: Note 21");
       }),
     ),
 );

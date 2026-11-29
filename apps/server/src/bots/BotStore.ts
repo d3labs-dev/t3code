@@ -9,6 +9,7 @@ import {
   BotRecord,
   BotSlug,
   IsoDateTime,
+  MessageId,
   ModelSelection,
   RunId,
   ThreadId,
@@ -99,6 +100,14 @@ const EXCHANGE_COLUMNS = `
 
 const RECENT_EXCHANGE_LIMIT = 50;
 const CODING_THREAD_LINK_LIMIT = 200;
+const DIRECT_MESSAGE_NOTE_LIMIT = 20;
+
+const DirectMessageNote = Schema.Struct({
+  botSlug: BotSlug,
+  excerpt: Schema.String,
+  createdAt: IsoDateTime,
+});
+export type DirectMessageNote = typeof DirectMessageNote.Type;
 
 export class BotStore extends Context.Service<
   BotStore,
@@ -170,6 +179,18 @@ export class BotStore extends Context.Service<
     readonly listCodingThreadLinks: (options: {
       readonly includeArchived: boolean;
     }) => Effect.Effect<ReadonlyArray<BotCodingThreadLink>, BotStoreError>;
+    /** Keeps only the newest `DIRECT_MESSAGE_NOTE_LIMIT`; a repeated message id is a no-op. */
+    readonly recordDirectMessage: (input: {
+      readonly messageId: MessageId;
+      readonly botId: BotId;
+      readonly excerpt: string;
+      readonly createdAt: IsoDateTime;
+    }) => Effect.Effect<void, BotStoreError>;
+    /** Oldest first. */
+    readonly listDirectMessages: () => Effect.Effect<
+      ReadonlyArray<DirectMessageNote>,
+      BotStoreError
+    >;
   }
 >()("t3/bots/BotStore") {}
 
@@ -278,6 +299,14 @@ const setup = Effect.fn("BotStore.setup")(function* () {
     CREATE UNIQUE INDEX IF NOT EXISTS bot_exchanges_coding_run
     ON bot_exchanges (from_bot_id, watched_thread_id, target_run_id)
     WHERE kind = 'coding_thread'
+  `;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS bot_direct_messages (
+      message_id TEXT PRIMARY KEY,
+      bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
+      excerpt TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )
   `;
 });
 
@@ -633,6 +662,48 @@ const make = Effect.gen(function* () {
     return yield* selectCodingThreadLinks(options).pipe(NodeSqliteClient.readOnly);
   }, mapError("listCodingThreadLinks"));
 
+  const recordDirectMessage: BotStore["Service"]["recordDirectMessage"] = Effect.fn(
+    "BotStore.recordDirectMessage",
+  )(function* (input) {
+    yield* sql.withTransaction(
+      Effect.all([
+        sql`
+          INSERT INTO bot_direct_messages ${sql.insert({
+            message_id: input.messageId,
+            bot_id: input.botId,
+            excerpt: input.excerpt,
+            created_at: input.createdAt,
+          })}
+          ON CONFLICT DO NOTHING
+        `,
+        sql`
+          DELETE FROM bot_direct_messages WHERE message_id NOT IN (
+            SELECT message_id FROM bot_direct_messages
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT ${DIRECT_MESSAGE_NOTE_LIMIT}
+          )
+        `,
+      ]),
+    );
+  }, mapError("recordDirectMessage"));
+
+  const selectDirectMessages = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: DirectMessageNote,
+    execute: () => sql`
+      SELECT bots.slug AS "botSlug", note.excerpt, note.created_at AS "createdAt"
+      FROM bot_direct_messages AS note
+      JOIN bots ON bots.bot_id = note.bot_id
+      ORDER BY note.created_at ASC, note.rowid ASC
+    `,
+  });
+
+  const listDirectMessages: BotStore["Service"]["listDirectMessages"] = Effect.fn(
+    "BotStore.listDirectMessages",
+  )(function* () {
+    return yield* selectDirectMessages(undefined).pipe(NodeSqliteClient.readOnly);
+  }, mapError("listDirectMessages"));
+
   return BotStore.of({
     insert,
     countCreatedBy,
@@ -655,6 +726,8 @@ const make = Effect.gen(function* () {
     listOpenHandoffs,
     countHandoffsSince,
     listCodingThreadLinks,
+    recordDirectMessage,
+    listDirectMessages,
   });
 });
 
