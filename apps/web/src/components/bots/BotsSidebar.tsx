@@ -3,6 +3,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   type ScopedBotEntry,
   type ScopedCodingThreadLink,
+  attentionOf,
   botKey,
   groupBotsForSidebar,
 } from "@t3tools/client-runtime/state/bots";
@@ -22,7 +23,7 @@ import { useState } from "react";
 
 import { useThreadRouteRef } from "../../hooks/useThreadRouteTarget";
 import { cn } from "../../lib/utils";
-import { botsEnvironment, useBotsIndex } from "../../state/bots";
+import { botsEnvironment, useBotAttention, useBotsIndex } from "../../state/bots";
 import { useQuietThreadShell } from "../../state/entities";
 import { SidebarChromeFooter } from "../sidebar/SidebarChrome";
 import { Button } from "../ui/button";
@@ -77,6 +78,7 @@ function BotsSidebarHeader() {
 
 function BotsSidebarBody() {
   const index = useBotsIndex();
+  const attention = useBotAttention();
   const openNewBotDialog = useBotsUiStore((state) => state.openNewBotDialog);
   const canCreate = useCanCreateBot(useDefaultBotEnvironmentId());
   const activeBots = index.bots.filter(({ bot }) => bot.archivedAt === null);
@@ -93,11 +95,25 @@ function BotsSidebarBody() {
       </SidebarGroup>
     );
   }
-  const { primary, groups } = groupBotsForSidebar(activeBots);
+  const { waiting, primary, groups } = groupBotsForSidebar(activeBots, attention);
   const showGroupHeaders = groups.some((group) => group.name !== null);
   return (
     <SidebarGroup>
       <div className="flex min-w-0 flex-col gap-3">
+        {waiting.length > 0 ? (
+          <section className="flex min-w-0 flex-col gap-0.5">
+            <h3 className="flex h-6 items-center px-1.5 text-2xs font-medium text-sidebar-muted-foreground">
+              <T>Waiting on you</T>
+            </h3>
+            <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+              {waiting.map((entry) => (
+                <li key={botKey(entry.environmentId, entry.bot.id)}>
+                  <BotEntry entry={entry} links={index.codingThreadsByBotKey} featured={false} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         {primary ? <BotEntry entry={primary} links={index.codingThreadsByBotKey} featured /> : null}
         {groups.map((group) => (
           <BotGroup
@@ -280,6 +296,7 @@ function BotEntry(props: {
   const { bot, status, environmentId } = entry;
   const key = botKey(environmentId, bot.id);
   const links = props.links.get(key) ?? [];
+  const attention = attentionOf(useBotAttention(), entry);
   const pendingCount = links.filter(({ link }) => link.status === "pending").length;
   const expanded = useBotsUiStore((state) => state.expandedBotThreads[key] === true);
   const toggleExpanded = useBotsUiStore((state) => state.toggleBotThreadsExpanded);
@@ -335,6 +352,19 @@ function BotEntry(props: {
                 <BellOffIcon
                   className="size-3 shrink-0 text-sidebar-muted-foreground"
                   aria-label={gt("Muted", { $context: "Bot notifications are off" })}
+                />
+              ) : null}
+              {attention.kind === "waiting" ? (
+                <span
+                  className="ms-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-warning/15 px-1 text-2xs font-semibold text-warning-foreground tabular-nums"
+                  aria-label={gt("{count} waiting on you", { count: attention.count })}
+                >
+                  {attention.count}
+                </span>
+              ) : attention.kind === "unread" ? (
+                <span
+                  className="ms-auto size-1.5 shrink-0 rounded-full bg-info"
+                  aria-label={gt("New results")}
                 />
               ) : null}
             </span>

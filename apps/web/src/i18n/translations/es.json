@@ -3588,8 +3588,11 @@
     }
   ],
   "020d63727e1f937a": "Restaurar {name}",
+  "7604475334656aa6": "{count} esperando tu respuesta",
+  "5991f366ccf69ccf": "Resultados nuevos",
   "b3eb346e500a0e16": "Ocultar los hilos de código de {name}",
   "ad75e75541e3223a": "Mostrar los hilos de código de {name}",
+  "b1ce6149856a7fd3": "Esperando tu respuesta",
   "35ba446b79347ddf": "Nuevo Bot",
   "4fc630d6b2bf647f": "Restaurar",
   "79b5a9ca500ee48e": "Conoce a tus Bots",

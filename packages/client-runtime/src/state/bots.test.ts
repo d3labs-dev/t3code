@@ -8,10 +8,12 @@ import {
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
+  RuntimeRequestId,
   ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -26,6 +28,8 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { scopedThreadKey } from "../environment/scoped.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import {
+  type BotAttention,
+  botAttention,
   botKey,
   createBotsEnvironmentAtoms,
   groupBotsForSidebar,
@@ -248,18 +252,12 @@ describe("groupBotsForSidebar", () => {
     );
 
     expect(
-      groupBotsForSidebar([
-        archivedPrimary,
-        loose,
-        chief,
-        writer,
-        builder,
-        remoteChief,
-        reviewer,
-        editor,
-        archived,
-      ]),
+      groupBotsForSidebar(
+        [archivedPrimary, loose, chief, writer, builder, remoteChief, reviewer, editor, archived],
+        {},
+      ),
     ).toEqual({
+      waiting: [],
       primary: chief,
       groups: [
         { name: "Engineering", bots: [builder, reviewer] },
@@ -270,7 +268,70 @@ describe("groupBotsForSidebar", () => {
   });
 
   it("returns no primary and no groups for an empty roster", () => {
-    expect(groupBotsForSidebar([])).toEqual({ primary: null, groups: [] });
+    expect(groupBotsForSidebar([], {})).toEqual({ waiting: [], primary: null, groups: [] });
+  });
+
+  it("leads with Bots waiting on the user, most open cards first, ahead of the primary", () => {
+    const chief = entry(local, bot("chief", { isPrimary: true }));
+    const writer = entry(local, bot("writer"));
+    const reviewer = entry(local, bot("reviewer"));
+    const reader = entry(local, bot("reader"));
+    const attention: Record<string, BotAttention> = {
+      [botKey(local, chief.bot.id)]: { kind: "waiting", count: 1 },
+      [botKey(local, reviewer.bot.id)]: { kind: "waiting", count: 3 },
+      [botKey(local, reader.bot.id)]: { kind: "unread" },
+    };
+
+    expect(groupBotsForSidebar([chief, writer, reviewer, reader], attention)).toEqual({
+      waiting: [reviewer, chief],
+      primary: null,
+      groups: [{ name: null, bots: [writer, reader] }],
+    });
+  });
+});
+
+describe("botAttention", () => {
+  const at = (minute: number) => DateTime.makeUnsafe(`2026-11-26T00:${minute}:00.000Z`);
+  const card = (id: string, kind: "user_input" | "command" = "user_input") => ({
+    id: RuntimeRequestId.make(id),
+    kind,
+    createdAt: at(10),
+  });
+  const shell = (overrides: Partial<Parameters<typeof botAttention>[0] & object> = {}) => ({
+    pendingRuntimeRequest: null,
+    status: "idle" as const,
+    latestRunCompletedAt: at(15),
+    lastVisitedAt: at(20),
+    ...overrides,
+  });
+  const links = (...ids: Array<string>) => ids.map((id) => RuntimeRequestId.make(id));
+
+  it("counts open cards across the Bot thread and its coding threads, each card once", () => {
+    expect(
+      botAttention(shell({ pendingRuntimeRequest: card("question") }), [
+        shell({ pendingRuntimeRequest: card("approval", "command") }),
+        shell({ pendingRuntimeRequest: card("link"), pendingLinkRequestIds: links("link") }),
+        shell({ pendingLinkRequestIds: links("link-the-shell-moved-past") }),
+        shell(),
+        null,
+      ]),
+    ).toEqual({ kind: "waiting", count: 4 });
+  });
+
+  it("shows a dot only for a Bot thread run finished since the last visit", () => {
+    const finishedLater = { latestRunCompletedAt: at(30) };
+    expect(botAttention(shell(finishedLater), [])).toEqual({ kind: "unread" });
+    expect(botAttention(shell(), [])).toEqual({ kind: "none" });
+    expect(botAttention(shell({ ...finishedLater, status: "interrupted" }), [])).toEqual({
+      kind: "none",
+    });
+    expect(botAttention(shell({ ...finishedLater, lastVisitedAt: null }), [])).toEqual({
+      kind: "none",
+    });
+    expect(botAttention(shell(), [shell(finishedLater)])).toEqual({ kind: "none" });
+    expect(
+      botAttention(shell(finishedLater), [shell({ pendingLinkRequestIds: links("link") })]),
+    ).toEqual({ kind: "waiting", count: 1 });
   });
 });
 

@@ -1,8 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  type BotAttention,
   type ScopedBotEntry,
   type ScopedCodingThreadLink,
+  attentionOf,
   botKey,
   groupBotsForSidebar,
 } from "@t3tools/client-runtime/state/bots";
@@ -30,7 +32,7 @@ import {
   ANDROID_READING_MAX_WIDTH,
   deriveCenteredContentHorizontalPadding,
 } from "../../lib/layout";
-import { botsEnvironment, useBotsIndex } from "../../state/bots";
+import { botsEnvironment, useBotAttention, useBotsIndex } from "../../state/bots";
 import { useQuietThreadShell } from "../../state/entities";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -85,6 +87,7 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
   const { state: catalogState } = useWorkspaceState();
   const connectedEnvironmentIds = useAtomValue(connectedEnvironmentIdsAtom);
   const index = useBotsIndex();
+  const attention = useBotAttention();
   const [expandedBots, setExpandedBots] = useState<Readonly<Record<string, boolean>>>({});
   const [collapsedGroups, setCollapsedGroups] = useState<Readonly<Record<string, boolean>>>({});
   const [archivedExpanded, setArchivedExpanded] = useState(false);
@@ -152,7 +155,7 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
     setCollapsedGroups((current) => ({ ...current, [groupKey]: !current[groupKey] }));
   };
 
-  const { primary, groups } = groupBotsForSidebar(activeBots);
+  const { waiting, primary, groups } = groupBotsForSidebar(activeBots, attention);
   const showGroupHeaders = groups.some((group) => group.name !== null);
 
   const horizontalPadding =
@@ -284,9 +287,40 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
             </View>
           ) : (
             <>
+              {waiting.length > 0 ? (
+                <View className="gap-1.5">
+                  <Text
+                    textRole="footnote"
+                    className="px-2 py-1 font-t3-medium text-foreground-muted"
+                  >
+                    <T>Waiting on you</T>
+                  </Text>
+                  <ListSection>
+                    {waiting.map((entry, idx) => {
+                      const key = botKey(entry.environmentId, entry.bot.id);
+                      return (
+                        <BotListRow
+                          key={key}
+                          entry={entry}
+                          attention={attentionOf(attention, entry)}
+                          links={index.codingThreadsByBotKey.get(key) ?? []}
+                          expanded={expandedBots[key] === true}
+                          showDivider={idx < waiting.length - 1}
+                          onOpen={() => openBotThread(entry)}
+                          onOpenSettings={() => openBotSettings(entry)}
+                          onToggleExpanded={() => toggleExpandedBot(key)}
+                          onOpenCodingThread={openCodingThread}
+                        />
+                      );
+                    })}
+                  </ListSection>
+                </View>
+              ) : null}
+
               {primary ? (
                 <PrimaryBotHeroCard
                   entry={primary}
+                  attention={attentionOf(attention, primary)}
                   links={
                     index.codingThreadsByBotKey.get(
                       botKey(primary.environmentId, primary.bot.id),
@@ -335,6 +369,7 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
                             <BotListRow
                               key={key}
                               entry={entry}
+                              attention={attentionOf(attention, entry)}
                               links={index.codingThreadsByBotKey.get(key) ?? []}
                               expanded={expandedBots[key] === true}
                               showDivider={idx < group.bots.length - 1}
@@ -405,8 +440,36 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
   );
 }
 
+function BotAttentionMark(props: { readonly attention: BotAttention }) {
+  const gt = useGT();
+  if (props.attention.kind === "waiting") {
+    return (
+      <View
+        accessible
+        accessibilityLabel={gt("{count} waiting on you", { count: props.attention.count })}
+        className="ml-auto min-w-5 items-center rounded-full bg-warning/20 px-1.5 py-0.5"
+      >
+        <Text className="text-xs font-t3-semibold tabular-nums text-warning-foreground">
+          {props.attention.count}
+        </Text>
+      </View>
+    );
+  }
+  if (props.attention.kind === "unread") {
+    return (
+      <View
+        accessible
+        accessibilityLabel={gt("New results")}
+        className="ml-auto size-2 rounded-full bg-primary"
+      />
+    );
+  }
+  return null;
+}
+
 function PrimaryBotHeroCard(props: {
   readonly entry: ScopedBotEntry;
+  readonly attention: BotAttention;
   readonly links: ReadonlyArray<ScopedCodingThreadLink>;
   readonly expanded: boolean;
   readonly onOpen: () => void;
@@ -445,6 +508,7 @@ function PrimaryBotHeroCard(props: {
             {bot.muted ? (
               <SymbolView name="eye.slash" size={13} tintColorClassName="accent-foreground-muted" />
             ) : null}
+            <BotAttentionMark attention={props.attention} />
           </View>
           {subtitle ? (
             <Text className="text-sm text-foreground-muted" numberOfLines={1}>
@@ -490,6 +554,7 @@ function PrimaryBotHeroCard(props: {
 
 function BotListRow(props: {
   readonly entry: ScopedBotEntry;
+  readonly attention: BotAttention;
   readonly links: ReadonlyArray<ScopedCodingThreadLink>;
   readonly expanded: boolean;
   readonly showDivider: boolean;
@@ -528,6 +593,7 @@ function BotListRow(props: {
             {bot.muted ? (
               <SymbolView name="eye.slash" size={12} tintColorClassName="accent-foreground-muted" />
             ) : null}
+            <BotAttentionMark attention={props.attention} />
           </View>
           {subtitle ? (
             <Text className="text-xs text-foreground-muted" numberOfLines={1}>
