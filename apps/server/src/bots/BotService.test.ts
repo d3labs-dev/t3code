@@ -25,6 +25,7 @@ import {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -147,6 +148,7 @@ const makeHarness = Effect.gen(function* () {
   const bootstraps: Array<ProjectService.ProjectBootstrapInput> = [];
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
   let backingProjectId: ProjectId | null = null;
+  let heldThreadReads: Deferred.Deferred<void> | null = null;
   let counter = 0;
   const nextId = (prefix: string) => `${prefix}:${++counter}`;
 
@@ -191,7 +193,8 @@ const makeHarness = Effect.gen(function* () {
         ),
       ),
     getThreadRecords: (threadId, _fields, filter) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
+        if (heldThreadReads !== null) yield* Deferred.await(heldThreadReads);
         const thread = threads.get(threadId)!;
         const messageIds = filter?.messageIds;
         return {
@@ -309,6 +312,11 @@ const makeHarness = Effect.gen(function* () {
     addThread,
     nextId,
     flushReactor,
+    holdThreadReads: Effect.fn(function* () {
+      const gate = yield* Deferred.make<void>();
+      heldThreadReads = gate;
+      return Deferred.succeed(gate, undefined).pipe(Effect.asVoid);
+    }),
     layer,
   };
 });
@@ -951,6 +959,44 @@ it.effect("wakes the sender once when the peer's run ends", () =>
 
       yield* Queue.offer(harness.events, runUpdated(beta.threadId, runId, "completed"));
       yield* harness.flushReactor(alpha);
+    }),
+  ),
+);
+
+it.live("announces a one-way message as replied only after the exchange is resolved", () =>
+  withBots((harness, bots, store) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const alpha = (yield* bots.create({ name: "Alpha", modelSelection })).bot;
+      const beta = (yield* bots.create({ name: "Beta", modelSelection })).bot;
+      const { exchange } = yield* bots.sendMessage({
+        fromBotId: alpha.id,
+        to: beta.slug,
+        message: "FYI, the deploy is done.",
+        expectReply: false,
+      });
+      yield* Queue.take(harness.sent);
+      const statusSeenOnEachChange = yield* bots.subscribeList({}).pipe(
+        Stream.mapEffect(() => exchangeStatus(store, alpha, exchange.id)),
+        Stream.toQueue({ capacity: "unbounded" }),
+      );
+      assert.strictEqual(yield* Queue.take(statusSeenOnEachChange), "pending");
+
+      const releaseThreadReads = yield* harness.holdThreadReads();
+      yield* Queue.offer(
+        harness.events,
+        runUpdated(beta.threadId, exchange.targetRunId!, "completed"),
+      );
+      assert.strictEqual(yield* Queue.take(statusSeenOnEachChange), "pending");
+      yield* releaseThreadReads;
+
+      const lastStatusSeen = yield* Queue.take(statusSeenOnEachChange).pipe(
+        Effect.timeoutOrElse({
+          duration: "2 seconds",
+          orElse: () => Effect.succeed("no change followed the resolution"),
+        }),
+      );
+      assert.strictEqual(lastStatusSeen, "replied");
     }),
   ),
 );

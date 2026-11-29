@@ -30,15 +30,18 @@ export function createBotsEnvironmentAtoms<R, E>(
     label: "environment-data:bots:detail",
     tag: WS_METHODS.botsGet,
   });
+  const botsLive = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:bots:live",
+    tag: WS_METHODS.botsSubscribe,
+  });
   const botExchanges = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:bots:exchanges",
     tag: WS_METHODS.botsListExchanges,
+    refreshTrigger: ({ environmentId }) =>
+      botsLive({ environmentId, input: { includeArchived: true } }),
   });
   return {
-    botsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:bots:live",
-      tag: WS_METHODS.botsSubscribe,
-    }),
+    botsLive,
     botDetail,
     botExchanges,
     createBot: createEnvironmentRpcCommand(runtime, {

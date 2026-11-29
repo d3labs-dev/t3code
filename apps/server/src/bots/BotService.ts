@@ -948,6 +948,7 @@ const make = Effect.gen(function* () {
           summary: outcome.finalMessage,
           resolvedAt: yield* nowIso,
         });
+        yield* notifyChanged;
       }
     }
   });
