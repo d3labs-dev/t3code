@@ -3,11 +3,15 @@ import {
   BotCreateInput,
   type BotError,
   type BotId,
+  type BotMcpServerConfig,
   type BotRecord,
   type BotSlug,
+  BotUpdateInput,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { Tool } from "effect/ai";
@@ -79,6 +83,7 @@ const callingBot = Effect.fn("mcp.callingBot")(function* (tool: string) {
 type BotCreateParams = Tool.Parameters<(typeof BotsToolkit.tools)["bot_create"]>;
 
 const BOT_CREATE_APPROVAL = "bot-create";
+const CUSTOM_MCP_SERVERS_APPROVAL = "bot-custom-mcp-servers";
 const SOUL_SUMMARY_LENGTH = 280;
 
 const capabilityDenied = (message: string) =>
@@ -140,15 +145,23 @@ const designBot = Effect.fn("mcp.designBot")(function* (
 
 type BotDesign = Effect.Success<ReturnType<typeof designBot>>;
 
+/**
+ * The request's state fingerprints the exact change, so an answer covers only that change. It is
+ * a hash because a sessionless client gets the state back, and the change can carry secrets.
+ */
+const approvalState = Effect.fn("mcp.approvalState")(
+  function* <E extends { readonly message: string }>(encoded: Effect.Effect<string, E>) {
+    const digest = yield* Digest.Digest;
+    const bytes = yield* digest.digest(Digest.sha256, new TextEncoder().encode(yield* encoded));
+    return Hex.encode(bytes);
+  },
+  Effect.provide(Digest.layerWebCrypto),
+  Effect.mapError(
+    (error) => new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+  ),
+);
 const encodeDesign = Schema.encodeEffect(Schema.fromJsonString(BotCreateInput));
-/** The request's state is the design itself, so an answer covers only this design. */
-const designState = (design: BotDesign) =>
-  encodeDesign(design).pipe(
-    Effect.mapError(
-      (error) =>
-        new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
-    ),
-  );
+const encodeUpdate = Schema.encodeEffect(Schema.fromJsonString(BotUpdateInput));
 
 const excerpt = (text: string) => {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -159,6 +172,24 @@ const excerpt = (text: string) => {
 
 const listed = (names: ReadonlyArray<string>) => (names.length === 0 ? "none" : names.join(", "));
 
+const MASKED = "••••";
+
+/** Each entry as it would run, with header and env values masked: those are its secrets. */
+const customMcpServerLines = (servers: Readonly<Record<string, BotMcpServerConfig>>) =>
+  Object.entries(servers).flatMap(([name, config]) => {
+    const [target, secretsLabel, secrets] =
+      config.type === "stdio"
+        ? [[config.command, ...(config.args ?? [])].join(" "), "env", config.env]
+        : [config.url, "headers", config.headers];
+    const keys = Object.keys(secrets ?? {});
+    return [
+      `- ${name} (${config.type}): ${target}`,
+      ...(keys.length === 0
+        ? []
+        : [`  ${secretsLabel}: ${keys.map((key) => `${key}=${MASKED}`).join(", ")}`]),
+    ];
+  });
+
 const approvalQuestion = (design: BotDesign) =>
   [
     `Create the Bot "${design.name}"${design.slug === undefined ? "" : ` (@${design.slug})`}?`,
@@ -167,20 +198,56 @@ const approvalQuestion = (design: BotDesign) =>
     `Runtime mode: ${design.runtimeMode}`,
     `Tools: ${listed(design.tools)}`,
     `MCP servers: ${listed(design.mcpServerNames)}`,
+    ...(design.customMcpServers === undefined || Object.keys(design.customMcpServers).length === 0
+      ? []
+      : ["Custom MCP servers:", ...customMcpServerLines(design.customMcpServers)]),
     ...(design.isPrimary === true ? ["Primary Bot: yes, replacing the current one"] : []),
     `SOUL: ${design.documents.soul === undefined ? "default, written from the name and role" : excerpt(design.documents.soul)}`,
   ].join("\n");
 
-const approvalRefused = (answer: Exclude<McpClientInput.Approval, "accepted">) =>
+const customMcpServersQuestion = (
+  bot: BotRecord,
+  servers: Readonly<Record<string, BotMcpServerConfig>>,
+) =>
+  [
+    `Replace the custom MCP servers of the Bot "${bot.name}" (@${bot.slug})?`,
+    ...(Object.keys(servers).length === 0
+      ? ["Custom MCP servers: none. This removes all of them."]
+      : ["Custom MCP servers:", ...customMcpServerLines(servers)]),
+  ].join("\n");
+
+/** The user's answer to `message`: one this call brings back for the same `state`, else a new ask. */
+const approval = Effect.fn("mcp.approval")(function* (key: string, state: string, message: string) {
+  const reply = yield* McpClientInput.answered(key);
+  return reply !== undefined && reply.state === state
+    ? reply.answer
+    : yield* McpClientInput.askApproval({ key, state, message });
+});
+
+const approvalRefused = (
+  answer: Exclude<McpClientInput.Approval, "accepted">,
+  change: { readonly asking: string; readonly fallback: string; readonly unchanged: string },
+) =>
   capabilityDenied(
     answer === "unavailable"
-      ? "Creating a Bot needs the user's approval, and this client cannot ask for it. Share the design so the user can create the Bot from the Bots screen."
+      ? `${change.asking} needs the user's approval, and this client cannot ask for it. ${change.fallback}`
       : answer === "declined"
-        ? "The user declined this Bot, or the request expired. No Bot was created. Ask what to change."
+        ? `The user declined, or the request expired. ${change.unchanged} Ask what to change.`
         : answer === "unconfirmed"
-          ? "The user's approval could not be confirmed. No Bot was created. Ask again."
+          ? `The user's approval could not be confirmed. ${change.unchanged} Ask again.`
           : "Waiting for the user's approval.",
   );
+
+const BOT_CREATE_REFUSAL = {
+  asking: "Creating a Bot",
+  fallback: "Share the design so the user can create the Bot from the Bots screen.",
+  unchanged: "No Bot was created.",
+};
+const CUSTOM_MCP_SERVERS_REFUSAL = {
+  asking: "Changing a Bot's custom MCP servers",
+  fallback: "Share the change so the user can make it from a client that shows approvals.",
+  unchanged: "Nothing about the Bot changed.",
+};
 
 export const layer = McpToolAccess.toLayer(BotsToolkit, {
   bot_list: McpToolAccess.reads((input) =>
@@ -245,17 +312,12 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
         yield* bots.assertCanCreateFrom(asked.caller.id).pipe(Effect.mapError(toMcpFailure));
       }
       // Whatever the caller's runtime mode, a new Bot is the user's call.
-      const state = yield* designState(design);
-      const reply = yield* McpClientInput.answered(BOT_CREATE_APPROVAL);
-      const answer =
-        reply !== undefined && reply.state === state
-          ? reply.answer
-          : yield* McpClientInput.askApproval({
-              key: BOT_CREATE_APPROVAL,
-              state,
-              message: approvalQuestion(design),
-            });
-      if (answer !== "accepted") return yield* approvalRefused(answer);
+      const answer = yield* approval(
+        BOT_CREATE_APPROVAL,
+        yield* approvalState(encodeDesign(design)),
+        approvalQuestion(design),
+      );
+      if (answer !== "accepted") return yield* approvalRefused(answer, BOT_CREATE_REFUSAL);
 
       const approved = yield* check;
       const { bot } = yield* bots
@@ -267,15 +329,30 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
   bot_update: McpToolAccess.writesEnvironment(
     ({ botId, slug, soul, now, memory, heartbeat, ...input }, check) =>
       Effect.gen(function* () {
-        const { scope } = yield* check;
+        yield* check;
         const bots = yield* BotService.BotService;
-        const { bot } = yield* bots
-          .update({
-            ...input,
-            botId: yield* findBotId(botId, slug),
-            documents: documentsPatch({ soul, now, memory, heartbeat }),
-          })
-          .pipe(Effect.mapError(toMcpFailure));
+        const change = {
+          ...input,
+          botId: yield* findBotId(botId, slug),
+          documents: documentsPatch({ soul, now, memory, heartbeat }),
+        };
+        // A custom MCP server is new capability that no grant names, so the user's approval is
+        // its only gate, even when a Bot changes its own.
+        if (change.customMcpServers !== undefined) {
+          const { bot } = yield* bots
+            .get({ botId: change.botId })
+            .pipe(Effect.mapError(toMcpFailure));
+          const answer = yield* approval(
+            CUSTOM_MCP_SERVERS_APPROVAL,
+            yield* approvalState(encodeUpdate(change)),
+            customMcpServersQuestion(bot, change.customMcpServers),
+          );
+          if (answer !== "accepted") {
+            return yield* approvalRefused(answer, CUSTOM_MCP_SERVERS_REFUSAL);
+          }
+        }
+        const { scope } = yield* check;
+        const { bot } = yield* bots.update(change).pipe(Effect.mapError(toMcpFailure));
         return savedBot(scope, bot);
       }),
   ),
