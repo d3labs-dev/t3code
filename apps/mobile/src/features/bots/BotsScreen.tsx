@@ -6,6 +6,7 @@ import {
   type ScopedCodingThreadLink,
   attentionOf,
   botKey,
+  botWaitingLabel,
   groupBotsForSidebar,
 } from "@t3tools/client-runtime/state/bots";
 import type { BotExchangeStatus, EnvironmentId } from "@t3tools/contracts";
@@ -73,7 +74,12 @@ function matchesBotSearch(entry: ScopedBotEntry, normalizedQuery: string): boole
   );
 }
 
-function botSubtitle(entry: ScopedBotEntry, resolve: MessageResolver): string | null {
+function botSubtitle(
+  entry: ScopedBotEntry,
+  attention: BotAttention,
+  resolve: MessageResolver,
+): string | null {
+  if (attention.kind === "waiting") return botWaitingLabel(attention.waitingFor, resolve);
   const role = entry.bot.role.trim();
   if (entry.status === "idle") return role || null;
   const statusLabel = resolve(BOT_STATUS_LABEL[entry.status]);
@@ -491,7 +497,7 @@ function PrimaryBotHeroCard(props: {
   const { bot, status } = props.entry;
   const gt = useGT();
   const resolve = useMessages();
-  const subtitle = botSubtitle(props.entry, resolve);
+  const subtitle = botSubtitle(props.entry, props.attention, resolve);
   const pendingCount = props.links.filter(({ link }) => link.status === "pending").length;
 
   return (
@@ -577,14 +583,14 @@ function BotListRow(props: {
   const { bot, status } = props.entry;
   const gt = useGT();
   const resolve = useMessages();
-  const subtitle = botSubtitle(props.entry, resolve);
+  const subtitle = botSubtitle(props.entry, props.attention, resolve);
   const pendingCount = props.links.filter(({ link }) => link.status === "pending").length;
 
   return (
     <View className={props.showDivider ? "border-b border-border-subtle" : undefined}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={bot.name}
+        accessibilityLabel={subtitle ? `${bot.name}, ${subtitle}` : bot.name}
         onPress={props.onOpen}
         className="flex-row items-center gap-3 px-4 py-3 active:opacity-75"
       >
