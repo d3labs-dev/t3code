@@ -28,6 +28,7 @@ import * as DateTime from "effect/DateTime";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -47,6 +48,7 @@ import * as ServerConfig from "../../config.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import * as BotService from "../../bots/BotService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import type * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
@@ -69,9 +71,12 @@ import * as PeerForwarding from "../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
 
-const layerOrchestratorToolkit = McpHttpServer.layerOrchestratorToolkit.pipe(
+const layerOrchestratorToolkitWithoutBots = McpHttpServer.layerOrchestratorToolkit.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+);
+const layerOrchestratorToolkit = layerOrchestratorToolkitWithoutBots.pipe(
+  Layer.provide(McpToolAccessTestkit.layerNoBots),
 );
 
 const declaredFailure = (result: McpSchema.CallToolResult) => {
@@ -86,7 +91,7 @@ const decodeThreadSearchResult = Schema.decodeUnknownEffect(
   ThreadToolkit.tools.t3_thread_search.successSchema,
 );
 
-const layerThreadToolkit = McpHttpServer.layerThreadToolkit.pipe(
+const layerThreadToolkitWithoutBots = McpHttpServer.layerThreadToolkit.pipe(
   Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
   Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
   Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
@@ -96,6 +101,9 @@ const layerThreadToolkit = McpHttpServer.layerThreadToolkit.pipe(
   Layer.provide(
     Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
   ),
+);
+const layerThreadToolkit = layerThreadToolkitWithoutBots.pipe(
+  Layer.provide(McpToolAccessTestkit.layerNoBots),
 );
 
 const threadId = ThreadId.make("mcp-core-thread");
@@ -939,6 +947,7 @@ it.effect("search names the calling thread, so an agent can tell its own match a
   }).pipe(
     Effect.provide(
       McpHttpServer.layerThreadToolkit.pipe(
+        Layer.provide(McpToolAccessTestkit.layerNoBots),
         Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
@@ -1113,6 +1122,96 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
   ),
 );
 
+it.effect("a Bot's thread changes provider only through bot_update", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const switches: Array<string> = [];
+    const configure = (args: Record<string, unknown>) =>
+      server.callTool({ name: "t3_thread_configure", arguments: args }).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, {
+          ...scope,
+          thread: { ...scope.thread!, providerInstanceId: ProviderInstanceId.make("claudeAgent") },
+        }),
+        Effect.provideService(McpSchema.McpServerClient, client),
+        Effect.provideService(
+          ThreadManagement.ThreadManagementService,
+          ThreadManagement.ThreadManagementService.of({
+            getThreadShell: (id: ThreadId) =>
+              Effect.succeed({
+                id,
+                projectId: "project",
+                providerInstanceId: "claudeAgent",
+                activeRunId: "run",
+                archivedAt: null,
+                runtimeMode: "full-access",
+                interactionMode: "default",
+                deletedAt: null,
+              } as never),
+            getProjectThreadRecords: ({ threadId: id }: { readonly threadId: ThreadId }) =>
+              Effect.succeed({
+                thread: {
+                  id,
+                  projectId: "project",
+                  providerInstanceId: "claudeAgent",
+                  modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  deletedAt: null,
+                },
+              } as never),
+            dispatch: (command: { readonly type: string }) =>
+              Effect.sync(() => {
+                switches.push(command.type);
+                return { sequence: 7 } as never;
+              }),
+          } as never),
+        ),
+      );
+
+    const toCodex = yield* configure({ modelSelection: { instanceId: "codex", model: "gpt-5" } });
+    expect(declaredFailure(toCodex)).toMatchObject({ code: "capability_denied" });
+    expect(declaredFailure(toCodex).message).toContain("bot_update");
+
+    const otherBot = yield* configure({
+      threadId: "other-bot-thread",
+      modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-5-5" },
+    });
+    expect(declaredFailure(otherBot)).toMatchObject({ code: "capability_denied" });
+    expect(declaredFailure(otherBot).message).toContain("bot_update");
+    expect(switches).toEqual([]);
+
+    const ownModel = yield* configure({
+      modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-5-5" },
+    });
+    expect(ownModel.isError).toBe(false);
+
+    const plainThread = yield* configure({
+      threadId: "plain-thread",
+      modelSelection: { instanceId: "codex", model: "gpt-5" },
+    });
+    expect(plainThread.isError).toBe(false);
+    expect(switches).toEqual(["thread.model-selection.set", "provider.switch"]);
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkitWithoutBots.pipe(
+        Layer.provide(
+          Layer.mock(BotService.BotService)({
+            getByThreadId: (id) =>
+              Effect.succeed(
+                ["mcp-core-thread", "other-bot-thread"].includes(id)
+                  ? Option.some({ slug: "spook", threadId: id } as never)
+                  : Option.none(),
+              ),
+          }),
+        ),
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
+      ),
+    ),
+  ),
+);
+
 it.effect("hides act-as-caller tools from a client caller", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -1257,6 +1356,7 @@ it.effect.each([
   }).pipe(
     Effect.provide(
       McpHttpServer.layerThreadToolkit.pipe(
+        Layer.provide(McpToolAccessTestkit.layerNoBots),
         Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
@@ -1297,6 +1397,7 @@ it.effect("run_scheduled_task_now reports why a started run failed to dispatch",
   }).pipe(
     Effect.provide(
       McpHttpServer.layerThreadToolkit.pipe(
+        Layer.provide(McpToolAccessTestkit.layerNoBots),
         Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
