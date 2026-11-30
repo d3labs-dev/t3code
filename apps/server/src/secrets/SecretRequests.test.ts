@@ -33,6 +33,14 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SecretRequests from "./SecretRequests.ts";
 
+/** The record status each answer the card records leaves. */
+const RECORD_STATUS = {
+  pending: "pending",
+  saved: "resolved",
+  declined: "dismissed",
+  cancelled: "cancelled",
+} as const;
+
 const threadId = ThreadId.make("thread-orchestrator");
 const turnItemId = TurnItemId.make("turn-item:secret-request:1");
 const projectId = ProjectId.make("project-1");
@@ -90,7 +98,7 @@ const withService = <A, E>(
   Effect.gen(function* () {
     const stored = new Map<string, Uint8Array>();
     const dispatched: Array<OrchestrationV2ServerCommand> = [];
-    let secretStatus = "pending";
+    let secretStatus: keyof typeof RECORD_STATUS = "pending";
     let failedRecords = options.failedRecords ?? 0;
     const requestThreadId = options.threadId ?? threadId;
     const layerDependencies = Layer.mergeAll(
@@ -158,9 +166,10 @@ const withService = <A, E>(
                   url: "https://github.com/settings/tokens",
                   ...(options.delivery === undefined ? {} : { delivery: options.delivery }),
                   ...(options.fields === undefined ? {} : { fields: options.fields }),
-                  secretStatus,
+                  requestId: turnItemId,
                 },
               ],
+              runtimeRequests: [{ id: turnItemId, status: RECORD_STATUS[secretStatus] }],
             } as never),
           ),
         dispatch: (command) => {

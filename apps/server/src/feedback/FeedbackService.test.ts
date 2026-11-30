@@ -249,6 +249,7 @@ const harness = Effect.gen(function* () {
                             ...card,
                             type: "feedback_request",
                             id: turnItemId,
+                            requestId: turnItemId,
                           }),
                         )
                       : stored.filter(
@@ -256,6 +257,19 @@ const harness = Effect.gen(function* () {
                             filter?.turnItemRunIds?.includes(item.runId) === true &&
                             filter.turnItemTypes?.includes(item.type) === true,
                         ),
+                  }
+                : {}),
+              ...(wanted.includes("runtimeRequests")
+                ? {
+                    runtimeRequests: [...(yield* Ref.get(shown)).values()].map((card) => ({
+                      id: card.turnItemId,
+                      status: {
+                        pending: "pending",
+                        sent: "resolved",
+                        declined: "dismissed",
+                        cancelled: "cancelled",
+                      }[card.feedbackStatus],
+                    })),
                   }
                 : {}),
             };

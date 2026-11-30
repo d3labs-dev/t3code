@@ -1403,7 +1403,9 @@ it.effect("restarts the turn for an image when native steering takes text only",
       const closed = projection.turnItems.find((item) => item.id === card.turnItemId);
       assert.deepInclude(closed, { status: "completed", nodeId: card.nodeId });
       assert.equal(
-        projection.runtimeRequests.find((request) => request.id === card.turnItemId)?.status,
+        projection.runtimeRequests.find(
+          (request) => request.id === RuntimeRequestId.make(card.turnItemId),
+        )?.status,
         "resolved",
       );
     }).pipe(Effect.provide(layer));
