@@ -2,7 +2,7 @@ import type { BotExchange, BotId, IsoDateTime } from "@t3tools/contracts";
 import * as Result from "effect/Result";
 
 export const MAX_HANDOFF_DEPTH = 4;
-export const MAX_HANDOFFS_PER_HOUR = 30;
+export const MAX_HANDOFFS_PER_HOUR = 60;
 
 type OpenHandoff = Pick<BotExchange, "fromBotId" | "toBotId" | "depth" | "createdAt">;
 

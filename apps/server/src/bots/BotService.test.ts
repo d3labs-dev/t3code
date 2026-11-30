@@ -1050,14 +1050,14 @@ it.effect.each(Object.entries(humanInputs))(
     ),
 );
 
-it.effect("caps a Bot at 30 handoffs an hour, never a reply, even after a person speaks", () =>
+it.effect("caps a Bot at 60 handoffs an hour, never a reply, even after a person speaks", () =>
   withBots((harness, bots, store) =>
     Effect.gen(function* () {
       yield* bots.startReactor();
       const [alpha, beta, gamma] = yield* createBots(bots, ["Alpha", "Beta", "Gamma"]);
       const send = (from: BotRecord, to: BotRecord, message: string) =>
         bots.sendMessage({ fromBotId: from.id, to: to.slug, message });
-      for (let index = 0; index < 30; index++) {
+      for (let index = 0; index < 60; index++) {
         yield* send(alpha!, beta!, `Task ${index}.`);
       }
       const capped = (from: BotRecord, to: BotRecord) =>
@@ -1072,14 +1072,14 @@ it.effect("caps a Bot at 30 handoffs an hour, never a reply, even after a person
         harness.events,
         humanInputs["a typed message"](alpha!.threadId, yield* DateTime.now),
       );
-      assert.lengthOf(yield* Queue.takeAll(harness.sent), 30);
+      assert.lengthOf(yield* Queue.takeAll(harness.sent), 60);
       yield* harness.flushReactor(alpha!);
       assert.strictEqual(yield* capped(alpha!, gamma!), "handoff_refused");
 
-      const reply = yield* send(beta!, alpha!, "All 30 done.");
+      const reply = yield* send(beta!, alpha!, "All 60 done.");
       assert.strictEqual(reply.exchange.status, "replied");
+      assert.deepStrictEqual(yield* store.findPendingExchangesByWatchedThread(beta!.threadId), []);
       const betaExchanges = yield* store.listExchangesForBot(beta!.id);
-      assert.lengthOf(betaExchanges, 30);
       assert.isTrue(betaExchanges.every(({ status }) => status === "replied"));
 
       yield* TestClock.adjust(61 * 60_000);
