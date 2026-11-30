@@ -11805,7 +11805,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   /**
    * Closes the link and card requests still waiting for the user that no tool call waits on.
-   * Nobody is woken: stopping, settling or archiving the thread means the user is done with it.
+   * Nobody is woken: settling or archiving the thread means the user is done with it.
    */
   const closeUnheldUserRequests = Effect.fn("orchestrationV2.closeUnheldUserRequests")(
     function* (input: {
@@ -13906,8 +13906,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }).pipe(mapDispatchError(input.command));
     yield* Ref.update(input.events, (events) => [...events, ...cascaded]);
     for (const request of input.projection.runtimeRequests) {
+      // A card outlives its run: a held call ends its own wait, and the answer comes by message.
       if (
         request.status !== "pending" ||
+        isUserRequestKind(request.kind) ||
         !input.projection.nodes.some((node) => node.id === request.nodeId && node.runId === run.id)
       )
         continue;
@@ -14170,7 +14172,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         now: input.now,
       });
     }
-    yield* closeUnheldUserRequests({ ...input, threadId: thread.id });
   });
 
   const dispatchInterruptUnresponsive = Effect.fn("Orchestrator.dispatchInterruptUnresponsive")(

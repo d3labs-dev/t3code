@@ -9,6 +9,22 @@ import {
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
+/**
+ * The status of a card T3 Code asked the user. A fork's detail holds only the fork's own records,
+ * so an inherited card falls back to the status its item mirrors from the source thread's record.
+ */
+export function userRequestStatus(
+  item: Pick<OrchestrationV2TurnItem, "status">,
+  request: Pick<OrchestrationV2RuntimeRequest, "status"> | null,
+): OrchestrationV2RuntimeRequest["status"] {
+  if (request !== null) return request.status;
+  return item.status === "waiting"
+    ? "pending"
+    : item.status === "completed"
+      ? "resolved"
+      : "cancelled";
+}
+
 export type CardRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "card_request" }>;
 type CardField = NonNullable<CardRequestItem["fields"]>[number];
 

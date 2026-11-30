@@ -16,13 +16,19 @@ import {
   secretRequestSources,
 } from "./secretRequest.ts";
 
+const WAITING = { status: "waiting" } as const;
+
 describe("secretRequestDisplay", () => {
   it("never offers the form for a request inherited from another thread", () => {
-    expect(secretRequestDisplay({ status: "pending" }, "inherited")).toEqual({
+    expect(secretRequestDisplay(WAITING, { status: "pending" }, "inherited")).toEqual({
       kind: "pending-elsewhere",
       label: "Waiting for an answer in the original thread",
     });
-    expect(secretRequestDisplay({ status: "resolved" }, "inherited")).toMatchObject({
+    expect(secretRequestDisplay(WAITING, { status: "resolved" }, "inherited")).toMatchObject({
+      outcome: "saved",
+    });
+    // A fork holds no record for an inherited card; its item still says how it ended.
+    expect(secretRequestDisplay({ status: "completed" }, null, "inherited")).toMatchObject({
       outcome: "saved",
     });
   });

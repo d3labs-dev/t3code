@@ -24,7 +24,7 @@ const item = {
   id: TurnItemId.make("turn-item:link-request:1"),
   threadId: ThreadId.make("thread-1"),
 };
-const asked = { url: "https://box.example.ts.net", label: "Box" };
+const asked = { url: "https://box.example.ts.net", label: "Box", status: "waiting" } as const;
 const accessLabel = (access: string) => `<${access}>`;
 
 describe("linkRequestDisplay", () => {

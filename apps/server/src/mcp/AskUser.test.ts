@@ -11,6 +11,8 @@ import {
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
+  ProviderTurnId,
+  RunAttemptId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -52,6 +54,7 @@ const runId = RunId.make("run:ask-user");
 const rootNode = NodeId.make("node:ask-user:root");
 const sessionId = ProviderSessionId.make("session:ask-user");
 const providerThreadId = ProviderThreadId.make("provider-thread:ask-user");
+const attemptId = RunAttemptId.make("attempt:ask-user");
 const now = DateTime.makeUnsafe("2026-11-30T10:00:00.000Z");
 const scope: McpInvocationScope = {
   environmentId: "environment:ask-user" as McpInvocationScope["environmentId"],
@@ -162,6 +165,29 @@ const seedRunningThread = Effect.gen(function* () {
     },
   });
   yield* projections.apply({
+    id: EventId.make("ask-user:root-node"),
+    type: "node.updated",
+    threadId,
+    occurredAt: now,
+    payload: {
+      id: rootNode,
+      threadId,
+      runId,
+      parentNodeId: null,
+      rootNodeId: rootNode,
+      kind: "root_turn",
+      status: "running",
+      countsForRun: true,
+      providerThreadId,
+      providerTurnId: null,
+      nativeItemRef: null,
+      runtimeRequestId: null,
+      checkpointScopeId: null,
+      startedAt: now,
+      completedAt: null,
+    },
+  });
+  yield* projections.apply({
     id: EventId.make("ask-user:run"),
     type: "run.created",
     threadId,
@@ -175,13 +201,67 @@ const seedRunningThread = Effect.gen(function* () {
       providerThreadId,
       userMessageId: MessageId.make("message:ask-user"),
       rootNodeId: rootNode,
-      activeAttemptId: null,
+      activeAttemptId: attemptId,
       status: "running",
       requestedAt: now,
       startedAt: now,
       completedAt: null,
       checkpointId: null,
       contextHandoffId: null,
+    },
+  });
+  yield* projections.apply({
+    id: EventId.make("ask-user:session"),
+    type: "provider-session.attached",
+    threadId,
+    occurredAt: now,
+    payload: {
+      id: sessionId,
+      driver,
+      providerInstanceId: instanceId,
+      status: "ready",
+      cwd: "/repo",
+      model: modelSelection.model,
+      capabilities: CodexProviderCapabilitiesV2,
+      createdAt: now,
+      updatedAt: now,
+      lastError: null,
+    },
+  });
+  yield* projections.apply({
+    id: EventId.make("ask-user:attempt"),
+    type: "run-attempt.created",
+    threadId,
+    occurredAt: now,
+    payload: {
+      id: attemptId,
+      runId,
+      attemptOrdinal: 1,
+      rootNodeId: rootNode,
+      providerInstanceId: instanceId,
+      providerThreadId,
+      providerTurnId: null,
+      reason: "initial",
+      status: "running",
+      startedAt: now,
+      completedAt: null,
+    },
+  });
+  yield* projections.apply({
+    id: EventId.make("ask-user:turn"),
+    type: "provider-turn.updated",
+    threadId,
+    occurredAt: now,
+    payload: {
+      id: ProviderTurnId.make("provider-turn:ask-user"),
+      providerThreadId,
+      nodeId: rootNode,
+      runAttemptId: attemptId,
+      nativeTurnRef: null,
+      ordinal: 1,
+      status: "running",
+      startedAt: now,
+      completedAt: null,
     },
   });
 });
@@ -276,38 +356,25 @@ it.effect("a card outlives its hold, and its later answer wakes the agent once",
   }).pipe(Effect.provide(orchestration)),
 );
 
-it.effect("a chat message leaves an open card open", () =>
+it.effect("interrupting the run that asked leaves its card open and answerable", () =>
   Effect.gen(function* () {
     yield* seedRunningThread;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
     yield* (yield* mcpService).askUser(scope, form);
-    const later = DateTime.add(now, { minutes: 1 });
-    yield* projections.apply({
-      id: EventId.make("ask-user:chat-reply"),
-      type: "message.updated",
+    yield* orchestrator.dispatch({
+      type: "run.interrupt",
+      commandId: CommandId.make("interrupt-run"),
       threadId,
-      occurredAt: later,
-      payload: {
-        createdBy: "user",
-        creationSource: "web",
-        id: MessageId.make("message:chat-reply"),
-        threadId,
-        runId: null,
-        nodeId: null,
-        role: "user",
-        text: "Something else",
-        attachments: [],
-        streaming: false,
-        createdAt: later,
-        updatedAt: later,
-      },
+      runId,
     });
     const shell = yield* orchestrator.getThreadShell(threadId);
     assert.deepEqual(
       shell?.pendingRequests.map(({ kind, blocking }) => ({ kind, blocking })),
       [{ kind: "card", blocking: false }],
     );
+    const request = (yield* cardRequest)!;
+    yield* respond(request.id, "send", { day: "Friday" });
+    assert.equal((yield* cardRequest)?.status, "resolved");
   }).pipe(Effect.provide(orchestration)),
 );
 

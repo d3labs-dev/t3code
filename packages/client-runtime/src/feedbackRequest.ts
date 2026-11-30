@@ -1,4 +1,5 @@
 import { mFallback, msg } from "gt-i18n";
+import { userRequestStatus } from "./cardRequest.ts";
 import type { MFunctionType } from "gt-i18n/types";
 import type {
   AgentFeedbackPreview,
@@ -18,11 +19,12 @@ export type FeedbackRequestDisplay =
   | { readonly kind: "answered"; readonly outcome: "sent" | "not-sent"; readonly label: string };
 
 export function feedbackRequestDisplay(
+  item: Pick<FeedbackRequestItem, "status">,
   request: Pick<OrchestrationV2RuntimeRequest, "status"> | null,
   visibility: "local" | "inherited" | "synthetic",
   resolve: MFunctionType = mFallback,
 ): FeedbackRequestDisplay {
-  switch (request?.status ?? "pending") {
+  switch (userRequestStatus(item, request)) {
     case "pending":
       return visibility === "local"
         ? { kind: "pending" }

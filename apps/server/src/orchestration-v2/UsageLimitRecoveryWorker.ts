@@ -28,7 +28,7 @@ export function limitRecoveryCommand(
     !thread.usageLimitResetAt ||
     thread.archivedAt !== null ||
     thread.settledOverride === "settled" ||
-    thread.pendingRequests.length > 0
+    thread.pendingRequests.some((request) => request.blocking)
   )
     return null;
   const resetMs = Date.parse(thread.usageLimitResetAt);

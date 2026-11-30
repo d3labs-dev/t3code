@@ -1,3 +1,4 @@
+import { userRequestStatus } from "./cardRequest.ts";
 import { errorDisplayMessage } from "./errors/translatable.ts";
 import {
   type AuthMcpClientAccess,
@@ -292,14 +293,14 @@ export type LinkRequestDisplay =
  * names an access level the way the client's access picker does.
  */
 export function linkRequestDisplay(
-  item: Pick<LinkRequestItem, "url">,
+  item: Pick<LinkRequestItem, "url" | "status">,
   request: Pick<OrchestrationV2RuntimeRequest, "status" | "link"> | null,
   visibility: "local" | "inherited" | "synthetic",
   accessLabel: (access: AuthMcpClientAccess) => string,
   resolve: MFunctionType = mFallback,
 ): LinkRequestDisplay {
   const outcome = request?.link;
-  switch (outcome?.type ?? request?.status ?? "pending") {
+  switch (outcome?.type ?? userRequestStatus(item, request)) {
     case "pending":
       return visibility === "local"
         ? { kind: "pending" }

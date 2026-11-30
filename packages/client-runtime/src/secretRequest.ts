@@ -1,3 +1,4 @@
+import { userRequestStatus } from "./cardRequest.ts";
 import { errorDisplayMessage } from "./errors/translatable.ts";
 import {
   SecretReference,
@@ -136,11 +137,12 @@ const PENDING_DISPLAY: SecretRequestDisplay = { kind: "pending" };
  * thread (a fork) can only be answered where it was asked.
  */
 export function secretRequestDisplay(
+  item: Pick<SecretRequestItem, "status">,
   request: Pick<OrchestrationV2RuntimeRequest, "status"> | null,
   visibility: "local" | "inherited" | "synthetic",
   resolve: MFunctionType = mFallback,
 ): SecretRequestDisplay {
-  switch (request?.status ?? "pending") {
+  switch (userRequestStatus(item, request)) {
     case "pending":
       return visibility === "local"
         ? PENDING_DISPLAY

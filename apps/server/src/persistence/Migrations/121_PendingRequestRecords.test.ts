@@ -39,11 +39,11 @@ const cards = [
   ],
 ] as const;
 
-it.layer(NodeSqliteClient.layer({ filename: ":memory:" }))("120_PendingRequestRecords", (it) => {
+it.layer(NodeSqliteClient.layer({ filename: ":memory:" }))("121_PendingRequestRecords", (it) => {
   it.effect("gives every secret, link and feedback card a record with its status", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: 119 });
+      yield* runMigrations({ toMigrationInclusive: 120 });
       const at = "2026-11-29T10:00:00.000Z";
       for (const [id, type, answer] of cards) {
         yield* sql`

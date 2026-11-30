@@ -721,7 +721,7 @@ it.live("a declined request links nothing and tells the agent", () =>
   ),
 );
 
-it.live("stopping the thread closes its open card, which then takes no answer", () =>
+it.live("stopping the thread leaves its open card answerable", () =>
   withBoth((a, b) =>
     Effect.gen(function* () {
       yield* seedThread(a);
@@ -732,40 +732,9 @@ it.live("stopping the thread closes its open card, which then takes no answer", 
         commandId: CommandId.make("command:stop:laptop"),
         threadId,
       });
-      expect(yield* cardOf(a)).toMatchObject({ status: "cancelled", linkStatus: "cancelled" });
-      const late = yield* a.requests
-        .answer({
-          threadId,
-          turnItemId: card.id,
-          answer: { type: "link", urls: [b.url], access: "auto", pairingCode: "late-code" },
-        })
-        .pipe(Effect.flip);
-      expect(late.reason).toBe("already_answered");
-      expect(Option.isNone(yield* a.links.get(box.environmentId))).toBe(true);
-      // An answer already linking when Stop landed keeps the card closed and wakes nobody.
-      yield* a.orchestrator.dispatch({
-        type: "link_request.record",
-        commandId: CommandId.make("command:late-answer:laptop"),
-        threadId,
-        runId,
-        nodeId: rootNode,
-        turnItemId: card.id,
-        url: card.url,
-        reason: card.reason,
-        linkStatus: "declined",
-        wake: {
-          messageId: MessageId.make("message:late-answer"),
-          text: "The user declined.",
-          notification: {
-            source: { kind: "background_task" },
-            outcome: "cancelled",
-            summary: "Declined",
-          },
-        },
-      });
-      expect(yield* cardOf(a)).toMatchObject({ status: "cancelled", linkStatus: "cancelled" });
-      // The user stopped the thread: nothing wakes the agent.
-      expect((yield* outcomeMessages(a)).messages).toHaveLength(0);
+      expect(yield* cardOf(a)).toMatchObject({ status: "waiting", linkStatus: "pending" });
+      yield* a.requests.answer({ threadId, turnItemId: card.id, answer: { type: "decline" } });
+      expect(yield* cardOf(a)).toMatchObject({ status: "cancelled", linkStatus: "declined" });
     }),
   ),
 );

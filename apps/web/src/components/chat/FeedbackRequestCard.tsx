@@ -41,7 +41,7 @@ export function FeedbackRequestCard(props: {
   const m = useMessages();
   const { item } = props;
   const request = useRuntimeRequest(props.environmentId, item.threadId, item.requestId);
-  const display = feedbackRequestDisplay(request, props.visibility, m);
+  const display = feedbackRequestDisplay(item, request, props.visibility, m);
   if (display.kind !== "pending") {
     const Icon =
       display.kind === "pending-elsewhere"

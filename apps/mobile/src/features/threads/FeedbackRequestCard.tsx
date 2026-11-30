@@ -54,7 +54,7 @@ function FeedbackRequestCardFor(props: {
   const { item, visibility } = props;
   const [open, setOpen] = useState(false);
   const request = useRuntimeRequest(props.environmentId, item.threadId, item.requestId);
-  const display = feedbackRequestDisplay(request, visibility, m);
+  const display = feedbackRequestDisplay(item, request, visibility, m);
   if (display.kind === "pending") {
     return <PendingFeedbackRequest environmentId={props.environmentId} item={item} />;
   }

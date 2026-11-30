@@ -61,7 +61,7 @@ function SecretRequestCardFor(props: {
   const m = useMessages();
   const { item } = props;
   const request = useRuntimeRequest(props.environmentId, item.threadId, item.requestId);
-  const display = secretRequestDisplay(request, props.visibility, m);
+  const display = secretRequestDisplay(item, request, props.visibility, m);
   return (
     <RequestCardFrame
       environmentId={props.environmentId}
