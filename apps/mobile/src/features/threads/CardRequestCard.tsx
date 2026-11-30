@@ -19,7 +19,9 @@ import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
 import { threadEnvironment } from "../../state/threads";
+import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { RequestCardFrame, RequestCardOutcome, useRuntimeRequest } from "./RequestCard";
 
 export function CardRequestCard(props: {
@@ -41,6 +43,7 @@ function CardRequest(props: {
   const { item, environmentId } = props;
   const m = useMessages();
   const gt = useGT();
+  const markdownStyles = useMarkdownPreviewStyles();
   const request = useRuntimeRequest(environmentId, item.threadId, item.requestId);
   const [draft, setDraft] = useState<CardDraft>({});
   const [sending, setSending] = useState(false);
@@ -50,9 +53,7 @@ function CardRequest(props: {
 
   const body =
     item.body === undefined ? null : (
-      <Text className="font-sans text-sm leading-5 text-foreground-muted" selectable>
-        {item.body}
-      </Text>
+      <SelectableMarkdownText markdown={item.body} textStyle={markdownStyles.nativeTextStyle} />
     );
   const frame = {
     environmentId,
