@@ -76,10 +76,10 @@ export function assertSubagentV2ApprovalOutput(
   const pendingShell = result.capturedShellSnapshots.get(SUBAGENT_APPROVAL_PENDING_SHELL_KEY);
   assert.isDefined(pendingShell);
   const parentShell = pendingShell.threads.find((thread) => thread.id === projection.thread.id);
-  assert.equal(parentShell?.pendingRuntimeRequest?.id, request.id);
+  assert.equal(parentShell?.pendingRequests[0]?.id, request.id);
   const childShell = pendingShell.threads.find((thread) => thread.id === subagent.childThreadId);
   assert.isDefined(childShell, "the child thread exists while its approval is pending");
-  assert.isNull(childShell.pendingRuntimeRequest);
+  assert.isEmpty(childShell.pendingRequests);
 
   const child = result.projections.get(subagent.childThreadId!);
   assert.isDefined(child);

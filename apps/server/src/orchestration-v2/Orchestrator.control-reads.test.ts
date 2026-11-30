@@ -890,7 +890,7 @@ it.effect(
                 answers,
               }
             : {
-                type: "thread.user-input.dismiss",
+                type: "runtime-request.dismiss",
                 commandId: CommandId.make(`respond:${mode}`),
                 threadId,
                 requestId,
@@ -1056,7 +1056,7 @@ it.effect("keeps the store's read failure as the cause when a command projection
         threadId: unreadableMessage,
       },
       {
-        type: "thread.user-input.dismiss",
+        type: "runtime-request.dismiss",
         commandId: CommandId.make("dismiss-unreadable"),
         threadId: unreadableRequest,
         requestId: RuntimeRequestId.make("request:unreadable"),
@@ -2471,7 +2471,7 @@ it.effect("records a secret and a link card without reading the thread's history
         commandId: CommandId.make("record-long-cards:secret"),
         turnItemId: TurnItemId.make("item:long-cards:secret"),
         label: "Token",
-        secretStatus: "pending",
+        status: "pending",
       })
       .pipe(recordStatements);
     yield* orchestrator
@@ -2481,7 +2481,7 @@ it.effect("records a secret and a link card without reading the thread's history
         commandId: CommandId.make("record-long-cards:link"),
         turnItemId: TurnItemId.make("item:long-cards:link"),
         url: "https://example.test",
-        linkStatus: "pending",
+        status: "pending",
       })
       .pipe(recordStatements);
     const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"], {

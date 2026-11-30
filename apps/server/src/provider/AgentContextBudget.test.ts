@@ -171,13 +171,15 @@ it.effect("agent context matches the committed budget", () =>
       claudeSystemAppendBytes: utf8Bytes(claudeSystemAppend()),
       codexAdditionalContextBytes: utf8Bytes(codexAdditionalContext()),
       // The model sees these fields. outputSchema and annotations are protocol metadata.
+      // The budget is a regular thread's, so tools only a Bot's thread lists are left out.
       mcpToolListJsonBytes: utf8Bytes(
         JSON.stringify(
           mcp.tools
-            // No agent in a thread is offered these, so they cost no agent any context.
+            // No agent in a regular thread is offered these, so they cost it no context.
             .filter(({ annotations }) => {
               const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
               return (
+                enabledWhen !== McpInvocationContext.hiddenOutsideBots &&
                 enabledWhen !== McpInvocationContext.hiddenFromThreads &&
                 enabledWhen !== McpInvocationContext.linkedCallersOnly
               );

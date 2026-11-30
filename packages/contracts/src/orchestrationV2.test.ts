@@ -497,7 +497,7 @@ describe("thread open stats", () => {
       latestRunId: null,
       activeRunId: null,
       status: "idle",
-      pendingRuntimeRequest: null,
+      pendingRequests: [],
       latestVisibleMessage: null,
       latestUserMessageAt: null,
       hasActionableProposedPlan: false,

@@ -3207,7 +3207,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
 
       const dismissed = yield* seedQuestion("runtime-dismiss-question");
       yield* orchestrator.dispatch({
-        type: "thread.user-input.dismiss",
+        type: "runtime-request.dismiss",
         commandId: CommandId.make("runtime-dismiss-question-command"),
         threadId: dismissed.threadId,
         requestId: dismissed.requestId,

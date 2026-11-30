@@ -140,7 +140,10 @@ describe("ClaudeAdapterV2 bot harness profile", () => {
   it.effect("resolves no bot profile by default", () =>
     Effect.gen(function* () {
       const resolver = yield* BotHarnessResolver.BotHarnessResolver;
-      const profile = yield* resolver.resolve(ThreadId.make("thread-scout"));
+      const profile = yield* resolver.resolve({
+        threadId: ThreadId.make("thread-scout"),
+        cwd: null,
+      });
       assert.isTrue(Option.isNone(profile));
     }),
   );

@@ -71,7 +71,7 @@ import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as BotFolders from "./BotFolders.ts";
-import { checkHandoff, MAX_HANDOFFS_PER_HOUR } from "./BotHandoff.ts";
+import { checkHandoff } from "./BotHandoff.ts";
 import * as BotStore from "./BotStore.ts";
 
 export type BotHistoryMatch = Omit<ThreadSearch.ThreadMessageHit, "quality"> & {
@@ -146,10 +146,7 @@ export const BOT_CREATIONS_PER_THREAD = 3;
 
 const statusOf = (shell: OrchestrationV2ThreadShell | null): BotStatus => {
   if (shell === null) return "idle";
-  if (
-    shell.status === "waiting" ||
-    (shell.pendingRuntimeRequest !== null && shell.pendingRuntimeRequest.blocking !== false)
-  ) {
+  if (shell.status === "waiting" || shell.pendingRequests.some((request) => request.blocking)) {
     return "waiting";
   }
   if (WORKING_RUN_STATUSES.has(shell.status)) return "working";
@@ -666,8 +663,7 @@ const make = Effect.gen(function* () {
           message: `Bot "${target.slug}" is archived.`,
         });
       }
-      const nowDate = yield* DateTime.now;
-      const now = DateTime.formatIso(nowDate);
+      const now = yield* nowIso;
       const exchangeId = BotExchangeId.make(yield* randomUuidV4);
       const claim = yield* handoffLock
         .withPermits(1)(
@@ -684,10 +680,6 @@ const make = Effect.gen(function* () {
               toBotId: target.id,
               open: yield* store.listOpenHandoffs(),
               chainStartedAt: yield* store.getChainStartedAt(sender.id),
-              recentHandoffs: yield* store.countHandoffsSince({
-                botId: sender.id,
-                since: DateTime.formatIso(DateTime.subtract(nowDate, { hours: 1 })),
-              }),
             });
             if (Result.isFailure(verdict)) {
               return { kind: "refused", refusal: verdict.failure } as const;
@@ -920,44 +912,23 @@ const make = Effect.gen(function* () {
     if (bot === undefined || bot.archivedAt !== null || bot.threadId === message.threadId) return;
     // Deterministic, so a repeated message.updated finds the exchange and notifies once.
     const exchangeId = BotExchangeId.make(`mention:${message.id}:${bot.id}`);
-    const nowDate = yield* DateTime.now;
-    const now = DateTime.formatIso(nowDate);
-    const recorded = yield* handoffLock.withPermits(1)(
-      Effect.gen(function* () {
-        const recentHandoffs = yield* store.countHandoffsSince({
-          botId: bot.id,
-          since: DateTime.formatIso(DateTime.subtract(nowDate, { hours: 1 })),
-        });
-        const pending: BotExchange = {
-          id: exchangeId,
-          kind: "mention",
-          fromBotId: bot.id,
-          toBotId: null,
-          watchedThreadId: bot.threadId,
-          sourceThreadId: message.threadId,
-          targetRunId: null,
-          depth: 0,
-          expectReply: false,
-          status: "pending",
-          summary: null,
-          createdAt: now,
-          resolvedAt: null,
-        };
-        // A person, not a Bot, sent it, so only the hourly cap applies.
-        const exchange: BotExchange =
-          recentHandoffs < MAX_HANDOFFS_PER_HOUR
-            ? pending
-            : {
-                ...pending,
-                status: "cancelled",
-                summary: `Not delivered: this Bot reached ${MAX_HANDOFFS_PER_HOUR} handoffs in the last hour.`,
-                resolvedAt: now,
-              };
-        return (yield* store.insertExchange(exchange)) ? exchange : null;
-      }),
-    );
-    if (recorded === null) return;
-    if (recorded.status === "cancelled") return yield* notifyChanged;
+    const now = yield* nowIso;
+    const recorded = yield* store.insertExchange({
+      id: exchangeId,
+      kind: "mention",
+      fromBotId: bot.id,
+      toBotId: null,
+      watchedThreadId: bot.threadId,
+      sourceThreadId: message.threadId,
+      targetRunId: null,
+      depth: 0,
+      expectReply: false,
+      status: "pending",
+      summary: null,
+      createdAt: now,
+      resolvedAt: null,
+    });
+    if (!recorded) return;
     const source = yield* threads.getThreadShell(message.threadId);
     const mentionText = truncate(
       replaceComposerContextReferences(message.text, (reference) => reference.label).trim(),

@@ -217,11 +217,14 @@ describe("v2 thread shell lists", () => {
         parentThreadId: root.id,
         relationshipToParent: "subagent" as const,
       },
-      pendingRuntimeRequest: {
-        id: RuntimeRequestId.make("question"),
-        kind: "user_input" as const,
-        createdAt: v2Now,
-      },
+      pendingRequests: [
+        {
+          id: RuntimeRequestId.make("question"),
+          kind: "user_input" as const,
+          createdAt: v2Now,
+          blocking: true,
+        },
+      ],
     };
     const inputs = threads.childThreadInputsAtom({ environmentId, threadId: root.id });
     const dispose = registry.mount(inputs);
@@ -267,13 +270,14 @@ describe("v2 thread shell lists", () => {
         parentThreadId: root.id,
         relationshipToParent: "subagent" as const,
       },
-      pendingRuntimeRequest: {
-        id: RuntimeRequestId.make("secret-card"),
-        kind: "user_input" as const,
-        createdAt: v2Now,
-        blocking: true,
-        userOnly: true,
-      },
+      pendingRequests: [
+        {
+          id: RuntimeRequestId.make("secret-card"),
+          kind: "secret" as const,
+          createdAt: v2Now,
+          blocking: true,
+        },
+      ],
     };
     registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [root, child] });
     expect(
@@ -299,7 +303,7 @@ describe("v2 thread shell lists", () => {
         sideChat: true,
       },
     };
-    const request = { id: RuntimeRequestId.make("ask"), createdAt: v2Now };
+    const request = { id: RuntimeRequestId.make("ask"), createdAt: v2Now, blocking: true };
     const parentRef = { environmentId, threadId: root.id };
     const parent = threads.threadShellAtom(parentRef);
     const inputs = threads.childThreadInputsAtom(parentRef);
@@ -316,11 +320,13 @@ describe("v2 thread shell lists", () => {
           root,
           {
             ...sideChat,
-            pendingRuntimeRequest: {
-              ...request,
-              kind,
-              ...(options.blocking === undefined ? {} : { blocking: options.blocking }),
-            },
+            pendingRequests: [
+              {
+                ...request,
+                kind,
+                blocking: options.blocking ?? true,
+              },
+            ],
           },
         ],
       });
@@ -349,7 +355,7 @@ describe("v2 thread shell lists", () => {
         relationshipToParent: "subagent" as const,
         sideChat: false,
       },
-      pendingRuntimeRequest: { ...request, kind: "command" as const },
+      pendingRequests: [{ ...request, kind: "command" as const }],
     };
     const sideChats = threads.sideChatsAtom(parentRef);
     const disposeSideChats = registry.mount(sideChats);
@@ -404,6 +410,7 @@ describe("v2 thread shell lists", () => {
       id: RuntimeRequestId.make("cat-file"),
       kind: "command" as const,
       createdAt: v2Now,
+      blocking: true,
     };
     const parent = threads.threadShellAtom({ environmentId, threadId: root.id });
     const inputs = threads.childThreadInputsAtom({ environmentId, threadId: root.id });
@@ -417,7 +424,7 @@ describe("v2 thread shell lists", () => {
 
     registry.set(snapshotAtom(environmentId), {
       ...v2ShellSnapshot,
-      threads: [root, child, { ...grandchild, pendingRuntimeRequest: approval }],
+      threads: [root, child, { ...grandchild, pendingRequests: [approval] }],
     });
     expect(registry.get(parent)?.pendingSubagentRequest).toBe("approval");
     expect(isThreadWorking(registry.get(parent)!)).toBe(false);
@@ -464,6 +471,7 @@ describe("v2 thread shell lists", () => {
       id: RuntimeRequestId.make("cat-file"),
       kind: "command" as const,
       createdAt: v2Now,
+      blocking: true,
     };
     registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [parent] });
     registry.set(snapshotAtom(remoteEnvironmentId), {
@@ -484,7 +492,7 @@ describe("v2 thread shell lists", () => {
     // The helper the task started there asks for approval: the parent here hears of it.
     registry.set(snapshotAtom(remoteEnvironmentId), {
       ...v2ShellSnapshot,
-      threads: [task, { ...helper, pendingRuntimeRequest: approval }],
+      threads: [task, { ...helper, pendingRequests: [approval] }],
     });
     expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest).toBe(
       "approval",
@@ -497,7 +505,7 @@ describe("v2 thread shell lists", () => {
       ...v2ShellSnapshot,
       threads: [
         task,
-        { ...helper, pendingRuntimeRequest: { ...approval, kind: "user_input" as const } },
+        { ...helper, pendingRequests: [{ ...approval, kind: "user_input" as const }] },
       ],
     });
     expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest).toBeNull();
@@ -510,7 +518,7 @@ describe("v2 thread shell lists", () => {
         task,
         {
           ...helper,
-          pendingRuntimeRequest: { ...approval, kind: "user_input" as const, userOnly: true },
+          pendingRequests: [{ ...approval, kind: "secret" as const }],
         },
       ],
     });
@@ -575,12 +583,13 @@ describe("v2 thread shell lists", () => {
       id: RuntimeRequestId.make("cat-file"),
       kind: "command" as const,
       createdAt: v2Now,
+      blocking: true,
     };
     registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [root] });
     registry.set(snapshotAtom(remoteEnvironmentId), { ...v2ShellSnapshot, threads: [task] });
     registry.set(snapshotAtom(thirdEnvironmentId), {
       ...v2ShellSnapshot,
-      threads: [{ ...nestedTask, pendingRuntimeRequest: approval }],
+      threads: [{ ...nestedTask, pendingRequests: [approval] }],
     });
     const rootRef = { environmentId, threadId: root.id };
     const taskRef = { environmentId: remoteEnvironmentId, threadId: task.id };
@@ -599,7 +608,7 @@ describe("v2 thread shell lists", () => {
     // Environments that delegate to each other still settle on the root's flag.
     registry.set(snapshotAtom(environmentId), {
       ...v2ShellSnapshot,
-      threads: [root, { ...returningTask, pendingRuntimeRequest: approval }],
+      threads: [root, { ...returningTask, pendingRequests: [approval] }],
     });
     expect(registry.get(threads.threadShellAtom(rootRef))?.pendingSubagentRequest).toBe("approval");
     disposeTask();

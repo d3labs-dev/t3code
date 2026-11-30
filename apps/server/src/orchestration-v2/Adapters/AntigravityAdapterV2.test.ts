@@ -4291,7 +4291,7 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
           defaultModel: Effect.undefined,
         }).pipe(
           Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
-            resolve: (threadId) =>
+            resolve: ({ threadId }) =>
               Effect.succeed(threadId === botThreadId ? Option.some(botProfile) : Option.none()),
           }),
         );

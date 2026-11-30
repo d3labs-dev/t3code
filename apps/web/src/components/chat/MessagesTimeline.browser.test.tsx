@@ -3211,6 +3211,54 @@ it("shows a character a screen would not draw at the very end of an approval", a
   }
 });
 
+it("shows a Bot to create by who it is, with its grants and SOUL behind Details", async () => {
+  setup();
+  const fixture = makeStreamingTimelineFixture();
+  await using screen = await renderElement(
+    <MessagesTimeline
+      {...baseProps()}
+      timelineEntries={[]}
+      pendingApprovals={[
+        {
+          requestId: RuntimeRequestId.make("create-spook"),
+          requestKind: "mcp-elicitation",
+          createdAt: fixture.time(6),
+          detail: 'Create the Bot "Spook"?\nTools: Read, Bash',
+          botDesign: {
+            name: "Spook",
+            role: "Intake Scout",
+            color: "#6b4f9e",
+            model: "claude-opus-5-5",
+            runtimeMode: "full-access",
+            tools: ["Read", "Bash"],
+            mcpServers: ["gmail"],
+            soul: "# Spook, Intake Scout\n\nYou read Diego's message channels. Each morning you sort them.",
+          },
+          responseCapability: "live",
+        },
+      ]}
+      canOperateThread
+      onRespondToApproval={vi.fn(async () => {})}
+    />,
+  );
+
+  const card = screen.getByRole("group", { name: "Create a Bot" });
+  await expect.element(card.getByText("Spook", { exact: true })).toBeVisible();
+  await expect.element(card.getByText("Intake Scout", { exact: true })).toBeVisible();
+  await expect
+    .element(card.getByText("You read Diego's message channels.", { exact: true }))
+    .toBeVisible();
+  await expect.element(card.getByText("Waiting for approval")).toBeVisible();
+  // The plain-text design another client would show is not on the card.
+  expect(card.element().textContent).not.toContain("Tools: Read, Bash\n");
+  expect(card.element().textContent).not.toContain("Access: Full access");
+
+  await card.getByRole("button", { name: "Details" }).click();
+  await expect.element(card.getByText(/Access: Full access/)).toBeVisible();
+  await expect.element(card.getByText(/MCP servers: gmail/)).toBeVisible();
+  await expect.element(card.getByText(/Each morning you sort them/)).toBeVisible();
+});
+
 it("shows T3 Code's push hooks approval as its own question and another server's as before", async () => {
   setup();
   const fixture = makeStreamingTimelineFixture();

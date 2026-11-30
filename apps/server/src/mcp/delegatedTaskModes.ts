@@ -91,7 +91,7 @@ export function resolveInteractionMode(
 }
 
 /** True for the option that sets an agent's own session mode. */
-const isAgentModePick = (
+export const isAgentModePick = (
   selection: ProviderOptionSelection,
   descriptors: ReadonlyArray<ProviderOptionDescriptor>,
 ) =>

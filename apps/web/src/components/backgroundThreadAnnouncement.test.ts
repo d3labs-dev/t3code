@@ -165,13 +165,14 @@ describe("resolveBackgroundThreadRequest", () => {
     id: RuntimeRequestId.make(id),
     kind: "user_input" as const,
     createdAt: DateTime.makeUnsafe(0),
+    blocking: true,
   });
   const childApproval = (parentQuestion: string | null) =>
     resolveBackgroundThreadRequest({
       hasPendingApprovals: false,
       hasPendingUserInput: parentQuestion !== null,
       pendingSubagentRequest: "approval",
-      source: { pendingRuntimeRequest: parentQuestion === null ? null : question(parentQuestion) },
+      source: { pendingRequests: parentQuestion === null ? [] : [question(parentQuestion)] },
     });
 
   it("raises a subagent's request on the parent without borrowing the parent's request id", () => {

@@ -38,6 +38,9 @@ import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
 import {
   OrchestrationV2Actor,
+  OrchestrationV2CardAction,
+  OrchestrationV2CardField,
+  OrchestrationV2CardValues,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2RunStatus,
@@ -998,6 +1001,41 @@ export const OrchestratorMcpRequestSecretResult = Schema.Union([
   }),
 ]);
 export type OrchestratorMcpRequestSecretResult = typeof OrchestratorMcpRequestSecretResult.Type;
+
+export const OrchestratorMcpAskUserInput = Schema.Struct({
+  title: TrimmedNonEmptyString.annotate({ description: "The question, in one line." }),
+  body: Schema.optional(TrimmedNonEmptyString).annotate({ description: "Markdown under it." }),
+  fields: Schema.optional(Schema.Array(OrchestrationV2CardField).check(Schema.isMaxLength(8))),
+  actions: Schema.Array(OrchestrationV2CardAction)
+    .check(Schema.isMinLength(1), Schema.isMaxLength(4))
+    .annotate({
+      description:
+        "Buttons; each one submits the fields. The user can always hide the card, which means no.",
+    }),
+  blocking: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "true: wait for the answer. Default false: keep working; the answer arrives as a message.",
+  }),
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId).annotate({
+    description: "Retry key.",
+  }),
+});
+export type OrchestratorMcpAskUserInput = typeof OrchestratorMcpAskUserInput.Type;
+
+export const OrchestratorMcpAskUserResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("answered"),
+    actionId: TrimmedNonEmptyString,
+    values: OrchestrationV2CardValues,
+  }),
+  Schema.Struct({
+    status: Schema.Literals(["hidden", "pending"]).annotate({
+      description:
+        "hidden: the user said no; don't ask again. pending: still open; the answer arrives as a message.",
+    }),
+  }),
+]);
+export type OrchestratorMcpAskUserResult = typeof OrchestratorMcpAskUserResult.Type;
 
 export const OrchestratorMcpEnvironmentLinkInput = Schema.Struct({
   environmentId: Schema.optional(EnvironmentId).annotate({

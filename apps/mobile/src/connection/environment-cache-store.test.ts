@@ -78,7 +78,7 @@ const SHELL_SNAPSHOT: OrchestrationV2ShellSnapshot = {
       latestRunId: null,
       activeRunId: null,
       status: "idle",
-      pendingRuntimeRequest: null,
+      pendingRequests: [],
       latestVisibleMessage: null,
       latestUserMessageAt: NOW,
       activityRunStartedAt: NOW,

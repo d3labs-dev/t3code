@@ -185,7 +185,7 @@ function threadIdle(
       thread.status === "cancelled" ||
       thread.status === "rolled_back") &&
     (thread.pendingBackgroundTasks?.length ?? 0) === 0 &&
-    thread.pendingRuntimeRequest === null &&
+    thread.pendingRequests.length === 0 &&
     !threadHasQueuedTurnStart(thread, now) &&
     !heldForLimitRecovery(thread, now, settings)
   );

@@ -207,7 +207,7 @@ export function useSelectedThreadRequests() {
     "thread user input response",
   );
   const dismissUserInput = useAtomCommand(
-    threadEnvironment.dismissUserInput,
+    threadEnvironment.dismissRequest,
     "thread user input dismissal",
   );
   const { selectedThread: selectedThreadShell } = useThreadSelection();

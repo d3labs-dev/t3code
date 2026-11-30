@@ -1,3 +1,4 @@
+import { headlinePendingRequest, isQuestionKind, isUserRequestKind } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import type {
@@ -143,17 +144,16 @@ export function resolveListedAncestorThreadRef(
 /** Provider-native
     subagents ask on their parent, so they are skipped. */
 function subagentRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {
-  const kind = thread.pendingRuntimeRequest?.kind;
+  const kind = headlinePendingRequest(thread.pendingRequests)?.kind;
   if (
     kind === undefined ||
-    kind === "auth_refresh" ||
     (thread.lineage.relationshipToParent !== "subagent" && thread.delegatedFrom === undefined) ||
     isProviderNativeSubagentThread(thread) ||
     !isChildRunLive(thread)
   ) {
     return null;
   }
-  return kind === "user_input" ? "user_input" : "approval";
+  return isQuestionKind(kind) ? "user_input" : "approval";
 }
 
 /** A user-only card keeps its mark through roll-ups; clients see it as user_input. */
@@ -163,17 +163,16 @@ const rolledUpRequest = (
   thread: OrchestrationV2ThreadShell,
   request: PendingSubagentRequest | null,
 ): RolledUpRequest | null =>
-  request === "user_input" && thread.pendingRuntimeRequest?.userOnly === true
+  request === "user_input" &&
+  thread.pendingRequests.some((pending) => isUserRequestKind(pending.kind))
     ? "user_only_input"
     : request;
 
 /** A side chat asks its user directly, so questions roll up to the parent as well as approvals. */
 function sideChatRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {
-  const kind = thread.pendingRuntimeRequest?.kind;
-  if (kind === undefined || kind === "auth_refresh" || thread.lineage.sideChat !== true) {
-    return null;
-  }
-  return kind === "user_input" ? "user_input" : "approval";
+  const kind = headlinePendingRequest(thread.pendingRequests)?.kind;
+  if (kind === undefined || thread.lineage.sideChat !== true) return null;
+  return isQuestionKind(kind) ? "user_input" : "approval";
 }
 
 const asksParent = (thread: OrchestrationV2ThreadShell) =>

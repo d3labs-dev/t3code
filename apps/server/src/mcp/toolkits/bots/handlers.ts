@@ -1,12 +1,15 @@
 import {
+  BOT_DEFAULT_COLOR,
   BOT_DEFAULT_TOOLS,
   BotCreateInput,
+  type BotDesignApproval,
   type BotError,
   type BotId,
   type BotMcpServerConfig,
   type BotRecord,
   type BotSlug,
   type ModelSelection,
+  type ProviderOptionDescriptor,
   BotUpdateInput,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
@@ -18,7 +21,14 @@ import * as Schema from "effect/Schema";
 import type { Tool } from "effect/ai";
 
 import * as BotService from "../../../bots/BotService.ts";
-import { resolveRuntimeMode, runtimeModeRank } from "../../delegatedTaskModes.ts";
+import { callerBot, refuseBotProviderChange } from "../../botCaller.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import {
+  isAgentModePick,
+  providerOptionDescriptors,
+  resolveRuntimeMode,
+  runtimeModeRank,
+} from "../../delegatedTaskModes.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -118,10 +128,6 @@ const designBot = Effect.fn("mcp.designBot")(function* (
   { soul, now, memory, heartbeat, ...input }: BotCreateParams,
   { caller, limits }: Caller,
 ) {
-  const modelSelection = input.modelSelection ?? caller?.modelSelection;
-  if (modelSelection === undefined) {
-    return yield* invalidRequest("Pass modelSelection when calling outside a thread.");
-  }
   const bots = yield* BotService.BotService;
   const callingBot =
     caller === undefined
@@ -129,6 +135,14 @@ const designBot = Effect.fn("mcp.designBot")(function* (
       : Option.getOrUndefined(
           yield* bots.getByThreadId(caller.id).pipe(Effect.mapError(toMcpFailure)),
         );
+  const modelSelection =
+    input.modelSelection ?? callingBot?.modelSelection ?? caller?.modelSelection;
+  if (modelSelection === undefined) {
+    return yield* invalidRequest("Pass modelSelection when calling outside a thread.");
+  }
+  if (callingBot !== undefined) {
+    yield* refuseBotProviderChange(callingBot.modelSelection.instanceId, modelSelection.instanceId);
+  }
   return {
     ...input,
     modelSelection,
@@ -191,6 +205,18 @@ const customMcpServerLines = (servers: Readonly<Record<string, BotMcpServerConfi
     ];
   });
 
+const approvalCard = (design: BotDesign): BotDesignApproval => ({
+  name: design.name,
+  role: design.role?.trim() ?? "",
+  color: design.color ?? BOT_DEFAULT_COLOR,
+  model: design.modelSelection.model,
+  runtimeMode: design.runtimeMode,
+  tools: design.tools,
+  mcpServers: [...design.mcpServerNames, ...Object.keys(design.customMcpServers ?? {})],
+  ...(design.documents.soul === undefined ? {} : { soul: design.documents.soul }),
+  ...(design.isPrimary === true ? { isPrimary: true } : {}),
+});
+
 const approvalQuestion = (design: BotDesign) =>
   [
     `Create the Bot "${design.name}"${design.slug === undefined ? "" : ` (@${design.slug})`}?`,
@@ -232,12 +258,38 @@ const namesChange = (
   };
 };
 
+const agentModes = (
+  selection: ModelSelection | undefined,
+  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+) =>
+  (selection?.options ?? [])
+    .filter((option) => isAgentModePick(option, descriptors))
+    .map((option) => `${option.value}`)
+    .join(", ") || "agent default";
+
+/** T3 cannot rank an agent's own modes, and one may skip every approval, so any change asks. */
+const agentModeChange = (
+  held: ModelSelection,
+  next: ModelSelection | undefined,
+  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+) => {
+  if (next === undefined) return undefined;
+  const from = agentModes(held.instanceId === next.instanceId ? held : undefined, descriptors);
+  const to = agentModes(next, descriptors);
+  return from === to ? undefined : { widens: true, lines: [`Agent mode: ${from} → ${to}`] };
+};
+
 /**
  * The card for a change that widens what a Bot can use, listing every grant it changes; none when
  * it only narrows. A custom MCP server is new capability that no grant names, so it always asks.
- * Another provider instance may not enforce the Bot's tools (only the Claude adapter does).
+ * Another provider instance may not enforce the Bot's tools (only the Claude adapter does), so a
+ * Bot may not move one there at all.
  */
-const grantChangeQuestion = (bot: BotRecord, change: GrantChange) => {
+const grantChangeQuestion = (
+  bot: BotRecord,
+  change: GrantChange,
+  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+) => {
   const changes = [
     namesChange("Tools", bot.tools, change.tools),
     namesChange("MCP servers", bot.mcpServerNames, change.mcpServerNames),
@@ -256,6 +308,7 @@ const grantChangeQuestion = (bot: BotRecord, change: GrantChange) => {
             `Provider: ${modelLabel(bot.modelSelection)} → ${modelLabel(change.modelSelection)}`,
           ],
         },
+    agentModeChange(bot.modelSelection, change.modelSelection, descriptors),
     change.customMcpServers === undefined
       ? undefined
       : {
@@ -275,11 +328,21 @@ const grantChangeQuestion = (bot: BotRecord, change: GrantChange) => {
 };
 
 /** The user's answer to `message`: one this call brings back for the same `state`, else a new ask. */
-const approval = Effect.fn("mcp.approval")(function* (key: string, state: string, message: string) {
+const approval = Effect.fn("mcp.approval")(function* (
+  key: string,
+  state: string,
+  message: string,
+  botDesign?: BotDesignApproval,
+) {
   const reply = yield* McpClientInput.answered(key);
   return reply !== undefined && reply.state === state
     ? reply.answer
-    : yield* McpClientInput.askApproval({ key, state, message });
+    : yield* McpClientInput.askApproval({
+        key,
+        state,
+        message,
+        ...(botDesign === undefined ? {} : { botDesign }),
+      });
 });
 
 const approvalRefused = (
@@ -374,6 +437,7 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
         BOT_CREATE_APPROVAL,
         yield* approvalState(encodeDesign(design)),
         approvalQuestion(design),
+        approvalCard(design),
       );
       if (answer !== "accepted") return yield* approvalRefused(answer, BOT_CREATE_REFUSAL);
 
@@ -398,7 +462,23 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
         const { bot: held } = yield* bots
           .get({ botId: change.botId })
           .pipe(Effect.mapError(toMcpFailure));
-        const question = grantChangeQuestion(held, change);
+        if (change.modelSelection !== undefined && Option.isSome(yield* callerBot)) {
+          yield* refuseBotProviderChange(
+            held.modelSelection.instanceId,
+            change.modelSelection.instanceId,
+          );
+        }
+        const providers =
+          change.modelSelection === undefined
+            ? []
+            : yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+        const question = grantChangeQuestion(
+          held,
+          change,
+          providerOptionDescriptors(
+            providers.find((provider) => provider.instanceId === change.modelSelection?.instanceId),
+          ),
+        );
         if (question !== undefined) {
           const answer = yield* approval(
             BOT_GRANTS_APPROVAL,

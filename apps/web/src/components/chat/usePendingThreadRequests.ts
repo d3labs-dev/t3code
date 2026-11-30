@@ -300,7 +300,7 @@ export function usePendingThreadRequests(input: {
   const respondToThreadUserInput = useOrchestrationCommand(threadEnvironment.respondToUserInput, {
     reportFailure: false,
   });
-  const dismissThreadUserInput = useAtomCommand(threadEnvironment.dismissUserInput, {
+  const dismissThreadUserInput = useAtomCommand(threadEnvironment.dismissRequest, {
     reportFailure: false,
   });
   const userInputResponsesInFlight = useRef(new Set<string>());

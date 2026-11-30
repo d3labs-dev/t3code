@@ -64,10 +64,10 @@ export function assertOpenCodeRunningChildApprovalOutput(
   assert.isDefined(pendingShell);
   const pendingThreads = pendingShell.threads;
   const parentShell = pendingThreads.find((thread) => thread.id === projection.thread.id);
-  assert.equal(parentShell?.pendingRuntimeRequest?.id, request.id);
+  assert.equal(parentShell?.pendingRequests[0]?.id, request.id);
   const childShell = pendingThreads.find((thread) => thread.id === child.thread.id);
   assert.isDefined(childShell, "the child thread exists while its approval is pending");
-  assert.isNull(childShell.pendingRuntimeRequest);
+  assert.isEmpty(childShell.pendingRequests);
 
   assert.lengthOf(child.runtimeRequests, 0);
   assert.isFalse(child.turnItems.some((item) => item.type === "approval_request"));

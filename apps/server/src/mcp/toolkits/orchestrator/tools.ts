@@ -17,6 +17,8 @@ import {
   OrchestratorMcpDeleteScheduledTaskResult,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpRequestSecretInput,
+  OrchestratorMcpAskUserInput,
+  OrchestratorMcpAskUserResult,
   OrchestratorMcpRequestSecretResult,
   OrchestratorMcpFailure,
   OrchestratorMcpListScheduledTasksInput,
@@ -225,6 +227,19 @@ const RequestSecretTool = Tool.make("request_secret", {
   .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const AskUserTool = Tool.make("ask_user", {
+  description:
+    "Ask the user with a card: a question, optional fields, and up to 4 buttons. Default: keep working; the answer arrives as a message. `blocking: true` waits for it. Hidden means no. Secrets: request_secret.",
+  parameters: OrchestratorMcpAskUserInput,
+  success: OrchestratorMcpAskUserResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Ask the user")
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideBots);
+
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
     "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `t3_thread_launch`. Project, branch, and worktree inherit.",
@@ -393,6 +408,7 @@ export const OrchestratorToolkit = Toolkit.make(
   ListScheduledTasksTool,
   DeleteScheduledTaskTool,
   RequestSecretTool,
+  AskUserTool,
   CreateThreadsTool,
   ThreadListTool,
   ThreadReadTool,

@@ -10,6 +10,7 @@ import {
   type OrchestrationV2ThreadProjection,
   isOrchestrationV2WorkActive,
   ThreadId,
+  isUserRequestKind,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -162,16 +163,13 @@ function resolveStaleBackgroundItemProviderInstanceId(
 const cancelledItem = (
   item: OrchestrationV2ThreadProjection["turnItems"][number],
   now: DateTime.Utc,
-): OrchestrationV2ThreadProjection["turnItems"][number] =>
-  item.type === "secret_request" && item.secretStatus === "pending"
-    ? { ...item, status: "cancelled", secretStatus: "cancelled", completedAt: now, updatedAt: now }
-    : {
-        ...item,
-        ...("streaming" in item ? { streaming: false } : {}),
-        status: "cancelled",
-        completedAt: now,
-        updatedAt: now,
-      };
+): OrchestrationV2ThreadProjection["turnItems"][number] => ({
+  ...item,
+  ...("streaming" in item ? { streaming: false } : {}),
+  status: "cancelled",
+  completedAt: now,
+  updatedAt: now,
+});
 
 export const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
@@ -287,7 +285,15 @@ export const make = Effect.gen(function* () {
         runs.push(run);
       }
       const pendingRequests = projection.runtimeRequests.filter(
-        (request) => request.status === "pending",
+        (request) => request.status === "pending" && !isUserRequestKind(request.kind),
+      );
+      // The tool calls holding these died with the server. A secret can only reach the call
+      // that asked; a card stays open and its answer comes as a message.
+      const heldUserRequests = projection.runtimeRequests.filter(
+        (request) =>
+          request.status === "pending" &&
+          isUserRequestKind(request.kind) &&
+          request.responseCapability.type === "held",
       );
       const questionItems = new Map(
         (projection.turnItems ?? []).flatMap((item) =>
@@ -663,6 +669,19 @@ export const make = Effect.gen(function* () {
           },
         });
       }
+      for (const request of heldUserRequests) {
+        events.push({
+          id: yield* allocateEventId(),
+          type: "runtime-request.updated",
+          threadId: projection.thread.id,
+          nodeId: request.nodeId,
+          occurredAt: now,
+          payload:
+            request.kind === "card"
+              ? { ...request, responseCapability: { type: "message" } }
+              : { ...request, status: "cancelled", resolvedAt: now },
+        });
+      }
       for (const question of questions) {
         events.push({
           id: yield* allocateEventId(),
@@ -780,6 +799,8 @@ export const make = Effect.gen(function* () {
             candidate.type !== "link_request" &&
             // So does a feedback card, answered from what it recorded.
             candidate.type !== "feedback_request" &&
+            // A card outlives its run; its answer comes as a message.
+            candidate.type !== "card_request" &&
             candidate.type !== "handoff_request" &&
             // The orchestrator queues a steer the provider never reported reading.
             !(

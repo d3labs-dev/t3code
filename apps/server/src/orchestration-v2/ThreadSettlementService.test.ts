@@ -94,7 +94,7 @@ function shell(overrides: Partial<SettlementShell> = {}): SettlementShell {
     linkedPullRequest: null,
     status: "idle",
     activityRunStatus: null,
-    pendingRuntimeRequest: null,
+    pendingRequests: [],
     pendingBackgroundTasks: [],
     latestRunId: null,
     latestRunRequestedAt: null,
@@ -2720,28 +2720,26 @@ describe("isSnoozed", () => {
       id: RuntimeRequestId.make("question"),
       kind: "user_input" as const,
       createdAt: snoozed.snoozedAt,
+      blocking: true,
     };
     expect(
-      ThreadSettlementService.isSnoozed(
-        shell({ ...snoozed, pendingRuntimeRequest: request }),
-        NOW_MS,
-      ),
+      ThreadSettlementService.isSnoozed(shell({ ...snoozed, pendingRequests: [request] }), NOW_MS),
     ).toBe(true);
     expect(
       ThreadSettlementService.isSnoozed(
-        shell({ ...snoozed, pendingRuntimeRequest: { ...request, createdAt: at(-DAY_MS) } }),
+        shell({ ...snoozed, pendingRequests: [{ ...request, createdAt: at(-DAY_MS) }] }),
         NOW_MS,
       ),
     ).toBe(false);
     expect(
       ThreadSettlementService.isSnoozed(
-        shell({ ...snoozed, pendingRuntimeRequest: { ...request, kind: "command" } }),
+        shell({ ...snoozed, pendingRequests: [{ ...request, kind: "command" }] }),
         NOW_MS,
       ),
     ).toBe(false);
     expect(
       ThreadSettlementService.isSnoozed(
-        shell({ ...snoozed, snoozedAt: null, pendingRuntimeRequest: request }),
+        shell({ ...snoozed, snoozedAt: null, pendingRequests: [request] }),
         NOW_MS,
       ),
     ).toBe(false);

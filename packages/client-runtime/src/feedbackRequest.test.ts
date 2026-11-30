@@ -8,17 +8,19 @@ import {
   feedbackTraceSummary,
 } from "./feedbackRequest.ts";
 
+const WAITING = { status: "waiting" } as const;
+
 describe("feedbackRequestDisplay", () => {
   it("lets only the thread that asked answer, and names how each card ended", () => {
-    expect(feedbackRequestDisplay({ feedbackStatus: "pending" }, "local")).toEqual({
+    expect(feedbackRequestDisplay(WAITING, { status: "pending" }, "local")).toEqual({
       kind: "pending",
     });
-    expect(feedbackRequestDisplay({ feedbackStatus: "pending" }, "inherited").kind).toBe(
+    expect(feedbackRequestDisplay(WAITING, { status: "pending" }, "inherited").kind).toBe(
       "pending-elsewhere",
     );
     expect(
-      (["sent", "declined", "cancelled"] as const).map((feedbackStatus) =>
-        feedbackRequestDisplay({ feedbackStatus }, "local"),
+      (["resolved", "dismissed", "cancelled"] as const).map((status) =>
+        feedbackRequestDisplay(WAITING, { status }, "local"),
       ),
     ).toEqual([
       { kind: "answered", outcome: "sent", label: "Sent" },

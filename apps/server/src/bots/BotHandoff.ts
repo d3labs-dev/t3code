@@ -2,7 +2,6 @@ import type { BotExchange, BotId, IsoDateTime } from "@t3tools/contracts";
 import * as Result from "effect/Result";
 
 export const MAX_HANDOFF_DEPTH = 4;
-export const MAX_HANDOFFS_PER_HOUR = 60;
 
 type OpenHandoff = Pick<BotExchange, "fromBotId" | "toBotId" | "depth" | "createdAt">;
 
@@ -27,15 +26,13 @@ const openPathExists = (open: ReadonlyArray<OpenHandoff>, fromBotId: BotId, toBo
 
 /**
  * The depth of a new handoff, or the sentence that refuses it. Only open handoffs to the sender
- * since a person last spoke to it (`chainStartedAt`) add depth. `recentHandoffs` counts the
- * sender's handoffs in the trailing hour.
+ * since a person last spoke to it (`chainStartedAt`) add depth.
  */
 export function checkHandoff(input: {
   readonly fromBotId: BotId;
   readonly toBotId: BotId;
   readonly open: ReadonlyArray<OpenHandoff>;
   readonly chainStartedAt: IsoDateTime | null;
-  readonly recentHandoffs: number;
 }): Result.Result<number, string> {
   const { fromBotId, toBotId, open, chainStartedAt } = input;
   if (openPathExists(open, toBotId, fromBotId)) {
@@ -53,11 +50,6 @@ export function checkHandoff(input: {
   if (depth > MAX_HANDOFF_DEPTH) {
     return Result.fail(
       `This handoff would sit more than ${MAX_HANDOFF_DEPTH} Bots deep in a chain of open handoffs.`,
-    );
-  }
-  if (input.recentHandoffs >= MAX_HANDOFFS_PER_HOUR) {
-    return Result.fail(
-      `You have taken part in ${MAX_HANDOFFS_PER_HOUR} Bot handoffs in the last hour.`,
     );
   }
   return Result.succeed(depth);

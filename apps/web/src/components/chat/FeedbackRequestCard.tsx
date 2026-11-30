@@ -28,6 +28,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Switch } from "../ui/switch";
+import { useRuntimeRequest } from "./RequestCard";
 import { WorkLogRow } from "./WorkLog";
 
 const TITLE = msg("Feedback for the T3 team");
@@ -39,7 +40,8 @@ export function FeedbackRequestCard(props: {
 }) {
   const m = useMessages();
   const { item } = props;
-  const display = feedbackRequestDisplay(item, props.visibility, m);
+  const request = useRuntimeRequest(props.environmentId, item.threadId, item.requestId);
+  const display = feedbackRequestDisplay(item, request, props.visibility, m);
   if (display.kind !== "pending") {
     const Icon =
       display.kind === "pending-elsewhere"

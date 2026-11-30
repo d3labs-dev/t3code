@@ -46,7 +46,7 @@ function seenState(thread: OrchestrationV2ThreadShell) {
     thread.latestRunId,
     thread.status,
     thread.itemCount,
-    thread.pendingRuntimeRequest?.id ?? null,
+    thread.pendingRequests.map((request) => request.id).join(","),
     thread.settledOverride,
     ...[
       thread.settledAt,

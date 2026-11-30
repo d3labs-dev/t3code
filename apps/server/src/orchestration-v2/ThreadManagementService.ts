@@ -1771,7 +1771,9 @@ const make = Effect.gen(function* () {
 
   // Mirrors what Orchestrator's thread.stop would change; a clause missing here leaves that work running.
   const childNeedsStop = (
-    child: ProjectionRecords<"runs" | "providerThreads" | "turnItems" | "subagents">,
+    child: ProjectionRecords<
+      "runs" | "providerThreads" | "turnItems" | "subagents" | "runtimeRequests"
+    >,
   ): boolean => {
     if (child.thread.deletedAt !== null) return false;
     const latestRun = child.runs.findLast((run) => run.status !== "queued");
@@ -1814,8 +1816,8 @@ const make = Effect.gen(function* () {
         activeProviderThreadId: child.thread.activeProviderThreadId,
         runs: child.runs,
       }).length > 0 ||
-      child.turnItems.some(
-        (item) => item.type === "link_request" && item.linkStatus === "pending",
+      child.runtimeRequests.some(
+        (request) => request.kind === "link" && request.status === "pending",
       ) ||
       hasPendingSubagent
     );
@@ -1885,9 +1887,9 @@ const make = Effect.gen(function* () {
         if (!shouldStop) {
           const child = yield* orchestrator.getThreadRecords(
             threadId,
-            ["runs", "providerThreads", "turnItems", "subagents"],
+            ["runs", "providerThreads", "turnItems", "subagents", "runtimeRequests"],
             {
-              turnItemTypes: ["command_execution", "dynamic_tool", "subagent", "link_request"],
+              turnItemTypes: ["command_execution", "dynamic_tool", "subagent"],
               turnItemStatuses: ["pending", "running", "waiting"],
             },
           );

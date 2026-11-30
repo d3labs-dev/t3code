@@ -378,11 +378,14 @@ describe("threadListV2RowAccessibilityLabel", () => {
 describe("resolveThreadListV2SwipeActions", () => {
   it("offers snooze for a presented input request and moves it onto the snoozed shelf", () => {
     const raw = makeRawThreadShell({
-      pendingRuntimeRequest: {
-        id: RuntimeRequestId.make("question"),
-        kind: "user_input",
-        createdAt: DateTime.makeUnsafe(NOW),
-      },
+      pendingRequests: [
+        {
+          id: RuntimeRequestId.make("question"),
+          kind: "user_input",
+          createdAt: DateTime.makeUnsafe(NOW),
+          blocking: true,
+        },
+      ],
     });
     const thread = presentThreadShell(environmentId, raw);
     expect(thread.pendingUserInputAt).toBe(NOW);
