@@ -5,7 +5,9 @@ import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import {
+  BOT_MENTION_NOTICE_PREFIX,
   BOT_NO_REPLY_TOKEN,
+  isBotMentionNotice,
   isBotNoReplyMessage,
   SERVER_BOT_PROMPT_PREFIXES,
   serverBotPromptKind,
@@ -2109,11 +2111,15 @@ function activeProviderGoalForShell(
 }
 
 function isSilentShellPrompt(message: OrchestrationV2ThreadProjection["messages"][number]) {
-  return idleCompactionOf(message) !== undefined || serverBotPromptKind(message) !== null;
+  return (
+    idleCompactionOf(message) !== undefined ||
+    serverBotPromptKind(message) !== null ||
+    isBotMentionNotice(message)
+  );
 }
 
-/** A check-in the Bot answered with a real message reaches the user like any reply. */
-function isAnsweredCheckInRun(
+/** A check-in or mention the Bot answered with a real message reaches the user like any reply. */
+function isAnsweredRun(
   run: OrchestrationV2ThreadProjection["runs"][number],
   messages: OrchestrationV2ThreadProjection["messages"],
 ): boolean {
@@ -2139,7 +2145,8 @@ function isSilentRunForShell(
     prompt !== undefined &&
     isSilentShellPrompt(prompt) &&
     !(
-      serverBotPromptKind(prompt) === "checkIn" && isAnsweredCheckInRun(run, projection.messages)
+      (serverBotPromptKind(prompt) === "checkIn" || isBotMentionNotice(prompt)) &&
+      isAnsweredRun(run, projection.messages)
     ) &&
     !projection.turnItems.some(
       (item) => item.runId === run.id && item.type === "compaction" && item.status === "failed",
@@ -8507,20 +8514,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const isSilentShellMessage = (alias: string) => sql`(
       ${isIdleCompactionMessage(alias)}
       OR ${sql.or(
-        Object.values(SERVER_BOT_PROMPT_PREFIXES).map((prefix) =>
+        [...Object.values(SERVER_BOT_PROMPT_PREFIXES), BOT_MENTION_NOTICE_PREFIX].map((prefix) =>
           isServerPrefixedMessage(alias, prefix),
         ),
       )}
     )`;
-    // Mirrors isAnsweredCheckInRun; strips the same marks as isBotNoReplyMessage.
-    const isAnsweredCheckInShellRun = (alias: string) => {
+    // Mirrors isAnsweredRun; strips the same marks as isBotNoReplyMessage.
+    const isAnsweredShellRun = (alias: string) => {
       const run = sql.literal(alias);
       return sql`(
         ${run}.status = 'completed'
         AND EXISTS (
           SELECT 1 FROM orchestration_v2_projection_messages checkin
           WHERE checkin.message_id = json_extract(${run}.payload_json, '$.userMessageId')
-            AND ${isServerPrefixedMessage("checkin", SERVER_BOT_PROMPT_PREFIXES.checkIn)}
+            AND (
+              ${isServerPrefixedMessage("checkin", SERVER_BOT_PROMPT_PREFIXES.checkIn)}
+              OR ${isServerPrefixedMessage("checkin", BOT_MENTION_NOTICE_PREFIX)}
+            )
         )
         AND EXISTS (
           SELECT 1 FROM (
@@ -8549,7 +8559,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           SELECT 1 FROM orchestration_v2_projection_messages prompt
           WHERE prompt.message_id = json_extract(${run}.payload_json, '$.userMessageId')
             AND ${isSilentShellMessage("prompt")}
-        ) AND NOT ${isAnsweredCheckInShellRun(alias)}
+        ) AND NOT ${isAnsweredShellRun(alias)}
         AND NOT EXISTS (
           SELECT 1 FROM orchestration_v2_projection_turn_items compaction
           WHERE compaction.thread_id = ${run}.thread_id AND compaction.run_id = ${run}.run_id

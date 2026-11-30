@@ -6,27 +6,35 @@ export const SERVER_BOT_PROMPT_PREFIXES = {
   checkIn: "[Bot check-in]",
 } as const;
 export const BOT_NO_REPLY_TOKEN = "NO_REPLY";
+/** Starts the notice the server posts in a Bot's thread when a person mentions the Bot. */
+export const BOT_MENTION_NOTICE_PREFIX = "[Mention from the user in thread:";
 
-/** Which prompt the server itself sent, as opposed to someone typing its prefix. */
-export function serverBotPromptKind(message: {
+type PromptMessage = {
   readonly role: string;
   readonly text: string;
   readonly createdBy?: string | undefined;
   readonly creationSource?: string | undefined;
-}): keyof typeof SERVER_BOT_PROMPT_PREFIXES | null {
-  if (
-    message.role !== "user" ||
-    message.createdBy !== "agent" ||
-    message.creationSource !== "server"
-  ) {
-    return null;
-  }
+};
+
+const isServerPrompt = (message: PromptMessage) =>
+  message.role === "user" && message.createdBy === "agent" && message.creationSource === "server";
+
+/** Which prompt the server itself sent, as opposed to someone typing its prefix. */
+export function serverBotPromptKind(
+  message: PromptMessage,
+): keyof typeof SERVER_BOT_PROMPT_PREFIXES | null {
+  if (!isServerPrompt(message)) return null;
   const text = message.text.trimStart();
   return (
     Record.toEntries(SERVER_BOT_PROMPT_PREFIXES).find(([, prefix]) =>
       text.startsWith(prefix),
     )?.[0] ?? null
   );
+}
+
+/** A mention notice the server posted, as opposed to someone typing its header. */
+export function isBotMentionNotice(message: PromptMessage): boolean {
+  return isServerPrompt(message) && message.text.trimStart().startsWith(BOT_MENTION_NOTICE_PREFIX);
 }
 
 /**

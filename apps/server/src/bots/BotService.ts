@@ -40,6 +40,7 @@ import {
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import {
+  BOT_MENTION_NOTICE_PREFIX,
   BOT_NO_REPLY_TOKEN,
   isBotNoReplyMessage,
   serverBotPromptKind,
@@ -959,7 +960,7 @@ const make = Effect.gen(function* () {
       commandId: CommandId.make(`bot-mention:${exchangeId}`),
       messageId: botMessageId(exchangeId),
       senderThreadId: message.threadId,
-      text: `[Mention from the user in thread: ${source?.title ?? "Untitled thread"} (${message.threadId}). This is a notice, not a task. If you need its latest messages, read them with t3_thread_read({"threadId":"${message.threadId}","limit":3}), never its whole history. Start work only when the user asks you directly in this thread or your own rules call for it. If this needs nothing from the user, make your final message exactly ${BOT_NO_REPLY_TOKEN}. Otherwise acknowledge it briefly.]\n\n${mentionText}`,
+      text: `${BOT_MENTION_NOTICE_PREFIX} ${source?.title ?? "Untitled thread"} (${message.threadId}). This is a notice, not a task. If you need its latest messages, read them with t3_thread_read({"threadId":"${message.threadId}","limit":3}), never its whole history. Start work only when the user asks you directly in this thread or your own rules call for it. If this needs nothing from the user, make your final message exactly ${BOT_NO_REPLY_TOKEN}. Otherwise acknowledge it briefly.]\n\n${mentionText}`,
       creationSource: "server",
     }).pipe(
       Effect.tapError((cause) =>
