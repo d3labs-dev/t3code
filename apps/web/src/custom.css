@@ -237,6 +237,17 @@ html[data-theme-id]:not([data-theme-id=""]) {
   backdrop-filter: none;
 }
 
+/* Approvals wear the reply bubbles' glass. Unlayered so it beats the row's
+   width, padding and radius utilities. */
+[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop="source"])
+  [data-v2-item-type="approval_request"]:not([data-tool-group-scroll] *) {
+  width: calc(100% + var(--wallpaper-bubble-padding) * 2);
+  margin-inline: calc(var(--wallpaper-bubble-padding) * -1);
+  border-radius: var(--radius-2xl);
+  padding: var(--wallpaper-bubble-padding);
+  background-color: var(--wallpaper-glass);
+}
+
 /* Replies draw at 90% foreground; on a picture they take the full color your
    own messages use. Unlayered so it beats ChatMarkdown's text color utility. */
 [data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop="source"])
@@ -269,6 +280,7 @@ html[data-theme-id]:not([data-theme-id=""]) {
       [data-assistant-citation-source],
       [data-user-message-bubble],
       [data-html-render-bubble],
+      [data-v2-item-type="approval_request"],
       [data-subagent-group],
       [data-v2-item-type="subagent"],
       [data-chat-composer-stack],
@@ -450,9 +462,14 @@ html[data-theme-id="t3-chat"] {
 }
 
 /* Subagent rows sit on the bubbles' glass over a picture; a group's own rows
-   share the group's bubble. */
+   share the group's bubble. The tool list clips overflow, so an approval in it
+   takes this inset glass instead of the bubble's overhang. */
 [data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop="source"])
-  :is([data-subagent-group], [data-v2-item-type="subagent"]:not([data-subagent-group] *)) {
+  :is(
+    [data-subagent-group],
+    [data-v2-item-type="subagent"]:not([data-subagent-group] *),
+    [data-tool-group-scroll] [data-v2-item-type="approval_request"]
+  ) {
   border-radius: var(--radius-lg);
   background-color: var(--wallpaper-glass);
 }
