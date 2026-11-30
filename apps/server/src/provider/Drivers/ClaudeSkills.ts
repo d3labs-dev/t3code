@@ -912,7 +912,16 @@ export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* 
       env,
     )),
   ];
+  return yield* readSkillRoots(roots, skillOverrides);
+});
 
+/** The first root to name a skill wins. */
+const readSkillRoots = Effect.fnUntraced(function* (
+  roots: ReadonlyArray<ClaudeSkillRoot>,
+  skillOverrides: ReadonlyMap<string, SkillOverride>,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const skillsByName = new Map<string, ServerProviderSkill>();
   for (const root of roots) {
     const singleSkill =
@@ -982,4 +991,18 @@ export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* 
   }
 
   return [...skillsByName.values()].sort((left, right) => left.name.localeCompare(right.name));
+});
+
+/** Skills Claude Code loads from one `--plugin-dir`, under the names it gives them. */
+export const discoverClaudePluginSkills = Effect.fn("discoverClaudePluginSkills")(function* (
+  pluginDirectory: string,
+) {
+  const plugin = yield* discoverInlinePluginSkillRoots(
+    [pluginDirectory],
+    undefined,
+    undefined,
+    new Map(),
+    new Set(),
+  );
+  return yield* readSkillRoots(plugin.roots, new Map());
 });

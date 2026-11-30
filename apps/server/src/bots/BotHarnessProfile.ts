@@ -5,6 +5,7 @@ import {
   type BotHarnessProfile,
   type BotMcpServerConfig,
   type BotRecord,
+  type BotSkillPlugin,
   type ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -114,6 +115,7 @@ const buildBotHarnessProfile = (input: {
   readonly roster: ReadonlyArray<BotRosterLine>;
   readonly mcpServers: Readonly<Record<string, BotMcpServerConfig>>;
   readonly sharedDir: string;
+  readonly skillPlugin: BotSkillPlugin | undefined;
   readonly authSettings: BotHarnessProfile["authSettings"] | undefined;
 }): BotHarnessProfile => {
   const { bot } = input;
@@ -151,7 +153,7 @@ const buildBotHarnessProfile = (input: {
     ].join("\n\n"),
     tools: bot.tools,
     mcpServers: input.mcpServers,
-    skills: bot.skills,
+    ...(input.skillPlugin === undefined ? {} : { skillPlugin: input.skillPlugin }),
     additionalDirectories: [TrimmedNonEmptyString.make(input.sharedDir)],
     ...(input.authSettings === undefined ? {} : { authSettings: input.authSettings }),
   };
@@ -179,7 +181,6 @@ const buildBotScoutHarnessProfile = (input: {
     ].join("\n\n"),
     tools: bot.tools.filter((tool) => BOT_SCOUT_TOOLS.has(tool)),
     mcpServers: input.mcpServers,
-    skills: [],
     additionalDirectories: [],
     ...(input.authSettings === undefined ? {} : { authSettings: input.authSettings }),
   };
@@ -216,7 +217,7 @@ export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(f
     return Option.some(buildBotScoutHarnessProfile({ bot, documents, mcpServers, authSettings }));
   }
   const bot = found.value;
-  const [documents, roster, mcpServers, authSettings] = yield* Effect.all(
+  const [documents, roster, mcpServers, authSettings, skillPlugin] = yield* Effect.all(
     [
       folders
         .readDocuments(bot.folderPath)
@@ -224,6 +225,9 @@ export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(f
       store.list({ includeArchived: false }).pipe(Effect.mapError(failed("Couldn't list Bots."))),
       folders.resolveMcpServers(bot.mcpServerNames, bot.customMcpServers),
       folders.readAuthSettings,
+      folders
+        .linkSkills(bot.folderPath, bot.skills)
+        .pipe(Effect.mapError(failed("Couldn't link the Bot's skills."))),
     ],
     { concurrency: "unbounded" },
   );
@@ -234,6 +238,7 @@ export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(f
       roster,
       mcpServers,
       sharedDir: folders.sharedDir,
+      skillPlugin,
       authSettings,
     }),
   );

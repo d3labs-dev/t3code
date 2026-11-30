@@ -919,7 +919,7 @@ it.layer(NodeServices.layer)("discoverClaudeSkills", (it) => {
       assert.deepEqual(
         planClaudeSkillDispatch(
           "$demo",
-          new Map(skills.map((skill) => [skill.name, { path: skill.path }])),
+          new Map(skills.map((skill) => [skill.name, { name: skill.name, path: skill.path }])),
         ),
         {
           leadingText: undefined,

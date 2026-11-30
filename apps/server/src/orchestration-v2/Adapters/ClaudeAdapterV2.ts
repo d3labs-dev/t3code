@@ -2852,14 +2852,30 @@ function claudeBotQueryOptions(
     : profile.tools;
   // Without ToolSearch, Claude Code sends every MCP schema on every request. It grants no capability.
   const deferMcpSchemas = Object.keys(mcpServers).length > 0;
+  const { skillPlugin } = profile;
+  const { plugins: _userPlugins, ...botOptions } = options;
   return {
-    ...options,
+    ...botOptions,
     systemPrompt: claudeBotSystemPrompt(profile),
-    tools: Array.from(new Set([...grantedTools, ...(deferMcpSchemas ? ["ToolSearch"] : [])])),
+    tools: Array.from(
+      new Set([
+        ...grantedTools,
+        ...(deferMcpSchemas ? ["ToolSearch"] : []),
+        ...(skillPlugin === undefined ? [] : ["Skill"]),
+      ]),
+    ),
     settingSources: [],
     strictMcpConfig: true,
-    skills: [...profile.skills],
     mcpServers,
+    ...(skillPlugin === undefined
+      ? {}
+      : {
+          plugins: [{ type: "local" as const, path: skillPlugin.path }],
+          allowedTools: [
+            ...(options.allowedTools ?? []),
+            ...skillPlugin.readRoots.map((root) => `Read(/${root}/**)`),
+          ],
+        }),
     additionalDirectories: Array.from(
       new Set([...(options.additionalDirectories ?? []), ...profile.additionalDirectories]),
     ),
@@ -2918,16 +2934,20 @@ function claudeBotSettings(
   settings: ClaudeQueryOptions["settings"],
   auth: BotHarnessProfile["authSettings"],
 ): ClaudeQueryOptions["settings"] {
-  if (auth === undefined || typeof settings === "string") return settings;
-  const { apiKeyHelper, anthropicBaseUrl } = auth;
-  if (apiKeyHelper === undefined && anthropicBaseUrl === undefined) return settings;
+  if (typeof settings === "string") return settings;
+  const { apiKeyHelper, anthropicBaseUrl } = auth ?? {};
   return {
     ...(apiKeyHelper === undefined ? {} : { apiKeyHelper }),
     ...settings,
     env: {
       ...(anthropicBaseUrl === undefined ? {} : { ANTHROPIC_BASE_URL: anthropicBaseUrl }),
       ...settings?.env,
+      // Settings env beats the inherited one, so no plugin folder reaches a Bot from there.
+      CLAUDE_CODE_PLUGIN_DIRS: "",
     },
+    disableBundledSkills: true,
+    // disableBundledSkills leaves plugin-authoring, which Claude Code ships as a built-in plugin.
+    enabledPlugins: { ...settings?.enabledPlugins, "plugin-authoring@builtin": false },
   };
 }
 
@@ -4345,7 +4365,7 @@ export function claudeEffectiveQueryPolicyKey(
             systemPromptMode: botProfile.systemPromptMode,
             tools: botProfile.tools,
             mcpServers: botProfile.mcpServers,
-            skills: botProfile.skills,
+            skillPlugin: botProfile.skillPlugin,
             additionalDirectories: botProfile.additionalDirectories,
             authSettings: botProfile.authSettings,
           },
@@ -5986,6 +6006,7 @@ interface ClaudeLiveQueryContext {
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
+  readonly botProfile: BotHarnessProfile | undefined;
   selection: CompiledClaudeModelSelection;
   // A model change made during a turn; applied when the turn settles, before a wake can start.
   pendingSelection: CompiledClaudeModelSelection | undefined;
@@ -6646,23 +6667,31 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     return "";
   });
 
-  const userInvocableSkills = (cwd: string | null) =>
-    discoverClaudeSkills(
-      adapterOptions.settings,
-      cwd ?? undefined,
-      adapterOptions.environment,
-    ).pipe(
-      Effect.map(
-        (skills) =>
-          new Map(
-            skills
-              .filter((skill) => skill.enabled && skill.userInvocable !== false)
-              .map((skill) => [skill.name, skill]),
-          ),
-      ),
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
+  const userInvocableSkills = Effect.fnUntraced(function* (
+    cwd: string | null,
+    botProfile: BotHarnessProfile | undefined,
+  ) {
+    const skills =
+      botProfile === undefined
+        ? yield* discoverClaudeSkills(
+            adapterOptions.settings,
+            cwd ?? undefined,
+            adapterOptions.environment,
+          ).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          )
+        : (botProfile.skillPlugin?.skills ?? []);
+    // A Bot loads only its own plugin, so its user types `$name` for `<plugin>:name`.
+    return new Map(
+      skills
+        .filter((skill) => skill.enabled && skill.userInvocable !== false)
+        .map((skill) => [
+          botProfile === undefined ? skill.name : skill.name.slice(skill.name.indexOf(":") + 1),
+          skill,
+        ]),
     );
+  });
 
   // Outlives sessions: idle release reopens one every few minutes. A connected server is forgotten,
   // so losing its sign-in later is announced again.
@@ -14405,6 +14434,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
           nativeThreadId: string,
           queryPolicy: Effect.Success<ReturnType<typeof queryPolicyForTurn>>,
+          botProfile: BotHarnessProfile | undefined,
         ) {
           const mcpSession = yield* mcpSessions.read(turnInput.threadId);
           // Claude Code defers its goal Stop hook only for its own background tasks, so a goal
@@ -14425,12 +14455,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
-          const botProfile = Option.getOrUndefined(
-            yield* botHarnessResolver.resolve({
-              threadId: turnInput.threadId,
-              cwd: turnInput.runtimePolicy.cwd,
-            }),
-          );
           const queryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
             mcpOverrides,
@@ -14740,6 +14764,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             launchArgSettings,
             query: querySession,
             queryPolicyKey,
+            botProfile,
             selection: compiledSelection,
             pendingSelection: undefined,
             program,
@@ -15008,11 +15033,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 appliedSessionTitles.set(nativeThreadId, recordedTitle);
               }
             }
+            const botProfile = Option.getOrUndefined(
+              yield* botHarnessResolver.resolve({
+                threadId: turnInput.threadId,
+                cwd: turnInput.runtimePolicy.cwd,
+              }),
+            );
             const [skills, queryPolicy] = yield* Effect.all(
               [
                 promptUuid === null
                   ? Effect.undefined
-                  : userInvocableSkills(turnInput.runtimePolicy.cwd),
+                  : userInvocableSkills(turnInput.runtimePolicy.cwd, botProfile),
                 queryPolicyForTurn(turnInput),
               ],
               { concurrency: "unbounded" },
@@ -15068,7 +15099,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
                       Effect.provideService(Path.Path, path),
                     );
-            const querySession = yield* openQuery(turnInput, nativeThreadId, queryPolicy);
+            const querySession = yield* openQuery(
+              turnInput,
+              nativeThreadId,
+              queryPolicy,
+              botProfile,
+            );
             yield* applySessionTitle(querySession.query, nativeThreadId, turnInput.appThread.title);
             const autoCompactWindow = yield* resolveAutoCompactWindow(
               querySession.settingsCwd,
@@ -15625,7 +15661,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               attachmentsDir,
               fileSystem,
               pdfReservation,
-              skills: yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd),
+              skills: yield* userInvocableSkills(
+                currentTurn.input.runtimePolicy.cwd,
+                existing.botProfile,
+              ),
             }).pipe(
               Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
               Effect.provideService(Path.Path, path),
