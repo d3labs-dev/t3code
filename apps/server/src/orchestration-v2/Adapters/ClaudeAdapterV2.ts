@@ -32,6 +32,7 @@ import {
   addClaudeLedgerUsage,
   claudeLedgerDelta,
   claudeModelLedger,
+  claudeReportedContextWindow,
   claudeReportedContextWindows,
   normalizeClaudeTurnTokenUsage,
   type ClaudeLedgerUsage,
@@ -86,11 +87,13 @@ import {
   mcpAppToolResourceUri,
 } from "@t3tools/shared/mcpApp";
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import * as LaunchedChild from "../../process/launchedChild.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as BotHarnessResolver from "./BotHarnessResolver.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { applyClaudePromptEffortPrefix } from "@t3tools/shared/model";
+import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
   CLAUDE_RESUME_COMPACTION_COMPACT_ANSWER,
@@ -411,6 +414,8 @@ const WORKFLOW_MEMBER_TRANSCRIPT_FLUSH_MS = 500;
 const BACKGROUND_MOVE_TIMEOUT_MS = 5_000;
 // How long a Stop waits for the CLI to exit before the user is offered Force stop.
 const CLAUDE_STOP_CONFIRM_TIMEOUT_MS = 10_000;
+// A wake turn waits at most this long for the CLI to apply a changed model selection.
+const CLAUDE_LIVE_SELECTION_TIMEOUT_MS = 10_000;
 // Matches the stderr tail the SDK keeps for a CLI it spawns itself.
 const CLAUDE_STDERR_TAIL_LENGTH = 2_048;
 // The process group is killed on exit, so its stderr closes promptly.
@@ -447,10 +452,11 @@ export function spawnClaudeProcessGroup(
   onStderr: (text: string) => void = () => {},
   onStderrClose: () => void = () => {},
   register?: (pid: number) => () => void,
-): ClaudeSpawnedProcess & Pick<NodeChildProcess.ChildProcess, "pid"> {
+  spawn: LaunchedChild.Spawn = LaunchedChild.spawnNative,
+): ClaudeSpawnedProcess & Pick<NodeChildProcess.ChildProcess, "pid" | "once"> {
   // Relative to the server's cwd, as a native cwd is; the `./` keeps CDPATH out of it.
   const cwd = options.cwd ?? ".";
-  const child = NodeChildProcess.spawn(
+  const child = spawn(
     "/bin/sh",
     [
       "-c",
@@ -480,9 +486,10 @@ export function spawnClaudeProcessGroup(
     onExit?.();
   });
   const gate = child.stdio[4];
-  if (child.pid !== undefined && gate !== null && gate !== undefined && "end" in gate) {
+  const release = (pid: number) => {
+    if (gate === null || gate === undefined || !("end" in gate)) return;
     try {
-      forget = register?.(child.pid);
+      forget = register?.(pid);
       gate.on("error", () => child.kill("SIGKILL"));
       gate.end("ready\n");
     } catch (cause) {
@@ -490,9 +497,18 @@ export function spawnClaudeProcessGroup(
       gate.destroy();
       throw cause;
     }
+  };
+  if (child.pid !== undefined) release(child.pid);
+  else {
+    // A launched child has its pid once it has started; until then the gate holds it.
+    child.once("spawn", () => {
+      try {
+        release(child.pid ?? 0);
+      } catch {}
+    });
   }
   // Node's typings make stdin and stdout nullable once stdio has a fourth entry; both are pipes.
-  return child as ClaudeSpawnedProcess & Pick<NodeChildProcess.ChildProcess, "pid">;
+  return child as ClaudeSpawnedProcess & Pick<NodeChildProcess.ChildProcess, "pid" | "once">;
 }
 
 interface ClaudeProcessRow {
@@ -1674,6 +1690,8 @@ export const layerQueryRunner: Layer.Layer<
     const providerProcesses = yield* ProviderProcesses.ProviderProcesses;
     const platform = yield* HostProcess.Platform;
     const runFork = Effect.runForkWith(yield* Effect.context<never>());
+    // On Linux the server's spawner is the process launcher, so the CLI never forks the server.
+    const launchChild = platform === "linux" ? LaunchedChild.makeLaunch(spawner) : undefined;
     const hostEnvironment = yield* HostProcess.Environment;
     const portDiscovery = yield* PortScanner.PortDiscovery;
     const processRunner = yield* ProcessRunner.make();
@@ -1851,11 +1869,16 @@ export const layerQueryRunner: Layer.Layer<
               appendStderr,
               stderrDone,
               providerProcesses.register,
+              launchChild,
             );
-            if (unit === undefined && child.pid !== undefined) {
-              const tracker = trackDescendants(child.pid);
-              child.once("exit", () => runFork(tracker.stop));
-              descendants = tracker;
+            if (unit === undefined) {
+              const track = (pid: number) => {
+                const tracker = trackDescendants(pid);
+                child.once("exit", () => runFork(tracker.stop));
+                descendants = tracker;
+              };
+              if (child.pid !== undefined) track(child.pid);
+              else child.once("spawn", () => child.pid !== undefined && track(child.pid));
             }
             return child;
           }
@@ -2499,9 +2522,10 @@ function parseClaudeInteger(text: string): number {
   return Number.parseInt(value, 10);
 }
 
-const CLAUDE_SLEEP_DURATION = String.raw`(?:\d[\w.]*|\$\(\([\d\s+*/%-]+\)\)|\$\{\w+(?::?[-=]\d[\w.]*)?\}|\$\w+)`;
+const CLAUDE_SLEEP_LITERAL = String.raw`\.?\d[\w.]*`;
+const CLAUDE_SLEEP_DURATION = String.raw`(?:${CLAUDE_SLEEP_LITERAL}|\$\(\([\d\s+*/%-]+\)\)|\$\{\w+(?::?[-=]\d[\w.]*)?\}|\$\w+)`;
 const CLAUDE_SLEEP_TIMER_START = new RegExp(
-  String.raw`^[ \t\n]*sleep[ \t]+(?:${CLAUDE_SLEEP_DURATION}|"${CLAUDE_SLEEP_DURATION}"|'\d[\w.]*')[ \t]*(?:$|;|&&|\n)`,
+  String.raw`^[ \t\n]*sleep[ \t]+(?:${CLAUDE_SLEEP_DURATION}|"${CLAUDE_SLEEP_DURATION}"|'${CLAUDE_SLEEP_LITERAL}')[ \t]*(?:$|;|&&|\n)`,
 );
 // Bash separates words only with spaces and tabs, so `\s` would read `true\rnpm` as `true`.
 const CLAUDE_SLEEP_TIMER_REPORT = /^[ \t]*(?:$|(?:date|echo|printf|true|:)(?:[ \t]|$))/;
@@ -2828,14 +2852,30 @@ function claudeBotQueryOptions(
     : profile.tools;
   // Without ToolSearch, Claude Code sends every MCP schema on every request. It grants no capability.
   const deferMcpSchemas = Object.keys(mcpServers).length > 0;
+  const { skillPlugin } = profile;
+  const { plugins: _userPlugins, ...botOptions } = options;
   return {
-    ...options,
+    ...botOptions,
     systemPrompt: claudeBotSystemPrompt(profile),
-    tools: Array.from(new Set([...grantedTools, ...(deferMcpSchemas ? ["ToolSearch"] : [])])),
+    tools: Array.from(
+      new Set([
+        ...grantedTools,
+        ...(deferMcpSchemas ? ["ToolSearch"] : []),
+        ...(skillPlugin === undefined ? [] : ["Skill"]),
+      ]),
+    ),
     settingSources: [],
     strictMcpConfig: true,
-    skills: [...profile.skills],
     mcpServers,
+    ...(skillPlugin === undefined
+      ? {}
+      : {
+          plugins: [{ type: "local" as const, path: skillPlugin.path }],
+          allowedTools: [
+            ...(options.allowedTools ?? []),
+            ...skillPlugin.readRoots.map((root) => `Read(/${root}/**)`),
+          ],
+        }),
     additionalDirectories: Array.from(
       new Set([...(options.additionalDirectories ?? []), ...profile.additionalDirectories]),
     ),
@@ -2894,16 +2934,20 @@ function claudeBotSettings(
   settings: ClaudeQueryOptions["settings"],
   auth: BotHarnessProfile["authSettings"],
 ): ClaudeQueryOptions["settings"] {
-  if (auth === undefined || typeof settings === "string") return settings;
-  const { apiKeyHelper, anthropicBaseUrl } = auth;
-  if (apiKeyHelper === undefined && anthropicBaseUrl === undefined) return settings;
+  if (typeof settings === "string") return settings;
+  const { apiKeyHelper, anthropicBaseUrl } = auth ?? {};
   return {
     ...(apiKeyHelper === undefined ? {} : { apiKeyHelper }),
     ...settings,
     env: {
       ...(anthropicBaseUrl === undefined ? {} : { ANTHROPIC_BASE_URL: anthropicBaseUrl }),
       ...settings?.env,
+      // Settings env beats the inherited one, so no plugin folder reaches a Bot from there.
+      CLAUDE_CODE_PLUGIN_DIRS: "",
     },
+    disableBundledSkills: true,
+    // disableBundledSkills leaves plugin-authoring, which Claude Code ships as a built-in plugin.
+    enabledPlugins: { ...settings?.enabledPlugins, "plugin-authoring@builtin": false },
   };
 }
 
@@ -4321,7 +4365,7 @@ export function claudeEffectiveQueryPolicyKey(
             systemPromptMode: botProfile.systemPromptMode,
             tools: botProfile.tools,
             mcpServers: botProfile.mcpServers,
-            skills: botProfile.skills,
+            skillPlugin: botProfile.skillPlugin,
             additionalDirectories: botProfile.additionalDirectories,
             authSettings: botProfile.authSettings,
           },
@@ -4709,7 +4753,16 @@ function claudeFileChangeText(output: ClaudeNativeToolOutput): string {
           newHeader: undefined,
           hunks: result.structuredPatch,
         };
-  return patch.hunks.length === 0 ? "" : formatPatch(patch, FILE_HEADERS_ONLY);
+  return patch.hunks.length === 0
+    ? ""
+    : formatPatch(
+        {
+          ...patch,
+          oldFileName: quoteGitPatchPath(patch.oldFileName),
+          newFileName: quoteGitPatchPath(patch.newFileName),
+        },
+        FILE_HEADERS_ONLY,
+      );
 }
 
 function claudeCommandOutputText(output: ClaudeNativeToolOutput): string {
@@ -5848,6 +5901,7 @@ interface ActiveClaudeTurnContext {
       string,
       { readonly startedAt: DateTime.Utc; readonly ordinal: number; text: string }
     >;
+    cutOff?: boolean;
   };
   // Snapshots repeat message_start input, sometimes as zeros, so only fill gaps in streamed usage.
   // Compaction clears usage without forgetting the root request.
@@ -5952,7 +6006,10 @@ interface ClaudeLiveQueryContext {
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
+  readonly botProfile: BotHarnessProfile | undefined;
   selection: CompiledClaudeModelSelection;
+  // A model change made during a turn; applied when the turn settles, before a wake can start.
+  pendingSelection: CompiledClaudeModelSelection | undefined;
   readonly program: string | undefined;
   readonly startedWithApiModelId: string;
   readonly closed: Deferred.Deferred<void, never>;
@@ -6433,7 +6490,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const modelLedgers = new Map<string, ClaudeModelLedger>();
   const claudeContextWindow = (modelSelection: ModelSelection): number | null =>
     resolveClaudeCatalogContextWindowTokens(modelCatalog, modelSelection) ??
-    reportedContextWindows.get(
+    claudeReportedContextWindow(
+      reportedContextWindows,
       compileClaudeModelSelection(modelSelection, modelCatalog).apiModelId,
     ) ??
     null;
@@ -6609,23 +6667,31 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     return "";
   });
 
-  const userInvocableSkills = (cwd: string | null) =>
-    discoverClaudeSkills(
-      adapterOptions.settings,
-      cwd ?? undefined,
-      adapterOptions.environment,
-    ).pipe(
-      Effect.map(
-        (skills) =>
-          new Map(
-            skills
-              .filter((skill) => skill.enabled && skill.userInvocable !== false)
-              .map((skill) => [skill.name, skill]),
-          ),
-      ),
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
+  const userInvocableSkills = Effect.fnUntraced(function* (
+    cwd: string | null,
+    botProfile: BotHarnessProfile | undefined,
+  ) {
+    const skills =
+      botProfile === undefined
+        ? yield* discoverClaudeSkills(
+            adapterOptions.settings,
+            cwd ?? undefined,
+            adapterOptions.environment,
+          ).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          )
+        : (botProfile.skillPlugin?.skills ?? []);
+    // A Bot loads only its own plugin, so its user types `$name` for `<plugin>:name`.
+    return new Map(
+      skills
+        .filter((skill) => skill.enabled && skill.userInvocable !== false)
+        .map((skill) => [
+          botProfile === undefined ? skill.name : skill.name.slice(skill.name.indexOf(":") + 1),
+          skill,
+        ]),
     );
+  });
 
   // Outlives sessions: idle release reopens one every few minutes. A connected server is forgotten,
   // so losing its sign-in later is announced again.
@@ -6676,6 +6742,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             );
           });
         const sdkMessageLock = yield* Semaphore.make(1);
+        // A settled turn's model change applies in the background; a reader of the live selection
+        // waits for it, since `setModel` lands before the selection records it.
+        const selectionApplyLock = yield* Semaphore.make(1);
+        const awaitSelectionApply = selectionApplyLock.withPermits(1)(Effect.void);
         // Members can finish after the launching turn; retain state to emit each transition once.
         const workflowMemberStates = yield* Ref.make(
           new Map<
@@ -10228,7 +10298,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   title: "Thinking",
                   text: update.text,
                   streaming: !update.completed,
-                  status: update.completed ? "completed" : "running",
+                  status: !update.completed
+                    ? "running"
+                    : context.reasoning.cutOff === true
+                      ? "interrupted"
+                      : "completed",
                   startedAt: block.startedAt,
                   completedAt: update.completed ? now : null,
                   updatedAt: now,
@@ -10307,6 +10381,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
 
         // Streamed text no snapshot will complete ends where the stream stopped.
         const cutOffStreamedText = Effect.fnUntraced(function* (context: ActiveClaudeTurnContext) {
+          context.reasoning.cutOff = true;
+          yield* reasoningDeltas.flushTurn(context.nativeTurnId);
+          context.reasoning.cutOff = false;
           for (const item of context.assistant.streamItems.values()) item.status = "interrupted";
           yield* assistantDeltas.flushTurn(context.nativeTurnId);
         });
@@ -10364,6 +10441,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           context: ActiveClaudeTurnContext,
           messageId: MessageId,
           status: "pending" | "completed" | "cancelled",
+          atPromptStart = false,
         ) =>
           emitProviderEvent({
             type: "steer.updated",
@@ -10372,6 +10450,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             runId: context.input.runId,
             messageId,
             status,
+            ...(atPromptStart ? { atPromptStart: true } : {}),
           });
 
         // A held result's usage joins the steered segments once another result settles the turn.
@@ -10412,7 +10491,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             context.pendingSteers.delete(uuid);
             // Claude now answers this steer, and that answer's result ends the turn.
             absorbHeldResult(context);
-            yield* emitSteerStatus(context, steer.messageId, "completed");
+            // A result echo arrives after the reply, too late to use as its start position.
+            yield* emitSteerStatus(
+              context,
+              steer.messageId,
+              "completed",
+              message.type !== "result",
+            );
           }
           // Claude removed the steer before reading it. Its item stays pending, so the orchestrator
           // sends it as the next turn once this run ends.
@@ -10467,8 +10552,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if ((yield* Ref.get(activeTurn))?.providerTurnId === input.context.providerTurnId) {
             yield* reportStartupPhase(undefined);
           }
-          yield* reasoningDeltas.flushTurn(input.context.nativeTurnId);
           if (input.status === "completed") {
+            yield* reasoningDeltas.flushTurn(input.context.nativeTurnId);
             yield* assistantDeltas.flushTurn(input.context.nativeTurnId);
           } else {
             yield* cutOffStreamedText(input.context);
@@ -10850,6 +10935,19 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           yield* Ref.update(activeTurn, (current) =>
             current?.providerTurnId === input.context.providerTurnId ? null : current,
           );
+          const live = yield* Ref.get(queryContext);
+          const pendingSelection = live?.pendingSelection;
+          if (
+            live !== null &&
+            pendingSelection !== undefined &&
+            !live.stopping &&
+            live.nativeThreadId === input.context.nativeThreadId
+          ) {
+            live.pendingSelection = undefined;
+            yield* applySelectionBeforeWake(live, pendingSelection).pipe(
+              Effect.forkIn(sessionScope),
+            );
+          }
           yield* reportCliGone;
           yield* clearUnansweredRequestWatch(input.context);
           if (input.status === "completed") {
@@ -14278,10 +14376,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const routedCatalogFor = (live: ClaudeLiveQueryContext) =>
           routeModelCatalog(modelCatalog, live.settingsCwd, live.launchArgSettings);
 
-        const applySelectionLive = Effect.fnUntraced(function* (
+        const applySelectionLiveUnlocked = Effect.fnUntraced(function* (
           live: ClaudeLiveQueryContext,
           selection: CompiledClaudeModelSelection,
         ) {
+          live.pendingSelection = undefined;
           // Preserve launcher-selected models unless the model changed or a failed update left it unknown.
           yield* (
             live.selection.queryIdentity === "" ||
@@ -14300,11 +14399,42 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           );
           live.selection = selection;
         });
+        const applySelectionLive = (
+          live: ClaudeLiveQueryContext,
+          selection: CompiledClaudeModelSelection,
+        ) => selectionApplyLock.withPermits(1)(applySelectionLiveUnlocked(live, selection));
+
+        // Runs while a wake may be in flight; a failed or unanswered apply must not cost it.
+        // The cleared identity makes the next turn retry.
+        const applySelectionBeforeWake = (
+          live: ClaudeLiveQueryContext,
+          selection: CompiledClaudeModelSelection,
+        ) =>
+          applySelectionLive(live, selection).pipe(
+            Effect.timeoutOrElse({
+              duration: CLAUDE_LIVE_SELECTION_TIMEOUT_MS,
+              orElse: () =>
+                Effect.sync(() => {
+                  live.selection = { ...live.selection, queryIdentity: "" };
+                }).pipe(
+                  Effect.andThen(
+                    Effect.logWarning("orchestration-v2.claude-live-selection-timeout", {
+                      nativeThreadId: live.nativeThreadId,
+                      timeoutMs: CLAUDE_LIVE_SELECTION_TIMEOUT_MS,
+                    }),
+                  ),
+                ),
+            }),
+            Effect.catch((cause) =>
+              Effect.logWarning("orchestration-v2.claude-live-selection-failed", { cause }),
+            ),
+          );
 
         const openQuery = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
           nativeThreadId: string,
           queryPolicy: Effect.Success<ReturnType<typeof queryPolicyForTurn>>,
+          botProfile: BotHarnessProfile | undefined,
         ) {
           const mcpSession = yield* mcpSessions.read(turnInput.threadId);
           // Claude Code defers its goal Stop hook only for its own background tasks, so a goal
@@ -14325,12 +14455,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
-          const botProfile = Option.getOrUndefined(
-            yield* botHarnessResolver.resolve({
-              threadId: turnInput.threadId,
-              cwd: turnInput.runtimePolicy.cwd,
-            }),
-          );
           const queryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
             mcpOverrides,
@@ -14339,13 +14463,28 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
-          // Continuations drain existing output without prompting; retain the live process regardless of selection.
+          // Continuations keep the live process regardless of selection; one the process can
+          // run live still applies, so a thread that only wakes follows its model change.
           if (
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
             !existing.stopping &&
             isClaudeProviderContinuationTurn(turnInput)
           ) {
+            const continuationSelection = compileClaudeModelSelection(
+              turnInput.modelSelection,
+              yield* routedCatalogFor(existing),
+            );
+            yield* awaitSelectionApply;
+            if (
+              existing.selection.queryIdentity !== continuationSelection.queryIdentity &&
+              canApplyClaudeSelectionLive(existing.selection, continuationSelection) &&
+              (existing.selection.apiModelId === continuationSelection.apiModelId ||
+                existing.openedPermissionMode === queryPolicy.permissionMode)
+            ) {
+              // The wake is already in flight on the process's model; this applies to later wakes.
+              yield* applySelectionBeforeWake(existing, continuationSelection);
+            }
             return existing;
           }
           let replaceStaleProcess = false;
@@ -14397,6 +14536,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             launchArgSettings,
           );
           let compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog);
+          yield* awaitSelectionApply;
           // Once an update replaces the running CLI, a model other than the one
           // it started with moves to the new CLI unless background work is active.
           const startsUpdatedProgram =
@@ -14624,7 +14764,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             launchArgSettings,
             query: querySession,
             queryPolicyKey,
+            botProfile,
             selection: compiledSelection,
+            pendingSelection: undefined,
             program,
             startedWithApiModelId: compiledSelection.apiModelId,
             closed,
@@ -14891,11 +15033,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 appliedSessionTitles.set(nativeThreadId, recordedTitle);
               }
             }
+            const botProfile = Option.getOrUndefined(
+              yield* botHarnessResolver.resolve({
+                threadId: turnInput.threadId,
+                cwd: turnInput.runtimePolicy.cwd,
+              }),
+            );
             const [skills, queryPolicy] = yield* Effect.all(
               [
                 promptUuid === null
                   ? Effect.undefined
-                  : userInvocableSkills(turnInput.runtimePolicy.cwd),
+                  : userInvocableSkills(turnInput.runtimePolicy.cwd, botProfile),
                 queryPolicyForTurn(turnInput),
               ],
               { concurrency: "unbounded" },
@@ -14951,7 +15099,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
                       Effect.provideService(Path.Path, path),
                     );
-            const querySession = yield* openQuery(turnInput, nativeThreadId, queryPolicy);
+            const querySession = yield* openQuery(
+              turnInput,
+              nativeThreadId,
+              queryPolicy,
+              botProfile,
+            );
             yield* applySessionTitle(querySession.query, nativeThreadId, turnInput.appThread.title);
             const autoCompactWindow = yield* resolveAutoCompactWindow(
               querySession.settingsCwd,
@@ -15476,6 +15629,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 }),
               persistAttachmentBudget(existing.nativeThreadId),
             );
+            yield* awaitSelectionApply;
             // A selection sent with the steer applies to the running turn when the live process can switch to it.
             const steerSelection =
               turnInput.modelSelection === undefined
@@ -15507,7 +15661,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               attachmentsDir,
               fileSystem,
               pdfReservation,
-              skills: yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd),
+              skills: yield* userInvocableSkills(
+                currentTurn.input.runtimePolicy.cwd,
+                existing.botProfile,
+              ),
             }).pipe(
               Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
               Effect.provideService(Path.Path, path),
@@ -15960,6 +16117,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             providerThread,
             modelSelection,
           }) {
+            yield* awaitSelectionApply;
             const live = yield* Ref.get(queryContext);
             if (
               live === null ||
@@ -15972,12 +16130,19 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               modelSelection,
               yield* routedCatalogFor(live),
             );
-            // A model change still waits for the next turn, which checks it against the turn's permission mode.
             if (
               live.selection.queryIdentity === selection.queryIdentity ||
-              live.selection.apiModelId !== selection.apiModelId ||
               !canApplyClaudeSelectionLive(live.selection, selection)
             ) {
+              live.pendingSelection = undefined;
+              return;
+            }
+            // A model change waits for the running turn to settle, so its run keeps one model.
+            if (live.selection.apiModelId !== selection.apiModelId) {
+              live.pendingSelection =
+                live.openedPermissionMode === live.queryPolicy.permissionMode
+                  ? selection
+                  : undefined;
               return;
             }
             // A failed update clears the live identity, so the next turn applies the selection again.
