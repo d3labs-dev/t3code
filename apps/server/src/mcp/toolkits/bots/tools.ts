@@ -36,14 +36,8 @@ const shared = {
   ],
 };
 
-// Custom MCP servers carry credentials and proactive check-ins are the user's opt-in, so both stay out.
-const botSettings = Struct.omit(BotUpdateInput.fields, [
-  "botId",
-  "slug",
-  "customMcpServers",
-  "proactive",
-  "documents",
-]);
+// Proactive check-ins are the user's opt-in, so they stay out.
+const botSettings = Struct.omit(BotUpdateInput.fields, ["botId", "slug", "proactive", "documents"]);
 
 const BotSaved = Schema.Struct({
   botId: BotId,
@@ -119,7 +113,7 @@ const BotCreateTool = Tool.make("bot_create", {
 const BotUpdateTool = Tool.make("bot_update", {
   ...shared,
   description:
-    "Change a Bot found by `botId` or `slug`. Omitted fields stay. `soul`, `now`, `memory` and `heartbeat` replace its SOUL.md, NOW.md, MEMORY.md and HEARTBEAT.md. `archived: true` hides it from the roster.",
+    "Change a Bot found by `botId` or `slug`. Omitted fields stay. `soul`, `now`, `memory` and `heartbeat` replace its SOUL.md, NOW.md, MEMORY.md and HEARTBEAT.md. `archived: true` hides it from the roster. `customMcpServers` replaces all its custom MCP servers and `{}` clears them, after the user approves.",
   parameters: Schema.Struct({
     botId: Schema.optionalKey(BotId),
     slug: Schema.optionalKey(BotSlug),

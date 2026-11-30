@@ -24,6 +24,7 @@ import * as Stream from "effect/Stream";
 import { McpSchema } from "effect/ai";
 
 import * as BotFolders from "../../../bots/BotFolders.ts";
+import * as BotHarnessProfile from "../../../bots/BotHarnessProfile.ts";
 import * as BotService from "../../../bots/BotService.ts";
 import * as BotStore from "../../../bots/BotStore.ts";
 import * as ServerConfig from "../../../config.ts";
@@ -106,7 +107,14 @@ const withBotTools = <A, E>(
     readonly launched: ReadonlyArray<string>;
     /** The Bot folders on disk. */
     readonly folders: Effect.Effect<ReadonlyArray<string>>;
-  }) => Effect.Effect<A, E, BotService.BotService | ThreadManagement.ThreadManagementService>,
+  }) => Effect.Effect<
+    A,
+    E,
+    | BotService.BotService
+    | BotStore.BotStore
+    | BotFolders.BotFolders
+    | ThreadManagement.ThreadManagementService
+  >,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -477,6 +485,104 @@ it.effect(`refuses a thread's Bot past ${BotService.BOT_CREATIONS_PER_THREAD} wi
       expect(client.asked).toHaveLength(BotService.BOT_CREATIONS_PER_THREAD);
       expect((yield* bots.list({})).bots).toHaveLength(BotService.BOT_CREATIONS_PER_THREAD);
       expect(yield* create("Elsewhere", ThreadId.make("thread:other"))).toHaveProperty("botId");
+    }),
+  ),
+);
+
+const whatsapp = {
+  type: "stdio",
+  command: "npx",
+  args: [
+    "-y",
+    "mcp-remote@0.14.3",
+    "https://example/mcp?connection=x",
+    "7351",
+    "--transport",
+    "http-only",
+    "--silent",
+  ],
+  env: { WHATSAPP_TOKEN: "env-secret" },
+} as const;
+const linear = {
+  type: "http",
+  url: "https://mcp.linear.app/mcp",
+  headers: { Authorization: "Bearer header-secret" },
+} as const;
+
+it.effect("asks before a Bot replaces its custom MCP servers, then stores them exactly", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const spook = (yield* bots.create({ name: "Spook", modelSelection: botModel })).bot;
+      const reached = yield* Deferred.make<void>();
+      const decided = yield* Deferred.make<ApprovalAction>();
+      const client = askingClient(() =>
+        Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(decided))),
+      );
+      const updating = yield* toolkit
+        .handle("bot_update", { slug: "spook", customMcpServers: { whatsapp, linear } })
+        .pipe(lastResult, client.provide, asCaller(spook.threadId), Effect.forkChild);
+      yield* Deferred.await(reached);
+
+      expect(client.asked).toEqual([
+        [
+          'Replace the custom MCP servers of the Bot "Spook" (@spook)?',
+          "Custom MCP servers:",
+          "- whatsapp (stdio): npx -y mcp-remote@0.14.3 https://example/mcp?connection=x 7351 --transport http-only --silent",
+          "  env: WHATSAPP_TOKEN=••••",
+          "- linear (http): https://mcp.linear.app/mcp",
+          "  headers: Authorization=••••",
+        ].join("\n"),
+      ]);
+      expect((yield* bots.get({ botId: spook.id })).bot.customMcpServers).toEqual({});
+
+      yield* Deferred.succeed(decided, "accept");
+      const saved = yield* Fiber.join(updating);
+      const listed = yield* toolkit
+        .handle("bot_list", {})
+        .pipe(lastResult, asCaller(spook.threadId));
+      for (const output of [saved, listed]) {
+        expect(JSON.stringify(output)).not.toMatch(/env-secret|header-secret/);
+      }
+      expect((yield* bots.get({ botId: spook.id })).bot.customMcpServers).toEqual({
+        whatsapp,
+        linear,
+      });
+      const profile = Option.getOrThrow(
+        yield* BotHarnessProfile.resolveBotHarnessProfile(spook.threadId),
+      );
+      expect(profile.mcpServers).toEqual({ whatsapp, linear });
+    }),
+  ),
+);
+
+it.effect("keeps a Bot's custom MCP servers when the user declines or the request expires", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const spook = (yield* bots.create({
+        name: "Spook",
+        modelSelection: botModel,
+        customMcpServers: { linear },
+      })).bot;
+      const refusals = [
+        askingClient(() => Effect.succeed("decline")).provide,
+        askingClient(() => Effect.succeed("cancel")).provide,
+        askingClient(() => Effect.fail("request timed out")).provide,
+        // A client without elicitation cannot show the user anything.
+        <A, E, R>(effect: Effect.Effect<A, E, R>) => effect,
+      ];
+      for (const provide of refusals) {
+        for (const customMcpServers of [{ whatsapp }, {}]) {
+          const refused = yield* toolkit
+            .handle("bot_update", { slug: "spook", role: "Changed", customMcpServers })
+            .pipe(lastResult, provide, asCaller(userThreadId));
+          expect(refused).toMatchObject({ code: "capability_denied" });
+          expect(JSON.stringify(refused)).not.toContain("header-secret");
+        }
+      }
+      expect((yield* bots.get({ botId: spook.id })).bot).toMatchObject({
+        role: "",
+        customMcpServers: { linear },
+      });
     }),
   ),
 );
