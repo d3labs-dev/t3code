@@ -287,14 +287,17 @@ function previewThread(
     })),
     activityRunStartedAt: running ? at(spec.minutesAgo) : undefined,
     lastError: spec.status === "failed" ? "The build cache could not be restored." : null,
-    pendingRuntimeRequest:
+    pendingRequests:
       spec.status === "input" || spec.status === "approval"
-        ? {
-            id: RuntimeRequestId.make(`preview-request-${index}`),
-            kind: spec.status === "input" ? "user_input" : "dynamic_tool_call",
-            createdAt: at(spec.minutesAgo),
-          }
-        : null,
+        ? [
+            {
+              id: RuntimeRequestId.make(`preview-request-${index}`),
+              kind: spec.status === "input" ? "user_input" : "dynamic_tool_call",
+              createdAt: at(spec.minutesAgo),
+              blocking: true,
+            },
+          ]
+        : [],
     latestVisibleMessage: null,
     latestUserMessageAt: at(spec.minutesAgo),
     hasActionableProposedPlan: false,
