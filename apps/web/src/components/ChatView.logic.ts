@@ -48,6 +48,7 @@ import {
   type ThreadLinkedPullRequest,
   type RunId,
   type WorktreeSetupSnapshot,
+  pendingRequestSummaries,
 } from "@t3tools/contracts";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import * as DateTime from "effect/DateTime";
@@ -480,7 +481,7 @@ export function buildLocalDraftThread(
     latestRunId: null,
     activeRunId: null,
     status: "idle",
-    pendingRuntimeRequest: null,
+    pendingRequests: [],
     latestVisibleMessage: null,
     latestUserMessageAt: null,
     hasActionableProposedPlan: false,
@@ -1605,8 +1606,6 @@ export function presentThreadShellFromProjection(
   const { updatedAt, lastVisitedAt } = live;
   const latestRun = deriveLatestThreadRun(projection);
   const runtime = deriveThreadRuntime({ ...projection, updatedAt });
-  const pendingRuntimeRequest =
-    projection.runtimeRequests.findLast((request) => request.status === "pending") ?? null;
   // Direct links can hydrate detail before the thread enters the shell index.
   return {
     ...presentThreadShell(environmentId, {
@@ -1615,7 +1614,7 @@ export function presentThreadShellFromProjection(
       latestRunId: latestRun?.runId ?? null,
       activeRunId: runtime?.activeRunId ?? null,
       status: runtime?.status ?? "idle",
-      pendingRuntimeRequest,
+      pendingRequests: pendingRequestSummaries(projection.runtimeRequests),
       latestVisibleMessage: null,
       latestUserMessageAt:
         projection.messages.findLast((message) => message.role === "user")?.updatedAt ?? null,

@@ -115,7 +115,7 @@ export function makeThreadFixture(overrides: ThreadFixtureOverrides = {}): Threa
     latestRunId: overrides.latestRun?.runId ?? null,
     activeRunId: overrides.runtime?.activeRunId ?? null,
     status: overrides.runtime?.status ?? "idle",
-    pendingRuntimeRequest: null,
+    pendingRequests: [],
     latestVisibleMessage: null,
     latestUserMessageAt:
       overrides.latestUserMessageAt === null || overrides.latestUserMessageAt === undefined
