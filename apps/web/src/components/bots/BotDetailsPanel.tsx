@@ -36,6 +36,7 @@ import { OpenInPicker } from "../chat/OpenInPicker";
 import { ThreadAutomationsPanel } from "../chat/ThreadAutomationsPanel";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
+import { ThreadRelationshipsPanel } from "../chat/ThreadRelationshipsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
@@ -131,6 +132,12 @@ export function BotDetailsPanel({
       ) : null}
       <BotExchangesSection entry={entry} />
       <ThreadAutomationsPanel environmentId={entry.environmentId} threadId={entry.bot.threadId} />
+      <ThreadRelationshipsPanel
+        environmentId={entry.environmentId}
+        threadId={entry.bot.threadId}
+        showLineage
+        showSideChats
+      />
     </div>
   );
 }
