@@ -1358,6 +1358,66 @@ it.effect("records the checkout's branch on a root launch that names none", () =
   }).pipe(Effect.provide(harness.layer));
 });
 
+it.effect("prepares a task delegated into another project in that project's repository", () => {
+  const harness = makeHarness({
+    git: { repositoryRoot: (cwd) => Effect.succeed(cwd) },
+    createWorktree: (input) =>
+      Effect.succeed({
+        worktree: {
+          path: `${input.cwd}-worktrees/task`,
+          refName: input.newRefName,
+          headSha: "abc",
+        },
+      } as never),
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const botFolder = "/bots/manet";
+    const parent = yield* launches.launch(
+      launchInput({
+        command: "command:delegating-parent",
+        thread: "thread:delegating-parent",
+        message: "Fix the bug in the other repository",
+        workspace: { type: "existing_worktree", worktreePath: botFolder },
+      }),
+    );
+    const parentRun = (yield* preparationSettled(parent.threadId)).runs[0]!;
+    const delegation = CommandId.make("command:delegate-into-other-project");
+    yield* threads.dispatch({
+      type: "delegated_task.request",
+      createdBy: "agent",
+      creationSource: "mcp",
+      commandId: delegation,
+      parentThreadId: parent.threadId,
+      parentRunId: parentRun.id,
+      parentNodeId: parentRun.rootNodeId!,
+      task: "Fix the bug.",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      projectId: otherProjectId,
+      workspaceStrategy: worktreeStrategy,
+      completionWake: "always",
+    });
+    const childThreadId = (yield* threads.getThreadProjection(parent.threadId)).subagents[0]!
+      .childThreadId!;
+    const childRun = (yield* threads.getThreadProjection(childThreadId)).runs[0]!;
+    yield* launches.prepareRun({
+      commandId: delegation,
+      threadId: childThreadId,
+      runId: childRun.id,
+    });
+    const child = yield* preparationSettled(childThreadId);
+
+    assert.equal(harness.createWorktree.mock.calls[0]?.[0]?.cwd, otherProject.workspaceRoot);
+    assert.equal(child.thread.projectId, otherProjectId);
+    assert.equal(child.thread.worktreePath, `${otherProject.workspaceRoot}-worktrees/task`);
+    assert.equal(child.runs[0]?.status, "starting");
+    assert.equal(child.thread.lineage.parentThreadId, parent.threadId);
+  }).pipe(Effect.provide(harness.layer));
+});
+
 it.effect("launches a worktree request for Scratch at the root, in its own folder", () => {
   const harness = scratchHarness();
   return Effect.gen(function* () {

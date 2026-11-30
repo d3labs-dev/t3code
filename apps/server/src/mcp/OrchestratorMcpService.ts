@@ -2353,8 +2353,8 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
-  const resolveScheduledTaskBaseRef = Effect.fn(
-    "OrchestratorMcpService.resolveScheduledTaskBaseRef",
+  const resolveDefaultBranchBaseRef = Effect.fn(
+    "OrchestratorMcpService.resolveDefaultBranchBaseRef",
   )(function* (cwd: string) {
     const remoteName = yield* gitDriver
       .resolvePrimaryRemoteName(cwd)
@@ -2381,16 +2381,22 @@ const make = Effect.gen(function* () {
     return "main";
   });
 
+  const defaultBranchWorktree = Effect.fn("OrchestratorMcpService.defaultBranchWorktree")(
+    function* (workspaceRoot: string) {
+      return {
+        type: "worktree" as const,
+        baseRef: yield* resolveDefaultBranchBaseRef(workspaceRoot),
+        startFromOrigin: true,
+      };
+    },
+  );
+
   const scheduledTaskWorkspaceStrategy = Effect.fn(
     "OrchestratorMcpService.scheduledTaskWorkspaceStrategy",
   )(function* (boundToThread: boolean, projectId: ProjectId) {
     if (boundToThread) return { type: "root" as const };
     const { workspaceRoot } = yield* requireProject(projectId);
-    return {
-      type: "worktree" as const,
-      baseRef: yield* resolveScheduledTaskBaseRef(workspaceRoot),
-      startFromOrigin: true,
-    };
+    return yield* defaultBranchWorktree(workspaceRoot);
   });
 
   const scheduledTaskRunModes = Effect.fn("OrchestratorMcpService.scheduledTaskRunModes")(
@@ -2979,13 +2985,11 @@ const make = Effect.gen(function* () {
           : readTask(scope, taskId, false, true);
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
-      if (
-        input.target?.projectId !== undefined &&
-        input.target.projectId !== parent.thread.projectId
-      ) {
+      const projectId = input.target?.projectId ?? parent.thread.projectId;
+      if (projectId !== parent.thread.projectId && input.isolation !== "worktree") {
         return yield* failure(
           "invalid_request",
-          "A local task runs in this thread's project. Omit target.projectId, or pass target.environmentId to run it in that environment's project.",
+          "A local task in another project needs isolation \"worktree\". Omit target.projectId to run in this thread's project, or pass target.environmentId to run in that environment's project.",
         );
       }
       const parentRun =
@@ -3030,10 +3034,18 @@ const make = Effect.gen(function* () {
       if (
         input.isolation === "worktree" &&
         !isRetryOfAcceptedDelegation &&
-        (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
+        (yield* threadLaunch.isNonGitProject(projectId))
       ) {
         // A plain project folder has no commit of its own; `HEAD` leaves each repository on its default branch.
         workspaceStrategy = { type: "worktree", baseRef: "HEAD" };
+      } else if (
+        input.isolation === "worktree" &&
+        !isRetryOfAcceptedDelegation &&
+        projectId !== parent.thread.projectId
+      ) {
+        workspaceStrategy = yield* defaultBranchWorktree(
+          (yield* requireProject(projectId)).workspaceRoot,
+        );
       } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
         const project = yield* requireProject(parent.thread.projectId);
         const base = yield* gitDriver
@@ -3100,6 +3112,7 @@ const make = Effect.gen(function* () {
               modelSelection: target.modelSelection,
               runtimeMode,
               interactionMode,
+              ...(projectId === parent.thread.projectId ? {} : { projectId }),
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`

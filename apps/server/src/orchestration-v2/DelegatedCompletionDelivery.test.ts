@@ -6162,3 +6162,92 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
       }),
   );
 });
+
+it.layer(layerTest)("a task delegated into another project", (it) => {
+  it.effect("wakes its parent when the child in the other project finishes", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const parentThreadId = ThreadId.make("cross-project-parent");
+      const repositoryProjectId = ProjectId.make("cross-project-repository");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("cross-project-parent-create"),
+        threadId: parentThreadId,
+        projectId: ProjectId.make("cross-project-bots"),
+        title: "Bot",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: "/bots/manet",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("cross-project-parent-start"),
+        threadId: parentThreadId,
+        messageId: MessageId.make("cross-project-parent-start"),
+        text: "Fix the bug in the repository",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
+      yield* orchestrator.dispatch({
+        type: "delegated_task.request",
+        createdBy: "agent",
+        creationSource: "mcp",
+        commandId: CommandId.make("cross-project-delegate"),
+        parentThreadId,
+        parentRunId: parentRun.id,
+        parentNodeId: parentRun.rootNodeId!,
+        task: "Fix the bug.",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        projectId: repositoryProjectId,
+        workspaceStrategy: { type: "worktree", baseRef: "main", startFromOrigin: true },
+        completionWake: "always",
+      });
+      const task = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]!;
+      const child = yield* orchestrator.getThreadProjection(task.childThreadId!);
+      assert.equal(child.thread.projectId, repositoryProjectId);
+      const childRun = child.runs[0]!;
+
+      const afterSequence = yield* sink.latestSequence();
+      yield* sink.write({
+        events: [
+          {
+            ...runEvent({
+              threadId: childRun.threadId,
+              runId: childRun.id,
+              ordinal: childRun.ordinal,
+              status: "completed",
+              now,
+            }),
+            payload: { ...childRun, status: "completed", completedAt: now },
+          },
+        ],
+      });
+      yield* sink.stream({ afterSequence, eventType: "subagent.updated" }).pipe(
+        Stream.filter(
+          (stored) =>
+            stored.event.type === "subagent.updated" &&
+            stored.event.payload.id === task.id &&
+            stored.event.payload.status === "completed",
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+      );
+      const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+      assert.deepEqual(
+        parent.runs.find((run) => run.id === parentRun.id)?.delegatedCompletion?.delivery?.taskIds,
+        [task.id],
+      );
+    }),
+  );
+});

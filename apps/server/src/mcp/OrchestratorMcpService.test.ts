@@ -2830,6 +2830,119 @@ describe("OrchestratorMcpService provider resolution", () => {
     }),
   );
 
+  it.effect(
+    "delegates a worktree task into another local project, and refuses an unknown one",
+    () =>
+      Effect.gen(function* () {
+        const repositoryProjectId = ProjectId.make("project:repository");
+        const repositoryRoot = "/work/repository";
+        const commands: Array<unknown> = [];
+        const task = {
+          id: taskId,
+          threadId: parentThreadId,
+          origin: "app_owned",
+          childThreadId,
+          providerInstanceId: codexInstanceId,
+          model: "gpt-5.4",
+          status: "running",
+          result: null,
+        };
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            hasReceipt: () => Effect.succeed(false),
+            getThreadRecords: (threadId) =>
+              Effect.succeed(
+                threadId === parentThreadId
+                  ? (() => {
+                      const parent = parentProjection(commands.length > 0 ? [task] : []);
+                      return {
+                        ...parent,
+                        thread: { ...parent.thread, worktreePath: "/bots/manet" },
+                      } as OrchestrationV2ThreadProjection;
+                    })()
+                  : childProjection,
+              ),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                commands.push(command);
+                return {
+                  sequence: 1,
+                  storedEvents: [{ event: { type: "subagent.updated", payload: task } }],
+                } as never;
+              }),
+          }),
+          ServerSettings.layerTest(),
+          providerRegistryLayer([
+            providerSnapshot({
+              instanceId: codexInstanceId,
+              driver: ProviderDriverKind.make("codex"),
+              model: "gpt-5.4",
+            }),
+          ]),
+          adapterRegistryLayer([codexInstanceId]),
+          Layer.mock(ProjectService.ProjectService)({
+            getById: (id) =>
+              id === repositoryProjectId
+                ? Effect.succeedSome({
+                    id: repositoryProjectId,
+                    title: "Repository",
+                    workspaceRoot: repositoryRoot,
+                  } as never)
+                : Effect.succeedNone,
+          }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+            isNonGitProject: () => Effect.succeed(false),
+          }),
+          Layer.mock(GitVcsDriver.GitVcsDriver)({
+            resolvePrimaryRemoteName: () => Effect.succeed("origin"),
+            resolveDefaultBranchName: () => Effect.succeed("main"),
+            resolveCommit: ({ cwd, revision }) =>
+              cwd === repositoryRoot && revision === "refs/remotes/origin/main"
+                ? Effect.succeed({ commitSha: "remote-main-sha" } as never)
+                : Effect.fail(
+                    new GitCommandError({
+                      operation: "GitVcsDriver.resolveCommit",
+                      command: "git rev-parse",
+                      cwd,
+                      detail: `unknown revision ${revision}`,
+                    }),
+                  ),
+          }),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          yield* service.delegateTask(scope, {
+            task: "Fix the bug in the repository.",
+            target: { projectId: repositoryProjectId },
+            isolation: "worktree",
+            mode: "async",
+            clientRequestId: "delegate-into-repository",
+          });
+          assert.deepInclude(commands[0], {
+            projectId: repositoryProjectId,
+            workspaceStrategy: { type: "worktree", baseRef: "origin/main", startFromOrigin: true },
+          });
+
+          const unknown = yield* service
+            .delegateTask(scope, {
+              task: "Fix the bug elsewhere.",
+              target: { projectId: ProjectId.make("project:elsewhere") },
+              isolation: "worktree",
+              mode: "async",
+              clientRequestId: "delegate-into-unknown-project",
+            })
+            .pipe(Effect.flip);
+          assert.equal(unknown.code, "invalid_request");
+          assert.lengthOf(commands, 1);
+        }).pipe(Effect.provide(OrchestratorMcpService.layer.pipe(Layer.provide(dependencies))));
+      }),
+  );
+
   // docs/user/multi-repo-projects.md: each repository starts from the thread's base branch
   // where it has one, so the child's launch has to carry the parent's branch, not only its commit.
   it.live(
