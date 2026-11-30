@@ -53,6 +53,21 @@ export const BOT_DEFAULT_TOOLS = [
 export const BOT_DEFAULT_ICON = "squircle";
 export const BOT_DEFAULT_COLOR = "#6366f1";
 
+/** A Bot as `bot_create` would make it, shown as the approval card's body. */
+export const BotDesignApproval = Schema.Struct({
+  name: Schema.String,
+  role: Schema.String,
+  color: Schema.String,
+  model: Schema.String,
+  runtimeMode: RuntimeMode,
+  tools: Schema.Array(Schema.String),
+  /** Named and custom MCP servers alike. */
+  mcpServers: Schema.Array(Schema.String),
+  soul: Schema.optional(Schema.String),
+  isPrimary: Schema.optional(Schema.Boolean),
+});
+export type BotDesignApproval = typeof BotDesignApproval.Type;
+
 const BOT_AVATAR_IMAGE_TYPES = ["webp", "png", "jpeg", "gif"] as const;
 export const BotAvatarImageType = Schema.Literals(BOT_AVATAR_IMAGE_TYPES);
 export type BotAvatarImageType = typeof BotAvatarImageType.Type;

@@ -1,6 +1,8 @@
 import {
+  BOT_DEFAULT_COLOR,
   BOT_DEFAULT_TOOLS,
   BotCreateInput,
+  type BotDesignApproval,
   type BotError,
   type BotId,
   type BotMcpServerConfig,
@@ -203,6 +205,18 @@ const customMcpServerLines = (servers: Readonly<Record<string, BotMcpServerConfi
     ];
   });
 
+const approvalCard = (design: BotDesign): BotDesignApproval => ({
+  name: design.name,
+  role: design.role?.trim() ?? "",
+  color: design.color ?? BOT_DEFAULT_COLOR,
+  model: design.modelSelection.model,
+  runtimeMode: design.runtimeMode,
+  tools: design.tools,
+  mcpServers: [...design.mcpServerNames, ...Object.keys(design.customMcpServers ?? {})],
+  ...(design.documents.soul === undefined ? {} : { soul: design.documents.soul }),
+  ...(design.isPrimary === true ? { isPrimary: true } : {}),
+});
+
 const approvalQuestion = (design: BotDesign) =>
   [
     `Create the Bot "${design.name}"${design.slug === undefined ? "" : ` (@${design.slug})`}?`,
@@ -314,11 +328,21 @@ const grantChangeQuestion = (
 };
 
 /** The user's answer to `message`: one this call brings back for the same `state`, else a new ask. */
-const approval = Effect.fn("mcp.approval")(function* (key: string, state: string, message: string) {
+const approval = Effect.fn("mcp.approval")(function* (
+  key: string,
+  state: string,
+  message: string,
+  botDesign?: BotDesignApproval,
+) {
   const reply = yield* McpClientInput.answered(key);
   return reply !== undefined && reply.state === state
     ? reply.answer
-    : yield* McpClientInput.askApproval({ key, state, message });
+    : yield* McpClientInput.askApproval({
+        key,
+        state,
+        message,
+        ...(botDesign === undefined ? {} : { botDesign }),
+      });
 });
 
 const approvalRefused = (
@@ -413,6 +437,7 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
         BOT_CREATE_APPROVAL,
         yield* approvalState(encodeDesign(design)),
         approvalQuestion(design),
+        approvalCard(design),
       );
       if (answer !== "accepted") return yield* approvalRefused(answer, BOT_CREATE_REFUSAL);
 

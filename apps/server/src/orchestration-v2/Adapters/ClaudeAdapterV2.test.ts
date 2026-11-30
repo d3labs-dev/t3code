@@ -8574,6 +8574,25 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         yield* awaitCard(3);
         assert.deepInclude(cards().at(-1), { prompt: "Push tools?", appName: "t3-code" });
         assert.notProperty(cards().at(-1), "pushHooks");
+
+        // A Bot to create carries its design for the card to show.
+        const botDesign = {
+          name: "Sazed",
+          role: "Researcher",
+          model: "claude-opus-5-5",
+          color: "#8b5e3c",
+          runtimeMode: "full-access",
+          tools: ["Read", "Bash"],
+          mcpServers: ["gmail"],
+          soul: "# Sazed",
+        } as const;
+        yield* sessions.recordApprovalRequest(harness.threadId, {
+          message: 'Create the Bot "Sazed"?',
+          botDesign,
+        });
+        yield* elicit({ ...own, message: 'Create the Bot "Sazed"?' });
+        yield* awaitCard(4);
+        assert.deepInclude(cards().at(-1), { prompt: 'Create the Bot "Sazed"?', botDesign });
       }).pipe(Effect.scoped, Effect.provide(testLayer)),
     );
 
