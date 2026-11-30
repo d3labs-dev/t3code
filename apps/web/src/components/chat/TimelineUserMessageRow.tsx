@@ -293,7 +293,11 @@ function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "messag
       }
     />
   ) : botHandoff !== null ? (
-    <BotHandoffMessageCard row={row} handoff={botHandoff} />
+    <BotHandoffMessageCard
+      handoff={botHandoff}
+      createdAt={row.message.createdAt}
+      senderThreadId={row.message.senderThreadId}
+    />
   ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
     <AutomationMessageRow row={row} />
   ) : (

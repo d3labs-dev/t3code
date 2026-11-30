@@ -3974,7 +3974,6 @@
   "9a4cc1d1df413b99": "Declined {program}",
   "f2661cb679537d7c": "Stopped {program}",
   "a265d829e76c30fb": "Ran {program}",
-  "69ff08bf4c636db9": "{source} → {bot}",
   "3b8635b46a63c2f0": "You stopped after {duration}",
   "abebe26bc3e613e8": "You stopped this response",
   "cf180966ebd1c307": "Worked for {duration}",

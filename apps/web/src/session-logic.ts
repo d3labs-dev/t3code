@@ -27,6 +27,7 @@ import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
   sentMessageFromToolItem,
+  toolCallShowsAsCard,
 } from "@t3tools/shared/toolOutput";
 import {
   contextCompactionLabel,
@@ -132,6 +133,7 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly text: string;
+      readonly toBotSlug: string | null;
     }
   | {
       readonly id: string;
@@ -742,11 +744,12 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         kind: "sent-message",
         createdAt,
         runId: item.runId,
-        text: sentMessage,
+        ...sentMessage,
         ...attemptMetadata,
       });
       continue;
     }
+    if (item.type === "dynamic_tool" && toolCallShowsAsCard(item)) continue;
 
     if (STANDALONE_V2_ITEM_TYPES.has(item.type)) {
       entries.push({

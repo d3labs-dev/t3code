@@ -127,6 +127,7 @@ import {
 } from "./TimelineWorkGroupRows";
 import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
 import { UserMessageRow } from "./TimelineUserMessageRow";
+import { BotHandoffMessageCard } from "../bots/BotHandoffMessageCard";
 import {
   AssistantTimelineRow,
   AssistantMetaTimelineRow,
@@ -348,7 +349,7 @@ interface MessagesTimelineProps {
   findQuery?: string;
   activeFindMatch?: ThreadFindMatch | null;
   findNavigationId?: number;
-  botName?: string | undefined;
+  botThread?: boolean;
 }
 
 export function MessagesTimeline(props: MessagesTimelineProps) {
@@ -397,7 +398,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   findQuery = "",
   activeFindMatch = null,
   findNavigationId = 0,
-  botName,
+  botThread = false,
   latestRun,
   usageLimitRunId = null,
   announcedRun = null,
@@ -662,8 +663,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   }
 
   const settingsToolCallVisibility = useClientSettings((settings) => settings.toolCallVisibility);
-  const preferredToolCallVisibility =
-    botName === undefined ? settingsToolCallVisibility : "showAll";
+  const preferredToolCallVisibility = botThread ? "showAll" : settingsToolCallVisibility;
   const screenReaderAnnouncements = useClientSettings(
     (settings) => settings.screenReaderAnnouncements,
   );
@@ -680,7 +680,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         runlessWorkActive,
         toolCallVisibility,
         revealedMessageId,
-        botName,
+        botThread,
       })
     : null;
   const activeFindRunId =
@@ -725,7 +725,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         runlessWorkActive,
         toolCallVisibility,
         revealedMessageId,
-        botName,
+        botThread,
       })
     ).get(citedEntry.id);
     setCitationExpandedFor(citationRequest.key);
@@ -787,7 +787,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     worktreeSetup,
     toolCallVisibility,
     revealedMessageId,
-    botName,
+    botThread,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
   const matchedApprovalRequestIds = new Set<string>();
@@ -1225,7 +1225,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     providerStarting,
     latestRunId: latestRun?.runId ?? null,
     liveAnswerPreview:
-      isWorking && (toolCallVisibility === "zen" || botName !== undefined)
+      isWorking && (toolCallVisibility === "zen" || botThread)
         ? liveAnswerPreview(timelineEntries)
         : null,
   };
@@ -1378,7 +1378,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     isWorking,
     runlessWorkActive,
     toolCallVisibility,
-    botName,
+    botThread,
     rows,
     contentInsetEndAdjustment,
   });
@@ -1760,7 +1760,16 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
       {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
-      {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
+      {row.kind === "sent-message" ? (
+        row.toBotSlug === null ? (
+          <SentMessageTimelineRow row={row} />
+        ) : (
+          <BotHandoffMessageCard
+            handoff={{ kind: "to_bot", botSlug: row.toBotSlug, body: row.text }}
+            createdAt={row.createdAt}
+          />
+        )
+      ) : null}
       {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
       {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}

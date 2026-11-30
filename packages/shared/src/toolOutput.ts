@@ -1,6 +1,7 @@
 import {
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+  type OrchestrationV2TurnItemStatus,
 } from "@t3tools/contracts";
 import * as Predicate from "effect/Predicate";
 
@@ -15,7 +16,7 @@ import {
   readMcpAppReference,
   type McpAppReference,
 } from "./mcpApp.ts";
-import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
+import { resolveT3McpToolId, resolveT3McpToolName } from "./t3McpToolPresentation.ts";
 
 export const SEND_TO_USER_TOOL_NAME = "send_to_user";
 // 4,000 UTF-16 units stay inside MAX_PARSED_BYTES even as 3-byte characters.
@@ -259,11 +260,30 @@ export function htmlRenderFromToolItem(item: {
   return output?.isError ? undefined : output?.htmlRender;
 }
 
-/** The text `send_to_user` showed the user, which clients render as the agent's own words. */
+const t3McpToolName = (toolName: string | null | undefined) =>
+  toolName == null ? null : resolveT3McpToolName(toolName);
+
+/** Text an agent sent with a tool: `send_to_user` to the user, `bot_message` to a peer Bot. */
+export interface SentMessage {
+  readonly text: string;
+  /** Null when the user is the reader. */
+  readonly toBotSlug: string | null;
+}
+
 export function sentMessageFromToolItem(item: {
   readonly toolName: string | null | undefined;
+  readonly input?: unknown;
   readonly output?: unknown;
-}): string | undefined {
+}): SentMessage | undefined {
+  if (t3McpToolName(item.toolName) === "bot_message") {
+    const { input } = item;
+    return Predicate.isObject(input) &&
+      typeof input.to === "string" &&
+      typeof input.message === "string" &&
+      compactDynamicToolOutput(item.output)?.isError !== true
+      ? { text: input.message, toBotSlug: input.to }
+      : undefined;
+  }
   if (
     item.toolName !== OPENCODE_CODE_MODE_TOOL_NAME &&
     resolveT3McpToolId(item.toolName) !== SEND_TO_USER_TOOL_NAME
@@ -271,7 +291,39 @@ export function sentMessageFromToolItem(item: {
     return undefined;
   }
   const output = compactDynamicToolOutput(item.output);
-  return output?.isError ? undefined : output?.sentMessage;
+  return output?.isError || output?.sentMessage === undefined
+    ? undefined
+    : { text: output.sentMessage, toBotSlug: null };
+}
+
+const CARD_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "ask_user",
+  "bot_create",
+  "bot_message",
+  "request_secret",
+]);
+const UNSUCCESSFUL_STATUSES: ReadonlySet<OrchestrationV2TurnItemStatus> = new Set([
+  "failed",
+  "cancelled",
+  "interrupted",
+]);
+
+/**
+ * Every successful call to these tools shows as a card, which stands in for its tool-call row.
+ * A call that did not succeed keeps its row, since it may have ended before any card existed.
+ */
+export function toolCallShowsAsCard(item: {
+  readonly toolName: string | null | undefined;
+  readonly status: OrchestrationV2TurnItemStatus;
+  readonly output?: unknown;
+}): boolean {
+  const name = t3McpToolName(item.toolName);
+  return (
+    name !== null &&
+    CARD_TOOL_NAMES.has(name) &&
+    !UNSUCCESSFUL_STATUSES.has(item.status) &&
+    compactDynamicToolOutput(item.output)?.isError !== true
+  );
 }
 
 /** The thread-owned file `preview_recording_stop` stored for the agent. */

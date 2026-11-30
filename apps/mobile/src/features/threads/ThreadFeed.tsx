@@ -1911,17 +1911,19 @@ function BotHandoffMessageRow(props: {
   const peerName =
     handoff.kind === "coding_thread_update" || handoff.kind === "mention"
       ? null
-      : (peerBot?.bot.name ?? handoff.botName);
+      : (peerBot?.bot.name ?? (handoff.kind === "to_bot" ? handoff.botSlug : handoff.botName));
   const statusLabel = botHandoffStatusLabel(handoff);
   const resolvedStatusLabel = statusLabel === null ? null : resolve(statusLabel);
   const heading =
     handoff.kind === "from_bot"
       ? gt("From {name}", { name: peerName })
-      : handoff.kind === "bot_reply"
-        ? gt("Reply from {name}", { name: peerName })
-        : handoff.kind === "mention"
-          ? gt("Mentioned in {title}", { title: handoff.title })
-          : handoff.title;
+      : handoff.kind === "to_bot"
+        ? gt("To {name}", { name: peerName })
+        : handoff.kind === "bot_reply"
+          ? gt("Reply from {name}", { name: peerName })
+          : handoff.kind === "mention"
+            ? gt("Mentioned in {title}", { title: handoff.title })
+            : handoff.title;
   const detail =
     handoff.kind === "coding_thread_update"
       ? [gt("Coding thread"), resolvedStatusLabel].filter(Boolean).join(" · ")
@@ -1931,9 +1933,10 @@ function BotHandoffMessageRow(props: {
     handoff.kind === "coding_thread_update" || handoff.kind === "mention"
       ? handoff.threadId
       : (peerBot?.bot.threadId ?? senderThreadId ?? null);
+  const sent = handoff.kind === "to_bot";
 
   return (
-    <View className="mb-2 items-end">
+    <View className={sent ? "mb-2 items-start" : "mb-2 items-end"}>
       <View
         className="min-w-0 rounded-[20px]"
         style={{
@@ -2025,7 +2028,13 @@ function BotHandoffMessageRow(props: {
         ) : null}
       </View>
       {props.expanded ? (
-        <View className="mt-1 flex-row items-center justify-end gap-2 pr-0.5">
+        <View
+          className={
+            sent
+              ? "mt-1 flex-row items-center gap-2 pl-0.5"
+              : "mt-1 flex-row items-center justify-end gap-2 pr-0.5"
+          }
+        >
           {targetThreadId !== null ? (
             <Pressable
               accessibilityRole="link"
@@ -2256,6 +2265,32 @@ function renderFeedEntry(
 ) {
   const entry = info.item;
   const { markdownStyles, iconSubtleColor, userBubbleColor, m } = props;
+  const renderBotHandoff = (
+    handoff: BotHandoffMessage,
+    senderThreadId: ThreadId | undefined,
+    timestampLabel: string,
+  ) => {
+    const rowId = `agent:${entry.id}`;
+    return (
+      <BotHandoffMessageRow
+        environmentId={props.environmentId}
+        handoff={handoff}
+        senderThreadId={senderThreadId}
+        timestampLabel={timestampLabel}
+        expanded={props.expandedWorkRows[rowId] ?? false}
+        onToggle={() => props.onToggleWorkRow(rowId, entry.id)}
+        bubbleColor={userBubbleColor}
+        bubbleMaxWidth={props.duoColumns ? "85%" : props.userBubbleMaxWidth}
+        contentMaxWidth={props.userBubbleMaxWidth - USER_BUBBLE_HORIZONTAL_PADDING * 2}
+        iconSubtleColor={iconSubtleColor}
+        markdownStyles={markdownStyles.user}
+        reviewCommentColors={props.reviewCommentColors}
+        skills={props.skills}
+        linkHandlers={props.markdownLinkHandlers}
+        renderImage={props.renderMarkdownImage}
+      />
+    );
+  };
 
   if (entry.type === "guest-pending") {
     return (
@@ -2353,6 +2388,13 @@ function renderFeedEntry(
   }
 
   if (entry.type === "sent-message") {
+    if (entry.toBotSlug !== null) {
+      return renderBotHandoff(
+        { kind: "to_bot", botSlug: entry.toBotSlug, body: entry.text },
+        undefined,
+        props.formatMessageTime(entry.createdAt),
+      );
+    }
     return (
       <View className="mb-1 px-1">
         <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
@@ -2566,26 +2608,7 @@ function renderFeedEntry(
     }
     const botHandoff = isUser ? parseBotHandoffMessage(message) : null;
     if (botHandoff !== null) {
-      const rowId = `agent:${message.id}`;
-      return (
-        <BotHandoffMessageRow
-          environmentId={props.environmentId}
-          handoff={botHandoff}
-          senderThreadId={message.senderThreadId}
-          timestampLabel={timestampLabel}
-          expanded={props.expandedWorkRows[rowId] ?? false}
-          onToggle={() => props.onToggleWorkRow(rowId, entry.id)}
-          bubbleColor={userBubbleColor}
-          bubbleMaxWidth={props.duoColumns ? "85%" : props.userBubbleMaxWidth}
-          contentMaxWidth={props.userBubbleMaxWidth - USER_BUBBLE_HORIZONTAL_PADDING * 2}
-          iconSubtleColor={iconSubtleColor}
-          markdownStyles={markdownStyles.user}
-          reviewCommentColors={props.reviewCommentColors}
-          skills={props.skills}
-          linkHandlers={props.markdownLinkHandlers}
-          renderImage={props.renderMarkdownImage}
-        />
-      );
+      return renderBotHandoff(botHandoff, message.senderThreadId, timestampLabel);
     }
     if (isUser) {
       const enterAnimated = isFreshTimestamp(message.createdAt);
@@ -3247,7 +3270,7 @@ function useThreadFeedPresentation(
   expandedTurnIds: ReadonlySet<RunId>,
   expandedWorkGroups: Record<string, boolean>,
   revealedMessageId: MessageId | null,
-  botName: string | undefined,
+  botThread: boolean,
 ) {
   const [feedCache] = useState(createThreadFeedCache);
   const messages = useMessages();
@@ -3266,10 +3289,9 @@ function useThreadFeedPresentation(
       props.runlessWorkActive ?? false,
       feedCache,
       {
-        toolCallVisibility:
-          botName === undefined ? (props.toolCallVisibility ?? "showAll") : "showAll",
+        toolCallVisibility: botThread ? "showAll" : (props.toolCallVisibility ?? "showAll"),
         revealedMessageId,
-        botName,
+        botThread,
       },
       messages,
       locale,
@@ -4122,7 +4144,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         expandedTurnIds,
         expandedWorkGroups,
         revealedMessageId,
-        bot?.bot.name,
+        bot !== null,
       ),
       { zen: bot === null && props.toolCallVisibility === "zen" },
       m,
@@ -4623,6 +4645,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             getItemType={(entry) => {
               // Same container as the live fold that replaces it.
               if (entry.type === "pending-fold") return "run-fold";
+              if (entry.type === "sent-message" && entry.toBotSlug !== null) {
+                return "message:bot-handoff";
+              }
               if (entry.type !== "message") return entry.type;
               if (isCompactionCommandFeedEntry(entry)) return "message:compaction";
               if (
