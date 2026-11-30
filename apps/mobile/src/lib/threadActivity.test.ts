@@ -683,12 +683,17 @@ describe("buildThreadFeed", () => {
   });
 
   it("shows a card tool's call as its card alone, and keeps the row of a call that failed", () => {
-    const call = (id: string, toolName: string, status: string, output?: unknown) =>
+    const call = (
+      id: string,
+      toolName: string,
+      status: string,
+      { input = {}, output }: { input?: object; output?: unknown } = {},
+    ) =>
       ({
         ...base(id, "2026-06-20T00:00:01.000Z", 1),
         type: "dynamic_tool",
         toolName,
-        input: {},
+        input,
         status,
         ...(output === undefined ? {} : { output }),
       }) as OrchestrationV2TurnItem;
@@ -697,15 +702,19 @@ describe("buildThreadFeed", () => {
       buildThreadFeed(calls.map((item, position) => projected(item, position))).flatMap((entry) =>
         entry.type === "activity-group"
           ? entry.activities.map((activity) => String(activity.projectedItem.item.id))
-          : [],
+          : entry.type === "sent-message"
+            ? [`to ${entry.toBotSlug} card`]
+            : [],
       );
+    const peerMessage = { to: "navani", message: "Merged." };
 
     expect(
       shownCalls([
         call("asking", "mcp__t3-code__bot_create", "running"),
+        call("asking-antigravity", "mcp_t3-code_bot_create", "running"),
         call("secret", "mcp__t3-code__request_secret", "completed"),
         call("question", "mcp__t3-code__ask_user", "waiting"),
-        call("answered", "mcp__t3-code__ask_user", "completed"),
+        call("answered", "t3-code-thread_abc_ask_user", "completed"),
         call("listed", "mcp__t3-code__bot_list", "completed"),
       ]),
     ).toEqual(["listed"]);
@@ -713,15 +722,20 @@ describe("buildThreadFeed", () => {
       shownCalls([
         call("refused", "t3-code.bot_create", "failed"),
         call("unasked", "mcp__t3-code__ask_user", "failed"),
+        call("pasted", "mcp__t3-code__request_secret", "completed", { input: { value: "s3cret" } }),
       ]),
-    ).toEqual(["refused", "unasked"]);
+    ).toEqual(["refused", "unasked", "pasted"]);
     expect(
       shownCalls([
         call("created", "mcp__t3-code__bot_create", "completed"),
-        call("declined", "mcp__t3-code__bot_create", "completed", refusal),
-        call("unsent", "mcp__t3-code__bot_message", "failed"),
+        call("declined", "mcp__t3-code__bot_create", "completed", { output: refusal }),
+        call("sending", "mcp__t3-code__bot_message", "running", { input: peerMessage }),
+        call("unsent", "mcp__t3-code__bot_message", "failed", { input: peerMessage }),
+        call("truncated", "mcp__t3-code__bot_message", "completed", {
+          input: { summary: "Merged.", truncated: true },
+        }),
       ]),
-    ).toEqual(["declined", "unsent"]);
+    ).toEqual(["declined", "to navani card", "unsent", "truncated"]);
   });
 
   it("folds a settled turn that contains an answered approval into one row", () => {

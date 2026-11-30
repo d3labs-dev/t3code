@@ -3,7 +3,7 @@ import type {
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
-import { isBotNoReplyMessage } from "@t3tools/shared/botProactive";
+import { isBotNoReplyAnswer } from "@t3tools/shared/botProactive";
 import { linkRequestTargetName } from "@t3tools/client-runtime/link-request";
 import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
@@ -81,7 +81,7 @@ import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
   compactDynamicToolOutput,
   htmlRenderFromToolItem,
-  sentMessageFromToolItem,
+  messageSentByToolItem,
   mcpAppFromToolItem,
   toolCallShowsAsCard,
 } from "@t3tools/shared/toolOutput";
@@ -1701,7 +1701,7 @@ function liveAnswerPreview(feed: ReadonlyArray<ThreadFeedEntry>): string | null 
     if (startsResponse(entry)) return null;
     const texts =
       entry.type === "message"
-        ? entry.message.role === "assistant"
+        ? entry.message.role === "assistant" && !isBotNoReplyAnswer(entry.message)
           ? [entry.message.text]
           : []
         : entry.type === "activity-group"
@@ -1809,14 +1809,7 @@ export function deriveThreadFeedPresentation(
       lastEntryByRun.set(runId, index);
     }
     const zenHere = index >= zenFrom;
-    if (
-      botThread &&
-      entry.type === "message" &&
-      entry.message.role === "assistant" &&
-      isBotNoReplyMessage(entry.message.text)
-    ) {
-      continue;
-    }
+    if (botThread && entry.type === "message" && isBotNoReplyAnswer(entry.message)) continue;
     if (entry.type === "activity-group" && (zenHere || toolCallVisibility !== "showAll")) {
       const shown = activityGroupForVisibility(entry, zenHere ? "zen" : toolCallVisibility);
       if (shown === null) continue;
@@ -2744,10 +2737,7 @@ export function buildThreadFeed(
       entryRows.push(index);
       continue;
     }
-    const sentMessage =
-      item.type === "dynamic_tool" && item.status === "completed"
-        ? sentMessageFromToolItem(item)
-        : undefined;
+    const sentMessage = item.type === "dynamic_tool" ? messageSentByToolItem(item) : undefined;
     if (sentMessage !== undefined) {
       const entry: RawThreadFeedEntry = {
         type: "sent-message",

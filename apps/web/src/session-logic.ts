@@ -26,7 +26,7 @@ import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
-  sentMessageFromToolItem,
+  messageSentByToolItem,
   toolCallShowsAsCard,
 } from "@t3tools/shared/toolOutput";
 import {
@@ -734,10 +734,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     }
 
-    const sentMessage =
-      item.type === "dynamic_tool" && item.status === "completed"
-        ? sentMessageFromToolItem(item)
-        : undefined;
+    const sentMessage = item.type === "dynamic_tool" ? messageSentByToolItem(item) : undefined;
     if (sentMessage !== undefined) {
       entries.push({
         id: item.id,

@@ -1,6 +1,6 @@
 import { BOT_THEME_COLOR, DEFAULT_BOT_AVATAR_SHAPE } from "@t3tools/client-runtime/bot-avatar";
 import {
-  type BotHandoffMessage,
+  type BotPeerMessage,
   botHandoffPreviewLine,
   botHandoffStatusLabel,
 } from "@t3tools/client-runtime/bot-handoff-message";
@@ -35,7 +35,7 @@ export function BotHandoffMessageCard({
   createdAt,
   senderThreadId,
 }: {
-  readonly handoff: BotHandoffMessage;
+  readonly handoff: BotPeerMessage;
   readonly createdAt: string;
   readonly senderThreadId?: ThreadId | undefined;
 }) {

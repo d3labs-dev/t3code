@@ -3580,14 +3580,19 @@ describe("v2 run and attempt history", () => {
   });
   it("shows a card tool's call as its card alone, and keeps the row of a call that failed", () => {
     const source = makeStreamingTimelineFixture().visibleTurnItems[0]!;
-    const call = (id: string, toolName: string, status: string, output?: unknown) => ({
+    const call = (
+      id: string,
+      toolName: string,
+      status: string,
+      { input = {}, output }: { input?: object; output?: unknown } = {},
+    ) => ({
       ...source,
       item: {
         ...source.item,
         id: TurnItemId.make(id),
         type: "dynamic_tool",
         toolName,
-        input: {},
+        input,
         status,
         ...(output === undefined ? {} : { output }),
       } as OrchestrationV2TurnItem,
@@ -3597,14 +3602,16 @@ describe("v2 run and attempt history", () => {
       deriveTimelineEntriesFromVisibleTurnItems({
         visibleTurnItems: calls.map((projected, position) => ({ ...projected, position })),
         optimisticMessages: [],
-      }).map((entry) => entry.id);
+      }).map((entry) => (entry.kind === "sent-message" ? `${entry.id} card` : entry.id));
+    const peerMessage = { to: "navani", message: "Merged." };
 
     expect(
       entryIds([
         call("asking", "mcp__t3-code__bot_create", "running"),
+        call("asking-antigravity", "mcp_t3-code_bot_create", "running"),
         call("secret", "mcp__t3-code__request_secret", "completed"),
         call("question", "mcp__t3-code__ask_user", "waiting"),
-        call("answered", "mcp__t3-code__ask_user", "completed"),
+        call("answered", "t3-code-thread_abc_ask_user", "completed"),
         call("listed", "mcp__t3-code__bot_list", "completed"),
       ]),
     ).toEqual(["listed"]);
@@ -3612,15 +3619,20 @@ describe("v2 run and attempt history", () => {
       entryIds([
         call("refused", "t3-code.bot_create", "failed"),
         call("unasked", "mcp__t3-code__ask_user", "failed"),
+        call("pasted", "mcp__t3-code__request_secret", "completed", { input: { value: "s3cret" } }),
       ]),
-    ).toEqual(["refused", "unasked"]);
+    ).toEqual(["refused", "unasked", "pasted"]);
     expect(
       entryIds([
         call("created", "mcp__t3-code__bot_create", "completed"),
-        call("declined", "mcp__t3-code__bot_create", "completed", refusal),
-        call("unsent", "mcp__t3-code__bot_message", "failed"),
+        call("declined", "mcp__t3-code__bot_create", "completed", { output: refusal }),
+        call("sending", "mcp__t3-code__bot_message", "running", { input: peerMessage }),
+        call("unsent", "mcp__t3-code__bot_message", "failed", { input: peerMessage }),
+        call("truncated", "mcp__t3-code__bot_message", "completed", {
+          input: { summary: "Merged.", truncated: true },
+        }),
       ]),
-    ).toEqual(["declined", "unsent"]);
+    ).toEqual(["declined", "sending card", "unsent", "truncated"]);
   });
   it("collapses only output from a superseded V2 attempt within the active logical run", () => {
     const runId = "run-steered" as never;

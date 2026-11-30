@@ -27,13 +27,17 @@ export type BotHandoffMessage =
       readonly title: string;
       readonly threadId: ThreadId;
       readonly body: string;
-    }
-  | {
-      /** Sent by this Bot with `bot_message`; parseBotHandoffMessage never returns it. */
-      readonly kind: "to_bot";
-      readonly botSlug: string;
-      readonly body: string;
     };
+
+/** A message this Bot sent a peer with `bot_message`. */
+export interface BotSentMessage {
+  readonly kind: "to_bot";
+  readonly botSlug: string;
+  readonly body: string;
+}
+
+/** What a peer card shows: a message that reached this Bot, or one it sent. */
+export type BotPeerMessage = BotHandoffMessage | BotSentMessage;
 
 // Messages stored before handoff rules carry ", hop N/M" after the slug.
 const FROM_BOT_HEADER =
@@ -129,7 +133,7 @@ const BOT_HANDOFF_STATUS_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** The status worth showing beside a handoff; a peer Bot's completed or direct reply needs none. */
-export function botHandoffStatusLabel(handoff: BotHandoffMessage): string | null {
+export function botHandoffStatusLabel(handoff: BotPeerMessage): string | null {
   if (handoff.kind === "from_bot" || handoff.kind === "mention" || handoff.kind === "to_bot") {
     return null;
   }

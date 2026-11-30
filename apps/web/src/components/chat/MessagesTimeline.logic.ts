@@ -70,7 +70,7 @@ import {
 } from "@t3tools/contracts";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
-import { isBotNoReplyMessage, serverBotPromptKind } from "@t3tools/shared/botProactive";
+import { isBotNoReplyAnswer, serverBotPromptKind } from "@t3tools/shared/botProactive";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
@@ -1526,7 +1526,9 @@ export function liveAnswerPreview(entries: ReadonlyArray<TimelineEntry>): string
   for (let index = entries.length - 1; index > boundary; index -= 1) {
     const entry = entries[index]!;
     const text =
-      entry.kind === "message" && entry.message.role === "assistant"
+      entry.kind === "message" &&
+      entry.message.role === "assistant" &&
+      !isBotNoReplyAnswer(entry.message)
         ? entry.message.text
         : entry.kind === "work" && entry.entry.itemType === "reasoning"
           ? (entry.entry.detail ?? "")
@@ -1587,14 +1589,6 @@ function entryStaysFromBackgroundRun(entry: TimelineEntry): boolean {
   );
 }
 
-function timelineEntryIsBotNoReply(entry: TimelineEntry): boolean {
-  return (
-    entry.kind === "message" &&
-    entry.message.role === "assistant" &&
-    isBotNoReplyMessage(entry.message.text)
-  );
-}
-
 /** Of a Bot's background runs, only errors, pending approvals, action cards and a check-in's answer show. */
 function withoutBotBackgroundRuns(
   entries: ReadonlyArray<TimelineEntry>,
@@ -1634,15 +1628,20 @@ function timelineRowEntries(
   >,
 ) {
   const visibility = input.toolCallVisibility ?? "showAll";
-  const entries = withoutBotBackgroundRuns(
-    input.botThread === true
-      ? input.timelineEntries.filter((entry) => !timelineEntryIsBotNoReply(entry))
-      : input.timelineEntries,
+  // Background-run detection reads quiet replies, so they leave only after it.
+  const foregroundEntries = withoutBotBackgroundRuns(
+    input.timelineEntries,
     input.pendingApprovalRequestIds,
     input.isWorking
       ? deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null)
       : null,
   );
+  const entries =
+    input.botThread === true
+      ? foregroundEntries.filter(
+          (entry) => !(entry.kind === "message" && isBotNoReplyAnswer(entry.message)),
+        )
+      : foregroundEntries;
   let shown = entries;
   const unsettledRunId = deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null);
   const answering =

@@ -59,7 +59,7 @@ import * as Haptics from "expo-haptics";
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
 import { useViewabilityAmount, type LegendListRef } from "@legendapp/list/react-native";
 import {
-  type BotHandoffMessage,
+  type BotPeerMessage,
   botHandoffPreviewLine,
   botHandoffStatusLabel,
   parseBotHandoffMessage,
@@ -1874,7 +1874,7 @@ function ThreadAutomationMessageRow(props: {
 /** Peer-Bot messages and coding-thread updates fold to who sent them and their first line. */
 function BotHandoffMessageRow(props: {
   readonly environmentId: EnvironmentId;
-  readonly handoff: BotHandoffMessage;
+  readonly handoff: BotPeerMessage;
   readonly senderThreadId: ThreadId | undefined;
   readonly timestampLabel: string;
   readonly expanded: boolean;
@@ -2266,7 +2266,7 @@ function renderFeedEntry(
   const entry = info.item;
   const { markdownStyles, iconSubtleColor, userBubbleColor, m } = props;
   const renderBotHandoff = (
-    handoff: BotHandoffMessage,
+    handoff: BotPeerMessage,
     senderThreadId: ThreadId | undefined,
     timestampLabel: string,
   ) => {
