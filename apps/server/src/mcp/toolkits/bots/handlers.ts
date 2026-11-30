@@ -6,6 +6,7 @@ import {
   type BotMcpServerConfig,
   type BotRecord,
   type BotSlug,
+  type ModelSelection,
   BotUpdateInput,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
@@ -17,7 +18,7 @@ import * as Schema from "effect/Schema";
 import type { Tool } from "effect/ai";
 
 import * as BotService from "../../../bots/BotService.ts";
-import { resolveRuntimeMode } from "../../delegatedTaskModes.ts";
+import { resolveRuntimeMode, runtimeModeRank } from "../../delegatedTaskModes.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -83,7 +84,7 @@ const callingBot = Effect.fn("mcp.callingBot")(function* (tool: string) {
 type BotCreateParams = Tool.Parameters<(typeof BotsToolkit.tools)["bot_create"]>;
 
 const BOT_CREATE_APPROVAL = "bot-create";
-const CUSTOM_MCP_SERVERS_APPROVAL = "bot-custom-mcp-servers";
+const BOT_GRANTS_APPROVAL = "bot-grants";
 const SOUL_SUMMARY_LENGTH = 280;
 
 const capabilityDenied = (message: string) =>
@@ -205,16 +206,73 @@ const approvalQuestion = (design: BotDesign) =>
     `SOUL: ${design.documents.soul === undefined ? "default, written from the name and role" : excerpt(design.documents.soul)}`,
   ].join("\n");
 
-const customMcpServersQuestion = (
-  bot: BotRecord,
-  servers: Readonly<Record<string, BotMcpServerConfig>>,
-) =>
-  [
-    `Replace the custom MCP servers of the Bot "${bot.name}" (@${bot.slug})?`,
-    ...(Object.keys(servers).length === 0
-      ? ["Custom MCP servers: none. This removes all of them."]
-      : ["Custom MCP servers:", ...customMcpServerLines(servers)]),
-  ].join("\n");
+type GrantChange = Pick<
+  BotUpdateInput,
+  "tools" | "mcpServerNames" | "runtimeMode" | "customMcpServers" | "modelSelection"
+>;
+
+const modelLabel = (selection: ModelSelection) => `${selection.model} (${selection.instanceId})`;
+
+const namesChange = (
+  label: string,
+  held: ReadonlyArray<string>,
+  next: ReadonlyArray<string> | undefined,
+) => {
+  if (next === undefined) return undefined;
+  const added = next.filter((name) => !held.includes(name));
+  const removed = held.filter((name) => !next.includes(name));
+  if (added.length === 0 && removed.length === 0) return undefined;
+  const delta = [
+    ...(added.length === 0 ? [] : [`adds ${added.join(", ")}`]),
+    ...(removed.length === 0 ? [] : [`removes ${removed.join(", ")}`]),
+  ];
+  return {
+    widens: added.length > 0,
+    lines: [`${label}: ${listed(held)} → ${listed(next)} (${delta.join("; ")})`],
+  };
+};
+
+/**
+ * The card for a change that widens what a Bot can use, listing every grant it changes; none when
+ * it only narrows. A custom MCP server is new capability that no grant names, so it always asks.
+ * Another provider instance may not enforce the Bot's tools (only the Claude adapter does).
+ */
+const grantChangeQuestion = (bot: BotRecord, change: GrantChange) => {
+  const changes = [
+    namesChange("Tools", bot.tools, change.tools),
+    namesChange("MCP servers", bot.mcpServerNames, change.mcpServerNames),
+    change.runtimeMode === undefined || change.runtimeMode === bot.runtimeMode
+      ? undefined
+      : {
+          widens: runtimeModeRank(change.runtimeMode) > runtimeModeRank(bot.runtimeMode),
+          lines: [`Runtime mode: ${bot.runtimeMode} → ${change.runtimeMode}`],
+        },
+    change.modelSelection === undefined ||
+    change.modelSelection.instanceId === bot.modelSelection.instanceId
+      ? undefined
+      : {
+          widens: true,
+          lines: [
+            `Provider: ${modelLabel(bot.modelSelection)} → ${modelLabel(change.modelSelection)}`,
+          ],
+        },
+    change.customMcpServers === undefined
+      ? undefined
+      : {
+          widens: true,
+          lines:
+            Object.keys(change.customMcpServers).length === 0
+              ? ["Custom MCP servers: none. This removes all of them."]
+              : ["Custom MCP servers:", ...customMcpServerLines(change.customMcpServers)],
+        },
+  ].filter((entry) => entry !== undefined);
+  return changes.some((entry) => entry.widens)
+    ? [
+        `Change what the Bot "${bot.name}" (@${bot.slug}) can use?`,
+        ...changes.flatMap((entry) => entry.lines),
+      ].join("\n")
+    : undefined;
+};
 
 /** The user's answer to `message`: one this call brings back for the same `state`, else a new ask. */
 const approval = Effect.fn("mcp.approval")(function* (key: string, state: string, message: string) {
@@ -243,8 +301,8 @@ const BOT_CREATE_REFUSAL = {
   fallback: "Share the design so the user can create the Bot from the Bots screen.",
   unchanged: "No Bot was created.",
 };
-const CUSTOM_MCP_SERVERS_REFUSAL = {
-  asking: "Changing a Bot's custom MCP servers",
+const BOT_GRANTS_REFUSAL = {
+  asking: "Widening what a Bot can use",
   fallback: "Share the change so the user can make it from a client that shows approvals.",
   unchanged: "Nothing about the Bot changed.",
 };
@@ -336,20 +394,18 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
           botId: yield* findBotId(botId, slug),
           documents: documentsPatch({ soul, now, memory, heartbeat }),
         };
-        // A custom MCP server is new capability that no grant names, so the user's approval is
-        // its only gate, even when a Bot changes its own.
-        if (change.customMcpServers !== undefined) {
-          const { bot } = yield* bots
-            .get({ botId: change.botId })
-            .pipe(Effect.mapError(toMcpFailure));
+        // The user's approval is the only gate on widening, even when a Bot changes its own.
+        const { bot: held } = yield* bots
+          .get({ botId: change.botId })
+          .pipe(Effect.mapError(toMcpFailure));
+        const question = grantChangeQuestion(held, change);
+        if (question !== undefined) {
           const answer = yield* approval(
-            CUSTOM_MCP_SERVERS_APPROVAL,
+            BOT_GRANTS_APPROVAL,
             yield* approvalState(encodeUpdate(change)),
-            customMcpServersQuestion(bot, change.customMcpServers),
+            question,
           );
-          if (answer !== "accepted") {
-            return yield* approvalRefused(answer, CUSTOM_MCP_SERVERS_REFUSAL);
-          }
+          if (answer !== "accepted") return yield* approvalRefused(answer, BOT_GRANTS_REFUSAL);
         }
         const { scope } = yield* check;
         const { bot } = yield* bots.update(change).pipe(Effect.mapError(toMcpFailure));

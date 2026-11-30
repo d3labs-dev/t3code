@@ -113,7 +113,7 @@ const BotCreateTool = Tool.make("bot_create", {
 const BotUpdateTool = Tool.make("bot_update", {
   ...shared,
   description:
-    "Change a Bot found by `botId` or `slug`. Omitted fields stay. `soul`, `now`, `memory` and `heartbeat` replace its SOUL.md, NOW.md, MEMORY.md and HEARTBEAT.md. `archived: true` hides it from the roster. `customMcpServers` replaces all its custom MCP servers and `{}` clears them, after the user approves.",
+    "Change a Bot found by `botId` or `slug`. Omitted fields stay. `soul`, `now`, `memory` and `heartbeat` replace its SOUL.md, NOW.md, MEMORY.md and HEARTBEAT.md. `archived: true` hides it from the roster. `customMcpServers` replaces all its custom MCP servers and `{}` clears them. That, and adding `tools` or `mcpServerNames`, a broader `runtimeMode` or another provider in `modelSelection`, waits for the user's approval.",
   parameters: Schema.Struct({
     botId: Schema.optionalKey(BotId),
     slug: Schema.optionalKey(BotSlug),
