@@ -21,6 +21,8 @@ import {
   type RunId,
   type ThreadId,
   TurnItemId,
+  type OrchestrationV2InternalCommand,
+  type OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -51,9 +53,14 @@ type LinkRequestWake = {
 
 /** What a card update may change. */
 type LinkRequestOutcome = Pick<
-  LinkRequestItem,
-  "linkStatus" | "linkedEnvironmentId" | "linkedLabel" | "linkedAccess" | "failure"
+  Extract<OrchestrationV2InternalCommand, { readonly type: "link_request.record" }>,
+  "status" | "link"
 >;
+
+const failedOutcome = (failure: string): LinkRequestOutcome => ({
+  status: "resolved",
+  link: { type: "failed", failure },
+});
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : typeof error === "string" ? error : "unknown error";
@@ -88,7 +95,7 @@ const make = Effect.gen(function* () {
 
   const readCard = (threadId: ThreadId, turnItemId: TurnItemId) =>
     threadManagement
-      .getThreadRecords(threadId, ["turnItems"], {
+      .getThreadRecords(threadId, ["turnItems", "runtimeRequests"], {
         turnItemTypes: ["link_request"],
         messageRoles: [],
       })
@@ -96,9 +103,11 @@ const make = Effect.gen(function* () {
         Effect.map((records) => {
           const item = records.turnItems.find((candidate) => candidate.id === turnItemId);
           // A deleted thread's cards went with it.
-          return item?.type === "link_request" && records.thread.deletedAt === null
-            ? item
-            : undefined;
+          if (item?.type !== "link_request" || records.thread.deletedAt !== null) return undefined;
+          const request = records.runtimeRequests.find(
+            (candidate) => candidate.id === item.requestId,
+          );
+          return { ...item, pending: request?.status === "pending", request };
         }),
       );
 
@@ -138,10 +147,13 @@ const make = Effect.gen(function* () {
     });
 
   const linkedOutcome = (linked: PeerLink): LinkRequestOutcome => ({
-    linkStatus: "linked",
-    linkedEnvironmentId: linked.environmentId,
-    linkedLabel: linked.label,
-    linkedAccess: linked.access,
+    status: "resolved",
+    link: {
+      type: "linked",
+      environmentId: linked.environmentId,
+      label: linked.label,
+      access: linked.access,
+    },
   });
 
   // One answer per card at a time: two answers racing on one card must not
@@ -164,12 +176,7 @@ const make = Effect.gen(function* () {
         threadId,
         Effect.gen(function* () {
           const card = yield* readCard(threadId, turnItemId);
-          if (
-            card === undefined ||
-            card.linkStatus !== "pending" ||
-            card.runId === null ||
-            card.nodeId === null
-          ) {
+          if (card === undefined || !card.pending || card.runId === null || card.nodeId === null) {
             return;
           }
           yield* record(
@@ -246,7 +253,7 @@ const make = Effect.gen(function* () {
       const turnItemId = cardId(threadId, scope.requestNamespace, key);
       if (input.clientRequestId !== undefined) {
         const existing = yield* readCard(threadId, turnItemId).pipe(Effect.mapError(unreadable));
-        if (existing !== undefined) return resultOf(existing);
+        if (existing !== undefined) return resultOf(existing, existing.request);
       }
       const parent = yield* threadManagement
         .getThreadRecords(threadId, ["runs"], { messageRoles: [] })
@@ -279,7 +286,7 @@ const make = Effect.gen(function* () {
             ? {}
             : { requestedAccess: input.requestedAccess }),
         },
-        { linkStatus: "pending" },
+        { status: "pending" },
         CommandId.make(
           `command:mcp:${encodeURIComponent(scope.requestNamespace)}:link-pending:${encodeURIComponent(key)}`,
         ),
@@ -303,7 +310,7 @@ const make = Effect.gen(function* () {
   ): Effect.Effect<LinkRequestOutcome> => {
     switch (answer.type) {
       case "decline":
-        return Effect.succeed({ linkStatus: "declined" });
+        return Effect.succeed({ status: "dismissed" });
       case "use-existing":
         return usableLink(answer.environmentId).pipe(
           Effect.flatMap(
@@ -319,9 +326,7 @@ const make = Effect.gen(function* () {
               onSome: (linked) => Effect.succeed(linkedOutcome(linked)),
             }),
           ),
-          Effect.catch((error) =>
-            Effect.succeed<LinkRequestOutcome>({ linkStatus: "failed", failure: error.message }),
-          ),
+          Effect.catch((error) => Effect.succeed(failedOutcome(error.message))),
         );
       case "link": {
         const [url, ...alternateUrls] = answer.urls;
@@ -338,9 +343,7 @@ const make = Effect.gen(function* () {
           })
           .pipe(
             Effect.map(linkedOutcome),
-            Effect.catch((error) =>
-              Effect.succeed<LinkRequestOutcome>({ linkStatus: "failed", failure: error.message }),
-            ),
+            Effect.catch((error) => Effect.succeed(failedOutcome(error.message))),
           );
       }
     }
@@ -363,7 +366,7 @@ const make = Effect.gen(function* () {
           }
           // Any time while the card is open: the agent hears the answer as a
           // notification, whether or not its run is still going.
-          if (card.linkStatus !== "pending") {
+          if (!card.pending) {
             return yield* new PeerLinkRequestError({ reason: "already_answered" });
           }
           return { ...card, runId: card.runId, nodeId: card.nodeId };
@@ -376,10 +379,7 @@ const make = Effect.gen(function* () {
         card.environmentId !== undefined &&
         input.answer.type === "link" &&
         input.answer.environmentId !== undefined
-          ? {
-              linkStatus: "failed",
-              failure: "This request is from before an update. Ask for the link again.",
-            }
+          ? failedOutcome("This request is from before an update. Ask for the link again.")
           : yield* answerOutcome(input.answer);
       // If Stop closed the card while linking, the card keeps that; the link
       // itself stands and Settings lists it.
@@ -389,7 +389,7 @@ const make = Effect.gen(function* () {
           record(
             card,
             outcome,
-            CommandId.make(`link-request:${card.id}:${outcome.linkStatus}`),
+            CommandId.make(`link-request:${card.id}:${outcome.link?.type ?? outcome.status}`),
             {
               messageId: MessageId.make(`message:link-request:${card.id}`),
               ...outcomeNotice(card, outcome),
@@ -426,23 +426,23 @@ const pendingResult = (turnItemId: TurnItemId): OrchestratorMcpEnvironmentLinkRe
 });
 
 /** What a retry hears: the card's outcome, without anything the user typed. */
-const resultOf = (card: LinkRequestItem): OrchestratorMcpEnvironmentLinkResult => {
-  switch (card.linkStatus) {
-    case "pending":
-      return pendingResult(card.id);
-    case "linked":
-      return {
-        status: "linked",
-        environmentId: card.linkedEnvironmentId!,
-        label: card.linkedLabel ?? linkTarget(card),
-        access: card.linkedAccess!,
-      };
-    case "failed":
-      return { status: "failed", message: card.failure ?? "The link could not be made." };
-    case "declined":
-    case "cancelled":
-      return { status: card.linkStatus };
+const resultOf = (
+  card: LinkRequestItem,
+  request: OrchestrationV2RuntimeRequest | undefined,
+): OrchestratorMcpEnvironmentLinkResult => {
+  if (request === undefined || request.status === "pending") return pendingResult(card.id);
+  if (request.link?.type === "linked") {
+    return {
+      status: "linked",
+      environmentId: request.link.environmentId,
+      label: request.link.label ?? linkTarget(card),
+      access: request.link.access,
+    };
   }
+  if (request.link?.type === "failed") {
+    return { status: "failed", message: request.link.failure || "The link could not be made." };
+  }
+  return { status: request.status === "dismissed" ? "declined" : "cancelled" };
 };
 
 /** What the agent's words call the target: its address, its id, or the user's pick. */
@@ -458,11 +458,12 @@ const outcomeNotice = (
   outcome: LinkRequestOutcome,
 ): Omit<LinkRequestWake, "messageId"> => {
   const target = linkTarget(card);
-  switch (outcome.linkStatus) {
+  switch (outcome.link?.type) {
     case "linked": {
-      const label = outcome.linkedLabel ?? target;
+      const linked = outcome.link;
+      const label = linked.label ?? target;
       return {
-        text: `The user linked ${label} with ${outcome.linkedAccess} access. Pass environmentId ${outcome.linkedEnvironmentId} to act there.`,
+        text: `The user linked ${label} with ${linked.access} access. Pass environmentId ${linked.environmentId} to act there.`,
         notification: {
           source: { kind: "background_task" },
           outcome: "completed",
@@ -472,7 +473,7 @@ const outcomeNotice = (
     }
     case "failed":
       return {
-        text: `Linking ${target} failed: ${outcome.failure ?? "the other environment refused"}. Call t3_environment_link again if the user still wants it.`,
+        text: `Linking ${target} failed: ${outcome.link.failure || "the other environment refused"}. Call t3_environment_link again if the user still wants it.`,
         notification: {
           source: { kind: "background_task" },
           outcome: "failed",

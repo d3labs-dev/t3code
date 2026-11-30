@@ -41,8 +41,10 @@ const emptyShellSnapshot = {
 } as OrchestrationV2ShellSnapshot;
 
 describe("subagent shell events", () => {
-  const stored = (threadId: string, type: string, itemType = "command_execution") =>
-    ({ event: { threadId, type, payload: { type: itemType } } }) as ApplicationStoredEvent;
+  const stored = (threadId: string, type: string) =>
+    ({
+      event: { threadId, type, payload: { type: "command_execution" } },
+    }) as ApplicationStoredEvent;
 
   it("keeps regular threads and subagent state changes while omitting subagent transcript updates", () => {
     const subagents = new Set(["child"]);
@@ -52,14 +54,6 @@ describe("subagent shell events", () => {
     expect(
       shouldPublishShellApplicationEvent(stored("child", "turn-item.updated"), subagents),
     ).toBe(false);
-    for (const itemType of ["secret_request", "link_request", "user_message"]) {
-      expect(
-        shouldPublishShellApplicationEvent(
-          stored("child", "turn-item.updated", itemType),
-          subagents,
-        ),
-      ).toBe(true);
-    }
     expect(shouldPublishShellApplicationEvent(stored("child", "node.updated"), subagents)).toBe(
       false,
     );
@@ -166,7 +160,7 @@ describe("omitIdleSubagentShells", () => {
       },
       status: "completed",
       activityRunStatus: null,
-      pendingRuntimeRequest: null,
+      pendingRequests: [],
       pendingBackgroundTasks: [],
       ...overrides,
     });
@@ -178,11 +172,14 @@ describe("omitIdleSubagentShells", () => {
       row("running", "root", { activityRunStatus: "running" }),
       row("queued", "root", { status: "queued" }),
       row("asking", "root", {
-        pendingRuntimeRequest: {
-          id: "request" as never,
-          kind: "user_input",
-          createdAt: DateTime.makeUnsafe(0),
-        },
+        pendingRequests: [
+          {
+            id: "request" as never,
+            kind: "user_input",
+            createdAt: DateTime.makeUnsafe(0),
+            blocking: true,
+          },
+        ],
       }),
       row("background", "root", {
         pendingBackgroundTasks: [{ kind: "subagent" } as never],
@@ -238,7 +235,7 @@ describe("omitOlderSettledShells", () => {
       },
       status: "completed",
       activityRunStatus: null,
-      pendingRuntimeRequest: null,
+      pendingRequests: [],
       pendingBackgroundTasks: [],
       settledOverride: settledDaysAgo === null ? null : "settled",
       settledAt:
@@ -668,7 +665,7 @@ describe("skipUnchangedThreadShells", () => {
     visibleItemCount: 1,
     branch: null,
     status: "running",
-    pendingRuntimeRequest: null,
+    pendingRequests: [],
     pendingBackgroundTasks: [],
     latestRunId: null,
     latestUserMessageAt: null,

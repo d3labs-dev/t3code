@@ -449,26 +449,6 @@ export function isContextHandoffActivityGroup(entry: ThreadFeedActivityGroup): b
   );
 }
 
-export function isSecretRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
-  return (
-    entry.activities.length === 1 &&
-    entry.activities[0]?.projectedItem.item.type === "secret_request"
-  );
-}
-
-export function isFeedbackRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
-  return (
-    entry.activities.length === 1 &&
-    entry.activities[0]?.projectedItem.item.type === "feedback_request"
-  );
-}
-
-export function isLinkRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
-  return (
-    entry.activities.length === 1 && entry.activities[0]?.projectedItem.item.type === "link_request"
-  );
-}
-
 function isUserInputActivityGroup(entry: ThreadFeedActivityGroup): boolean {
   return entry.activities.some((activity) => activity.workEntry.questionAnswer !== undefined);
 }
@@ -512,7 +492,8 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
     item.type === "proposed_plan" ||
     item.type === "secret_request" ||
     item.type === "feedback_request" ||
-    item.type === "link_request"
+    item.type === "link_request" ||
+    item.type === "card_request"
   );
 }
 
@@ -635,6 +616,7 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
     case "secret_request":
       return "lock";
     case "feedback_request":
+    case "card_request":
       return "message";
     case "link_request":
       return "globe";
@@ -714,6 +696,8 @@ function itemSummary(
       return resolve(msg("Feedback for the T3 team"));
     case "link_request":
       return resolve(msg("Link {target}", { target: linkRequestTargetName(item, resolve) }));
+    case "card_request":
+      return item.title ?? "";
     case "dynamic_tool": {
       const classified = classifyToolActivity({
         itemType: "dynamic_tool_call",
@@ -785,6 +769,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: MessageResolver): s
       return item.reason || null;
     case "feedback_request":
       return item.preview.subject;
+    case "card_request":
+      return item.body ?? null;
     case "subagent":
       return item.result ?? item.progress ?? item.prompt;
     case "dynamic_tool":
@@ -1554,6 +1540,7 @@ const BACKGROUND_RUN_KEPT_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>(
   "link_request",
   "secret_request",
   "feedback_request",
+  "card_request",
 ]);
 
 function entryStaysFromBackgroundRun(entry: ThreadFeedEntry): boolean {
@@ -2713,6 +2700,7 @@ export function buildThreadFeed(
       item.type !== "link_request" &&
       item.type !== "secret_request" &&
       item.type !== "feedback_request" &&
+      item.type !== "card_request" &&
       !(item.type === "assistant_message" && checkInAnswerIds.has(item.messageId)) &&
       !(
         (item.type === "approval_request" || item.type === "user_input_request") &&

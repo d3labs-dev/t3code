@@ -3528,7 +3528,7 @@ describe("v2 run and attempt history", () => {
         say("answer", userRun, 2, "Navani is on it."),
         say("peer-wake", peerRun, 10, "[From Bot: Navani (navani), hop 1/6.]\n\nTriage done."),
         item("now-write", peerRun, 11, { type: "file_change", fileName: "/bots/kelsier/NOW.md" }),
-        item("link", peerRun, 12, { type: "link_request", reason: "VPS", linkStatus: "pending" }),
+        item("link", peerRun, 12, { type: "link_request", reason: "VPS" }),
         item("approved", peerRun, 12, {
           type: "approval_request",
           requestId: RuntimeRequestId.make("approved"),

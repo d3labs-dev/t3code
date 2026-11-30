@@ -45,6 +45,7 @@ import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestSha
 import { LinkRequestCard } from "./LinkRequestCard";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
+import { CardRequestCard } from "./CardRequestCard";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import {
   WorktreePreparingHeader,
@@ -258,9 +259,6 @@ import {
   threadFeedRunIsUnsettled,
   isContextCompactionActivityGroup,
   isContextHandoffActivityGroup,
-  isLinkRequestActivityGroup,
-  isFeedbackRequestActivityGroup,
-  isSecretRequestActivityGroup,
   type ThreadFeedEntry,
   type ThreadFeedLatestRun,
   messageFoldRunId,
@@ -2444,34 +2442,25 @@ function renderFeedEntry(
     );
   }
 
-  if (entry.type === "activity-group" && isSecretRequestActivityGroup(entry)) {
-    return (
-      <SecretRequestCard
-        environmentId={props.environmentId}
-        projectedItem={entry.activities[0]!.projectedItem}
-        iconColor={iconSubtleColor}
-      />
-    );
-  }
-
-  if (entry.type === "activity-group" && isFeedbackRequestActivityGroup(entry)) {
-    return (
-      <FeedbackRequestCard
-        environmentId={props.environmentId}
-        projectedItem={entry.activities[0]!.projectedItem}
-        iconColor={iconSubtleColor}
-      />
-    );
-  }
-
-  if (entry.type === "activity-group" && isLinkRequestActivityGroup(entry)) {
-    return (
-      <LinkRequestCard
-        environmentId={props.environmentId}
-        projectedItem={entry.activities[0]!.projectedItem}
-        iconColor={iconSubtleColor}
-      />
-    );
+  const single = entry.type === "activity-group" && entry.activities.length === 1;
+  const requestItem = single ? entry.activities[0]!.projectedItem : undefined;
+  if (requestItem !== undefined) {
+    const card = {
+      environmentId: props.environmentId,
+      visibility: requestItem.visibility,
+      iconColor: iconSubtleColor,
+    };
+    const { item } = requestItem;
+    switch (item.type) {
+      case "secret_request":
+        return <SecretRequestCard {...card} item={item} />;
+      case "feedback_request":
+        return <FeedbackRequestCard {...card} item={item} />;
+      case "card_request":
+        return <CardRequestCard {...card} item={item} />;
+      case "link_request":
+        return <LinkRequestCard {...card} item={item} />;
+    }
   }
 
   if (entry.type === "activity-group" && isContextCompactionActivityGroup(entry)) {

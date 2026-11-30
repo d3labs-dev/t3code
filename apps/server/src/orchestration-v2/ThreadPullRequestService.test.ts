@@ -73,7 +73,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       activeRunId: null,
       latestRunId: null,
       status: "idle",
-      pendingRuntimeRequest: null,
+      pendingRequests: [],
       latestVisibleMessage: null,
       latestUserMessageAt: null,
       hasActionableProposedPlan: false,

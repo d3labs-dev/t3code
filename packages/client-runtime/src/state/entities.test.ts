@@ -31,12 +31,14 @@ describe("V2 client presentation", () => {
       latestRunId: runId,
       activeRunId: runId,
       status: "running" as const,
-      pendingRuntimeRequest: {
-        id: RuntimeRequestId.make("request-async-question"),
-        kind: "user_input" as const,
-        createdAt: v2ThreadShell.updatedAt,
-        blocking: false,
-      },
+      pendingRequests: [
+        {
+          id: RuntimeRequestId.make("request-async-question"),
+          kind: "user_input" as const,
+          createdAt: v2ThreadShell.updatedAt,
+          blocking: false,
+        },
+      ],
     };
     const active = presentThreadShell(environmentId, running);
     expect(active.hasPendingUserInput).toBe(true);
@@ -54,18 +56,20 @@ describe("V2 client presentation", () => {
   });
 
   it("moves a running thread with any question out of Working", () => {
-    for (const capability of [{ blocking: false }, { blocking: true }, {}]) {
+    for (const capability of [{ blocking: false }, { blocking: true }]) {
       const shell = presentThreadShell(environmentId, {
         ...v2ThreadShell,
         latestRunId: RunId.make("run-blocking-question"),
         activeRunId: RunId.make("run-blocking-question"),
         status: "running",
-        pendingRuntimeRequest: {
-          id: RuntimeRequestId.make("request-blocking-question"),
-          kind: "user_input",
-          createdAt: v2ThreadShell.updatedAt,
-          ...capability,
-        },
+        pendingRequests: [
+          {
+            id: RuntimeRequestId.make("request-blocking-question"),
+            kind: "user_input",
+            createdAt: v2ThreadShell.updatedAt,
+            ...capability,
+          },
+        ],
       });
       expect(shell.hasPendingUserInput).toBe(true);
       expect(isThreadWorking(shell)).toBe(false);

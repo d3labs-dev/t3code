@@ -106,12 +106,14 @@ describe("effectiveSnoozed", () => {
       const shell: ThreadSnoozeShell = {
         ...makeShell({ snoozedUntil: FUTURE_WAKE }),
         source: {
-          pendingRuntimeRequest: {
-            id: RuntimeRequestId.make("question"),
-            kind: "user_input",
-            blocking,
-            createdAt: DateTime.makeUnsafe(SNOOZED_AT),
-          },
+          pendingRequests: [
+            {
+              id: RuntimeRequestId.make("question"),
+              kind: "user_input",
+              blocking,
+              createdAt: DateTime.makeUnsafe(SNOOZED_AT),
+            },
+          ],
         },
       };
       expect(canSnooze(shell, { now: NOW })).toBe(true);
@@ -119,10 +121,12 @@ describe("effectiveSnoozed", () => {
       const newQuestion = {
         ...shell,
         source: {
-          pendingRuntimeRequest: {
-            ...shell.source!.pendingRuntimeRequest!,
-            createdAt: DateTime.makeUnsafe("2026-04-10T10:00:00.000Z"),
-          },
+          pendingRequests: [
+            {
+              ...shell.source!.pendingRequests[0]!,
+              createdAt: DateTime.makeUnsafe("2026-04-10T10:00:00.000Z"),
+            },
+          ],
         },
       };
       expect(effectiveSnoozed(newQuestion, { now: NOW })).toBe(false);
@@ -130,10 +134,12 @@ describe("effectiveSnoozed", () => {
       const approval = {
         ...shell,
         source: {
-          pendingRuntimeRequest: {
-            ...shell.source!.pendingRuntimeRequest!,
-            kind: "command" as const,
-          },
+          pendingRequests: [
+            {
+              ...shell.source!.pendingRequests[0]!,
+              kind: "command" as const,
+            },
+          ],
         },
       };
       expect(canSnooze(approval, { now: NOW })).toBe(false);

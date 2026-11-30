@@ -7,6 +7,7 @@ import {
   type Project,
   type RuntimeRequestId,
   type ThreadId,
+  isQuestionKind,
 } from "@t3tools/contracts";
 import {
   RelayApi,
@@ -16,8 +17,8 @@ import {
 import {
   type SubagentRequestAwareness,
   projectThreadAwarenessV2,
+  subagentAwaitedRequest,
   subagentAwaitsUser,
-  turnItemCanChangeUserWait,
 } from "@t3tools/shared/agentAwareness";
 import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
@@ -134,11 +135,7 @@ export function shouldPublishAgentAwarenessEvent(
     case "provider-session.detached":
     case "provider-turn.updated":
     case "turn-item.updated":
-      return (
-        isTurnItemPayload(event.payload) &&
-        (turnItemUpdateCanEndBackgroundWork(event.payload) ||
-          turnItemCanChangeUserWait(event.payload))
-      );
+      return isTurnItemPayload(event.payload) && turnItemUpdateCanEndBackgroundWork(event.payload);
     case "message.updated":
     case "plan.updated":
     case "checkpoint-scope.created":
@@ -304,7 +301,7 @@ function describeThreadShellForAwareness(
     activityRunStatus: shell.activityRunStatus ?? null,
     activeRunId: shell.activeRunId ?? null,
     latestRunId: shell.latestRunId ?? null,
-    pendingRuntimeRequestKind: shell.pendingRuntimeRequest?.kind ?? null,
+    pendingRequestKinds: shell.pendingRequests.map((request) => request.kind),
     hasActionableProposedPlan: shell.hasActionableProposedPlan,
   };
 }
@@ -319,10 +316,8 @@ interface SubagentAlert {
   readonly updatedAt: string;
 }
 
-const waitingApprovalId = (thread: AgentAwarenessThread | null) =>
-  thread !== null && thread.archivedAt === null && subagentAwaitsUser(thread)
-    ? thread.pendingRuntimeRequest?.id
-    : undefined;
+const awaitedRequest = (thread: AgentAwarenessThread | null) =>
+  thread !== null && thread.archivedAt === null ? subagentAwaitedRequest(thread) : undefined;
 
 export function resolveAgentAwarenessRelayPublishSnapshot(input: {
   readonly environmentId: EnvironmentId;
@@ -754,7 +749,7 @@ export const make = Effect.gen(function* () {
     threadId: ThreadId,
     threadShell: AgentAwarenessThread | null,
   ) {
-    const requestId = waitingApprovalId(threadShell);
+    const requestId = awaitedRequest(threadShell)?.id;
     const previous = subagentRequests.get(threadId);
     // An unchanged wait still republishes its parent: a relink catch-up reaches it only here.
     if (threadShell === null || requestId === undefined) {
@@ -777,18 +772,19 @@ export const make = Effect.gen(function* () {
     for (const [childId, entry] of subagentRequests) {
       if (entry.topLevelThreadId !== topLevelThreadId) continue;
       const child = yield* readAwarenessThread(childId);
-      const requestId = waitingApprovalId(child);
-      if (child === null || requestId === undefined) {
+      const request = awaitedRequest(child);
+      if (child === null || request === undefined) {
         subagentRequests.delete(childId);
         continue;
       }
+      const requestId = request.id;
       if (requestId !== entry.requestId) subagentRequests.set(childId, { ...entry, requestId });
       // The newest wait is the one to announce.
       if (pending === null || DateTime.isGreaterThan(child.updatedAt, pending.updatedAt)) {
         pending = {
           requestId,
           updatedAt: child.updatedAt,
-          waitsForInput: child.pendingRuntimeRequest?.kind === "user_input",
+          waitsForInput: isQuestionKind(request.kind),
         };
       }
     }

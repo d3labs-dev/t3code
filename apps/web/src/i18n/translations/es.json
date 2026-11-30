@@ -13483,5 +13483,12 @@
   "9a0d4e2bbb72187d": "Para tomar un bloque, pulsa Espacio o Intro. Muévelo con las flechas, suéltalo con Espacio o Intro y cancela con Escape.",
   "e4ed2fe1630d8098": "{item} está sobre {target}.",
   "b0fd34adb523d69c": "{item} se soltó en {target}.",
-  "f8dbc1bf18416476": "{item} vuelve a su lugar."
+  "f8dbc1bf18416476": "{item} vuelve a su lugar.",
+  "d56b2743658fdb1e": "Ocultada",
+  "f234e62a4e16b740": "Cerrada",
+  "90b825a11da2c2d3": "Elegiste {action}",
+  "c12b82206b5d49d5": "No se pudo enviar tu respuesta.",
+  "8f47e64b58aff23e": "{name} está esperando esto",
+  "5be5d287dd179c67": "{name} sigue trabajando",
+  "5a66adff818e0143": "Ocultar"
 }

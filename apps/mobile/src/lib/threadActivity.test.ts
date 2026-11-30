@@ -524,14 +524,12 @@ describe("buildThreadFeed", () => {
       dreamItem("link-pending", 6, {
         type: "link_request",
         reason: "VPS",
-        linkStatus: "pending",
         status: "waiting",
       }),
-      dreamItem("link-answered", 7, { type: "link_request", reason: "VPS", linkStatus: "linked" }),
+      dreamItem("link-answered", 7, { type: "link_request", reason: "VPS" }),
       dreamItem("secret-answered", 8, { type: "secret_request", status: "completed" }),
       dreamItem("feedback-sent", 9, {
         type: "feedback_request",
-        feedbackStatus: "sent",
         preview: { subject: "Sync drops edits" },
       }),
       {
@@ -624,7 +622,7 @@ describe("buildThreadFeed", () => {
         say("answer", runId, 2, "Navani is on it."),
         say("peer-wake", peerRun, 10, "[From Bot: Navani (navani), hop 1/6.]\n\nTriage done."),
         item("now-write", peerRun, 11, { type: "file_change", fileName: "/bots/kelsier/NOW.md" }),
-        item("link", peerRun, 12, { type: "link_request", reason: "VPS", linkStatus: "pending" }),
+        item("link", peerRun, 12, { type: "link_request", reason: "VPS" }),
         item("approved", peerRun, 13, { type: "approval_request", requestKind: "command" }),
         say("peer-reply", peerRun, 14, "Triage is done; the merge is your call."),
         say("quiet-wake", quietRun, 20, "[From Bot: Navani (navani), hop 2/6.]\n\nThanks."),
@@ -1753,7 +1751,7 @@ describe("buildThreadFeed", () => {
           runId: dreamRunId,
           type: "link_request",
           reason: "VPS",
-          linkStatus: "pending",
+          requestId: RuntimeRequestId.make("link-card"),
           status: "waiting",
         } as OrchestrationV2TurnItem,
       ].map((item, index) => projected(item, index)),

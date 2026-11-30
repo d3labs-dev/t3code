@@ -1,4 +1,4 @@
-import { CommandId, type ModelSelection, type ThreadId } from "@t3tools/contracts";
+import { CommandId, isQuestionKind, type ModelSelection, type ThreadId } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -45,7 +45,8 @@ import {
   linkThreadIssue,
   respondToThreadApproval,
   respondToThreadUserInput,
-  dismissThreadUserInput,
+  answerThreadCard,
+  dismissThreadRequest,
   revertThreadCheckpoint,
   setThreadInteractionMode,
   setThreadRuntimeMode,
@@ -85,12 +86,12 @@ function applySettle(
   accepted: boolean,
 ): OrchestrationV2ThreadShell {
   return !accepted &&
-    (thread.pendingRuntimeRequest !== null ||
+    (thread.pendingRequests.length > 0 ||
       ["preparing", "queued", "starting", "running", "waiting"].includes(thread.status))
     ? thread
     : {
         ...thread,
-        pendingRuntimeRequest: null,
+        pendingRequests: [],
         settledOverride: "settled",
         settledAt: thread.settledOverride === "settled" ? (thread.settledAt ?? now) : now,
         unsettledAt: null,
@@ -109,8 +110,7 @@ function applySnooze(
   accepted: boolean,
 ): OrchestrationV2ThreadShell {
   return (!accepted &&
-    ((thread.pendingRuntimeRequest !== null &&
-      thread.pendingRuntimeRequest.kind !== "user_input") ||
+    (thread.pendingRequests.some((request) => !isQuestionKind(request.kind)) ||
       ["preparing", "queued", "starting"].includes(thread.status))) ||
     !(Date.parse(snoozedUntil) > DateTime.toEpochMillis(now))
     ? thread
@@ -428,9 +428,15 @@ export function createThreadEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
-    dismissUserInput: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:dismiss-user-input",
-      execute: dismissThreadUserInput,
+    dismissRequest: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:dismiss-request",
+      execute: dismissThreadRequest,
+      scheduler,
+      concurrency,
+    }),
+    answerCard: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:answer-card",
+      execute: answerThreadCard,
       scheduler,
       concurrency,
     }),

@@ -454,7 +454,6 @@ it.effect(
           nodeId: null,
           type: "secret_request",
           status: "waiting",
-          secretStatus: "pending",
           label: "GitHub token",
           reason: "Used as GH_TOKEN.",
         },
@@ -465,7 +464,6 @@ it.effect(
           nodeId: null,
           type: "link_request",
           status: "waiting",
-          linkStatus: "pending",
           url: "https://box.example.ts.net",
           reason: "Run the suite there.",
         },
@@ -476,7 +474,6 @@ it.effect(
           nodeId: null,
           type: "feedback_request",
           status: "waiting",
-          feedbackStatus: "pending",
         },
         {
           id: "turn-item:steer:recovery",
@@ -523,7 +520,6 @@ it.effect(
       );
       const secret = cards.find((card) => card.type === "secret_request");
       assert.equal(secret?.status, "cancelled");
-      assert.equal(secret?.type === "secret_request" ? secret.secretStatus : null, "cancelled");
       // Nothing in memory waits on a link or feedback card; the user can still answer it.
       // Claude never reported reading the steer, so the orchestrator queues it.
       assert.deepEqual(

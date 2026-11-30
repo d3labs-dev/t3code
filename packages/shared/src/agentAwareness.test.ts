@@ -28,7 +28,7 @@ describe("projectThreadAwarenessV2", () => {
         | "latestRunStopRequested"
         | "status"
         | "pendingBackgroundTasks"
-        | "pendingRuntimeRequest"
+        | "pendingRequests"
         | "lineage"
         | "settledOverride"
       >
@@ -43,7 +43,7 @@ describe("projectThreadAwarenessV2", () => {
     title: "Integrate orchestration",
     modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
     status: "running" as const,
-    pendingRuntimeRequest: null,
+    pendingRequests: [],
     settledOverride: null,
     updatedAt,
     ...overrides,
@@ -206,11 +206,14 @@ describe("projectThreadAwarenessV2", () => {
           thread: v2Thread({
             status: "completed",
             settledOverride: "settled",
-            pendingRuntimeRequest: {
-              id: RuntimeRequestId.make("request-settled"),
-              kind,
-              createdAt: updatedAt,
-            },
+            pendingRequests: [
+              {
+                id: RuntimeRequestId.make("request-settled"),
+                kind,
+                createdAt: updatedAt,
+                blocking: true,
+              },
+            ],
           }),
         }),
       ).toMatchObject({
@@ -264,12 +267,14 @@ describe("projectThreadAwarenessV2", () => {
       environmentId: "env-1" as EnvironmentId,
       project,
       thread: v2Thread({
-        pendingRuntimeRequest: {
-          id: RuntimeRequestId.make("request-async"),
-          kind: "user_input",
-          createdAt: updatedAt,
-          blocking: false,
-        },
+        pendingRequests: [
+          {
+            id: RuntimeRequestId.make("request-async"),
+            kind: "user_input",
+            createdAt: updatedAt,
+            blocking: false,
+          },
+        ],
       }),
     };
     expect(projectThreadAwarenessV2(input)).toMatchObject({
@@ -284,11 +289,14 @@ describe("projectThreadAwarenessV2", () => {
         environmentId: "env-1" as EnvironmentId,
         project,
         thread: v2Thread({
-          pendingRuntimeRequest: {
-            id: RuntimeRequestId.make("request-auth-refresh"),
-            kind: "auth_refresh",
-            createdAt: updatedAt,
-          },
+          pendingRequests: [
+            {
+              id: RuntimeRequestId.make("request-auth-refresh"),
+              kind: "auth_refresh",
+              createdAt: updatedAt,
+              blocking: true,
+            },
+          ],
         }),
       }),
     ).toMatchObject({ phase: "running", headline: "Agent is working" });

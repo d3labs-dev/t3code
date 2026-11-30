@@ -6001,5 +6001,12 @@
   "7385ca17ce898a69": "Laufende Subagenten",
   "f1fe5ff1f4c8bef4": "Halte ein Element gedrückt, um es in eine andere Zeile oder zu „Ausgeblendet“ zu ziehen. Tippe auf den Titel, Branch oder Umgebung, um die Darstellung zu ändern.",
   "0d42104c6921fb4a": "Eine Zeile",
-  "c799f2ecb8c6429a": "Auf zwei Zeilen umbrechen"
+  "c799f2ecb8c6429a": "Auf zwei Zeilen umbrechen",
+  "d56b2743658fdb1e": "Ausgeblendet",
+  "f234e62a4e16b740": "Geschlossen",
+  "90b825a11da2c2d3": "Du hast {action} gewählt",
+  "c12b82206b5d49d5": "Deine Antwort konnte nicht gesendet werden.",
+  "8f47e64b58aff23e": "{name} wartet darauf",
+  "5be5d287dd179c67": "{name} arbeitet weiter",
+  "5a66adff818e0143": "Ausblenden"
 }

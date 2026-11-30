@@ -11,6 +11,8 @@ import {
   type SecretReference,
   type SecretRequestAnswerInput,
   type ThreadId,
+  type OrchestrationV2RuntimeRequest,
+  type RuntimeRequestId,
 } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 
@@ -100,6 +102,11 @@ export class SecretRequests extends Context.Service<
   }
 >()("t3/secrets/SecretRequests") {}
 
+const requestStatus = (
+  requests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
+  item: { readonly requestId: RuntimeRequestId },
+) => requests.find((request) => request.id === item.requestId)?.status;
+
 const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -162,7 +169,7 @@ const make = Effect.gen(function* () {
       "secret_request.answer": input.answer.type,
     });
     const records = yield* threadManagement
-      .getThreadRecords(input.threadId, ["runs", "turnItems"], {
+      .getThreadRecords(input.threadId, ["runs", "turnItems", "runtimeRequests"], {
         turnItemTypes: ["secret_request"],
         messageRoles: [],
       })
@@ -171,7 +178,7 @@ const make = Effect.gen(function* () {
     if (item?.type !== "secret_request" || item.runId === null || item.nodeId === null) {
       return yield* new SecretRequestError({ reason: "not_found" });
     }
-    if (item.secretStatus !== "pending") {
+    if (requestStatus(records.runtimeRequests, item) !== "pending") {
       return yield* new SecretRequestError({ reason: "already_answered" });
     }
     const run = records.runs.find((candidate) => candidate.id === item.runId);
@@ -211,11 +218,11 @@ const make = Effect.gen(function* () {
         }),
       ).pipe(Effect.onError(() => removeAnswered(input.threadId, item)));
     }
-    const secretStatus = values === undefined ? "declined" : "saved";
+    const status = values === undefined ? "dismissed" : "resolved";
     yield* threadManagement
       .dispatch({
         type: "secret_request.record",
-        commandId: CommandId.make(`secret-request:${item.id}:${secretStatus}`),
+        commandId: CommandId.make(`secret-request:${item.id}:${status}`),
         threadId: input.threadId,
         runId: item.runId,
         nodeId: item.nodeId,
@@ -226,7 +233,7 @@ const make = Effect.gen(function* () {
         ...(item.placeholder === undefined ? {} : { placeholder: item.placeholder }),
         ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
         ...(item.fields === undefined ? {} : { fields: item.fields }),
-        secretStatus,
+        status,
       })
       .pipe(
         Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })),
@@ -238,13 +245,9 @@ const make = Effect.gen(function* () {
     if (values === undefined) return;
     // The wait may have closed the card; delete unrecorded answers because no one receives their refs.
     const recorded = yield* threadManagement
-      .getThreadRecords(input.threadId, ["turnItems"], {
-        turnItemTypes: ["secret_request"],
-        messageRoles: [],
-      })
+      .getThreadRecords(input.threadId, ["runtimeRequests"], { messageRoles: [] })
       .pipe(Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })));
-    const card = recorded.turnItems.find((candidate) => candidate.id === item.id);
-    if (card?.type === "secret_request" && card.secretStatus !== "saved") {
+    if (requestStatus(recorded.runtimeRequests, item) !== "resolved") {
       yield* removeAnswered(input.threadId, item);
       return yield* new SecretRequestError({ reason: "agent_stopped" });
     }
@@ -337,7 +340,7 @@ const make = Effect.gen(function* () {
     "SecretRequests.saveToFile",
   )(function* (input) {
     const records = yield* threadManagement
-      .getThreadRecords(input.threadId, ["turnItems"], {
+      .getThreadRecords(input.threadId, ["turnItems", "runtimeRequests"], {
         turnItemTypes: ["secret_request"],
         messageRoles: [],
       })
@@ -346,7 +349,7 @@ const make = Effect.gen(function* () {
     // Only a card that told the user the agent's commands can read the value may write it out.
     if (
       item?.type !== "secret_request" ||
-      item.secretStatus !== "saved" ||
+      requestStatus(records.runtimeRequests, item) !== "resolved" ||
       item.delivery !== "file"
     ) {
       return yield* new SecretRequestError({ reason: "not_a_file_request" });

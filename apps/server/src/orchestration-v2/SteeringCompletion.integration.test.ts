@@ -1350,7 +1350,7 @@ it.effect("restarts the turn for an image when native steering takes text only",
       yield* orchestrator.dispatch({
         ...card,
         commandId: CommandId.make("feedback-pending"),
-        feedbackStatus: "pending",
+        status: "pending",
       });
       yield* TestClock.adjust("10 seconds");
       yield* orchestrator.dispatch({
@@ -1397,16 +1397,17 @@ it.effect("restarts the turn for an image when native steering takes text only",
       yield* orchestrator.dispatch({
         ...card,
         commandId: CommandId.make("feedback-sent"),
-        feedbackStatus: "sent",
+        status: "resolved",
       });
-      const closed = (yield* orchestrator.getThreadProjection(threadId)).turnItems.find(
-        (item) => item.id === card.turnItemId,
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const closed = projection.turnItems.find((item) => item.id === card.turnItemId);
+      assert.deepInclude(closed, { status: "completed", nodeId: card.nodeId });
+      assert.equal(
+        projection.runtimeRequests.find(
+          (request) => request.id === RuntimeRequestId.make(card.turnItemId),
+        )?.status,
+        "resolved",
       );
-      assert.deepInclude(closed, {
-        status: "completed",
-        feedbackStatus: "sent",
-        nodeId: card.nodeId,
-      });
     }).pipe(Effect.provide(layer));
   }),
 );

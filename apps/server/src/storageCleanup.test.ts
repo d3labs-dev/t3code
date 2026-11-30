@@ -104,7 +104,7 @@ function shell(overrides: Partial<OrchestrationV2ThreadShell> = {}): Orchestrati
     linkedPullRequest: null,
     status: "idle",
     activityRunStatus: null,
-    pendingRuntimeRequest: null,
+    pendingRequests: [],
     pendingBackgroundTasks: [],
     latestRunId: null,
     latestRunRequestedAt: null,
@@ -163,11 +163,14 @@ describe("V2 storage cleanup eligibility", () => {
         storageCleanupThreadIdle(
           {
             ...candidateWithStatus(status),
-            pendingRuntimeRequest: {
-              id: RuntimeRequestId.make("request-1"),
-              kind: "command",
-              createdAt: at(0),
-            },
+            pendingRequests: [
+              {
+                id: RuntimeRequestId.make("request-1"),
+                kind: "command",
+                createdAt: at(0),
+                blocking: true,
+              },
+            ],
           },
           NOW_MS,
           DEFAULT_SERVER_SETTINGS,

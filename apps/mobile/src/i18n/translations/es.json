@@ -5995,5 +5995,12 @@
   "7385ca17ce898a69": "Subagentes en ejecución",
   "f1fe5ff1f4c8bef4": "Mantén pulsado un elemento para arrastrarlo a otra línea, o a Oculto para ocultarlo. Toca el título, Rama o Entorno para cambiar cómo se muestra.",
   "0d42104c6921fb4a": "Una línea",
-  "c799f2ecb8c6429a": "Ajustar a dos líneas"
+  "c799f2ecb8c6429a": "Ajustar a dos líneas",
+  "d56b2743658fdb1e": "Ocultada",
+  "f234e62a4e16b740": "Cerrada",
+  "90b825a11da2c2d3": "Elegiste {action}",
+  "c12b82206b5d49d5": "No se pudo enviar tu respuesta.",
+  "8f47e64b58aff23e": "{name} está esperando esto",
+  "5be5d287dd179c67": "{name} sigue trabajando",
+  "5a66adff818e0143": "Ocultar"
 }

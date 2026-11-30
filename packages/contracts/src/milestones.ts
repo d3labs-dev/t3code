@@ -74,7 +74,7 @@ export const MilestoneEvent = Schema.Union([
     type: Schema.Literal("thread.input_resolved"),
     requestId: RuntimeRequestId,
     kind: MilestoneInputKind,
-    resolution: Schema.Literals(["resolved", "expired", "cancelled"]),
+    resolution: Schema.Literals(["resolved", "dismissed", "expired", "cancelled"]),
   }),
   Schema.Struct({
     ...MilestoneEnvelope.fields,

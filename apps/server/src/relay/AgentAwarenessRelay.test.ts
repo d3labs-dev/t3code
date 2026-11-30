@@ -75,7 +75,7 @@ function shell(overrides: Partial<OrchestrationV2ThreadShell> = {}): Orchestrati
     linkedPullRequest: null,
     status: "running",
     activityRunStatus: null,
-    pendingRuntimeRequest: null,
+    pendingRequests: [],
     pendingBackgroundTasks: [],
     latestRunId: null,
     latestRunRequestedAt: null,
@@ -110,11 +110,14 @@ function waitingChild(
     createdBy: "agent",
     creationSource: "mcp",
     activityRunStatus: "running",
-    pendingRuntimeRequest: {
-      id: RuntimeRequestId.make("child-request"),
-      kind: "command",
-      createdAt: DateTime.makeUnsafe(NOW),
-    },
+    pendingRequests: [
+      {
+        id: RuntimeRequestId.make("child-request"),
+        kind: "command",
+        createdAt: DateTime.makeUnsafe(NOW),
+        blocking: true,
+      },
+    ],
     ...overrides,
   });
 }
@@ -345,7 +348,7 @@ describe("AgentAwarenessRelay", () => {
       const shells = yield* Ref.make(
         new Map<ThreadId, OrchestrationV2ThreadShell>([
           [THREAD_ID, shell({ status: "running" })],
-          [CHILD_THREAD_ID, waitingChild({ pendingRuntimeRequest: null })],
+          [CHILD_THREAD_ID, waitingChild({ pendingRequests: [] })],
         ]),
       );
       const setShell = (next: OrchestrationV2ThreadShell) =>
@@ -375,7 +378,7 @@ describe("AgentAwarenessRelay", () => {
       assert.equal(publications[2]?.state?.threadTitle, "Renamed thread");
       assert.equal(publications[2]?.state?.updatedAt, publications[1]?.state?.updatedAt);
 
-      yield* setShell(waitingChild({ pendingRuntimeRequest: null }));
+      yield* setShell(waitingChild({ pendingRequests: [] }));
       yield* relay.publishThread(CHILD_THREAD_ID);
       yield* TestClock.adjust("5 seconds");
       yield* relay.drain;
@@ -388,13 +391,14 @@ describe("AgentAwarenessRelay", () => {
     Effect.gen(function* () {
       const now = DateTime.makeUnsafe(NOW);
       const child = waitingChild({
-        pendingRuntimeRequest: {
-          id: RuntimeRequestId.make("child-secret-card"),
-          kind: "user_input",
-          createdAt: now,
-          blocking: true,
-          userOnly: true,
-        },
+        pendingRequests: [
+          {
+            id: RuntimeRequestId.make("child-secret-card"),
+            kind: "secret",
+            createdAt: now,
+            blocking: true,
+          },
+        ],
       });
       const parent = shell({ status: "completed" });
       const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
@@ -408,32 +412,23 @@ describe("AgentAwarenessRelay", () => {
       yield* relay.start();
       yield* Queue.take(pulls);
       const runId = RunId.make("run:child-secret-card");
-      // Recording a secret card emits only this event for the child.
+      // Recording a secret card emits its request for the child.
       yield* Queue.offer(events, {
         id: EventId.make("event:child-secret-card"),
-        type: "turn-item.updated",
+        type: "runtime-request.updated",
         threadId: CHILD_THREAD_ID,
         runId,
         occurredAt: now,
         payload: {
-          id: TurnItemId.make("child-secret-card"),
-          threadId: CHILD_THREAD_ID,
-          runId,
+          id: RuntimeRequestId.make("child-secret-card"),
           nodeId: NodeId.make("node:child-secret-card"),
-          providerThreadId: null,
           providerTurnId: null,
-          nativeItemRef: null,
-          parentItemId: null,
-          ordinal: 1,
-          status: "waiting",
-          title: "SMS code",
-          startedAt: now,
-          completedAt: null,
-          updatedAt: now,
-          type: "secret_request",
-          label: "SMS code",
-          reason: "The agent needs the code.",
-          secretStatus: "pending",
+          nativeRequestRef: null,
+          kind: "secret",
+          status: "pending",
+          responseCapability: { type: "held" },
+          createdAt: now,
+          resolvedAt: null,
         },
       });
       yield* Queue.take(pulls);
@@ -442,100 +437,6 @@ describe("AgentAwarenessRelay", () => {
       assert.isTrue(publications[0]?.url.includes(`/threads/${THREAD_ID}/`) ?? false);
       assert.equal(publications[0]?.state?.phase, "waiting_for_input");
     }),
-  );
-
-  it.effect(
-    "clears the parent's input wait when the user steers its subagent past a link card",
-    () =>
-      Effect.gen(function* () {
-        const now = DateTime.makeUnsafe(NOW);
-        let child = waitingChild({
-          pendingRuntimeRequest: {
-            id: RuntimeRequestId.make("child-link-card"),
-            kind: "user_input",
-            createdAt: now,
-            blocking: true,
-            userOnly: true,
-          },
-        });
-        const parent = shell({ status: "completed" });
-        const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
-        const pulls = yield* Queue.unbounded<void>();
-        const { relay, publications } = yield* makeTestRelay({
-          readShell: (threadId) => Effect.succeed(threadId === child.id ? child : parent),
-          domainEvents: Stream.fromEffectRepeat(
-            Queue.offer(pulls, undefined).pipe(Effect.andThen(Queue.take(events))),
-          ),
-        });
-        yield* relay.start();
-        yield* Queue.take(pulls);
-        const runId = RunId.make("run:child-link-card");
-        const item = {
-          threadId: CHILD_THREAD_ID,
-          runId,
-          nodeId: NodeId.make("node:child-link-card"),
-          providerThreadId: null,
-          providerTurnId: null,
-          nativeItemRef: null,
-          parentItemId: null,
-          title: null,
-          startedAt: now,
-          updatedAt: now,
-        } as const;
-        yield* Queue.offer(events, {
-          id: EventId.make("event:child-link-card"),
-          type: "turn-item.updated",
-          threadId: CHILD_THREAD_ID,
-          runId,
-          occurredAt: now,
-          payload: {
-            ...item,
-            id: TurnItemId.make("child-link-card"),
-            ordinal: 1,
-            status: "waiting",
-            completedAt: null,
-            type: "link_request",
-            url: "https://example.com/login",
-            label: "Sign in",
-            reason: "The agent needs you to sign in.",
-            linkStatus: "pending",
-          },
-        });
-        yield* Queue.take(pulls);
-        yield* relay.drain;
-        assert.equal(publications[0]?.state?.phase, "waiting_for_input");
-
-        // Steering a running child records only these events for it; the
-        // projection then stops counting the link card as pending.
-        child = waitingChild({ pendingRuntimeRequest: null });
-        yield* Queue.offer(events, {
-          id: EventId.make("event:child-steer"),
-          type: "turn-item.updated",
-          threadId: CHILD_THREAD_ID,
-          runId,
-          occurredAt: now,
-          payload: {
-            ...item,
-            id: TurnItemId.make("child-steer"),
-            ordinal: 2,
-            status: "completed",
-            completedAt: now,
-            createdBy: "user",
-            creationSource: "web",
-            type: "user_message",
-            messageId: MessageId.make("message:child-steer"),
-            inputIntent: "steer",
-            text: "Skip the login.",
-            attachments: [],
-          },
-        });
-        yield* Queue.take(pulls);
-        // The relay confirms a move into completed before publishing it.
-        yield* TestClock.adjust("5 seconds");
-        yield* relay.drain;
-        assert.equal(publications.length, 2);
-        assert.equal(publications[1]?.state?.phase, "completed");
-      }),
   );
 
   it.effect("republishes a completed parent for its waiting child after a relink", () =>
@@ -582,11 +483,14 @@ describe("AgentAwarenessRelay", () => {
       yield* setParent(
         shell({
           updatedAt: DateTime.makeUnsafe("2026-09-04T12:01:00.000Z"),
-          pendingRuntimeRequest: {
-            id: RuntimeRequestId.make("parent-request"),
-            kind: "command",
-            createdAt: DateTime.makeUnsafe("2026-09-04T12:01:00.000Z"),
-          },
+          pendingRequests: [
+            {
+              id: RuntimeRequestId.make("parent-request"),
+              kind: "command",
+              createdAt: DateTime.makeUnsafe("2026-09-04T12:01:00.000Z"),
+              blocking: true,
+            },
+          ],
         }),
       );
       yield* relay.publishThread(THREAD_ID);

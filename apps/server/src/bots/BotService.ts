@@ -146,10 +146,7 @@ export const BOT_CREATIONS_PER_THREAD = 3;
 
 const statusOf = (shell: OrchestrationV2ThreadShell | null): BotStatus => {
   if (shell === null) return "idle";
-  if (
-    shell.status === "waiting" ||
-    (shell.pendingRuntimeRequest !== null && shell.pendingRuntimeRequest.blocking !== false)
-  ) {
+  if (shell.status === "waiting" || shell.pendingRequests.some((request) => request.blocking)) {
     return "waiting";
   }
   if (WORKING_RUN_STATUSES.has(shell.status)) return "working";

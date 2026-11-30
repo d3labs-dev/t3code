@@ -1,3 +1,4 @@
+import { isUserRequestKind } from "@t3tools/contracts";
 import type {
   BotDesignApproval,
   EnvironmentId,
@@ -565,7 +566,14 @@ export function derivePendingThreadRequests(
       continue;
     }
 
-    if (request.kind === "auth_refresh" || request.kind === "dynamic_tool_call") continue;
+    // Cards T3 Code asks for are answered in the timeline, not the composer.
+    if (
+      request.kind === "auth_refresh" ||
+      request.kind === "dynamic_tool_call" ||
+      isUserRequestKind(request.kind)
+    ) {
+      continue;
+    }
     const item = projection.turnItems.findLast(
       (candidate) => candidate.type === "approval_request" && candidate.requestId === request.id,
     );

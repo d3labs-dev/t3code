@@ -17,6 +17,7 @@ import {
   ProviderInteractionMode,
   RuntimeMode,
   ThreadId,
+  type BotRecord,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -25,6 +26,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
@@ -56,6 +58,8 @@ import * as ServerConfig from "../config.ts";
 import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
+import * as BotService from "../bots/BotService.ts";
+import * as OrchestratorTools from "./toolkits/orchestrator/tools.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
@@ -1885,6 +1889,120 @@ it.effect("hides tools for links and refuses another environment while the beta 
         isError: true,
         content: [{ text: expect.stringContaining("cannot reach linked environments") }],
       });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("offers ask_user only to a Bot's thread, and refuses it elsewhere", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const botThreadId = ThreadId.make("thread-bot");
+      const scopeFor = (token: string, threadId: ThreadId) => ({
+        environmentId,
+        requestNamespace: token,
+        thread: {
+          threadId,
+          providerSessionId: token,
+          providerInstanceId: ProviderInstanceId.make("claude"),
+        },
+        client: undefined,
+        capabilities: new Set<McpInvocationContext.McpCapability>(["orchestration"]),
+        issuedAt: 1,
+      });
+      const AskUserToolkit = Toolkit.make(OrchestratorTools.OrchestratorToolkit.tools.ask_user);
+      const settingsContext = yield* Layer.build(ServerSettings.layerTest());
+      const serverLayer = McpHttpServer.layerMcpTransport(
+        McpHttpServer.toolkitRegistration(
+          AskUserToolkit,
+          McpToolAccess.toLayer(AskUserToolkit, {
+            ask_user: McpToolAccess.actsAsCaller(() =>
+              Effect.succeed({ status: "pending" as const }),
+            ),
+          }),
+        ),
+      ).pipe(
+        Layer.provide(Layer.succeedContext(settingsContext)),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({})),
+        Layer.provide(
+          Layer.mock(BotService.BotService)({
+            getByThreadId: (threadId) =>
+              Effect.succeed(
+                threadId === botThreadId ? Option.some({} as BotRecord) : Option.none(),
+              ),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+            resolve: (presented) =>
+              Effect.succeed(
+                presented === "regularToken"
+                  ? scopeFor(presented, ThreadId.make("thread-regular"))
+                  : presented === "botToken"
+                    ? scopeFor(presented, botThreadId)
+                    : undefined,
+              ),
+          }),
+        ),
+      );
+      yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.build,
+      );
+      const httpClient = yield* HttpClient.HttpClient;
+      const session = (token: string) =>
+        Effect.gen(function* () {
+          const headers = {
+            accept: "application/json, text/event-stream",
+            authorization: `Bearer ${token}`,
+          };
+          const initialize = yield* httpClient.post("/mcp", {
+            headers,
+            body: HttpBody.text(
+              `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+              "application/json",
+            ),
+          });
+          return (method: string, params: object) =>
+            httpClient
+              .post("/mcp", {
+                headers: {
+                  ...headers,
+                  "mcp-session-id": initialize.headers["mcp-session-id"]!,
+                  "mcp-protocol-version": "2025-06-18",
+                },
+                body: HttpBody.text(
+                  JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
+                  "application/json",
+                ),
+              })
+              .pipe(
+                Effect.flatMap((response) => response.json),
+                Effect.map(
+                  (body) =>
+                    body as {
+                      readonly result?: {
+                        readonly tools?: ReadonlyArray<{ readonly name: string }>;
+                      };
+                      readonly error?: unknown;
+                    },
+                ),
+              );
+        });
+      const call = {
+        name: "ask_user",
+        arguments: { title: "Ship it?", actions: [{ id: "ship", label: "Ship" }] },
+      };
+
+      const regular = yield* session("regularToken");
+      expect((yield* regular("tools/list", {})).result?.tools?.map((tool) => tool.name)).toEqual(
+        [],
+      );
+      expect(yield* regular("tools/call", call)).toHaveProperty("error");
+
+      const bot = yield* session("botToken");
+      expect((yield* bot("tools/list", {})).result?.tools?.map((tool) => tool.name)).toEqual([
+        "ask_user",
+      ]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

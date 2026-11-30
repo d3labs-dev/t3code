@@ -53,11 +53,13 @@ const APPROVAL = {
   id: RuntimeRequestId.make("approval"),
   kind: "command" as const,
   createdAt: NOW,
+  blocking: true,
 };
 const USER_INPUT = {
   id: RuntimeRequestId.make("input"),
   kind: "user_input" as const,
   createdAt: NOW,
+  blocking: true,
 };
 const SNAPSHOT: OrchestrationV2ShellSnapshot = {
   snapshotSequence: 1,
@@ -83,7 +85,7 @@ const SNAPSHOT: OrchestrationV2ShellSnapshot = {
       latestRunId: null,
       activeRunId: null,
       status: "idle",
-      pendingRuntimeRequest: null,
+      pendingRequests: [],
       latestVisibleMessage: null,
       itemCount: 0,
       visibleItemCount: 0,
@@ -708,7 +710,7 @@ describe("remote thread lifecycle commands", () => {
         const newer = {
           ...SNAPSHOT,
           snapshotSequence: 3,
-          threads: [{ ...SNAPSHOT.threads[0]!, pendingRuntimeRequest: APPROVAL }],
+          threads: [{ ...SNAPSHOT.threads[0]!, pendingRequests: [APPROVAL] }],
         };
         h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), newer);
         expect(h.registry.get(h.visibleAtom)?.threads[0]).toBe(newer.threads[0]);
@@ -725,7 +727,7 @@ describe("remote thread lifecycle commands", () => {
         const h = yield* makeHarness();
         const stale = {
           ...SNAPSHOT,
-          threads: [{ ...SNAPSHOT.threads[0]!, pendingRuntimeRequest: USER_INPUT }],
+          threads: [{ ...SNAPSHOT.threads[0]!, pendingRequests: [USER_INPUT] }],
         };
         h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), stale);
         const result = yield* Effect.forkChild(
@@ -743,7 +745,7 @@ describe("remote thread lifecycle commands", () => {
         } else {
           expect(h.registry.get(h.visibleAtom)?.threads[0]).toMatchObject({
             snoozedUntil: FUTURE,
-            pendingRuntimeRequest: USER_INPUT,
+            pendingRequests: [USER_INPUT],
           });
         }
         yield* Deferred.succeed(request.reply, { sequence: 2 });
@@ -751,8 +753,8 @@ describe("remote thread lifecycle commands", () => {
         expect(h.registry.get(h.visibleAtom)?.threads[0]).toMatchObject(
           action === "settle" ? { settledOverride: "settled" } : { snoozedUntil: FUTURE },
         );
-        expect(h.registry.get(h.visibleAtom)?.threads[0]?.pendingRuntimeRequest).toEqual(
-          action === "settle" ? null : USER_INPUT,
+        expect(h.registry.get(h.visibleAtom)?.threads[0]?.pendingRequests).toEqual(
+          action === "settle" ? [] : [USER_INPUT],
         );
         expect(h.registry.get(h.snapshotAtom(ENVIRONMENT_ID))).toBe(stale);
       }),
@@ -765,7 +767,7 @@ describe("remote thread lifecycle commands", () => {
         threads: [
           {
             ...SNAPSHOT.threads[0]!,
-            pendingRuntimeRequest: USER_INPUT,
+            pendingRequests: [USER_INPUT],
             snoozedAt: DateTime.makeUnsafe("2026-09-12T09:00:00.000Z"),
             snoozedUntil: FUTURE,
           },
@@ -786,7 +788,7 @@ describe("remote thread lifecycle commands", () => {
       expect(DateTime.toEpochMillis(snoozed!.snoozedAt!)).toBeGreaterThanOrEqual(
         DateTime.toEpochMillis(USER_INPUT.createdAt),
       );
-      expect(snoozed?.pendingRuntimeRequest).toEqual(USER_INPUT);
+      expect(snoozed?.pendingRequests).toEqual([USER_INPUT]);
       yield* Deferred.succeed(request.reply, { sequence: 2 });
       expect((yield* Fiber.join(result))._tag).toBe("Success");
     }),

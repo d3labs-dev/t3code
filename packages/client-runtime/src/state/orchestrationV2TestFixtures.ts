@@ -46,7 +46,7 @@ export const v2ThreadShell: OrchestrationV2ThreadShell = {
   latestRunId: null,
   activeRunId: null,
   status: "idle",
-  pendingRuntimeRequest: null,
+  pendingRequests: [],
   latestVisibleMessage: null,
   latestUserMessageAt: null,
   hasActionableProposedPlan: false,

@@ -67,8 +67,8 @@ export function assertGrokAutoBlockedCommandOutput(
   assert.equal(request.decision, "accept");
   const pendingShell = result.capturedShellSnapshots.get(GROK_AUTO_PENDING_SHELL_KEY);
   assert.equal(
-    pendingShell?.threads.find((thread) => thread.id === projection.thread.id)
-      ?.pendingRuntimeRequest?.id,
+    pendingShell?.threads.find((thread) => thread.id === projection.thread.id)?.pendingRequests[0]
+      ?.id,
     request.id,
     "the blocked command must wait on the user as a pending request",
   );
