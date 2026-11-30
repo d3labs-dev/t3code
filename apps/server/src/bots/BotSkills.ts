@@ -22,8 +22,7 @@ export const materializeBotSkills = Effect.fn("BotSkills.materialize")(function*
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const skillsFolder = path.join(input.folderPath, ".skills");
-  const pluginPath = path.join(skillsFolder, PLUGIN_NAME);
+  const pluginPath = path.join(input.folderPath, ".skills", PLUGIN_NAME);
   const linksPath = path.join(pluginPath, "skills");
   const storeSkills = path.join(input.storeRoot, "skills");
   const storeDocs = path.join(input.storeRoot, "docs");
@@ -33,7 +32,7 @@ export const materializeBotSkills = Effect.fn("BotSkills.materialize")(function*
   );
   const chosen = new Set(input.names.filter((name) => installed.has(name)));
   if (chosen.size === 0) {
-    yield* fileSystem.remove(skillsFolder, { recursive: true, force: true });
+    yield* fileSystem.remove(pluginPath, { recursive: true, force: true });
     return undefined;
   }
 

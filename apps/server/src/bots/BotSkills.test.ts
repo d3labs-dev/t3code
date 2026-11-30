@@ -73,7 +73,7 @@ it.layer(NodeServices.layer)("materializeBotSkills", (it) => {
         ]);
 
         assert.isUndefined(yield* materialize([]));
-        assert.isFalse(yield* fileSystem.exists(path.join(folderPath, ".skills")));
+        assert.isFalse(yield* fileSystem.exists(plugin.path));
       }),
   );
 });

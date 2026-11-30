@@ -88,14 +88,4 @@ describe("planClaudeSkillDispatch", () => {
       commandText: "/implement the fixes",
     });
   });
-
-  it("sends a skill by its native name when the user types a shorter one", () => {
-    const botSkills = new Map([
-      ["poteto-mode", { name: "agents:poteto-mode", path: skillPath("poteto-mode") }],
-    ]);
-    expect(planClaudeSkillDispatch("$poteto-mode fix the build", botSkills)).toEqual({
-      leadingText: undefined,
-      commandText: "/agents:poteto-mode fix the build",
-    });
-  });
 });

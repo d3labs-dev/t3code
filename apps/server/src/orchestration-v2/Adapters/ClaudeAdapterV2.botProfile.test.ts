@@ -21,7 +21,9 @@ const MODEL_SELECTION = {
   model: "claude-sonnet-4-6",
 } satisfies ModelSelection;
 
-const CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
+const CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({
+  launchArgs: "--plugin-dir /home/me/claude-plugins",
+});
 
 const T3_MCP_SERVERS = {
   "t3-code": {
@@ -85,6 +87,7 @@ describe("ClaudeAdapterV2 bot harness profile", () => {
     assert.isUndefined(options.settingSources);
     assert.isUndefined(options.strictMcpConfig);
     assert.isUndefined(options.skills);
+    assert.deepEqual(options.plugins, [{ type: "local", path: "/home/me/claude-plugins" }]);
   });
 
   it("runs a custom-prompt bot on its own tools, MCP servers, skill plugin and forwarded auth", () => {
@@ -117,12 +120,13 @@ describe("ClaudeAdapterV2 bot harness profile", () => {
     assert.deepInclude(settings.env, {
       ANTHROPIC_BASE_URL: "https://llm.example",
       ENABLE_TOOL_SEARCH: "true",
+      CLAUDE_CODE_PLUGIN_DIRS: "",
     });
     assert.isTrue(settings.disableBundledSkills);
     assert.deepEqual(settings.enabledPlugins, { "plugin-authoring@builtin": false });
   });
 
-  it("gives a bot without skills no Skill tool, and still hides Claude Code's bundled skills", () => {
+  it("gives a bot without skills no Skill tool or plugins, and still hides bundled skills", () => {
     const options = makeOptions(BOT_PROFILE_WITHOUT_SKILLS);
     assert.deepEqual(options.tools, ["ToolSearch"]);
     assert.isUndefined(options.plugins);
@@ -132,6 +136,7 @@ describe("ClaudeAdapterV2 bot harness profile", () => {
     if (typeof settings !== "object") return;
     assert.isTrue(settings.disableBundledSkills);
     assert.deepEqual(settings.enabledPlugins, { "plugin-authoring@builtin": false });
+    assert.equal(settings.env?.CLAUDE_CODE_PLUGIN_DIRS, "");
   });
 
   it("appends bot instructions to a static Claude Code preset", () => {

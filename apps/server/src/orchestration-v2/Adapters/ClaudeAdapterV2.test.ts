@@ -29,6 +29,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import {
+  BotId,
+  BotSlug,
   ChatAttachmentId,
   type ChatAttachment,
   ChatFileAttachment,
@@ -122,6 +124,7 @@ import {
   makeProviderFailure,
   PROVIDER_RETRY_BUDGET_MS,
 } from "@t3tools/provider-core/server/failure";
+import * as BotHarnessResolver from "./BotHarnessResolver.ts";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
@@ -7232,6 +7235,78 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           : (content ?? []).map((block) => (block.type === "text" ? block.text : ""));
       assert.isFalse(blocks.some((text) => text.startsWith("/review")));
       assert.include(blocks.join("\n"), "$review the diff");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("sends a Bot's skill by its plugin name and leaves the user's own skills as text", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-bot-skills-" });
+      yield* fs.makeDirectory(path.join(homePath, "skills", "review"), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(homePath, "skills", "review", "SKILL.md"),
+        "---\nname: review\n---\nFollow the review instructions.\n",
+      );
+      const pluginPath = path.join(homePath, "bot", ".skills", "agents");
+      const harness = yield* makeWakeHarnessWithOptions({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
+      }).pipe(
+        Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+          resolve: () =>
+            Effect.succeedSome({
+              botId: BotId.make("bot-twin"),
+              slug: BotSlug.make("twin"),
+              name: "Twin",
+              systemPromptMode: "custom",
+              staticInstructions: "",
+              dynamicContext: "",
+              tools: [],
+              mcpServers: {},
+              skillPlugin: {
+                path: pluginPath,
+                skills: [
+                  {
+                    name: "agents:poteto-mode",
+                    path: path.join(pluginPath, "skills", "poteto-mode", "SKILL.md"),
+                    enabled: true,
+                    userInvocationOnly: true,
+                  },
+                ],
+                readRoots: [],
+              },
+              additionalDirectories: [],
+            }),
+        }),
+      );
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("bot-skill-dispatch"),
+          text: "$review then $poteto-mode fix the build",
+          attachments: [],
+          runtimePolicy: { ...CLAUDE_TEST_RUNTIME_POLICY, cwd: homePath },
+        }),
+      );
+
+      const content = harness.offeredMessages[0]?.message.content;
+      const blocks =
+        typeof content === "string"
+          ? [content]
+          : (content ?? []).map((block) => (block.type === "text" ? block.text : ""));
+      assert.equal(blocks.at(-1), "/agents:poteto-mode fix the build");
+      assert.include(blocks.join("\n"), "$review then /agents:poteto-mode");
     }).pipe(
       Effect.provide(
         Layer.mergeAll(

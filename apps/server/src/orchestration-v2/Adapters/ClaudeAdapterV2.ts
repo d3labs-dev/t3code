@@ -2829,8 +2829,9 @@ function claudeBotQueryOptions(
   // Without ToolSearch, Claude Code sends every MCP schema on every request. It grants no capability.
   const deferMcpSchemas = Object.keys(mcpServers).length > 0;
   const { skillPlugin } = profile;
+  const { plugins: _userPlugins, ...botOptions } = options;
   return {
-    ...options,
+    ...botOptions,
     systemPrompt: claudeBotSystemPrompt(profile),
     tools: Array.from(
       new Set([
@@ -2845,7 +2846,7 @@ function claudeBotQueryOptions(
     ...(skillPlugin === undefined
       ? {}
       : {
-          plugins: [...(options.plugins ?? []), { type: "local" as const, path: skillPlugin.path }],
+          plugins: [{ type: "local" as const, path: skillPlugin.path }],
           allowedTools: [
             ...(options.allowedTools ?? []),
             ...skillPlugin.readRoots.map((root) => `Read(/${root}/**)`),
@@ -2914,14 +2915,12 @@ function claudeBotSettings(
   return {
     ...(apiKeyHelper === undefined ? {} : { apiKeyHelper }),
     ...settings,
-    ...(apiKeyHelper === undefined && anthropicBaseUrl === undefined
-      ? {}
-      : {
-          env: {
-            ...(anthropicBaseUrl === undefined ? {} : { ANTHROPIC_BASE_URL: anthropicBaseUrl }),
-            ...settings?.env,
-          },
-        }),
+    env: {
+      ...(anthropicBaseUrl === undefined ? {} : { ANTHROPIC_BASE_URL: anthropicBaseUrl }),
+      ...settings?.env,
+      // Settings env beats the inherited one, so no plugin folder reaches a Bot from there.
+      CLAUDE_CODE_PLUGIN_DIRS: "",
+    },
     disableBundledSkills: true,
     // disableBundledSkills leaves plugin-authoring, which Claude Code ships as a built-in plugin.
     enabledPlugins: { ...settings?.enabledPlugins, "plugin-authoring@builtin": false },
