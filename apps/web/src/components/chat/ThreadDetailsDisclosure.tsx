@@ -22,7 +22,11 @@ export function ThreadDetailsDisclosure(props: {
   return (
     <div>
       <div className="flex min-w-0 items-center gap-1">
-        <ThreadDetailsControl aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <ThreadDetailsControl
+          className="shrink"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
           <Icon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
           <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
             {props.label}

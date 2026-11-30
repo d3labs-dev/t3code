@@ -340,76 +340,75 @@ function BotExchangesSection({ entry }: { readonly entry: ScopedBotEntry }) {
           </Tooltip>
         }
       >
-        {exchanges.error !== null ? (
-          <p className="px-2.5 text-2xs text-destructive">
-            <T>
-              Could not load exchanges: <Var>{exchanges.error}</Var>
-            </T>
-          </p>
-        ) : (
-          <ul className="m-0 flex max-h-64 list-none flex-col gap-1 overflow-y-auto p-0">
-            {listed.map((exchange) => {
-              const outgoing = exchange.fromBotId === entry.bot.id;
-              const peer = nameOf(outgoing ? exchange.toBotId : exchange.fromBotId);
-              const title =
-                exchange.kind === "coding_thread"
-                  ? gt("Coding thread")
-                  : outgoing
-                    ? peer === null
-                      ? gt("To another Bot")
-                      : gt("To {name}", { name: peer })
-                    : peer === null
-                      ? gt("From another Bot")
-                      : gt("From {name}", { name: peer });
-              return (
-                <li key={exchange.id} className="flex min-w-0 gap-2.5 rounded-lg px-2.5 py-1.5">
-                  {exchange.kind === "mention" ? (
-                    <AtSignIcon
-                      className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")}
-                      aria-hidden
-                    />
-                  ) : exchange.kind === "coding_thread" ? (
-                    <CodeXmlIcon
-                      className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")}
-                      aria-hidden
-                    />
-                  ) : (
-                    <MessagesSquareIcon
-                      className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")}
-                      aria-hidden
-                    />
-                  )}
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="min-w-0 truncate text-xs font-medium text-foreground/80">
-                        {exchange.kind === "mention" ? (
-                          <MentionSourceTitle
-                            environmentId={entry.environmentId}
-                            threadId={exchange.sourceThreadId}
-                          />
-                        ) : (
-                          title
-                        )}
-                      </span>
-                      <Badge size="sm" variant={EXCHANGE_STATUS_VARIANT[exchange.status]}>
-                        {BOT_EXCHANGE_STATUS_LABEL[exchange.kind][exchange.status]}
-                      </Badge>
+        <ul className="m-0 flex max-h-64 list-none flex-col gap-1 overflow-y-auto p-0">
+          {listed.map((exchange) => {
+            const outgoing = exchange.fromBotId === entry.bot.id;
+            const peer = nameOf(outgoing ? exchange.toBotId : exchange.fromBotId);
+            const title =
+              exchange.kind === "coding_thread"
+                ? gt("Coding thread")
+                : outgoing
+                  ? peer === null
+                    ? gt("To another Bot")
+                    : gt("To {name}", { name: peer })
+                  : peer === null
+                    ? gt("From another Bot")
+                    : gt("From {name}", { name: peer });
+            return (
+              <li key={exchange.id} className="flex min-w-0 gap-2.5 rounded-lg px-2.5 py-1.5">
+                {exchange.kind === "mention" ? (
+                  <AtSignIcon
+                    className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")}
+                    aria-hidden
+                  />
+                ) : exchange.kind === "coding_thread" ? (
+                  <CodeXmlIcon
+                    className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")}
+                    aria-hidden
+                  />
+                ) : (
+                  <MessagesSquareIcon
+                    className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")}
+                    aria-hidden
+                  />
+                )}
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="min-w-0 truncate text-xs font-medium text-foreground/80">
+                      {exchange.kind === "mention" ? (
+                        <MentionSourceTitle
+                          environmentId={entry.environmentId}
+                          threadId={exchange.sourceThreadId}
+                        />
+                      ) : (
+                        title
+                      )}
                     </span>
-                    {exchange.summary ? (
-                      <p className="line-clamp-2 text-2xs text-muted-foreground">
-                        {exchange.summary}
-                      </p>
-                    ) : null}
-                    <span className="text-2xs text-muted-foreground tabular-nums">
-                      <RelativeTime timestamp={exchange.createdAt} />
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                    <Badge size="sm" variant={EXCHANGE_STATUS_VARIANT[exchange.status]}>
+                      {BOT_EXCHANGE_STATUS_LABEL[exchange.kind][exchange.status]}
+                    </Badge>
+                  </span>
+                  {exchange.summary ? (
+                    <p className="line-clamp-2 text-2xs text-muted-foreground">
+                      {exchange.summary}
+                    </p>
+                  ) : null}
+                  <span className="text-2xs text-muted-foreground tabular-nums">
+                    <RelativeTime timestamp={exchange.createdAt} />
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       </ThreadDetailsDisclosure>
+      {exchanges.error !== null ? (
+        <p className="px-2.5 text-2xs text-destructive">
+          <T>
+            Could not load exchanges: <Var>{exchanges.error}</Var>
+          </T>
+        </p>
+      ) : null}
     </ThreadDetailsSection>
   );
 }

@@ -57,6 +57,12 @@ import { render } from "../../../test/render";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
 import { BotDetailsPanel } from "./BotDetailsPanel";
 
+const setup = (projection: unknown) => {
+  state.projection = projection;
+  state.codingThreads = [];
+  state.exchanges = [];
+};
+
 const environmentId = EnvironmentId.make("local");
 const botId = BotId.make("bot");
 
@@ -91,7 +97,7 @@ const renderPanel = (threadId: ThreadId) =>
 it("lists the Bot's subagents and pages the rest behind Show more", async () => {
   const projection = makeThreadProjectionFixture();
   const { updatedAt } = projection.thread;
-  state.projection = {
+  setup({
     ...projection,
     subagents: Array.from({ length: 7 }, (_, index) => ({
       id: NodeId.make(`agent-${index}`),
@@ -114,7 +120,7 @@ it("lists the Bot's subagents and pages the rest behind Show more", async () => 
       completedAt: updatedAt,
       updatedAt,
     })),
-  };
+  });
   await using screen = await renderPanel(projection.thread.id);
 
   await screen.getByRole("button", { name: /Previous agents/ }).click();
@@ -127,7 +133,7 @@ it("lists the Bot's subagents and pages the rest behind Show more", async () => 
 it("collapses coding threads and Bot exchanges to counted rows that open on click", async () => {
   const projection = makeThreadProjectionFixture();
   const { updatedAt } = projection.thread;
-  state.projection = projection;
+  setup(projection);
   state.codingThreads = ["coding-1", "coding-2"].map((threadId) => ({
     environmentId,
     link: {
