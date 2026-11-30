@@ -117,13 +117,15 @@ export const BOT_EXCHANGE_STATUS_LABEL: {
   },
 };
 
-/** A Bot panel's exchange rows, without the ones whose only news is a peer staying quiet. */
+const LISTED_BOT_EXCHANGES = 12;
+
+/** A Bot panel's latest exchange rows, without the ones whose only news is a peer staying quiet. */
 export const listedBotExchanges = (
   exchanges: ReadonlyArray<BotExchange>,
 ): ReadonlyArray<BotExchange> =>
-  exchanges.filter(
-    (exchange) => exchange.summary === null || !isBotNoReplyMessage(exchange.summary),
-  );
+  exchanges
+    .filter((exchange) => exchange.summary === null || !isBotNoReplyMessage(exchange.summary))
+    .slice(0, LISTED_BOT_EXCHANGES);
 
 export interface BotsIndex {
   readonly bots: ReadonlyArray<ScopedBotEntry>;
