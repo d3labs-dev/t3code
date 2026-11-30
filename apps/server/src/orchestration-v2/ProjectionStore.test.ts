@@ -3662,6 +3662,14 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
       createdAt: now,
     });
     const turnCount = THREAD_HISTORY_PAGE_POLICY.maxUserTurns + 4;
+    const linkCardId = TurnItemId.make("item:pending-request-window:link");
+    const linkRequestId = RuntimeRequestId.make("request:pending-request-window:link");
+    const linked = {
+      type: "linked" as const,
+      environmentId: EnvironmentId.make("environment:studio-mac"),
+      label: "Studio Mac",
+      access: "auto" as const,
+    };
     for (let turn = 1; turn <= turnCount; turn += 1) {
       const runId = RunId.make(`run:pending-request-window:${turn}`);
       const nodeId = NodeId.make(`node:pending-request-window:${turn}`);
@@ -3753,6 +3761,32 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
           });
         }
       }
+      if (turn === 2) {
+        items.push({
+          ...itemBase(runId, nodeId, "link"),
+          type: "link_request",
+          reason: "Build on the Mac",
+          requestId: linkRequestId,
+        });
+        yield* store.apply({
+          id: EventId.make("event:pending-request-window:request:link"),
+          type: "runtime-request.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: linkRequestId,
+            nodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "link",
+            status: "resolved",
+            responseCapability: { type: "message" },
+            link: linked,
+            createdAt: now,
+            resolvedAt: now,
+          },
+        });
+      }
       for (const item of items) {
         yield* store.apply({
           id: EventId.make(`event:pending-request-window:${item.id}`),
@@ -3813,6 +3847,12 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
         pendingCardIds,
       );
       for (const id of pendingCardIds) assert.notInclude(visibleIds, id);
+      // A fork's inherited card, or one paged back in, reads its outcome from this record.
+      assert.notInclude(visibleIds, linkCardId);
+      assert.deepEqual(
+        projection.runtimeRequests.find(({ id }) => id === linkRequestId)?.link,
+        linked,
+      );
     }
   }).pipe(Effect.provide(layerTest)),
 );

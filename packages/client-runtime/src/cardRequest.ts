@@ -10,8 +10,9 @@ import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
 /**
- * The status of a card T3 Code asked the user. A fork's detail holds only the fork's own records,
- * so an inherited card falls back to the status its item mirrors from the source thread's record.
+ * The status of a card T3 Code asked the user. A card reads its record from the thread that asked.
+ * While that thread is loading, and for good once it is deleted or the viewer cannot read it, the
+ * card falls back to the status its item mirrors.
  */
 export function userRequestStatus(
   item: Pick<OrchestrationV2TurnItem, "status">,
