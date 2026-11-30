@@ -53,6 +53,48 @@ export const BOT_DEFAULT_TOOLS = [
 export const BOT_DEFAULT_ICON = "squircle";
 export const BOT_DEFAULT_COLOR = "#6366f1";
 
+/** A Bot as `bot_create` would make it, shown as the approval card's body. */
+export const BotDesignApproval = Schema.Struct({
+  name: Schema.String,
+  role: Schema.String,
+  model: Schema.String,
+  runtimeMode: RuntimeMode,
+  tools: Schema.Array(Schema.String),
+  /** Named and custom MCP servers alike. */
+  mcpServers: Schema.Array(Schema.String),
+  soul: Schema.optional(Schema.String),
+  isPrimary: Schema.optional(Schema.Boolean),
+});
+export type BotDesignApproval = typeof BotDesignApproval.Type;
+
+/** Whether a Bot that asks before each command still gets the shell warning. */
+const WARN_BASH_WHEN_NOT_FULL_ACCESS = true;
+
+export type BotAccessWarning =
+  | { readonly kind: "shell"; readonly withoutAsking: boolean }
+  | { readonly kind: "reaches"; readonly server: string };
+
+/** The grants a user should weigh against the Bot's job before approving it. */
+export const botAccessWarnings = (
+  design: Pick<BotDesignApproval, "tools" | "runtimeMode" | "mcpServers">,
+  warnBashWhenNotFullAccess = WARN_BASH_WHEN_NOT_FULL_ACCESS,
+): ReadonlyArray<BotAccessWarning> => {
+  const withoutAsking = design.runtimeMode === "full-access";
+  return [
+    ...(design.tools.includes("Bash") && (withoutAsking || warnBashWhenNotFullAccess)
+      ? [{ kind: "shell", withoutAsking } as const]
+      : []),
+    ...design.mcpServers.map((server) => ({ kind: "reaches", server }) as const),
+  ];
+};
+
+export const botAccessWarningText = (warning: BotAccessWarning) =>
+  warning.kind === "reaches"
+    ? `Reaches ${warning.server}`
+    : warning.withoutAsking
+      ? "Can run any shell command without asking"
+      : "Can run any shell command after asking";
+
 const BOT_AVATAR_IMAGE_TYPES = ["webp", "png", "jpeg", "gif"] as const;
 export const BotAvatarImageType = Schema.Literals(BOT_AVATAR_IMAGE_TYPES);
 export type BotAvatarImageType = typeof BotAvatarImageType.Type;

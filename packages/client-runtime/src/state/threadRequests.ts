@@ -1,4 +1,6 @@
 import type {
+  BotAccessWarning,
+  BotDesignApproval,
   EnvironmentId,
   ScopedThreadRef,
   ThreadId,
@@ -10,6 +12,7 @@ import type {
   ProviderApprovalPushHooks,
   ProviderApprovalDecision,
   ProviderRequestKind,
+  RuntimeMode,
   RuntimeRequestId,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
@@ -62,6 +65,8 @@ export interface ThreadPendingApproval {
   readonly appName?: string;
   /** Set when T3 Code itself asks to run a repository's push hooks; `detail` is the same in one sentence. */
   readonly pushHooks?: ProviderApprovalPushHooks;
+  /** Set when T3 Code asks to create a Bot; `detail` is the same design as plain text. */
+  readonly botDesign?: BotDesignApproval;
   readonly options?: ReadonlyArray<ProviderApprovalOption>;
   readonly responseCapability: "live" | "not_resumable";
   readonly supportsFeedback?: boolean;
@@ -311,6 +316,89 @@ export function pushHooksApprovalRows(
   ];
 }
 
+export const BOT_CREATE_APPROVAL_LABEL = msg("Create a Bot");
+
+const BOT_TOOL_GROUPS = [
+  {
+    label: msg("Reads", { $context: "tools a Bot reads files with" }),
+    tools: ["Read", "Glob", "Grep"],
+  },
+  {
+    label: msg("Writes", { $context: "tools a Bot changes files with" }),
+    tools: ["Write", "Edit", "NotebookEdit"],
+  },
+  {
+    label: msg("Web", { $context: "tools a Bot uses the web with" }),
+    tools: ["WebSearch", "WebFetch"],
+  },
+  { label: msg("Runs", { $context: "tools a Bot runs commands with" }), tools: ["Bash"] },
+];
+
+/** A Bot's tools grouped by what they do; tools outside every group come last as "Other". */
+export function botDesignToolGroups(
+  tools: ReadonlyArray<string>,
+  resolve: MFunctionType = mFallback,
+): ReadonlyArray<{ readonly label: string; readonly tools: ReadonlyArray<string> }> {
+  const grouped = BOT_TOOL_GROUPS.map((group) => ({
+    label: resolve(group.label),
+    tools: tools.filter((tool) => group.tools.includes(tool)),
+  }));
+  const other = tools.filter(
+    (tool) => !BOT_TOOL_GROUPS.some((group) => group.tools.includes(tool)),
+  );
+  return [
+    ...grouped,
+    { label: resolve(msg("Other", { $context: "tools of no listed kind" })), tools: other },
+  ].filter((group) => group.tools.length > 0);
+}
+
+/** The SOUL's first paragraph that is not a heading: the Bot's job in its own words. */
+export function botDesignJob(soul: string | undefined): string | undefined {
+  return soul
+    ?.split(/\n\s*\n/)
+    .map((paragraph) => paragraph.replace(/\s+/g, " ").trim())
+    .find((paragraph) => paragraph !== "" && !paragraph.startsWith("#"));
+}
+
+export function botDesignAccess(
+  runtimeMode: RuntimeMode,
+  resolve: MFunctionType = mFallback,
+): { readonly label: string; readonly description: string } {
+  switch (runtimeMode) {
+    case "full-access":
+      return {
+        label: resolve(msg("Full access.")),
+        description: resolve(msg("Runs commands and edits files without asking you first.")),
+      };
+    case "auto":
+      return {
+        label: resolve(msg("Auto.")),
+        description: resolve(msg("Approves routine actions and asks you before the rest.")),
+      };
+    case "auto-accept-edits":
+      return {
+        label: resolve(msg("Auto-accept edits.")),
+        description: resolve(msg("Edits files without asking, and asks you before commands.")),
+      };
+    case "approval-required":
+      return {
+        label: resolve(msg("Supervised.")),
+        description: resolve(msg("Asks you before commands and file changes.")),
+      };
+  }
+}
+
+export function botAccessWarningMessage(
+  warning: BotAccessWarning,
+  resolve: MFunctionType = mFallback,
+): string {
+  return warning.kind === "reaches"
+    ? resolve(msg("Reaches {server}", { server: warning.server }))
+    : warning.withoutAsking
+      ? resolve(msg("Can run any shell command without asking"))
+      : resolve(msg("Can run any shell command after asking"));
+}
+
 export const FULL_ACCESS_OVERRIDE_QUESTION = msg("Why am I being asked this?");
 
 export function fullAccessOverrideExplanation(
@@ -537,6 +625,7 @@ export function derivePendingThreadRequests(
         : {}),
       ...(item?.type === "approval_request" && item.appName ? { appName: item.appName } : {}),
       ...(item?.type === "approval_request" && item.pushHooks ? { pushHooks: item.pushHooks } : {}),
+      ...(item?.type === "approval_request" && item.botDesign ? { botDesign: item.botDesign } : {}),
       ...(item?.type === "approval_request" && item.options !== undefined
         ? { options: item.options }
         : {}),

@@ -15,6 +15,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ApprovalText } from "./ApprovalText";
+import { BotDesignApprovalDetails } from "./BotDesignApprovalDetails";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 
@@ -41,6 +42,8 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
           <p className="mb-1">{messages(PUSH_HOOKS_APPROVAL_QUESTION)}</p>
           <PushHooksApprovalDetails pushHooks={approval.pushHooks} />
         </>
+      ) : approval.botDesign ? (
+        <BotDesignApprovalDetails design={approval.botDesign} />
       ) : (
         <ApprovalText text={approval.detail || approval.requestKind} />
       )}

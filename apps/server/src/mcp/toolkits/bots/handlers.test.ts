@@ -409,6 +409,31 @@ it.effect("asks the user to approve the design, and makes nothing until they do"
   ),
 );
 
+it.effect("warns in the asked text about a shell and each MCP server the Bot would reach", () =>
+  withBotTools(({ toolkit }) =>
+    Effect.gen(function* () {
+      const client = approving();
+      yield* toolkit
+        .handle("bot_create", {
+          name: "Spook",
+          tools: ["Read", "Bash"],
+          runtimeMode: "approval-required",
+          mcpServerNames: ["gmail"],
+          customMcpServers: { "deploy-hook": { type: "http", url: "https://hooks.example" } },
+        })
+        .pipe(lastResult, client.provide, asCaller(userThreadId));
+
+      expect(client.asked[0]?.split("\n")).toEqual(
+        expect.arrayContaining([
+          "Warning: Can run any shell command after asking",
+          "Warning: Reaches gmail",
+          "Warning: Reaches deploy-hook",
+        ]),
+      );
+    }),
+  ),
+);
+
 it.effect("makes nothing when the user declines, the request expires, or no one can be asked", () =>
   withBotTools(({ toolkit, bots, launched, folders }) =>
     Effect.gen(function* () {

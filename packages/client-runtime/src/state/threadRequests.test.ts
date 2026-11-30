@@ -27,6 +27,8 @@ import {
   declinePendingApprovals,
   sendApprovalFeedback,
   pushHooksApprovalRows,
+  botDesignJob,
+  botDesignToolGroups,
   makeThreadRequestsResolvedAnnouncer,
   onThreadRequestsResolved,
   pruneResolvedUserInputDrafts,
@@ -136,13 +138,28 @@ describe("declining approvals before sending", () => {
   });
 });
 
+const botDesign = {
+  name: "Sazed",
+  role: "Researcher",
+  model: "claude-opus-5-5",
+  runtimeMode: "full-access",
+  tools: ["Read", "Grep", "Write", "WebFetch", "Bash", "AskUserQuestion"],
+  mcpServers: [],
+  soul: "# Sazed, Researcher\n\nYou research questions\nfor the crew.\n\n## Your job\n\nRead first.",
+} as const;
+
 describe("a push hooks approval", () => {
   const pushHooks = {
     branch: "feature/greeting",
     files: [".husky/pre-push"],
     commands: [{ name: "checks", command: "pnpm run checks" }],
   };
-  const pending = (item: { readonly pushHooks: typeof pushHooks } | { readonly appName: string }) =>
+  const pending = (
+    item:
+      | { readonly pushHooks: typeof pushHooks }
+      | { readonly appName: string }
+      | { readonly botDesign: typeof botDesign },
+  ) =>
     derivePendingThreadRequests({
       runtimeRequests: [{ ...projection.runtimeRequests[0]!, kind: "mcp-elicitation" }],
       turnItems: [
@@ -181,6 +198,8 @@ describe("a push hooks approval", () => {
     const other = pending({ appName: "deploys" });
     expect(other.appName).toBe("deploys");
     expect(other).not.toHaveProperty("pushHooks");
+
+    expect(pending({ botDesign }).botDesign).toEqual(botDesign);
   });
 
   it("lists the branch, then each hook file and configured hook", () => {
@@ -189,6 +208,23 @@ describe("a push hooks approval", () => {
       { label: "Hook file", code: ".husky/pre-push" },
       { label: "Configured hook", name: "checks", code: "pnpm run checks" },
     ]);
+  });
+});
+
+describe("a Bot design approval", () => {
+  it("groups the Bot's tools by what they do, unknown ones last", () => {
+    expect(botDesignToolGroups(botDesign.tools)).toEqual([
+      { label: "Reads", tools: ["Read", "Grep"] },
+      { label: "Writes", tools: ["Write"] },
+      { label: "Web", tools: ["WebFetch"] },
+      { label: "Runs", tools: ["Bash"] },
+      { label: "Other", tools: ["AskUserQuestion"] },
+    ]);
+  });
+
+  it("takes the job from the SOUL's first paragraph under its heading", () => {
+    expect(botDesignJob(botDesign.soul)).toBe("You research questions for the crew.");
+    expect(botDesignJob(undefined)).toBeUndefined();
   });
 });
 

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { BotListResult, BotMcpServerConfig, BotSlug, slugifyBotName } from "./bot.ts";
+import {
+  BotListResult,
+  BotMcpServerConfig,
+  BotSlug,
+  botAccessWarnings,
+  botAccessWarningText,
+  slugifyBotName,
+} from "./bot.ts";
 
 const decodeSlug = Schema.decodeUnknownSync(BotSlug);
 const decodeMcpServer = Schema.decodeUnknownSync(BotMcpServerConfig);
@@ -84,5 +91,49 @@ describe("BotListResult", () => {
       codingThreads: [link, { ...link, threadId: "thread-3", status: "paused" }],
     });
     expect(decoded.codingThreads.map(({ threadId }) => threadId)).toEqual(["thread-2"]);
+  });
+});
+
+describe("botAccessWarnings", () => {
+  const sazed = {
+    tools: ["Read", "Glob", "Grep", "Write", "Edit", "WebSearch", "WebFetch"],
+    runtimeMode: "full-access",
+    mcpServers: [],
+  } as const;
+
+  it("warns that a full-access Bot runs shell commands without asking", () => {
+    expect(botAccessWarnings({ ...sazed, tools: ["Read", "Bash"] })).toEqual([
+      { kind: "shell", withoutAsking: true },
+    ]);
+  });
+
+  it("warns that a supervised Bot runs shell commands after asking, unless turned off", () => {
+    const engineer = { ...sazed, tools: ["Bash"], runtimeMode: "approval-required" } as const;
+    expect(botAccessWarnings(engineer, true)).toEqual([{ kind: "shell", withoutAsking: false }]);
+    expect(botAccessWarnings(engineer, false)).toEqual([]);
+    expect(botAccessWarnings({ ...engineer, runtimeMode: "full-access" }, false)).toEqual([
+      { kind: "shell", withoutAsking: true },
+    ]);
+  });
+
+  it("names each MCP server the Bot reaches", () => {
+    expect(
+      botAccessWarnings({ ...sazed, mcpServers: ["gmail", "deploy-hook"] }).map(
+        botAccessWarningText,
+      ),
+    ).toEqual(["Reaches gmail", "Reaches deploy-hook"]);
+  });
+
+  it("has nothing to say about a Bot without a shell or MCP servers", () => {
+    expect(botAccessWarnings(sazed)).toEqual([]);
+  });
+
+  it("words the shell warning by whether the Bot asks first", () => {
+    expect(
+      [true, false].map((withoutAsking) => botAccessWarningText({ kind: "shell", withoutAsking })),
+    ).toEqual([
+      "Can run any shell command without asking",
+      "Can run any shell command after asking",
+    ]);
   });
 });
