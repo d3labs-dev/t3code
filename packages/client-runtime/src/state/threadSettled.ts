@@ -1,5 +1,6 @@
 // @effect-diagnostics globalDate:off -- UI snooze presets use local calendar boundaries and Intl labels.
 import * as DateTime from "effect/DateTime";
+import { isQuestionKind } from "@t3tools/contracts";
 import { DEFAULT_SNOOZE_PRESETS, type SnoozePresetSetting } from "@t3tools/contracts/settings";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
@@ -70,7 +71,7 @@ export function hasQueuedTurnStart(
 }
 
 export interface ThreadSnoozeShell extends QueuedThreadShell {
-  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest">;
+  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRequests">;
   readonly snoozedUntil?: string | null;
   readonly snoozedAt?: string | null;
   readonly hasPendingApprovals: boolean;
@@ -80,11 +81,13 @@ export interface ThreadSnoozeShell extends QueuedThreadShell {
   readonly pendingGuestMessageCount?: number;
 }
 
+const sourceRequests = (shell: ThreadSnoozeShell) => shell.source?.pendingRequests ?? [];
+
 function pendingQuestionAt(shell: ThreadSnoozeShell): string | null {
-  const request = shell.source?.pendingRuntimeRequest;
+  const question = sourceRequests(shell).findLast((request) => isQuestionKind(request.kind));
   return (
     shell.pendingUserInputAt ??
-    (request?.kind === "user_input" ? DateTime.formatIso(request.createdAt) : null)
+    (question === undefined ? null : DateTime.formatIso(question.createdAt))
   );
 }
 
@@ -94,13 +97,15 @@ function pendingQuestionAt(shell: ThreadSnoozeShell): string | null {
  * until its timer.
  */
 export function threadRaisedHandWhileSnoozed(shell: ThreadSnoozeShell): boolean {
-  const request = shell.source?.pendingRuntimeRequest;
-  if (shell.hasPendingApprovals || (request != null && request.kind !== "user_input")) return true;
+  const requests = sourceRequests(shell);
+  if (shell.hasPendingApprovals || requests.some((request) => !isQuestionKind(request.kind))) {
+    return true;
+  }
   const questionAt = pendingQuestionAt(shell);
   // Snoozing an existing question means "ask me later". Only a new question
   // wakes it early; missing or invalid timestamps keep the request visible.
   if (
-    (shell.hasPendingUserInput || request?.kind === "user_input") &&
+    (shell.hasPendingUserInput || requests.some((request) => isQuestionKind(request.kind))) &&
     (shell.snoozedAt == null ||
       questionAt == null ||
       !(Date.parse(questionAt) <= Date.parse(shell.snoozedAt)))
@@ -146,8 +151,7 @@ export function canSnooze(
   options: { readonly now: string },
 ): boolean {
   if (shell.hasPendingApprovals) return false;
-  const request = shell.source?.pendingRuntimeRequest;
-  if (request != null && request.kind !== "user_input") return false;
+  if (sourceRequests(shell).some((request) => !isQuestionKind(request.kind))) return false;
   if (shell.pendingSubagentRequest != null) return false;
   // A waiting guest message would wake it at once.
   if ((shell.pendingGuestMessageCount ?? 0) > 0) return false;

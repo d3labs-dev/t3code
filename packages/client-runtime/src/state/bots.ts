@@ -219,14 +219,13 @@ export function withoutBotsModeThreads<
 
 type AttentionShell = Pick<
   OrchestrationV2ThreadShell,
-  | "pendingRuntimeRequest"
-  | "pendingLinkRequestIds"
-  | "status"
-  | "latestRunCompletedAt"
-  | "lastVisitedAt"
+  "pendingRequests" | "status" | "latestRunCompletedAt" | "lastVisitedAt"
 >;
 
-/** A Bot waits on the user while any card in its thread or coding threads is open; otherwise a result it finished since the last visit is unread. */
+/**
+ * A Bot waits on the user while a request in its thread or coding threads holds its asker. A
+ * card it asked without waiting, or a result it finished since the last visit, is unread.
+ */
 export type BotAttention =
   | { readonly kind: "waiting"; readonly count: number }
   | { readonly kind: "unread" }
@@ -234,12 +233,11 @@ export type BotAttention =
 
 const NO_ATTENTION: BotAttention = { kind: "none" };
 
-const openCardCount = (shell: AttentionShell | null): number => {
-  if (shell === null) return 0;
-  const ids = new Set<string>(shell.pendingLinkRequestIds ?? []);
-  if (shell.pendingRuntimeRequest !== null) ids.add(shell.pendingRuntimeRequest.id);
-  return ids.size;
-};
+const blockingCount = (shell: AttentionShell | null): number =>
+  shell?.pendingRequests.filter((request) => request.blocking).length ?? 0;
+
+const hasOpenCard = (shell: AttentionShell | null): boolean =>
+  shell?.pendingRequests.some((request) => !request.blocking) ?? false;
 
 const hasUnreadResult = (shell: AttentionShell | null): boolean => {
   if (shell === null || shell.status === "interrupted" || shell.status === "cancelled") {
@@ -256,12 +254,10 @@ export function botAttention(
   botThread: AttentionShell | null,
   codingThreads: ReadonlyArray<AttentionShell | null>,
 ): BotAttention {
-  const count = [botThread, ...codingThreads].reduce(
-    (total, shell) => total + openCardCount(shell),
-    0,
-  );
+  const shells = [botThread, ...codingThreads];
+  const count = shells.reduce((total, shell) => total + blockingCount(shell), 0);
   if (count > 0) return { kind: "waiting", count };
-  return hasUnreadResult(botThread) ? { kind: "unread" } : NO_ATTENTION;
+  return shells.some(hasOpenCard) || hasUnreadResult(botThread) ? { kind: "unread" } : NO_ATTENTION;
 }
 
 /** Keyed by `botKey`. */

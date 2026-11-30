@@ -1,6 +1,10 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
-import type { AgentFeedbackPreview, OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type {
+  AgentFeedbackPreview,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts";
 
 export type FeedbackRequestItem = Extract<
   OrchestrationV2TurnItem,
@@ -14,20 +18,21 @@ export type FeedbackRequestDisplay =
   | { readonly kind: "answered"; readonly outcome: "sent" | "not-sent"; readonly label: string };
 
 export function feedbackRequestDisplay(
-  item: Pick<FeedbackRequestItem, "feedbackStatus">,
+  request: Pick<OrchestrationV2RuntimeRequest, "status"> | null,
   visibility: "local" | "inherited" | "synthetic",
   resolve: MFunctionType = mFallback,
 ): FeedbackRequestDisplay {
-  switch (item.feedbackStatus) {
+  switch (request?.status ?? "pending") {
     case "pending":
       return visibility === "local"
         ? { kind: "pending" }
         : { kind: "pending-elsewhere", label: resolve(msg("Waiting in the original thread")) };
-    case "sent":
+    case "resolved":
       return { kind: "answered", outcome: "sent", label: resolve(msg("Sent")) };
-    case "declined":
+    case "dismissed":
       return { kind: "answered", outcome: "not-sent", label: resolve(msg("Not sent")) };
     case "cancelled":
+    case "expired":
       return {
         kind: "answered",
         outcome: "not-sent",

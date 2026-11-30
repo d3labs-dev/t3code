@@ -890,7 +890,7 @@ it.effect(
                 answers,
               }
             : {
-                type: "thread.user-input.dismiss",
+                type: "runtime-request.dismiss",
                 commandId: CommandId.make(`respond:${mode}`),
                 threadId,
                 requestId,
@@ -1056,7 +1056,7 @@ it.effect("keeps the store's read failure as the cause when a command projection
         threadId: unreadableMessage,
       },
       {
-        type: "thread.user-input.dismiss",
+        type: "runtime-request.dismiss",
         commandId: CommandId.make("dismiss-unreadable"),
         threadId: unreadableRequest,
         requestId: RuntimeRequestId.make("request:unreadable"),

@@ -1430,6 +1430,71 @@ export function isQueuedProviderThreadPlaceholder(
   );
 }
 
+/** One input of a card. A choice with `multiple` answers with a list. */
+export const OrchestrationV2CardField = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("text"),
+    name: TrimmedNonEmptyString,
+    label: TrimmedNonEmptyString,
+    placeholder: Schema.optional(Schema.String),
+    multiline: Schema.optional(Schema.Boolean),
+    required: Schema.optional(Schema.Boolean),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("choice"),
+    name: TrimmedNonEmptyString,
+    label: TrimmedNonEmptyString,
+    options: Schema.Array(TrimmedNonEmptyString).check(Schema.isMinLength(1)),
+    multiple: Schema.optional(Schema.Boolean),
+    required: Schema.optional(Schema.Boolean),
+  }),
+]);
+export type OrchestrationV2CardField = typeof OrchestrationV2CardField.Type;
+
+export const OrchestrationV2CardAction = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+  primary: Schema.optional(Schema.Boolean),
+});
+export type OrchestrationV2CardAction = typeof OrchestrationV2CardAction.Type;
+
+export const OrchestrationV2CardValues = Schema.Record(
+  Schema.String,
+  Schema.Union([Schema.String, Schema.Array(Schema.String)]),
+);
+export type OrchestrationV2CardValues = typeof OrchestrationV2CardValues.Type;
+
+export const OrchestrationV2CardAnswer = Schema.Struct({
+  actionId: TrimmedNonEmptyString,
+  values: OrchestrationV2CardValues,
+});
+export type OrchestrationV2CardAnswer = typeof OrchestrationV2CardAnswer.Type;
+
+export const OrchestrationV2LinkOutcome = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("linked"),
+    environmentId: EnvironmentId,
+    label: Schema.optional(Schema.String),
+    access: AuthMcpClientAccess,
+  }),
+  Schema.Struct({ type: Schema.Literal("failed"), failure: Schema.String }),
+]);
+export type OrchestrationV2LinkOutcome = typeof OrchestrationV2LinkOutcome.Type;
+
+/** Requests T3 Code itself asks of the user, answered only by the user and never by a provider. */
+export const OrchestrationV2UserRequestKind = Schema.Literals([
+  "secret",
+  "link",
+  "feedback",
+  "card",
+]);
+export type OrchestrationV2UserRequestKind = typeof OrchestrationV2UserRequestKind.Type;
+
+/**
+ * Every request that waits on the user. A provider request answers its live turn; a user request
+ * is answered through T3 Code. `held` means an agent's tool call waits on the answer, `message`
+ * that the answer reaches the agent as a later message.
+ */
 export const OrchestrationV2RuntimeRequest = Schema.Struct({
   id: RuntimeRequestId,
   nodeId: NodeId,
@@ -1438,8 +1503,9 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   kind: Schema.Union([
     ProviderRequestKind,
     Schema.Literals(["dynamic_tool_call", "user_input", "auth_refresh"]),
+    OrchestrationV2UserRequestKind,
   ]),
-  status: Schema.Literals(["pending", "resolved", "expired", "cancelled"]),
+  status: Schema.Literals(["pending", "resolved", "dismissed", "expired", "cancelled"]),
   responseCapability: Schema.Union([
     Schema.Struct({
       type: Schema.Literal("live"),
@@ -1447,6 +1513,7 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
       supportsFeedback: Schema.optional(Schema.Boolean),
     }),
     Schema.Struct({ type: Schema.Literal("message") }),
+    Schema.Struct({ type: Schema.Literal("held") }),
     Schema.Struct({ type: Schema.Literal("not_resumable"), reason: Schema.String }),
   ]),
   createdAt: Schema.DateTimeUtc,
@@ -1454,8 +1521,24 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   decision: Schema.optional(ProviderApprovalDecision),
   feedback: Schema.optional(Schema.String),
   answers: Schema.optional(ProviderUserInputAnswers),
+  link: Schema.optional(OrchestrationV2LinkOutcome),
+  card: Schema.optional(OrchestrationV2CardAnswer),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
+
+/** A question, or anything T3 Code asks the user: snoozing it means "ask me later". */
+export const isQuestionKind = (kind: OrchestrationV2RuntimeRequest["kind"]): boolean =>
+  kind === "user_input" || isUserRequestKind(kind);
+
+const isUserRequestKindLiteral = Schema.is(OrchestrationV2UserRequestKind);
+export const isUserRequestKind = (
+  kind: OrchestrationV2RuntimeRequest["kind"],
+): kind is OrchestrationV2UserRequestKind => isUserRequestKindLiteral(kind);
+
+/** The user still has to answer it, and the asker counts on that. */
+export const isBlockingRequest = (
+  request: Pick<OrchestrationV2RuntimeRequest, "responseCapability">,
+): boolean => request.responseCapability.type !== "message";
 
 const SubagentNotificationSource = Schema.Struct({
   kind: Schema.Literal("subagent"),
@@ -1869,7 +1952,7 @@ const OrchestrationV2SecretRequestFields = {
   placeholder: Schema.optional(Schema.String),
   delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
   fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
-  secretStatus: OrchestrationV2SecretRequestStatus,
+  requestId: RuntimeRequestId,
 } as const;
 
 export const OrchestrationV2LinkRequestStatus = Schema.Literals([
@@ -1902,11 +1985,7 @@ const OrchestrationV2LinkRequestFields = {
   hint: Schema.optional(Schema.String),
   /** The access the agent suggested; the user's choice is final. */
   requestedAccess: Schema.optional(AuthMcpClientAccess),
-  linkStatus: OrchestrationV2LinkRequestStatus,
-  linkedEnvironmentId: Schema.optional(EnvironmentId),
-  linkedLabel: Schema.optional(Schema.String),
-  linkedAccess: Schema.optional(AuthMcpClientAccess),
-  failure: Schema.optional(Schema.String),
+  requestId: RuntimeRequestId,
 } as const;
 
 /**
@@ -1919,7 +1998,16 @@ const OrchestrationV2FeedbackRequestFields = {
   preview: AgentFeedbackPreview,
   /** The preview's trace with message text, sent instead if the user includes the conversation. */
   conversationTrace: Schema.optionalKey(AgentFeedbackTrace),
-  feedbackStatus: AgentFeedbackRequestStatus,
+  requestId: RuntimeRequestId,
+} as const;
+
+/** A card an agent put in front of the user: Markdown, optional inputs, and its buttons. */
+const OrchestrationV2CardRequestFields = {
+  type: Schema.Literal("card_request"),
+  requestId: RuntimeRequestId,
+  body: Schema.optional(Schema.String),
+  fields: Schema.optional(Schema.Array(OrchestrationV2CardField)),
+  actions: Schema.Array(OrchestrationV2CardAction).check(Schema.isMinLength(1)),
 } as const;
 
 export const OrchestrationV2TurnItem = Schema.Union([
@@ -2133,6 +2221,10 @@ export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
     ...OrchestrationV2FeedbackRequestFields,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemBaseFields,
+    ...OrchestrationV2CardRequestFields,
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -2407,17 +2499,52 @@ export const OrchestrationV2ShellThreadStatus = Schema.Union([
 ]);
 export type OrchestrationV2ShellThreadStatus = typeof OrchestrationV2ShellThreadStatus.Type;
 
-export const OrchestrationV2PendingRuntimeRequestSummary = Schema.Struct({
+export const OrchestrationV2PendingRequestSummary = Schema.Struct({
   id: RuntimeRequestId,
   kind: OrchestrationV2RuntimeRequest.fields.kind,
   createdAt: Schema.DateTimeUtc,
-  /** False for async questions the run keeps working past. Absent from older servers. */
-  blocking: Schema.optional(Schema.Boolean),
-  /** Secret and link cards: only the user can answer them, never a coordinating agent. */
-  userOnly: Schema.optional(Schema.Boolean),
+  /** False when the asker keeps working and hears the answer later. */
+  blocking: Schema.Boolean,
 });
-export type OrchestrationV2PendingRuntimeRequestSummary =
-  typeof OrchestrationV2PendingRuntimeRequestSummary.Type;
+export type OrchestrationV2PendingRequestSummary = typeof OrchestrationV2PendingRequestSummary.Type;
+
+/** The thread's requests still waiting on the user, oldest first. */
+export function pendingRequestSummaries(
+  requests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
+): Array<OrchestrationV2PendingRequestSummary> {
+  return requests
+    .filter((request) => request.status === "pending")
+    .sort(
+      (left, right) =>
+        DateTime.toEpochMillis(left.createdAt) - DateTime.toEpochMillis(right.createdAt),
+    )
+    .map((request) => ({
+      id: request.id,
+      kind: request.kind,
+      createdAt: request.createdAt,
+      blocking: isBlockingRequest(request),
+    }));
+}
+
+/** The request a thread shows as waiting on the user: its newest approval, else newest question. */
+export function headlinePendingRequest<
+  Request extends Pick<OrchestrationV2PendingRequestSummary, "kind">,
+>(requests: ReadonlyArray<Request>): Request | undefined {
+  const open = requests.filter((request) => request.kind !== "auth_refresh");
+  return open.findLast((request) => !isQuestionKind(request.kind)) ?? open.at(-1);
+}
+
+/** An approval always ends a snooze; a question only when it was asked after the snooze. */
+export function requestWakesSnooze(
+  request: Pick<OrchestrationV2PendingRequestSummary, "kind" | "createdAt">,
+  snoozedAtMs: number | null,
+): boolean {
+  return (
+    !isQuestionKind(request.kind) ||
+    snoozedAtMs === null ||
+    DateTime.toEpochMillis(request.createdAt) > snoozedAtMs
+  );
+}
 
 export const OrchestrationV2LatestVisibleMessageSummary = Schema.Struct({
   id: MessageId,
@@ -2469,9 +2596,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   lastErrorClass: Schema.optional(Schema.NullOr(OrchestrationV2ProviderFailureClass)),
   lastErrorCode: Schema.optional(Schema.NullOr(Schema.String)),
   usageLimitResetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
-  pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
-  /** Link cards still pending, which `pendingRuntimeRequest` stops showing once the thread moves on. Absent from older servers. */
-  pendingLinkRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
+  /** Oldest first. */
+  pendingRequests: Schema.Array(OrchestrationV2PendingRequestSummary),
   /** Guest messages waiting for the owner to send or dismiss. Absent from older servers. */
   pendingGuestMessageCount: Schema.optional(NonNegativeInt),
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummary),
@@ -2536,13 +2662,13 @@ const LIVE_SHELL_STATUSES: ReadonlySet<OrchestrationV2ShellThreadStatus> = new S
 export function isLiveSubagentShell(
   thread: Pick<
     OrchestrationV2ThreadShell,
-    "activityRunStatus" | "status" | "pendingRuntimeRequest" | "pendingBackgroundTasks"
+    "activityRunStatus" | "status" | "pendingRequests" | "pendingBackgroundTasks"
   >,
 ): boolean {
   return (
     (thread.activityRunStatus ?? null) !== null ||
     LIVE_SHELL_STATUSES.has(thread.status) ||
-    thread.pendingRuntimeRequest !== null ||
+    thread.pendingRequests.length > 0 ||
     (thread.pendingBackgroundTasks?.length ?? 0) > 0
   );
 }
@@ -3045,6 +3171,10 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
+    ...OrchestrationV2CardRequestFields,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemJsonBaseFields,
     type: Schema.Literal("subagent"),
     subagentId: NodeId,
     origin: Schema.Literals(["provider_native", "app_owned"]),
@@ -3108,13 +3238,11 @@ export const OrchestrationV2ThreadProjectionJson = OrchestrationV2ThreadProjecti
 );
 export type OrchestrationV2ThreadProjectionJson = typeof OrchestrationV2ThreadProjectionJson.Type;
 
-export const OrchestrationV2PendingRuntimeRequestSummaryJson =
-  OrchestrationV2PendingRuntimeRequestSummary.mapFields((fields) => ({
+export const OrchestrationV2PendingRequestSummaryJson =
+  OrchestrationV2PendingRequestSummary.mapFields((fields) => ({
     ...fields,
     createdAt: Schema.DateTimeUtcFromString,
   }));
-export type OrchestrationV2PendingRuntimeRequestSummaryJson =
-  typeof OrchestrationV2PendingRuntimeRequestSummaryJson.Type;
 
 export const OrchestrationV2LatestVisibleMessageSummaryJson =
   OrchestrationV2LatestVisibleMessageSummary.mapFields((fields) => ({
@@ -3130,7 +3258,7 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
   latestRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   latestRunCompletedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   activityRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
-  pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummaryJson),
+  pendingRequests: Schema.Array(OrchestrationV2PendingRequestSummaryJson),
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummaryJson),
   latestUserMessageAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   latestUserAuthoredMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
@@ -3790,9 +3918,10 @@ export const OrchestrationV2Command = Schema.Union([
     feedback: Schema.optional(Schema.String),
     answers: Schema.optional(ProviderUserInputAnswers),
     attachmentsByQuestionId: Schema.optional(UserInputAttachments),
+    card: Schema.optional(OrchestrationV2CardAnswer),
   }),
   Schema.Struct({
-    type: Schema.Literal("thread.user-input.dismiss"),
+    type: Schema.Literal("runtime-request.dismiss"),
     commandId: CommandId,
     threadId: ThreadId,
     requestId: RuntimeRequestId,
@@ -4133,6 +4262,28 @@ const OrchestrationV2InternalCommand = Schema.Union([
         notification: OrchestrationV2Notification,
       }),
     ),
+  }),
+  /** Internal so only the agent's own tool call can put a card in front of the user. */
+  Schema.Struct({
+    type: Schema.Literal("card_request.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    turnItemId: TurnItemId,
+    title: TrimmedNonEmptyString,
+    body: OrchestrationV2CardRequestFields.body,
+    fields: OrchestrationV2CardRequestFields.fields,
+    actions: OrchestrationV2CardRequestFields.actions,
+    /** The agent's tool call waits on the answer. */
+    held: Schema.Boolean,
+  }),
+  /** The tool call that waited on a card stopped waiting, so its answer comes as a message. */
+  Schema.Struct({
+    type: Schema.Literal("card_request.release"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    requestId: RuntimeRequestId,
   }),
 ]);
 export type OrchestrationV2InternalCommand = typeof OrchestrationV2InternalCommand.Type;

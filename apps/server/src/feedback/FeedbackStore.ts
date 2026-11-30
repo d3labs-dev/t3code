@@ -271,8 +271,8 @@ const make = Effect.gen(function* () {
       Effect.fail(new AgentFeedbackRequestError({ reason }));
     const recordFailed = (cause: unknown) =>
       new AgentFeedbackRequestError({ reason: "record_failed", cause });
-    const { turnItems } = yield* threads
-      .getThreadRecords(input.threadId, ["turnItems"], {
+    const { turnItems, runtimeRequests } = yield* threads
+      .getThreadRecords(input.threadId, ["turnItems", "runtimeRequests"], {
         turnItemTypes: ["feedback_request"],
         messageRoles: [],
       })
@@ -290,7 +290,9 @@ const make = Effect.gen(function* () {
     ) {
       return yield* fail("not_found");
     }
-    if (item.feedbackStatus !== "pending") return yield* fail("already_answered");
+    if (runtimeRequests.find((request) => request.id === item.requestId)?.status !== "pending") {
+      return yield* fail("already_answered");
+    }
     const card = {
       reportId: item.id.slice(CARD_PREFIX.length),
       threadId: input.threadId,

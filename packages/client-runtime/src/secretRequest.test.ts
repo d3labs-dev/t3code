@@ -18,11 +18,11 @@ import {
 
 describe("secretRequestDisplay", () => {
   it("never offers the form for a request inherited from another thread", () => {
-    expect(secretRequestDisplay({ secretStatus: "pending" }, "inherited")).toEqual({
+    expect(secretRequestDisplay({ status: "pending" }, "inherited")).toEqual({
       kind: "pending-elsewhere",
       label: "Waiting for an answer in the original thread",
     });
-    expect(secretRequestDisplay({ secretStatus: "saved" }, "inherited")).toMatchObject({
+    expect(secretRequestDisplay({ status: "resolved" }, "inherited")).toMatchObject({
       outcome: "saved",
     });
   });

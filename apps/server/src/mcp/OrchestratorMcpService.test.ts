@@ -2037,7 +2037,8 @@ describe("OrchestratorMcpService provider resolution", () => {
         NodeServices.layer,
         NodeCrypto.layer,
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          getThreadRecords: () => Effect.succeed({ ...parentProjection([]), turnItems: [] }),
+          getThreadRecords: () =>
+            Effect.succeed({ ...parentProjection([]), turnItems: [], runtimeRequests: [] }),
           dispatch: (command) => {
             if (command.type !== "secret_request.record") return Effect.die("Unexpected command");
             return Ref.update(statuses, (values) => [...values, command.secretStatus]).pipe(
@@ -2097,6 +2098,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                   ...projection,
                   runs: projection.runs.map((run) => ({ ...run, id })),
                   turnItems: [],
+                  runtimeRequests: [],
                 };
               }),
             ),

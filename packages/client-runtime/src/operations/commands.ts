@@ -2,6 +2,7 @@ import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import {
+  type OrchestrationV2CardAnswer,
   type ThreadLinkedPullRequest,
   CommandId,
   CheckpointId,
@@ -236,8 +237,13 @@ export interface RespondToThreadUserInputInput extends ThreadCommandInput {
   readonly attachmentsByQuestionId?: import("@t3tools/contracts").UserInputAttachments;
 }
 
-export interface DismissThreadUserInputInput extends ThreadCommandInput {
+export interface DismissThreadRequestInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
+}
+
+export interface AnswerThreadCardInput extends ThreadCommandInput {
+  readonly requestId: RuntimeRequestId;
+  readonly answer: OrchestrationV2CardAnswer;
 }
 
 export interface RevertThreadCheckpointInput extends ThreadCommandInput {
@@ -1052,16 +1058,28 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
   },
 );
 
-export const dismissThreadUserInput = Effect.fn("EnvironmentCommands.dismissThreadUserInput")(
-  function* (input: DismissThreadUserInputInput) {
+export const dismissThreadRequest = Effect.fn("EnvironmentCommands.dismissThreadRequest")(
+  function* (input: DismissThreadRequestInput) {
     return yield* dispatch({
-      type: "thread.user-input.dismiss",
+      type: "runtime-request.dismiss",
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
       requestId: input.requestId,
     });
   },
 );
+
+export const answerThreadCard = Effect.fn("EnvironmentCommands.answerThreadCard")(function* (
+  input: AnswerThreadCardInput,
+) {
+  return yield* dispatch({
+    type: "runtime-request.respond",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    requestId: input.requestId,
+    card: input.answer,
+  });
+});
 
 export const revertThreadCheckpoint = Effect.fn("EnvironmentCommands.revertThreadCheckpoint")(
   function* (input: RevertThreadCheckpointInput) {

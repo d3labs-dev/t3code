@@ -1399,14 +1399,13 @@ it.effect("restarts the turn for an image when native steering takes text only",
         commandId: CommandId.make("feedback-sent"),
         feedbackStatus: "sent",
       });
-      const closed = (yield* orchestrator.getThreadProjection(threadId)).turnItems.find(
-        (item) => item.id === card.turnItemId,
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const closed = projection.turnItems.find((item) => item.id === card.turnItemId);
+      assert.deepInclude(closed, { status: "completed", nodeId: card.nodeId });
+      assert.equal(
+        projection.runtimeRequests.find((request) => request.id === card.turnItemId)?.status,
+        "resolved",
       );
-      assert.deepInclude(closed, {
-        status: "completed",
-        feedbackStatus: "sent",
-        nodeId: card.nodeId,
-      });
     }).pipe(Effect.provide(layer));
   }),
 );

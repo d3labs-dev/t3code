@@ -3,6 +3,7 @@ import {
   type AuthMcpClientAccess,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
   type PeerLinkRequestAnswerInput,
   type PeerLinkName,
@@ -291,12 +292,14 @@ export type LinkRequestDisplay =
  * names an access level the way the client's access picker does.
  */
 export function linkRequestDisplay(
-  item: Pick<LinkRequestItem, "linkStatus" | "url" | "linkedLabel" | "linkedAccess" | "failure">,
+  item: Pick<LinkRequestItem, "url">,
+  request: Pick<OrchestrationV2RuntimeRequest, "status" | "link"> | null,
   visibility: "local" | "inherited" | "synthetic",
   accessLabel: (access: AuthMcpClientAccess) => string,
   resolve: MFunctionType = mFallback,
 ): LinkRequestDisplay {
-  switch (item.linkStatus) {
+  const outcome = request?.link;
+  switch (outcome?.type ?? request?.status ?? "pending") {
     case "pending":
       return visibility === "local"
         ? { kind: "pending" }
@@ -305,9 +308,10 @@ export function linkRequestDisplay(
             label: resolve(msg("Waiting for an answer in the original thread")),
           };
     case "linked": {
+      const linked = outcome?.type === "linked" ? outcome : undefined;
       const target =
-        item.linkedLabel ?? (item.url === undefined ? undefined : linkDestination(item.url));
-      const access = item.linkedAccess === undefined ? undefined : accessLabel(item.linkedAccess);
+        linked?.label ?? (item.url === undefined ? undefined : linkDestination(item.url));
+      const access = linked === undefined ? undefined : accessLabel(linked.access);
       return {
         kind: "answered",
         outcome: "linked",
@@ -321,18 +325,20 @@ export function linkRequestDisplay(
               : resolve(msg("Linked {target} · {access}", { target, access })),
       };
     }
-    case "declined":
+    case "dismissed":
       return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };
-    case "failed":
+    case "failed": {
+      const failure = outcome?.type === "failed" && outcome.failure !== "" ? outcome.failure : null;
       return {
         kind: "answered",
         outcome: "failed",
         label:
-          item.failure === undefined
+          failure === null
             ? resolve(msg("Could not link: the other environment refused"))
-            : resolve(msg("Could not link: {failure}", { failure: item.failure })),
+            : resolve(msg("Could not link: {failure}", { failure })),
       };
-    case "cancelled":
+    }
+    default:
       return { kind: "answered", outcome: "ended", label: resolve(msg("Request ended")) };
   }
 }

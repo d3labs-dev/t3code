@@ -204,20 +204,24 @@ it.effect("closes a secret card recorded under an earlier root after a steering 
       });
     const readCard = (id: TurnItemId) =>
       projections
-        .getThreadRecords(threadId, ["turnItems"], {
+        .getThreadRecords(threadId, ["turnItems", "runtimeRequests"], {
           turnItemTypes: ["secret_request"],
           messageRoles: [],
         })
         .pipe(
           Effect.map((records) => {
             const item = records.turnItems.find((candidate) => candidate.id === id);
-            return item?.type === "secret_request" ? item : undefined;
+            if (item?.type !== "secret_request") return undefined;
+            const request = records.runtimeRequests.find(
+              (candidate) => candidate.id === item.requestId,
+            );
+            return { ...item, requestStatus: request?.status };
           }),
         );
 
     yield* record("secret-request-record:open", originalRoot, cardId);
     const opened = yield* readCard(cardId);
-    assert.equal(opened?.secretStatus, "pending");
+    assert.equal(opened?.requestStatus, "pending");
     assert.equal(opened?.providerTurnId, originalTurnId);
 
     // The user steers while the card waits: the run's root moves to a new attempt.
@@ -277,7 +281,7 @@ it.effect("closes a secret card recorded under an earlier root after a steering 
       secretStatus: "cancelled" as const,
     });
     const cancelled = yield* readCard(cardId);
-    assert.equal(cancelled?.secretStatus, "cancelled");
+    assert.equal(cancelled?.requestStatus, "cancelled");
     assert.equal(cancelled?.status, "cancelled");
     // Closing through the card's own node keeps the identity it was asked with,
     // even though the run's active attempt has no provider turn of its own.

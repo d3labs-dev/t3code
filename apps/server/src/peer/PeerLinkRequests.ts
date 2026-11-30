@@ -21,6 +21,8 @@ import {
   type RunId,
   type ThreadId,
   TurnItemId,
+  type OrchestrationV2InternalCommand,
+  type OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -51,7 +53,7 @@ type LinkRequestWake = {
 
 /** What a card update may change. */
 type LinkRequestOutcome = Pick<
-  LinkRequestItem,
+  Extract<OrchestrationV2InternalCommand, { readonly type: "link_request.record" }>,
   "linkStatus" | "linkedEnvironmentId" | "linkedLabel" | "linkedAccess" | "failure"
 >;
 
@@ -88,7 +90,7 @@ const make = Effect.gen(function* () {
 
   const readCard = (threadId: ThreadId, turnItemId: TurnItemId) =>
     threadManagement
-      .getThreadRecords(threadId, ["turnItems"], {
+      .getThreadRecords(threadId, ["turnItems", "runtimeRequests"], {
         turnItemTypes: ["link_request"],
         messageRoles: [],
       })
@@ -96,9 +98,11 @@ const make = Effect.gen(function* () {
         Effect.map((records) => {
           const item = records.turnItems.find((candidate) => candidate.id === turnItemId);
           // A deleted thread's cards went with it.
-          return item?.type === "link_request" && records.thread.deletedAt === null
-            ? item
-            : undefined;
+          if (item?.type !== "link_request" || records.thread.deletedAt !== null) return undefined;
+          const request = records.runtimeRequests.find(
+            (candidate) => candidate.id === item.requestId,
+          );
+          return { ...item, pending: request?.status === "pending", request };
         }),
       );
 
@@ -164,12 +168,7 @@ const make = Effect.gen(function* () {
         threadId,
         Effect.gen(function* () {
           const card = yield* readCard(threadId, turnItemId);
-          if (
-            card === undefined ||
-            card.linkStatus !== "pending" ||
-            card.runId === null ||
-            card.nodeId === null
-          ) {
+          if (card === undefined || !card.pending || card.runId === null || card.nodeId === null) {
             return;
           }
           yield* record(
@@ -246,7 +245,7 @@ const make = Effect.gen(function* () {
       const turnItemId = cardId(threadId, scope.requestNamespace, key);
       if (input.clientRequestId !== undefined) {
         const existing = yield* readCard(threadId, turnItemId).pipe(Effect.mapError(unreadable));
-        if (existing !== undefined) return resultOf(existing);
+        if (existing !== undefined) return resultOf(existing, existing.request);
       }
       const parent = yield* threadManagement
         .getThreadRecords(threadId, ["runs"], { messageRoles: [] })
@@ -363,7 +362,7 @@ const make = Effect.gen(function* () {
           }
           // Any time while the card is open: the agent hears the answer as a
           // notification, whether or not its run is still going.
-          if (card.linkStatus !== "pending") {
+          if (!card.pending) {
             return yield* new PeerLinkRequestError({ reason: "already_answered" });
           }
           return { ...card, runId: card.runId, nodeId: card.nodeId };
@@ -426,23 +425,23 @@ const pendingResult = (turnItemId: TurnItemId): OrchestratorMcpEnvironmentLinkRe
 });
 
 /** What a retry hears: the card's outcome, without anything the user typed. */
-const resultOf = (card: LinkRequestItem): OrchestratorMcpEnvironmentLinkResult => {
-  switch (card.linkStatus) {
-    case "pending":
-      return pendingResult(card.id);
-    case "linked":
-      return {
-        status: "linked",
-        environmentId: card.linkedEnvironmentId!,
-        label: card.linkedLabel ?? linkTarget(card),
-        access: card.linkedAccess!,
-      };
-    case "failed":
-      return { status: "failed", message: card.failure ?? "The link could not be made." };
-    case "declined":
-    case "cancelled":
-      return { status: card.linkStatus };
+const resultOf = (
+  card: LinkRequestItem,
+  request: OrchestrationV2RuntimeRequest | undefined,
+): OrchestratorMcpEnvironmentLinkResult => {
+  if (request === undefined || request.status === "pending") return pendingResult(card.id);
+  if (request.link?.type === "linked") {
+    return {
+      status: "linked",
+      environmentId: request.link.environmentId,
+      label: request.link.label ?? linkTarget(card),
+      access: request.link.access,
+    };
   }
+  if (request.link?.type === "failed") {
+    return { status: "failed", message: request.link.failure || "The link could not be made." };
+  }
+  return { status: request.status === "dismissed" ? "declined" : "cancelled" };
 };
 
 /** What the agent's words call the target: its address, its id, or the user's pick. */

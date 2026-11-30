@@ -131,6 +131,10 @@
       "types": "./src/promptLinks.ts",
       "default": "./src/promptLinks.ts"
     },
+    "./card-request": {
+      "types": "./src/cardRequest.ts",
+      "default": "./src/cardRequest.ts"
+    },
     "./secret-request": {
       "types": "./src/secretRequest.ts",
       "default": "./src/secretRequest.ts"

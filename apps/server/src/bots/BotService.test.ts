@@ -234,7 +234,7 @@ const makeHarness = Effect.gen(function* () {
               status: thread.status,
               modelSelection: thread.modelSelection,
               runtimeMode: thread.runtimeMode,
-              pendingRuntimeRequest: null,
+              pendingRequests: [],
               lineage: { relationshipToParent: thread.relationshipToParent },
             } as never);
       }),

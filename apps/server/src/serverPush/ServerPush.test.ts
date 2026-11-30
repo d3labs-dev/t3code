@@ -110,7 +110,7 @@ function threadShell(
     linkedPullRequest: null,
     status: "running",
     activityRunStatus: null,
-    pendingRuntimeRequest: null,
+    pendingRequests: [],
     pendingBackgroundTasks: [],
     latestRunId: null,
     latestRunRequestedAt: null,
@@ -357,11 +357,14 @@ describe("ServerPush", { concurrent: false }, () => {
 
           yield* harness.publish(
             threadShell(threadId, now, {
-              pendingRuntimeRequest: {
-                id: RuntimeRequestId.make("request-1"),
-                kind: "dynamic_tool_call",
-                createdAt: now,
-              },
+              pendingRequests: [
+                {
+                  id: RuntimeRequestId.make("request-1"),
+                  kind: "dynamic_tool_call",
+                  createdAt: now,
+                  blocking: true,
+                },
+              ],
             }),
           );
           const [approval] = harness.requests[1]!;
@@ -522,11 +525,14 @@ describe("ServerPush", { concurrent: false }, () => {
           harness.bots.set(threadId, bot(threadId, { muted: true }));
           yield* harness.publish(
             threadShell(threadId, now, {
-              pendingRuntimeRequest: {
-                id: RuntimeRequestId.make("request-1"),
-                kind: "dynamic_tool_call",
-                createdAt: now,
-              },
+              pendingRequests: [
+                {
+                  id: RuntimeRequestId.make("request-1"),
+                  kind: "dynamic_tool_call",
+                  createdAt: now,
+                  blocking: true,
+                },
+              ],
             }),
           );
           yield* TestClock.adjust("5 seconds");

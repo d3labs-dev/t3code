@@ -166,7 +166,7 @@ describe("omitIdleSubagentShells", () => {
       },
       status: "completed",
       activityRunStatus: null,
-      pendingRuntimeRequest: null,
+      pendingRequests: [],
       pendingBackgroundTasks: [],
       ...overrides,
     });
@@ -178,11 +178,14 @@ describe("omitIdleSubagentShells", () => {
       row("running", "root", { activityRunStatus: "running" }),
       row("queued", "root", { status: "queued" }),
       row("asking", "root", {
-        pendingRuntimeRequest: {
-          id: "request" as never,
-          kind: "user_input",
-          createdAt: DateTime.makeUnsafe(0),
-        },
+        pendingRequests: [
+          {
+            id: "request" as never,
+            kind: "user_input",
+            createdAt: DateTime.makeUnsafe(0),
+            blocking: true,
+          },
+        ],
       }),
       row("background", "root", {
         pendingBackgroundTasks: [{ kind: "subagent" } as never],
@@ -238,7 +241,7 @@ describe("omitOlderSettledShells", () => {
       },
       status: "completed",
       activityRunStatus: null,
-      pendingRuntimeRequest: null,
+      pendingRequests: [],
       pendingBackgroundTasks: [],
       settledOverride: settledDaysAgo === null ? null : "settled",
       settledAt:
@@ -668,7 +671,7 @@ describe("skipUnchangedThreadShells", () => {
     visibleItemCount: 1,
     branch: null,
     status: "running",
-    pendingRuntimeRequest: null,
+    pendingRequests: [],
     pendingBackgroundTasks: [],
     latestRunId: null,
     latestUserMessageAt: null,

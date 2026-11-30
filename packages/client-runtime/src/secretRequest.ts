@@ -2,6 +2,7 @@ import { errorDisplayMessage } from "./errors/translatable.ts";
 import {
   SecretReference,
   secretRequestPageUrl,
+  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
   type SecretProviderId,
   type SecretRequestAnswerInput,
@@ -135,11 +136,11 @@ const PENDING_DISPLAY: SecretRequestDisplay = { kind: "pending" };
  * thread (a fork) can only be answered where it was asked.
  */
 export function secretRequestDisplay(
-  item: Pick<SecretRequestItem, "secretStatus">,
+  request: Pick<OrchestrationV2RuntimeRequest, "status"> | null,
   visibility: "local" | "inherited" | "synthetic",
   resolve: MFunctionType = mFallback,
 ): SecretRequestDisplay {
-  switch (item.secretStatus) {
+  switch (request?.status ?? "pending") {
     case "pending":
       return visibility === "local"
         ? PENDING_DISPLAY
@@ -147,15 +148,16 @@ export function secretRequestDisplay(
             kind: "pending-elsewhere",
             label: resolve(msg("Waiting for an answer in the original thread")),
           };
-    case "saved":
+    case "resolved":
       return {
         kind: "answered",
         outcome: "saved",
         label: resolve(msg("Saved securely and kept private")),
       };
-    case "declined":
+    case "dismissed":
       return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };
     case "cancelled":
+    case "expired":
       return { kind: "answered", outcome: "ended", label: resolve(msg("Request ended")) };
   }
 }

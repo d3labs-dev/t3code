@@ -794,7 +794,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
         archivedAt: null,
         status: activityRunStatus ?? "completed",
         activityRunStatus,
-        pendingRuntimeRequest: null,
+        pendingRequests: [],
         pendingBackgroundTasks: [],
         settledOverride: settledDaysAgo === null ? null : "settled",
         settledAt:

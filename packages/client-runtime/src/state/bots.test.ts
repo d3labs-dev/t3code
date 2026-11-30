@@ -408,30 +408,37 @@ describe("groupBotsForSidebar", () => {
 
 describe("botAttention", () => {
   const at = (minute: number) => DateTime.makeUnsafe(`2026-11-26T00:${minute}:00.000Z`);
-  const card = (id: string, kind: "user_input" | "command" = "user_input") => ({
+  const request = (id: string, kind: "user_input" | "command" | "card", blocking: boolean) => ({
     id: RuntimeRequestId.make(id),
     kind,
     createdAt: at(10),
+    blocking,
   });
   const shell = (overrides: Partial<Parameters<typeof botAttention>[0] & object> = {}) => ({
-    pendingRuntimeRequest: null,
+    pendingRequests: [],
     status: "idle" as const,
     latestRunCompletedAt: at(15),
     lastVisitedAt: at(20),
     ...overrides,
   });
-  const links = (...ids: Array<string>) => ids.map((id) => RuntimeRequestId.make(id));
 
-  it("counts open cards across the Bot thread and its coding threads, each card once", () => {
+  it("counts the requests a Bot or its coding threads wait on", () => {
     expect(
-      botAttention(shell({ pendingRuntimeRequest: card("question") }), [
-        shell({ pendingRuntimeRequest: card("approval", "command") }),
-        shell({ pendingRuntimeRequest: card("link"), pendingLinkRequestIds: links("link") }),
-        shell({ pendingLinkRequestIds: links("link-the-shell-moved-past") }),
+      botAttention(shell({ pendingRequests: [request("question", "user_input", true)] }), [
+        shell({ pendingRequests: [request("approval", "command", true)] }),
+        shell({ pendingRequests: [request("offer", "card", false)] }),
         shell(),
         null,
       ]),
-    ).toEqual({ kind: "waiting", count: 4 });
+    ).toEqual({ kind: "waiting", count: 2 });
+  });
+
+  it("keeps the dot for a card nobody waits on, after visits, until it is answered", () => {
+    const visited = { latestRunCompletedAt: at(15), lastVisitedAt: at(40) };
+    const offer = shell({ ...visited, pendingRequests: [request("offer", "card", false)] });
+    expect(botAttention(offer, [])).toEqual({ kind: "unread" });
+    expect(botAttention(shell(visited), [offer])).toEqual({ kind: "unread" });
+    expect(botAttention(shell(visited), [shell(visited)])).toEqual({ kind: "none" });
   });
 
   it("shows a dot only for a Bot thread run finished since the last visit", () => {
@@ -445,9 +452,6 @@ describe("botAttention", () => {
       kind: "none",
     });
     expect(botAttention(shell(), [shell(finishedLater)])).toEqual({ kind: "none" });
-    expect(
-      botAttention(shell(finishedLater), [shell({ pendingLinkRequestIds: links("link") })]),
-    ).toEqual({ kind: "waiting", count: 1 });
   });
 });
 

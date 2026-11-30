@@ -16,6 +16,7 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
+  type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
@@ -319,12 +320,39 @@ const seedThread = (
     });
   });
 
+/** Each link card with how its record says it ended, in the words its agent hears. */
+const linkCardViews = (projection: OrchestrationV2ThreadProjection) =>
+  projection.turnItems.flatMap((item) => {
+    if (item.type !== "link_request") return [];
+    const request = projection.runtimeRequests.find((candidate) => candidate.id === item.requestId);
+    const link = request?.link;
+    const linkStatus =
+      link?.type ??
+      (request?.status === "pending"
+        ? "pending"
+        : request?.status === "dismissed"
+          ? "declined"
+          : "cancelled");
+    return [
+      {
+        ...item,
+        linkStatus,
+        ...(link?.type === "linked"
+          ? {
+              linkedEnvironmentId: link.environmentId,
+              linkedLabel: link.label,
+              linkedAccess: link.access,
+            }
+          : {}),
+        ...(link?.type === "failed" ? { failure: link.failure } : {}),
+      },
+    ];
+  });
+
 const cardOf = (a: Laptop) =>
   a.orchestrator
     .getThreadProjection(threadId)
-    .pipe(
-      Effect.map((projection) => projection.turnItems.find((item) => item.type === "link_request")),
-    );
+    .pipe(Effect.map((projection) => linkCardViews(projection)[0]));
 
 /** The open card the agent's call left, as the user's client sees it. */
 const pendingCard = (a: Laptop) =>
@@ -493,9 +521,9 @@ it.live("the agent asks without waiting, and the user links the box after its tu
       expect(card.environmentId).toBeUndefined();
       expect(card.label).toBeUndefined();
       // The agent waits on the user, so the thread asks for input.
-      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRuntimeRequest).toMatchObject(
-        { kind: "user_input" },
-      );
+      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRequests).toMatchObject([
+        { kind: "link", blocking: false },
+      ]);
 
       for (const secretStatus of ["pending", "saved"] as const) {
         yield* a.orchestrator.dispatch({
@@ -525,17 +553,17 @@ it.live("the agent asks without waiting, and the user links the box after its tu
       // The agent ends its turn; the card stays answerable, and the thread still asks.
       yield* endRun(a);
       expect(yield* cardOf(a)).toMatchObject({ status: "waiting", linkStatus: "pending" });
-      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRuntimeRequest).toMatchObject(
-        { kind: "user_input" },
-      );
+      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRequests).toMatchObject([
+        { kind: "link", blocking: false },
+      ]);
       expect(
         ProjectionStore.threadShellFromProjection(
           yield* a.orchestrator.getThreadProjection(threadId),
-        ).pendingRuntimeRequest,
-      ).toMatchObject({ kind: "user_input" });
+        ).pendingRequests,
+      ).toMatchObject([{ kind: "link", blocking: false }]);
       expect(yield* a.projections.getSettlementCandidates(threadId)).toEqual([]);
 
-      // Once the user writes in the thread again, the card stops asking but stays answerable.
+      // A chat reply does not answer the card: it keeps asking until the user answers it.
       const wroteAt = DateTime.add(card.startedAt!, { seconds: 1 });
       yield* a.sink.write({
         commandId: CommandId.make("command:user-writes:laptop"),
@@ -562,15 +590,15 @@ it.live("the agent asks without waiting, and the user links the box after its tu
           },
         ],
       });
-      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRuntimeRequest).toBeNull();
-      expect(
+      for (const shell of [
+        yield* a.orchestrator.getThreadShell(threadId),
         ProjectionStore.threadShellFromProjection(
           yield* a.orchestrator.getThreadProjection(threadId),
-        ).pendingRuntimeRequest,
-      ).toBeNull();
-      expect(
-        (yield* a.projections.getSettlementCandidates(threadId)).map((thread) => thread.id),
-      ).toEqual([threadId]);
+        ),
+      ]) {
+        expect(shell?.pendingRequests).toMatchObject([{ kind: "link", blocking: false }]);
+      }
+      expect(yield* a.projections.getSettlementCandidates(threadId)).toEqual([]);
       expect(yield* cardOf(a)).toMatchObject({ status: "waiting", linkStatus: "pending" });
 
       yield* a.orchestrator.dispatch({
@@ -647,9 +675,7 @@ it.live("a retry of a pending request returns pending and shows no second card",
       const first = yield* a.call({ url: b.url, clientRequestId: "link-box" });
       const retried = yield* a.call({ url: b.url, clientRequestId: "link-box" });
       expect(retried.structuredContent).toEqual(first.structuredContent);
-      const cards = (yield* a.orchestrator.getThreadProjection(threadId)).turnItems.filter(
-        (item) => item.type === "link_request",
-      );
+      const cards = linkCardViews(yield* a.orchestrator.getThreadProjection(threadId));
       expect(cards).toHaveLength(1);
     }),
   ),
@@ -670,9 +696,7 @@ it.live("a new MCP credential reusing a clientRequestId gets a card of its own",
       );
       expect(later.structuredContent).toMatchObject({ status: "pending" });
       expect(later.structuredContent).not.toEqual(first.structuredContent);
-      const cards = (yield* a.orchestrator.getThreadProjection(threadId)).turnItems.filter(
-        (item) => item.type === "link_request",
-      );
+      const cards = linkCardViews(yield* a.orchestrator.getThreadProjection(threadId));
       expect(cards).toHaveLength(2);
     }),
   ),
@@ -759,9 +783,7 @@ it.live("a request that read the run before Stop shows no card once Stop lands",
       });
       const late = yield* recordPendingCard(a, "after-stop").pipe(Effect.flip);
       expect(String(late.cause)).toContain("not active");
-      const cards = (yield* a.orchestrator.getThreadProjection(threadId)).turnItems.filter(
-        (item) => item.type === "link_request",
-      );
+      const cards = linkCardViews(yield* a.orchestrator.getThreadProjection(threadId));
       expect(cards.map((card) => card.id)).toEqual([open.id]);
     }),
   ),
@@ -839,8 +861,8 @@ it.live("a slow machine holds up only its own card's answer", () =>
           linkStatus: "pending",
         });
         yield* a.call({ url: b.url, clientRequestId: "box" });
-        const boxCard = (yield* a.orchestrator.getThreadProjection(threadId)).turnItems.find(
-          (item) => item.type === "link_request" && item.url === b.url,
+        const boxCard = linkCardViews(yield* a.orchestrator.getThreadProjection(threadId)).find(
+          (item) => item.url === b.url,
         )!;
 
         const slowAnswer = yield* a.requests
@@ -854,7 +876,7 @@ it.live("a slow machine holds up only its own card's answer", () =>
 
         // While the slow machine holds its card, the user answers the other one.
         yield* a.requests.answer({ threadId, turnItemId: boxCard.id, answer: { type: "decline" } });
-        const items = (yield* a.orchestrator.getThreadProjection(threadId)).turnItems;
+        const items = linkCardViews(yield* a.orchestrator.getThreadProjection(threadId));
         expect(items.find((item) => item.id === boxCard.id)).toMatchObject({
           linkStatus: "declined",
         });
@@ -864,7 +886,7 @@ it.live("a slow machine holds up only its own card's answer", () =>
 
         yield* Deferred.succeed(release, undefined);
         yield* Fiber.join(slowAnswer);
-        const failed = (yield* a.orchestrator.getThreadProjection(threadId)).turnItems.find(
+        const failed = linkCardViews(yield* a.orchestrator.getThreadProjection(threadId)).find(
           (item) => item.id === slowCard.id,
         );
         expect(failed).toMatchObject({ linkStatus: "failed" });
@@ -903,82 +925,7 @@ it.live("settling the thread closes its open card, so it no longer reads as aski
         threadId,
       });
       expect(yield* cardOf(a)).toMatchObject({ status: "cancelled", linkStatus: "cancelled" });
-      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRuntimeRequest).toBeNull();
-    }),
-  ),
-);
-
-it.live("a later run that completes, started by another agent, stops the card asking", () =>
-  withBoth((a, b) =>
-    Effect.gen(function* () {
-      yield* seedThread(a);
-      yield* a.call({ url: b.url });
-      const card = yield* pendingCard(a);
-      yield* endRun(a);
-
-      // Another thread's agent writes in (t3_thread_send) and the thread runs a turn to completion.
-      const at = DateTime.add(card.startedAt!, { seconds: 1 });
-      const laterRunId = RunId.make("run:laptop:2");
-      const laterNode = NodeId.make("node:laptop:root:later");
-      const agentMessageId = MessageId.make("message:agent-writes");
-      const projection = yield* a.orchestrator.getThreadProjection(threadId);
-      const firstRun = projection.runs.find((run) => run.id === runId)!;
-      yield* a.sink.write({
-        commandId: CommandId.make("command:agent-writes:laptop"),
-        events: [
-          {
-            id: EventId.make("event:agent-writes"),
-            type: "message.updated",
-            threadId,
-            occurredAt: at,
-            payload: {
-              createdBy: "agent",
-              creationSource: "mcp",
-              id: agentMessageId,
-              threadId,
-              runId: null,
-              nodeId: null,
-              role: "user",
-              text: "Status from the other thread",
-              attachments: [],
-              streaming: false,
-              createdAt: at,
-              updatedAt: at,
-            },
-          },
-          {
-            id: EventId.make("event:later-run"),
-            type: "run.updated",
-            threadId,
-            runId: laterRunId,
-            nodeId: laterNode,
-            providerInstanceId: instanceId,
-            occurredAt: at,
-            payload: {
-              ...firstRun,
-              id: laterRunId,
-              ordinal: 2,
-              userMessageId: agentMessageId,
-              rootNodeId: laterNode,
-              status: "completed",
-              requestedAt: at,
-              startedAt: at,
-              completedAt: at,
-            },
-          },
-        ],
-      });
-
-      expect(yield* cardOf(a)).toMatchObject({ status: "waiting", linkStatus: "pending" });
-      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRuntimeRequest).toBeNull();
-      expect(
-        ProjectionStore.threadShellFromProjection(
-          yield* a.orchestrator.getThreadProjection(threadId),
-        ).pendingRuntimeRequest,
-      ).toBeNull();
-      expect(
-        (yield* a.projections.getSettlementCandidates(threadId)).map((thread) => thread.id),
-      ).toEqual([threadId]);
+      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRequests).toEqual([]);
     }),
   ),
 );
@@ -1160,7 +1107,7 @@ it.live("a retry naming a machine linked meanwhile closes the card it left as li
         linkStatus: "linked",
         linkedEnvironmentId: box.environmentId,
       });
-      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRuntimeRequest).toBeNull();
+      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRequests).toEqual([]);
     }),
   ),
 );
@@ -1228,13 +1175,7 @@ it.live(
 );
 
 const linkCards = (a: Laptop) =>
-  a.orchestrator
-    .getThreadProjection(threadId)
-    .pipe(
-      Effect.map((projection) =>
-        projection.turnItems.flatMap((item) => (item.type === "link_request" ? [item] : [])),
-      ),
-    );
+  a.orchestrator.getThreadProjection(threadId).pipe(Effect.map(linkCardViews));
 
 const ask = (a: Laptop, args: Record<string, unknown>) =>
   Effect.gen(function* () {
@@ -1331,12 +1272,12 @@ it.live("a link ends older cards that asked for the same machine by hint, id or 
       for (const id of [byId.id, byAddress]) {
         expect(cards.find((card) => card.id === id)).toMatchObject({ linkStatus: "cancelled" });
       }
-      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRuntimeRequest).toBeNull();
+      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRequests).toEqual([]);
       expect(
         ProjectionStore.threadShellFromProjection(
           yield* a.orchestrator.getThreadProjection(threadId),
-        ).pendingRuntimeRequest,
-      ).toBeNull();
+        ).pendingRequests,
+      ).toEqual([]);
       // The agent hears of the one link it made, and nothing about the card that link ended.
       expect((yield* outcomeMessages(a)).messages).toHaveLength(1);
       expect(yield* storedText(a)).not.toContain(credential);
@@ -1409,9 +1350,11 @@ it.live("a later card's failed link leaves the older card open", () =>
           linkStatus: "pending",
         });
       }
-      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRuntimeRequest).toMatchObject(
-        { kind: "user_input" },
-      );
+      expect(
+        (yield* a.orchestrator.getThreadShell(threadId))?.pendingRequests.map(
+          (request) => request.id,
+        ),
+      ).toEqual([older.id, byAddress]);
 
       // The older card still takes its answer, and the failed one stays as it ended.
       yield* linkBox(a, b, older.id);

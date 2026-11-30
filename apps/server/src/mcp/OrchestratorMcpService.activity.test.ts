@@ -1501,7 +1501,7 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
 });
 
 it("requestSecret returns the unsaved note for a declined, cancelled or timed-out card", async () => {
-  const outcomes = ["declined", "cancelled", "pending"] as const;
+  const outcomes = ["dismissed", "cancelled", "pending"] as const;
   const results = await Effect.forEach(outcomes, (outcome) => {
     const dispatched: Array<{
       readonly type: string;
@@ -1521,12 +1521,9 @@ it("requestSecret returns the unsaved note for a declined, cancelled or timed-ou
           { ...makeRun({ id: activeRunId, ordinal: 1, status: "running" }), rootNodeId: taskId },
         ],
         visibleTurnItems: [],
-        turnItems:
-          card === undefined
-            ? []
-            : [{ type: "secret_request", id: card.turnItemId, secretStatus: outcome }],
+        turnItems: [],
         providerTurns: [],
-        runtimeRequests: [],
+        runtimeRequests: card === undefined ? [] : [{ id: card.turnItemId, status: outcome }],
         messages: [],
         contextTransfers: [],
         subagents: [],
@@ -1776,11 +1773,8 @@ it("requestSecret delivers a fields card as one file per field", async () => {
         { ...makeRun({ id: activeRunId, ordinal: 1, status: "running" }), rootNodeId: taskId },
       ],
       visibleTurnItems: [],
-      turnItems:
-        card === undefined
-          ? []
-          : [{ type: "secret_request", id: card.turnItemId, secretStatus: "saved" }],
-      runtimeRequests: [],
+      turnItems: [],
+      runtimeRequests: card === undefined ? [] : [{ id: card.turnItemId, status: "resolved" }],
       messages: [],
       contextTransfers: [],
       subagents: [],
