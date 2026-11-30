@@ -2,7 +2,10 @@ import { vi } from "vite-plus/test";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  BotId,
+  BotSlug,
   CommandId,
+  DEFAULT_BOT_PROACTIVE_CONFIG,
   type ChatAttachment,
   EventId,
   MessageId,
@@ -32,6 +35,8 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
@@ -40,6 +45,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as BotFolders from "../../bots/BotFolders.ts";
+import { layerBotHarnessResolver } from "../../bots/BotHarnessProfile.ts";
+import * as BotStore from "../../bots/BotStore.ts";
+import * as ServerConfig from "../../config.ts";
 import { CommandPolicyCapabilityUnsupportedError } from "../CommandPolicy.ts";
 import {
   ClaudeAgentSdkQueryRunnerError,
@@ -7594,6 +7603,135 @@ describe("orchestration v2 provider switching", () => {
             },
             layerRegistry,
           ),
+        ),
+      );
+    }),
+  );
+});
+
+describe("Bot setup updates", () => {
+  it.live("tells a Bot about a SOUL.md edit made between turns exactly once", () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("bot-setup-update");
+      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const botThreadId = ThreadId.make("thread:bot-setup-update");
+      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        makeTestAdapter({
+          instanceId: CODEX_MODEL_SELECTION.instanceId,
+          driver: CODEX_DRIVER,
+          capabilities: CodexProviderCapabilitiesV2,
+          modelSelection: CODEX_MODEL_SELECTION,
+          responseByRunOrdinal: {},
+          capturedTurns,
+        }),
+      ]);
+      const layerBotStorage = Layer.mergeAll(
+        BotStore.layerMemory,
+        BotFolders.layer.pipe(
+          Layer.provide(ServerConfig.layerTest(cwd, { prefix: "t3-bot-setup-update-" })),
+          Layer.provide(Layer.succeed(HostProcess.HomeDirectory, cwd)),
+        ),
+      ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const store = yield* BotStore.BotStore;
+        const folders = yield* BotFolders.BotFolders;
+        const botId = BotId.make("bot-setup-update");
+        const folderPath = yield* folders.ensure(folders.folderFor(botId));
+        yield* folders.writeDocuments(folderPath, { soul: "Speak plainly." }, "replace");
+        yield* store.insert({
+          id: botId,
+          slug: BotSlug.make("scribe"),
+          name: "Scribe",
+          role: "",
+          groupName: null,
+          icon: "squircle",
+          color: "#6366f1",
+          isPrimary: false,
+          modelSelection: CODEX_MODEL_SELECTION,
+          runtimeMode: "full-access",
+          tools: [],
+          mcpServerNames: [],
+          customMcpServers: {},
+          skills: [],
+          systemPromptMode: "custom",
+          proactive: DEFAULT_BOT_PROACTIVE_CONFIG,
+          muted: false,
+          threadId: botThreadId,
+          folderPath,
+          archivedAt: null,
+          createdAt: "2026-11-30T00:00:00.000Z",
+          updatedAt: "2026-11-30T00:00:00.000Z",
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("bot-setup-update:create"),
+          threadId: botThreadId,
+          projectId,
+          createdBy: "user",
+          creationSource: "web",
+          title: "Scribe",
+          modelSelection: CODEX_MODEL_SELECTION,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        const send = Effect.fn("BotSetupUpdateTest.send")(function* (
+          ordinal: number,
+          text: string,
+        ) {
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`bot-setup-update:${ordinal}`),
+            threadId: botThreadId,
+            messageId: MessageId.make(`bot-setup-update:${ordinal}`),
+            createdBy: "user",
+            creationSource: "web",
+            text,
+            attachments: [],
+            modelSelection: CODEX_MODEL_SELECTION,
+            dispatchMode: { type: "start_immediately" },
+          });
+          yield* orchestrator.streamStoredEvents.pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "run.updated" &&
+                event.payload.ordinal === ordinal &&
+                (event.payload.status === "completed" || event.payload.status === "failed"),
+            ),
+            Stream.runHead,
+            Effect.andThen(worker.drain()),
+          );
+        });
+
+        yield* send(1, "First");
+        yield* folders.writeDocuments(folderPath, { soul: "Speak like a pirate." }, "replace");
+        yield* send(2, "Second");
+        yield* send(3, "Third");
+
+        const [first, second, third] = (yield* Ref.get(capturedTurns)).map((turn) => turn.text);
+        assert.equal(first, "First");
+        assert.match(
+          second ?? "",
+          /^<bot-update>\n[\s\S]*Speak like a pirate\.[\s\S]*<\/bot-update>\n\nUser message:\nSecond$/,
+        );
+        assert.notInclude(second ?? "", "Bot roster");
+        assert.equal(third, "Third");
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry(
+            {
+              name: "bot-setup-update",
+              runtimePolicyOverride: {
+                cwd,
+                approvalPolicy: "never",
+                sandboxPolicy: { type: "readOnly" },
+              },
+            },
+            layerRegistry,
+          ).pipe(Layer.provide(layerBotHarnessResolver), Layer.provideMerge(layerBotStorage)),
         ),
       );
     }),

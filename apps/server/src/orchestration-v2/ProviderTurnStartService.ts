@@ -85,6 +85,7 @@ import {
   makeProviderFailure,
 } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
+import * as BotHarnessResolver from "./Adapters/BotHarnessResolver.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import {
@@ -425,6 +426,7 @@ export const layer: Layer.Layer<
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+    const botHarness = yield* BotHarnessResolver.BotHarnessResolver;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
@@ -2246,13 +2248,25 @@ export const layer: Layer.Layer<
         budget,
       } = handoffContext;
       const retryHandoff = resumedRetryHandoff ?? (yield* prepareRetryHandoff(handoffContext));
+      const loadedNativeThreadId = loadedProviderThread.nativeThreadRef?.nativeId;
+      const botUpdate =
+        loadedNativeThreadId == null
+          ? undefined
+          : Option.getOrUndefined(
+              yield* botHarness.pendingUpdate({
+                threadId: projection.thread.id,
+                cwd: resolvedRuntimePolicy.cwd,
+                nativeThreadId: loadedNativeThreadId,
+              }),
+            );
       const carriesPendingContext =
         effectiveHandoffs.length > 0 ||
         retryHandoff.handoffs.length > 0 ||
         retryHandoff.attachments.length > 0 ||
         sideChatHandoff !== undefined ||
         restartNote !== "" ||
-        noteContinuation;
+        noteContinuation ||
+        (botUpdate !== undefined && botUpdate.text !== "");
       // Pending context turns the resume into a prompted turn, which needs no native resume.
       if (
         manualResume &&
@@ -2490,7 +2504,10 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          // Like the side chat context, a Bot update waits for a turn that sends a prompt.
+          const deliversBotUpdate = botUpdate !== undefined && !compact && !slashCommand;
+          const botUpdateText = deliversBotUpdate ? botUpdate.text : "";
+          const context = [delivery.context, sideChatContext, restartNote, botUpdateText]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -2566,6 +2583,9 @@ export const layer: Layer.Layer<
                           delivery: { nativeThreadId, status: "inline" as const, itemIds: [] },
                         }),
                       ]),
+                  ...(deliversBotUpdate && nativeThreadId != null
+                    ? [botUpdate.record(nativeThreadId)]
+                    : []),
                 ],
                 (record) =>
                   record.pipe(
@@ -2704,9 +2724,11 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      // A Bot's turn records the setup its session saw once the provider accepts the prompt.
+      const deliverySession =
+        carriesPendingContext || botUpdate !== undefined
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,

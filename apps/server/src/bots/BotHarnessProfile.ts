@@ -9,7 +9,9 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { BOT_NO_REPLY_TOKEN } from "@t3tools/shared/botProactive";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -108,22 +110,13 @@ const identitySection = (bot: BotRecord, extraLines: ReadonlyArray<string>) =>
     ...extraLines,
   ].join("\n");
 
-const buildBotHarnessProfile = (input: {
-  readonly bot: BotRecord;
-  readonly documents: BotDocuments;
-  readonly roster: ReadonlyArray<BotRosterLine>;
-  readonly mcpServers: Readonly<Record<string, BotMcpServerConfig>>;
-  readonly sharedDir: string;
-  readonly authSettings: BotHarnessProfile["authSettings"] | undefined;
-}): BotHarnessProfile => {
-  const { bot } = input;
-  const identity = identitySection(bot, [`- Shared folder: ${input.sharedDir}`]);
-  const roster = [
+const rosterSection = (bot: BotRecord, roster: ReadonlyArray<BotRosterLine>) =>
+  [
     "## Bot roster",
     "",
     "| Slug | Name | Role |",
     "| --- | --- | --- |",
-    ...input.roster.map((peer) => {
+    ...roster.map((peer) => {
       const notes = [
         peer.slug === bot.slug ? "you" : null,
         peer.isPrimary ? "primary" : null,
@@ -132,6 +125,31 @@ const buildBotHarnessProfile = (input: {
       return `| ${slug} | ${tableCell(peer.name)} | ${tableCell(peer.role)} |`;
     }),
   ].join("\n");
+
+const nameList = (names: ReadonlyArray<string>) =>
+  names.length === 0 ? "(none)" : names.join(", ");
+
+type BotSetup = Effect.Success<ReturnType<typeof readBotSetup>>;
+
+/** The setup a Bot doesn't write itself. It keeps NOW.md and MEMORY.md current on its own. */
+const setupSections = ({ bot, documents, roster, mcpServers, sharedDir }: BotSetup) => ({
+  identity: identitySection(bot, [`- Shared folder: ${sharedDir}`]),
+  soul: documentSection("SOUL.md", documents.soul),
+  ...(bot.isPrimary ? { heartbeat: documentSection("HEARTBEAT.md", documents.heartbeat) } : {}),
+  roster: rosterSection(bot, roster),
+  tools: [
+    "## Tools",
+    "",
+    `- Tools: ${nameList(bot.tools)}`,
+    `- MCP servers: ${nameList(Object.keys(mcpServers))}`,
+    `- Skills: ${nameList(bot.skills)}`,
+  ].join("\n"),
+});
+
+const buildBotHarnessProfile = (input: BotSetup): BotHarnessProfile => {
+  const { bot } = input;
+  const identity = identitySection(bot, [`- Shared folder: ${input.sharedDir}`]);
+  const roster = rosterSection(bot, input.roster);
   return {
     botId: bot.id,
     slug: bot.slug,
@@ -215,7 +233,12 @@ export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(f
     );
     return Option.some(buildBotScoutHarnessProfile({ bot, documents, mcpServers, authSettings }));
   }
-  const bot = found.value;
+  return Option.some(buildBotHarnessProfile(yield* readBotSetup(found.value)));
+});
+
+const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: BotRecord) {
+  const store = yield* BotStore.BotStore;
+  const folders = yield* BotFolders.BotFolders;
   const [documents, roster, mcpServers, authSettings] = yield* Effect.all(
     [
       folders
@@ -227,56 +250,97 @@ export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(f
     ],
     { concurrency: "unbounded" },
   );
-  return Option.some(
-    buildBotHarnessProfile({
-      bot,
-      documents,
-      roster,
-      mcpServers,
-      sharedDir: folders.sharedDir,
-      authSettings,
-    }),
+  return { bot, documents, roster, mcpServers, sharedDir: folders.sharedDir, authSettings };
+});
+
+/** None for any thread but a Bot's own; its check-in thread starts a fresh session every time. */
+const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* (
+  threadId: ThreadId,
+  nativeThreadId: string,
+) {
+  const store = yield* BotStore.BotStore;
+  const digest = yield* Digest.Digest;
+  const found = yield* store
+    .findByThreadId(threadId)
+    .pipe(Effect.mapError(failed("Couldn't read the Bot.")));
+  if (Option.isNone(found)) return Option.none<BotHarnessResolver.BotUpdate>();
+  const sections: Record<string, string> = setupSections(yield* readBotSetup(found.value));
+  const digests = yield* Effect.all(
+    Record.map(sections, (section) =>
+      digest.digest(Digest.sha256, new TextEncoder().encode(section)).pipe(Effect.map(Hex.encode)),
+    ),
   );
+  const seen = yield* store
+    .getSeenSetup(nativeThreadId)
+    .pipe(Effect.mapError(failed("Couldn't read the setup this session saw.")));
+  // The session's first prompt carries the whole setup in its system prompt.
+  const changed = Option.match(seen, {
+    onNone: () => [],
+    onSome: (seen) => Object.keys(sections).filter((key) => seen[key] !== digests[key]),
+  });
+  return Option.some<BotHarnessResolver.BotUpdate>({
+    text:
+      changed.length === 0
+        ? ""
+        : [
+            "<bot-update>",
+            "Your Bot setup changed. These sections replace the ones in your instructions.",
+            ...changed.map((key) => `\n${sections[key]}`),
+            "</bot-update>",
+          ].join("\n"),
+    record: (sessionId) =>
+      store
+        .recordSeenSetup({ botId: found.value.id, nativeThreadId: sessionId, digests })
+        .pipe(Effect.orDie),
+  });
 });
 
 export const layerBotHarnessResolver = Layer.effect(
   BotHarnessResolver.BotHarnessResolver,
   Effect.gen(function* () {
-    const storage = yield* Effect.context<BotStore.BotStore | BotFolders.BotFolders>();
+    const storage = yield* Effect.context<
+      BotStore.BotStore | BotFolders.BotFolders | Digest.Digest
+    >();
     const { root } = yield* BotFolders.BotFolders;
     const path = yield* Path.Path;
+    // Every Bot thread works in its folder under the Bots root. One there must not run
+    // without its tool limits; any other thread runs as a plain thread.
+    const failClosed = <A, E>(
+      effect: Effect.Effect<Option.Option<A>, E>,
+      { threadId, cwd }: BotHarnessResolver.BotHarnessThread,
+    ) =>
+      effect.pipe(
+        Effect.catch((cause) =>
+          cwd !== null && isWithinRoot(path, cwd, root)
+            ? Effect.logError("Stopped a Bot turn: couldn't read its harness profile.", {
+                threadId,
+                cause,
+              }).pipe(
+                Effect.andThen(
+                  Effect.fail(
+                    new BotHarnessResolver.BotHarnessUnavailableError({ threadId, cause }),
+                  ),
+                ),
+              )
+            : Effect.logWarning("Couldn't read the Bot store; ran the turn as a plain thread.", {
+                threadId,
+                cause,
+              }).pipe(Effect.as(Option.none<A>())),
+        ),
+      );
     return {
-      // resolveBotHarnessProfile already opens this operation's span.
-      resolve: Effect.fnUntraced(
-        function* ({ threadId }: BotHarnessResolver.BotHarnessThread) {
-          return yield* resolveBotHarnessProfile(threadId).pipe(Effect.provideContext(storage));
-        },
-        // Every Bot thread works in its folder under the Bots root. One there must not run
-        // without its tool limits; any other thread runs as a plain thread.
-        (effect, { threadId, cwd }) =>
-          effect.pipe(
-            Effect.catch((cause) =>
-              cwd !== null && isWithinRoot(path, cwd, root)
-                ? Effect.logError("Stopped a Bot turn: couldn't read its harness profile.", {
-                    threadId,
-                    cause,
-                  }).pipe(
-                    Effect.andThen(
-                      Effect.fail(
-                        new BotHarnessResolver.BotHarnessUnavailableError({ threadId, cause }),
-                      ),
-                    ),
-                  )
-                : Effect.logWarning(
-                    "Couldn't read the Bot store; ran the turn as a plain thread.",
-                    {
-                      threadId,
-                      cause,
-                    },
-                  ).pipe(Effect.as(Option.none<BotHarnessProfile>())),
-            ),
-          ),
-      ),
+      // resolveBotHarnessProfile and pendingBotUpdate already open their operation's span.
+      resolve: Effect.fnUntraced(function* ({ threadId }: BotHarnessResolver.BotHarnessThread) {
+        return yield* resolveBotHarnessProfile(threadId).pipe(Effect.provideContext(storage));
+      }, failClosed),
+      pendingUpdate: Effect.fnUntraced(function* ({
+        threadId,
+        nativeThreadId,
+      }: BotHarnessResolver.BotHarnessThread & { readonly nativeThreadId: string }) {
+        return yield* pendingBotUpdate(threadId, nativeThreadId).pipe(
+          Effect.provideContext(storage),
+        );
+      }, failClosed),
     };
   }),
 );

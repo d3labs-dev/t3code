@@ -622,6 +622,7 @@ const layerCloudManagedEndpointRuntime = Layer.mergeAll(
 
 // One store and folder cache for the Claude adapter's profile reads and BotService: layers memoize by reference.
 const layerBotStorage = Layer.mergeAll(BotStore.layer, BotFolders.layer);
+const layerBotHarness = layerBotHarnessResolver.pipe(Layer.provide(layerBotStorage));
 
 const layerScheduledTaskWebhookOrigin = Layer.effect(
   ScheduledTaskWebhookOrigin,
@@ -678,6 +679,8 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
   Layer.provide(BotMcpEventPublisher.layer.pipe(Layer.provide(layerBotStorage))),
+  // Turn starts read what changed in a Bot's setup since its session last saw it.
+  Layer.provide(layerBotHarness),
   Layer.provide(ProviderUsageAnalytics.layer),
   Layer.provide(layerCheckpointStore),
   Layer.provide(layerGitWorkflow),
@@ -848,7 +851,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       Layer.provide(SqlitePersistence.layerConfig),
       Layer.provide(layerNativeTelemetry),
       // Providers are built here, so provider adapters read bot profiles from this context.
-      Layer.provide(layerBotHarnessResolver.pipe(Layer.provide(layerBotStorage))),
+      Layer.provide(layerBotHarness),
     ),
   ),
   // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
