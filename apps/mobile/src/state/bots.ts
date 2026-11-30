@@ -69,11 +69,8 @@ export function isBotChat(chat: { readonly environmentId: string; readonly threa
 }
 
 const botAttentionAtom = Atom.make((get): Readonly<Record<string, BotAttention>> =>
-  botAttentionByKey(
-    get(botsIndexAtom),
-    (environmentId, threadId) =>
-      get(environmentThreadShells.quietThreadShellAtom({ environmentId, threadId }))?.source ??
-      null,
+  botAttentionByKey(get(botsIndexAtom), (thread) =>
+    get(environmentThreadShells.quietThreadShellAtom(thread)),
   ),
 ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile-bots:attention"));
 
