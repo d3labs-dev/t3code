@@ -5,8 +5,6 @@ export type BotHandoffMessage =
       readonly kind: "from_bot";
       readonly botName: string;
       readonly botSlug: string;
-      readonly hopCount: number;
-      readonly hopLimit: number;
       readonly body: string;
     }
   | {
@@ -24,8 +22,9 @@ export type BotHandoffMessage =
       readonly body: string;
     };
 
+// Messages stored before handoff rules carry ", hop N/M" after the slug.
 const FROM_BOT_HEADER =
-  /^\[From Bot: (.+) \(([a-z0-9-]+)\), hop (\d+)\/(\d+)\.[^\]]*\]\r?\n\r?\n([\s\S]*)$/;
+  /^\[From Bot: (.+) \(([a-z0-9-]+)\)(?:, hop \d+\/\d+)?\.[^\]]*\]\r?\n\r?\n([\s\S]*)$/;
 const BOT_REPLY_HEADER =
   /^\[Bot reply from (.+) \(([a-z0-9-]+)\), status: ([^\]]+)\]\r?\n\r?\n([\s\S]*)$/;
 const CODING_THREAD_HEADER =
@@ -45,9 +44,7 @@ export function parseBotHandoffMessage(message: {
       kind: "from_bot",
       botName: fromBot[1]!.trim(),
       botSlug: fromBot[2]!,
-      hopCount: Number.parseInt(fromBot[3]!, 10),
-      hopLimit: Number.parseInt(fromBot[4]!, 10),
-      body: fromBot[5]!.trim(),
+      body: fromBot[3]!.trim(),
     };
   }
 
@@ -94,10 +91,15 @@ const BOT_HANDOFF_STATUS_LABELS: Readonly<Record<string, string>> = {
   cancelled: "Cancelled",
 };
 
-/** The status worth showing beside a handoff; a peer Bot's completed reply needs none. */
+/** The status worth showing beside a handoff; a peer Bot's completed or direct reply needs none. */
 export function botHandoffStatusLabel(handoff: BotHandoffMessage): string | null {
   if (handoff.kind === "from_bot") return null;
-  if (handoff.kind === "bot_reply" && handoff.status === "completed") return null;
+  if (
+    handoff.kind === "bot_reply" &&
+    (handoff.status === "completed" || handoff.status === "replied")
+  ) {
+    return null;
+  }
   return BOT_HANDOFF_STATUS_LABELS[handoff.status] ?? handoff.status;
 }
 

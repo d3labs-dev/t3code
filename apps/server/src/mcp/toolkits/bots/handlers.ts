@@ -274,17 +274,17 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
     Effect.gen(function* () {
       const { scope, bot: sender } = yield* callingBot("bot_message");
       const bots = yield* BotService.BotService;
-      const { exchange } = yield* bots
+      const { exchange, delivery } = yield* bots
         .sendMessage({ ...input, fromBotId: sender.id })
         .pipe(Effect.mapError(toMcpFailure));
       return {
         exchangeId: exchange.id,
-        targetBotId: exchange.toBotId,
+        targetBotId: delivery.botId,
         targetSlug: input.to,
-        targetThreadId: exchange.watchedThreadId,
-        link: McpInvocationContext.threadLinkFor(scope, exchange.watchedThreadId),
-        runId: exchange.targetRunId,
-        hopCount: exchange.hopCount,
+        targetThreadId: delivery.threadId,
+        link: McpInvocationContext.threadLinkFor(scope, delivery.threadId),
+        runId: delivery.runId,
+        depth: exchange.depth,
       };
     }),
   ),

@@ -87,7 +87,7 @@ const BotMessageTool = Tool.make("bot_message", {
     targetThreadId: BotExchange.fields.watchedThreadId,
     link: Schema.String,
     runId: BotExchange.fields.targetRunId,
-    hopCount: BotExchange.fields.hopCount,
+    depth: BotExchange.fields.depth,
   }),
 })
   .annotate(Tool.Title, "Message a Bot")

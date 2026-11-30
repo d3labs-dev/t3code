@@ -1,0 +1,137 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import {
+  type BotExchange,
+  BotExchangeId,
+  BotId,
+  type BotRecord,
+  BotSlug,
+  DEFAULT_BOT_PROACTIVE_CONFIG,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Result from "effect/Result";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as ServerConfig from "../config.ts";
+import { checkHandoff } from "./BotHandoff.ts";
+import * as BotStore from "./BotStore.ts";
+
+const at = "2026-11-26T00:00:00.000Z";
+
+const bot = (slug: string): BotRecord => ({
+  id: BotId.make(`bot-${slug}`),
+  slug: BotSlug.make(slug),
+  name: slug,
+  role: "",
+  groupName: null,
+  icon: "squircle",
+  color: "#6366f1",
+  isPrimary: false,
+  modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku-4-5" },
+  runtimeMode: "full-access",
+  tools: [],
+  mcpServerNames: [],
+  customMcpServers: {},
+  skills: [],
+  systemPromptMode: "custom",
+  proactive: DEFAULT_BOT_PROACTIVE_CONFIG,
+  muted: false,
+  threadId: ThreadId.make(`thread-${slug}`),
+  folderPath: `/bots/${slug}`,
+  archivedAt: null,
+  createdAt: at,
+  updatedAt: at,
+});
+
+it.effect(
+  "opens a database from before handoff rules with its rows and without old hop counts as depth",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-store-" });
+      const config = ServerConfig.layerTest(baseDir, baseDir);
+      const { stateDir } = yield* ServerConfig.ServerConfig.pipe(Effect.provide(config));
+      const withStore = <A, E>(
+        body: (store: BotStore.BotStore["Service"]) => Effect.Effect<A, E>,
+      ) =>
+        BotStore.BotStore.pipe(
+          Effect.flatMap(body),
+          Effect.provide(BotStore.layer.pipe(Layer.provide(config))),
+        );
+
+      const engineer = bot("engineer");
+      const reviewer = bot("reviewer");
+      yield* withStore((store) => Effect.all([store.insert(engineer), store.insert(reviewer)]));
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`ALTER TABLE bots ADD COLUMN hop_count INTEGER NOT NULL DEFAULT 0`;
+        yield* sql`UPDATE bots SET hop_count = 3`;
+        yield* sql`ALTER TABLE bots DROP COLUMN chain_started_at`;
+        yield* sql`ALTER TABLE bot_exchanges RENAME COLUMN depth TO hop_count`;
+        yield* sql`
+        INSERT INTO bot_exchanges VALUES (
+          'legacy', 'bot_message', ${engineer.id}, ${reviewer.id}, ${reviewer.threadId}, 'run-1',
+          6, 1, 'pending', NULL, ${at}, NULL
+        )
+      `;
+      }).pipe(
+        Effect.provide(NodeSqliteClient.layer({ filename: path.join(stateDir, "bots.sqlite") })),
+      );
+
+      const handoff: BotExchange = {
+        id: BotExchangeId.make("handoff"),
+        kind: "bot_message",
+        fromBotId: reviewer.id,
+        toBotId: engineer.id,
+        watchedThreadId: engineer.threadId,
+        targetRunId: null,
+        depth: 3,
+        expectReply: true,
+        status: "pending",
+        summary: null,
+        createdAt: at,
+        resolvedAt: null,
+      };
+      const [bots, kept, inserted, chainStartedAt] = yield* withStore((store) =>
+        Effect.all([
+          store.list({ includeArchived: true }),
+          store.listOpenHandoffs(),
+          store.insertExchange(handoff),
+          store
+            .startFreshChain({ threadId: engineer.threadId, at })
+            .pipe(Effect.andThen(store.getChainStartedAt(engineer.id))),
+        ]),
+      );
+      assert.deepStrictEqual(bots, [engineer, reviewer]);
+      assert.strictEqual(chainStartedAt, at);
+      assert.deepStrictEqual(
+        kept.map(({ id, depth }) => ({ id, depth })),
+        [{ id: BotExchangeId.make("legacy"), depth: 0 }],
+      );
+      assert.isTrue(inserted);
+      const nextFromReviewer = checkHandoff({
+        fromBotId: reviewer.id,
+        toBotId: BotId.make("bot-designer"),
+        open: kept,
+        chainStartedAt: null,
+        recentHandoffs: 0,
+      });
+      assert.deepStrictEqual(nextFromReviewer, Result.succeed(1));
+
+      const afterReopen = yield* withStore((store) => store.listExchangesForBot(engineer.id));
+      assert.deepStrictEqual(
+        afterReopen.map(({ id, depth }) => ({ id, depth })),
+        [
+          { id: BotExchangeId.make("handoff"), depth: 3 },
+          { id: BotExchangeId.make("legacy"), depth: 0 },
+        ],
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

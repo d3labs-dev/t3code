@@ -1920,11 +1920,9 @@ function BotHandoffMessageRow(props: {
         ? gt("Reply from {name}", { name: peerName })
         : handoff.title;
   const detail =
-    handoff.kind === "from_bot"
-      ? gt("Hop {hop}/{limit}", { hop: handoff.hopCount, limit: handoff.hopLimit })
-      : handoff.kind === "coding_thread_update"
-        ? [gt("Coding thread"), resolvedStatusLabel].filter(Boolean).join(" · ")
-        : resolvedStatusLabel;
+    handoff.kind === "coding_thread_update"
+      ? [gt("Coding thread"), resolvedStatusLabel].filter(Boolean).join(" · ")
+      : resolvedStatusLabel;
   const preview = botHandoffPreviewLine(handoff.body);
   const targetThreadId =
     handoff.kind === "coding_thread_update"

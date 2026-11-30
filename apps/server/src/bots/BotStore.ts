@@ -76,7 +76,6 @@ const BOT_COLUMNS = `
   muted,
   thread_id AS "threadId",
   folder_path AS "folderPath",
-  hop_count AS "hopCount",
   archived_at AS "archivedAt",
   created_at AS "createdAt",
   updated_at AS "updatedAt"
@@ -89,7 +88,7 @@ const EXCHANGE_COLUMNS = `
   to_bot_id AS "toBotId",
   watched_thread_id AS "watchedThreadId",
   target_run_id AS "targetRunId",
-  hop_count AS "hopCount",
+  depth,
   expect_reply AS "expectReply",
   status,
   summary,
@@ -132,9 +131,12 @@ export class BotStore extends Context.Service<
     readonly list: (options: {
       readonly includeArchived: boolean;
     }) => Effect.Effect<ReadonlyArray<BotRecord>, BotStoreError>;
-    readonly updateHopCount: (input: {
-      readonly botId: BotId;
-      readonly hopCount: number;
+    /** When a person last spoke in the Bot's thread; older handoffs to it add no depth. */
+    readonly getChainStartedAt: (botId: BotId) => Effect.Effect<IsoDateTime | null, BotStoreError>;
+    /** A no-op for a thread that isn't a Bot's. */
+    readonly startFreshChain: (input: {
+      readonly threadId: ThreadId;
+      readonly at: IsoDateTime;
     }) => Effect.Effect<void, BotStoreError>;
     /** False when an exchange with the same id, or a coding-thread watch of the same run, exists. */
     readonly insertExchange: (exchange: BotExchange) => Effect.Effect<boolean, BotStoreError>;
@@ -156,12 +158,40 @@ export class BotStore extends Context.Service<
     readonly findPendingExchangesByWatchedThread: (
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
+    /** Pending `bot_message` exchanges. */
+    readonly listOpenHandoffs: () => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
+    /** `bot_message` exchanges to or from the bot since then, cancelled ones aside. */
+    readonly countHandoffsSince: (input: {
+      readonly botId: BotId;
+      readonly since: IsoDateTime;
+    }) => Effect.Effect<number, BotStoreError>;
     /** The latest coding-thread exchange per bot and watched thread, newest first. */
     readonly listCodingThreadLinks: (options: {
       readonly includeArchived: boolean;
     }) => Effect.Effect<ReadonlyArray<BotCodingThreadLink>, BotStoreError>;
   }
 >()("t3/bots/BotStore") {}
+
+// `CREATE TABLE IF NOT EXISTS` leaves an older database's columns as they were.
+const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlClient.SqlClient) {
+  const hasColumn = (table: string, column: string) =>
+    sql`SELECT 1 FROM pragma_table_info(${table}) WHERE name = ${column}`.pipe(
+      Effect.map((rows) => rows.length > 0),
+    );
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      if (yield* hasColumn("bots", "hop_count")) yield* sql`ALTER TABLE bots DROP COLUMN hop_count`;
+      if (!(yield* hasColumn("bots", "chain_started_at"))) {
+        yield* sql`ALTER TABLE bots ADD COLUMN chain_started_at TEXT`;
+      }
+      if (yield* hasColumn("bot_exchanges", "hop_count")) {
+        yield* sql`ALTER TABLE bot_exchanges RENAME COLUMN hop_count TO depth`;
+        // A hop count was a per-Bot message counter, not a chain depth.
+        yield* sql`UPDATE bot_exchanges SET depth = 0`;
+      }
+    }),
+  );
+});
 
 const setup = Effect.fn("BotStore.setup")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -189,10 +219,10 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       system_prompt_mode TEXT NOT NULL,
       proactive_json TEXT NOT NULL,
       heartbeat_thread_id TEXT,
+      chain_started_at TEXT,
       muted INTEGER NOT NULL DEFAULT 0,
       thread_id TEXT NOT NULL,
       folder_path TEXT NOT NULL,
-      hop_count INTEGER NOT NULL DEFAULT 0,
       archived_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -212,7 +242,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       to_bot_id TEXT REFERENCES bots (bot_id) ON DELETE SET NULL,
       watched_thread_id TEXT NOT NULL,
       target_run_id TEXT,
-      hop_count INTEGER NOT NULL,
+      depth INTEGER NOT NULL,
       expect_reply INTEGER NOT NULL,
       status TEXT NOT NULL,
       summary TEXT,
@@ -220,6 +250,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       resolved_at TEXT
     )
   `;
+  yield* migrateColumns(sql);
   yield* sql`
     CREATE INDEX IF NOT EXISTS bot_exchanges_watched_thread
     ON bot_exchanges (watched_thread_id, status)
@@ -313,6 +344,16 @@ const make = Effect.gen(function* () {
     `,
   });
 
+  const selectOpenHandoffs = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: ExchangeDbRow,
+    execute: () => sql`
+      SELECT ${sql.literal(EXCHANGE_COLUMNS)}
+      FROM bot_exchanges
+      WHERE status = 'pending' AND kind = 'bot_message'
+    `,
+  });
+
   const selectCodingThreadLinks = SqlSchema.findAll({
     Request: Schema.Struct({ includeArchived: Schema.Boolean }),
     Result: BotCodingThreadLink,
@@ -374,7 +415,6 @@ const make = Effect.gen(function* () {
     muted: encoded.muted,
     thread_id: encoded.threadId,
     folder_path: encoded.folderPath,
-    hop_count: encoded.hopCount,
     archived_at: encoded.archivedAt,
     created_at: encoded.createdAt,
     updated_at: encoded.updatedAt,
@@ -444,12 +484,6 @@ const make = Effect.gen(function* () {
     );
   }, mapError("delete"));
 
-  const updateHopCount: BotStore["Service"]["updateHopCount"] = Effect.fn(
-    "BotStore.updateHopCount",
-  )(function* (input) {
-    yield* sql`UPDATE bots SET hop_count = ${input.hopCount} WHERE bot_id = ${input.botId}`;
-  }, mapError("updateHopCount"));
-
   const insertExchange: BotStore["Service"]["insertExchange"] = Effect.fn(
     "BotStore.insertExchange",
   )(function* (exchange) {
@@ -462,7 +496,7 @@ const make = Effect.gen(function* () {
         to_bot_id: encoded.toBotId,
         watched_thread_id: encoded.watchedThreadId,
         target_run_id: encoded.targetRunId,
-        hop_count: encoded.hopCount,
+        depth: encoded.depth,
         expect_reply: encoded.expectReply,
         status: encoded.status,
         summary: encoded.summary,
@@ -539,6 +573,21 @@ const make = Effect.gen(function* () {
     );
   }, mapError("list"));
 
+  const getChainStartedAt: BotStore["Service"]["getChainStartedAt"] = Effect.fn(
+    "BotStore.getChainStartedAt",
+  )(function* (botId) {
+    const [row] = yield* sql<{ readonly chainStartedAt: IsoDateTime | null }>`
+      SELECT chain_started_at AS "chainStartedAt" FROM bots WHERE bot_id = ${botId}
+    `.pipe(NodeSqliteClient.readOnly);
+    return row?.chainStartedAt ?? null;
+  }, mapError("getChainStartedAt"));
+
+  const startFreshChain: BotStore["Service"]["startFreshChain"] = Effect.fn(
+    "BotStore.startFreshChain",
+  )(function* (input) {
+    yield* sql`UPDATE bots SET chain_started_at = ${input.at} WHERE thread_id = ${input.threadId}`;
+  }, mapError("startFreshChain"));
+
   const listExchangesForBot: BotStore["Service"]["listExchangesForBot"] = Effect.fn(
     "BotStore.listExchangesForBot",
   )(function* (botId) {
@@ -551,6 +600,26 @@ const make = Effect.gen(function* () {
         NodeSqliteClient.readOnly,
       );
     }, mapError("findPendingExchangesByWatchedThread"));
+
+  const listOpenHandoffs: BotStore["Service"]["listOpenHandoffs"] = Effect.fn(
+    "BotStore.listOpenHandoffs",
+  )(function* () {
+    return yield* selectOpenHandoffs(undefined).pipe(NodeSqliteClient.readOnly);
+  }, mapError("listOpenHandoffs"));
+
+  const countHandoffsSince: BotStore["Service"]["countHandoffsSince"] = Effect.fn(
+    "BotStore.countHandoffsSince",
+  )(function* (input) {
+    const [row] = yield* sql<{ readonly count: number }>`
+      SELECT COUNT(*) AS count
+      FROM bot_exchanges
+      WHERE kind = 'bot_message'
+        AND status != 'cancelled'
+        AND created_at >= ${input.since}
+        AND (from_bot_id = ${input.botId} OR to_bot_id = ${input.botId})
+    `.pipe(NodeSqliteClient.readOnly);
+    return row?.count ?? 0;
+  }, mapError("countHandoffsSince"));
 
   const listCodingThreadLinks: BotStore["Service"]["listCodingThreadLinks"] = Effect.fn(
     "BotStore.listCodingThreadLinks",
@@ -570,12 +639,15 @@ const make = Effect.gen(function* () {
     getHeartbeatThreadId,
     setHeartbeatThreadId,
     list,
-    updateHopCount,
+    getChainStartedAt,
+    startFreshChain,
     insertExchange,
     resolveExchange,
     retargetExchange,
     listExchangesForBot,
     findPendingExchangesByWatchedThread,
+    listOpenHandoffs,
+    countHandoffsSince,
     listCodingThreadLinks,
   });
 });
