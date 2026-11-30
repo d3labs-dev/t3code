@@ -235,7 +235,7 @@ const AskUserTool = Tool.make("ask_user", {
 })
   .annotate(Tool.Title, "Ask the user")
   .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideBots);
 
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
