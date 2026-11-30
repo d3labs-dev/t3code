@@ -45,6 +45,7 @@ import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestSha
 import { LinkRequestCard } from "./LinkRequestCard";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
+import { CardRequestCard } from "./CardRequestCard";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import {
   WorktreePreparingHeader,
@@ -261,6 +262,7 @@ import {
   isLinkRequestActivityGroup,
   isFeedbackRequestActivityGroup,
   isSecretRequestActivityGroup,
+  isCardRequestActivityGroup,
   type ThreadFeedEntry,
   type ThreadFeedLatestRun,
   messageFoldRunId,
@@ -2457,6 +2459,16 @@ function renderFeedEntry(
   if (entry.type === "activity-group" && isFeedbackRequestActivityGroup(entry)) {
     return (
       <FeedbackRequestCard
+        environmentId={props.environmentId}
+        projectedItem={entry.activities[0]!.projectedItem}
+        iconColor={iconSubtleColor}
+      />
+    );
+  }
+
+  if (entry.type === "activity-group" && isCardRequestActivityGroup(entry)) {
+    return (
+      <CardRequestCard
         environmentId={props.environmentId}
         projectedItem={entry.activities[0]!.projectedItem}
         iconColor={iconSubtleColor}

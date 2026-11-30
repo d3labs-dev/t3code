@@ -196,7 +196,7 @@ export function pendingThreadCreationShell(
     latestRunId: null,
     activeRunId: null,
     status: "preparing",
-    pendingRuntimeRequest: null,
+    pendingRequests: [],
     latestVisibleMessage: null,
     latestUserMessageAt: timestamp,
     hasActionableProposedPlan: false,

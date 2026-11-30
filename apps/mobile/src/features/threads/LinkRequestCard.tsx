@@ -42,6 +42,7 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import { Button } from "../../components/ui/Button";
 import { Sheet } from "../../components/ui/Sheet";
 import { RUNTIME_MODE_CHOICES } from "./thread-settings-options";
+import { useRuntimeRequest } from "./RequestCard";
 
 /** The same five levels as web's access picker: read-only, then the runtime modes. */
 export const LINK_ACCESS_CHOICES: ReadonlyArray<{
@@ -77,10 +78,27 @@ export function LinkRequestCard(props: {
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly iconColor: ColorValue;
 }) {
-  const m = useMessages();
   const { item, visibility } = props.projectedItem;
   if (item.type !== "link_request") return null;
-  const display = linkRequestDisplay(item, visibility, (access) => accessLabel(access, m), m);
+  return <LinkRequestCardFor {...props} item={item} visibility={visibility} />;
+}
+
+function LinkRequestCardFor(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: Extract<OrchestrationV2ProjectedTurnItem["item"], { type: "link_request" }>;
+  readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
+  readonly iconColor: ColorValue;
+}) {
+  const m = useMessages();
+  const { item, visibility } = props;
+  const request = useRuntimeRequest(props.environmentId, item.threadId, item.requestId);
+  const display = linkRequestDisplay(
+    item,
+    request,
+    visibility,
+    (access) => accessLabel(access, m),
+    m,
+  );
   if (display.kind === "pending") {
     return <PendingLinkRequest environmentId={props.environmentId} item={item} />;
   }

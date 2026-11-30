@@ -34,6 +34,7 @@ import {
   MessageId,
   ThreadId,
   type ProjectScript,
+  headlinePendingRequest,
 } from "@t3tools/contracts";
 import {
   projectScriptCwd,
@@ -419,7 +420,8 @@ function ThreadRouteContent(
         : null,
     approvalRequestId: requests.activePendingApproval?.requestId ?? null,
     userInputRequestId: requests.activePendingUserInput?.requestId ?? null,
-    shellRequestId: selectedThread?.source.pendingRuntimeRequest?.id ?? null,
+    shellRequestId:
+      headlinePendingRequest(selectedThread?.source.pendingRequests ?? [])?.id ?? null,
     shellPendingUserInput: selectedThread?.hasPendingUserInput === true,
     working: composer.activeWorkStartedAt !== null || composer.isCompacting,
     run: composer.selectedThreadAnnouncedRun,

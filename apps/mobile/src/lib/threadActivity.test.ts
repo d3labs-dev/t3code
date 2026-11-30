@@ -1753,7 +1753,7 @@ describe("buildThreadFeed", () => {
           runId: dreamRunId,
           type: "link_request",
           reason: "VPS",
-          linkStatus: "pending",
+          requestId: RuntimeRequestId.make("link-card"),
           status: "waiting",
         } as OrchestrationV2TurnItem,
       ].map((item, index) => projected(item, index)),

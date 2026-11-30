@@ -29,6 +29,7 @@ import { Button } from "../../components/ui/Button";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useRuntimeRequest } from "./RequestCard";
 
 const TITLE = msg("Feedback for the T3 team");
 const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
@@ -38,11 +39,22 @@ export function FeedbackRequestCard(props: {
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly iconColor: ColorValue;
 }) {
-  const m = useMessages();
   const { item, visibility } = props.projectedItem;
-  const [open, setOpen] = useState(false);
   if (item.type !== "feedback_request") return null;
-  const display = feedbackRequestDisplay(item, visibility, m);
+  return <FeedbackRequestCardFor {...props} item={item} visibility={visibility} />;
+}
+
+function FeedbackRequestCardFor(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: Extract<OrchestrationV2ProjectedTurnItem["item"], { type: "feedback_request" }>;
+  readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
+  readonly iconColor: ColorValue;
+}) {
+  const m = useMessages();
+  const { item, visibility } = props;
+  const [open, setOpen] = useState(false);
+  const request = useRuntimeRequest(props.environmentId, item.threadId, item.requestId);
+  const display = feedbackRequestDisplay(request, visibility, m);
   if (display.kind === "pending") {
     return <PendingFeedbackRequest environmentId={props.environmentId} item={item} />;
   }
