@@ -862,23 +862,7 @@ const ITEM_STATUS_OF_REQUEST = {
 } as const satisfies Record<OrchestrationV2RuntimeRequest["status"], string>;
 
 /** The fields every user request's item shares; each kind adds what it asked. */
-type UserRequestItemFrame = Pick<
-  CardRequestItem,
-  | "id"
-  | "threadId"
-  | "runId"
-  | "nodeId"
-  | "providerThreadId"
-  | "providerTurnId"
-  | "nativeItemRef"
-  | "parentItemId"
-  | "ordinal"
-  | "status"
-  | "startedAt"
-  | "completedAt"
-  | "updatedAt"
-  | "requestId"
->;
+type UserRequestItemFrame = Omit<CardRequestItem, "type" | "title" | "body" | "fields" | "actions">;
 
 const isAnswered = (
   requests: ReadonlyArray<OrchestrationV2RuntimeRequest>,

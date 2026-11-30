@@ -44,16 +44,6 @@ const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
-  readonly iconColor: ColorValue;
-}) {
-  const { item, visibility } = props.projectedItem;
-  if (item.type !== "secret_request") return null;
-  return <SecretRequestCardFor {...props} item={item} visibility={visibility} />;
-}
-
-function SecretRequestCardFor(props: {
-  readonly environmentId: EnvironmentId;
   readonly item: SecretRequestItem;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
   readonly iconColor: ColorValue;

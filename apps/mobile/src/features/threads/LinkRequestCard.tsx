@@ -75,16 +75,6 @@ const picksMachine = (item: LinkRequestItem) =>
  */
 export function LinkRequestCard(props: {
   readonly environmentId: EnvironmentId;
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
-  readonly iconColor: ColorValue;
-}) {
-  const { item, visibility } = props.projectedItem;
-  if (item.type !== "link_request") return null;
-  return <LinkRequestCardFor {...props} item={item} visibility={visibility} />;
-}
-
-function LinkRequestCardFor(props: {
-  readonly environmentId: EnvironmentId;
   readonly item: Extract<OrchestrationV2ProjectedTurnItem["item"], { type: "link_request" }>;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
   readonly iconColor: ColorValue;

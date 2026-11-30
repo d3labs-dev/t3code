@@ -36,16 +36,6 @@ const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
 
 export function FeedbackRequestCard(props: {
   readonly environmentId: EnvironmentId;
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
-  readonly iconColor: ColorValue;
-}) {
-  const { item, visibility } = props.projectedItem;
-  if (item.type !== "feedback_request") return null;
-  return <FeedbackRequestCardFor {...props} item={item} visibility={visibility} />;
-}
-
-function FeedbackRequestCardFor(props: {
-  readonly environmentId: EnvironmentId;
   readonly item: Extract<OrchestrationV2ProjectedTurnItem["item"], { type: "feedback_request" }>;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
   readonly iconColor: ColorValue;
