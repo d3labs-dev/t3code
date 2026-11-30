@@ -5,6 +5,7 @@ import {
   type ScopedBotEntry,
   type ScopedCodingThreadLink,
   botKey,
+  listedBotExchanges,
 } from "@t3tools/client-runtime/state/bots";
 import {
   type BotExchange,
@@ -48,8 +49,6 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BOT_STATUS_LABEL, BotAvatar } from "./BotAvatar";
 import { useOpenThreadInMode, useToggleBotMuted } from "./botActions";
 import { useBotsUiStore } from "./botsUiStore";
-
-const MAX_LISTED_EXCHANGES = 12;
 
 const STATUS_TEXT_CLASS: Record<Exclude<BotStatus, "idle">, string> = {
   working: "text-info-foreground",
@@ -306,7 +305,7 @@ function BotExchangesSection({ entry }: { readonly entry: ScopedBotEntry }) {
           (candidate) =>
             candidate.environmentId === entry.environmentId && candidate.bot.id === botId,
         )?.bot.name ?? null);
-  const listed = exchanges.data?.exchanges.slice(0, MAX_LISTED_EXCHANGES) ?? [];
+  const listed = listedBotExchanges(exchanges.data?.exchanges ?? []);
   if (exchanges.error === null && listed.length === 0) return null;
   return (
     <ThreadDetailsSection

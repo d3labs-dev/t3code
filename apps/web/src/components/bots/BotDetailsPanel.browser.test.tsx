@@ -160,6 +160,21 @@ it("collapses coding threads and Bot exchanges to counted rows that open on clic
       createdAt: updatedAt,
       resolvedAt: null,
     },
+    {
+      id: BotExchangeId.make("exchange-quiet"),
+      kind: "bot_message",
+      fromBotId: botId,
+      toBotId: null,
+      watchedThreadId: projection.thread.id,
+      sourceThreadId: null,
+      targetRunId: null,
+      depth: 0,
+      expectReply: true,
+      status: "woken",
+      summary: "NO_REPLY",
+      createdAt: updatedAt,
+      resolvedAt: updatedAt,
+    },
   ];
 
   await using screen = await renderPanel(projection.thread.id);
@@ -170,5 +185,6 @@ it("collapses coding threads and Bot exchanges to counted rows that open on clic
   await screen.getByRole("button", { name: /Bot exchanges\s*1/ }).click();
   await expect.element(screen.getByText("Thread not loaded").nth(1)).toBeVisible();
   await expect.element(screen.getByText("Shipped the fix")).toBeVisible();
+  await expect.element(screen.getByText("NO_REPLY")).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Refresh exchanges" })).toBeVisible();
 });

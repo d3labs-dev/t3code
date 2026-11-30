@@ -1,4 +1,5 @@
 import { ThreadId } from "@t3tools/contracts";
+import { isBotNoReplyMessage } from "@t3tools/shared/botProactive";
 
 export type BotHandoffMessage =
   | {
@@ -93,6 +94,16 @@ export function parseBotHandoffMessage(message: {
   }
 
   return null;
+}
+
+/** The server no longer delivers a peer's quiet reply, but threads from before still hold some. */
+export function isQuietBotReply(message: Parameters<typeof parseBotHandoffMessage>[0]): boolean {
+  const handoff = parseBotHandoffMessage(message);
+  return (
+    handoff?.kind === "bot_reply" &&
+    handoff.status === "completed" &&
+    isBotNoReplyMessage(handoff.body)
+  );
 }
 
 export function botHandoffPreviewLine(body: string): string {
