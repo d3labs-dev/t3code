@@ -299,11 +299,7 @@ const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* 
             ),
             "</bot-update>",
           ].join("\n"),
-    record: (sessionId) =>
-      store
-        .recordSeenSetup({ botId: bot.id, nativeThreadId: sessionId, digests })
-        .pipe(Effect.orDie),
-    recordOwnEdits: Effect.fn("BotHarnessProfile.recordOwnEdits")(function* (sessionId: string) {
+    record: Effect.fn("BotHarnessProfile.record")(function* (sessionId: string) {
       const own = yield* digestAll(ownDocuments(yield* folders.readDocuments(bot.folderPath)));
       const seenAfterTurn = { ...digests, ...own };
       yield* store.recordSeenSetup({

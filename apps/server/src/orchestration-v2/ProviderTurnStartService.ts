@@ -2586,9 +2586,6 @@ export const layer: Layer.Layer<
                           delivery: { nativeThreadId, status: "inline" as const, itemIds: [] },
                         }),
                       ]),
-                  ...(deliversBotUpdate && nativeThreadId != null
-                    ? [botUpdate.record(nativeThreadId)]
-                    : []),
                 ],
                 (record) =>
                   record.pipe(
@@ -2727,7 +2724,7 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      // A Bot's turn records the setup its session saw once the provider accepts the prompt.
+      // A Bot's turn ends by recording the setup its session saw, once the provider accepted it.
       const deliverySession =
         carriesPendingContext || botUpdate !== undefined
           ? makeDeliverySession(session, startWithHandoffs)
@@ -2770,16 +2767,24 @@ export const layer: Layer.Layer<
         hasUnpairedRunInterruptRequest: runControls.hasUnpairedRunInterruptRequest,
         loadRunInterruptReason: runControls.loadRunInterruptReason,
         hasWorkspaceMoved: runControls.hasWorkspaceMoved,
-        // The Bot's own NOW.md and MEMORY.md edits are no news to its next turn.
-        afterProviderTurn: Effect.suspend(() =>
-          botUpdate === undefined || botUpdateSession === undefined
-            ? Effect.void
-            : botUpdate.recordOwnEdits(botUpdateSession),
-        ).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Failed to record the Bot's own edits", { runId: run.id }, cause),
+        // Recorded at turn end, so the Bot's own NOW.md and MEMORY.md edits are no news to it, and
+        // a prompt the provider dropped leaves its update pending.
+        afterProviderTurn: (terminal) =>
+          Effect.suspend(() =>
+            botUpdate === undefined ||
+            botUpdateSession === undefined ||
+            terminal.promptDropped === true
+              ? Effect.void
+              : botUpdate.record(botUpdateSession),
+          ).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning(
+                "Failed to record the Bot setup a session saw",
+                { runId: run.id },
+                cause,
+              ),
+            ),
           ),
-        ),
         loadDroppedInlineHandoffs: () =>
           inlineDeliveryLock.withPermits(1)(
             Effect.sync(() => {
