@@ -25,7 +25,7 @@ import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import { IconButton } from "../../components/ui/IconButton";
-import { ListSection } from "../../components/ui/ListSection";
+import { CollapsibleListSection, ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -733,38 +733,21 @@ function ArchivedBotsSection(props: {
   readonly onOpenThread: (entry: ScopedBotEntry) => void;
 }) {
   return (
-    <View className="gap-1.5">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: props.expanded }}
-        onPress={props.onToggle}
-        className="flex-row items-center gap-1.5 px-2 py-1 active:opacity-70"
-      >
-        <SymbolView
-          name={props.expanded ? "chevron.down" : "chevron.right"}
-          size={11}
-          tintColorClassName="accent-foreground-muted"
+    <CollapsibleListSection
+      title={<T>Archived</T>}
+      count={props.bots.length}
+      expanded={props.expanded}
+      onToggle={props.onToggle}
+    >
+      {props.bots.map((entry, idx) => (
+        <ArchivedBotRow
+          key={botKey(entry.environmentId, entry.bot.id)}
+          entry={entry}
+          showDivider={idx < props.bots.length - 1}
+          onOpenThread={() => props.onOpenThread(entry)}
         />
-        <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-          <T>Archived</T>
-        </Text>
-        <Text textRole="caption" className="tabular-nums text-foreground-muted/70">
-          {props.bots.length}
-        </Text>
-      </Pressable>
-      {props.expanded ? (
-        <ListSection>
-          {props.bots.map((entry, idx) => (
-            <ArchivedBotRow
-              key={botKey(entry.environmentId, entry.bot.id)}
-              entry={entry}
-              showDivider={idx < props.bots.length - 1}
-              onOpenThread={() => props.onOpenThread(entry)}
-            />
-          ))}
-        </ListSection>
-      ) : null}
-    </View>
+      ))}
+    </CollapsibleListSection>
   );
 }
 

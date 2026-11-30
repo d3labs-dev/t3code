@@ -1,8 +1,12 @@
 import "~/index.css";
-import { BotId, EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts";
+import { BotExchangeId, BotId, EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
-const state = vi.hoisted(() => ({ projection: null as unknown }));
+const state = vi.hoisted(() => ({
+  projection: null as unknown,
+  codingThreads: [] as ReadonlyArray<unknown>,
+  exchanges: [] as ReadonlyArray<unknown>,
+}));
 
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
@@ -17,8 +21,16 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
 }));
 vi.mock(import("../../state/bots"), async (original) => ({
   ...(await original()),
-  useBotsIndex: (() => ({ bots: [], codingThreadsByBotKey: new Map() })) as never,
-  useBotExchanges: (() => ({ data: null, error: null, isPending: false })) as never,
+  useBotsIndex: (() => ({
+    bots: [],
+    codingThreadsByBotKey: { get: () => state.codingThreads },
+  })) as never,
+  useBotExchanges: (() => ({
+    data: { exchanges: state.exchanges },
+    error: null,
+    isPending: false,
+    refresh: () => {},
+  })) as never,
 }));
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
@@ -44,6 +56,37 @@ vi.mock(import("../../lib/archivedThreadsState"), () => ({
 import { render } from "../../../test/render";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
 import { BotDetailsPanel } from "./BotDetailsPanel";
+
+const environmentId = EnvironmentId.make("local");
+const botId = BotId.make("bot");
+
+const renderPanel = (threadId: ThreadId) =>
+  render(
+    <BotDetailsPanel
+      entry={
+        {
+          environmentId,
+          status: "idle",
+          bot: {
+            id: botId,
+            threadId,
+            name: "Rushu",
+            role: "Engineer",
+            icon: "bot",
+            color: "blue",
+            isPrimary: false,
+            muted: false,
+            archivedAt: null,
+            folderPath: "/bots/rushu",
+          },
+        } as never
+      }
+      keybindings={[]}
+      availableEditors={[]}
+      showOpenInPicker={false}
+      openInShortcutEnabled={false}
+    />,
+  );
 
 it("lists the Bot's subagents and pages the rest behind Show more", async () => {
   const projection = makeThreadProjectionFixture();
@@ -72,36 +115,54 @@ it("lists the Bot's subagents and pages the rest behind Show more", async () => 
       updatedAt,
     })),
   };
-  const entry = {
-    environmentId: EnvironmentId.make("local"),
-    status: "idle",
-    bot: {
-      id: BotId.make("bot"),
-      threadId: projection.thread.id,
-      name: "Rushu",
-      role: "Engineer",
-      icon: "bot",
-      color: "blue",
-      isPrimary: false,
-      muted: false,
-      archivedAt: null,
-      folderPath: "/bots/rushu",
-    },
-  } as never;
-
-  await using screen = await render(
-    <BotDetailsPanel
-      entry={entry}
-      keybindings={[]}
-      availableEditors={[]}
-      showOpenInPicker={false}
-      openInShortcutEnabled={false}
-    />,
-  );
+  await using screen = await renderPanel(projection.thread.id);
 
   await screen.getByRole("button", { name: /Previous agents/ }).click();
   await expect.element(screen.getByRole("button", { name: /Agent 5/ })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: /Agent 6/ })).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Show 1 more" }).click();
   await expect.element(screen.getByRole("button", { name: /Agent 6/ })).toBeVisible();
+});
+
+it("collapses coding threads and Bot exchanges to counted rows that open on click", async () => {
+  const projection = makeThreadProjectionFixture();
+  const { updatedAt } = projection.thread;
+  state.projection = projection;
+  state.codingThreads = ["coding-1", "coding-2"].map((threadId) => ({
+    environmentId,
+    link: {
+      botId,
+      threadId: ThreadId.make(threadId),
+      status: "pending",
+      createdAt: updatedAt,
+      resolvedAt: null,
+    },
+  }));
+  state.exchanges = [
+    {
+      id: BotExchangeId.make("exchange-1"),
+      kind: "bot_message",
+      fromBotId: botId,
+      toBotId: null,
+      watchedThreadId: projection.thread.id,
+      sourceThreadId: null,
+      targetRunId: null,
+      depth: 0,
+      expectReply: false,
+      status: "replied",
+      summary: "Shipped the fix",
+      createdAt: updatedAt,
+      resolvedAt: null,
+    },
+  ];
+
+  await using screen = await renderPanel(projection.thread.id);
+
+  await expect.element(screen.getByText("Shipped the fix")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Thread not loaded").first()).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: /Coding threads\s*2/ }).click();
+  await screen.getByRole("button", { name: /Bot exchanges\s*1/ }).click();
+  await expect.element(screen.getByText("Thread not loaded").nth(1)).toBeVisible();
+  await expect.element(screen.getByText("Shipped the fix")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Refresh exchanges" })).toBeVisible();
 });
