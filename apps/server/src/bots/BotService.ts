@@ -15,6 +15,7 @@ import {
   BotId,
   type BotListExchangesInput,
   type BotListExchangesResult,
+  type BotSkillLibraryResult,
   type BotListInput,
   type BotListResult,
   type BotMessageInput,
@@ -110,6 +111,7 @@ export class BotService extends Context.Service<
     readonly listExchanges: (
       input: BotListExchangesInput,
     ) => Effect.Effect<BotListExchangesResult, BotError>;
+    readonly listSkillLibrary: Effect.Effect<BotSkillLibraryResult>;
     /** Searches the Bot's own thread and, unless excluded, the coding threads it supervises. */
     readonly searchHistory: (input: {
       readonly botId: BotId;
@@ -1138,6 +1140,7 @@ const make = Effect.gen(function* () {
     delete: deleteBot,
     sendMessage,
     listExchanges,
+    listSkillLibrary: folders.listSkillLibrary.pipe(Effect.map((skills) => ({ skills }))),
     searchHistory,
     startReactor,
   });

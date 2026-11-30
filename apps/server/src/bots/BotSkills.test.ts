@@ -4,7 +4,21 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { materializeBotSkills } from "./BotSkills.ts";
+import { listBotSkillLibrary, materializeBotSkills } from "./BotSkills.ts";
+
+const writeSkill = Effect.fnUntraced(function* (
+  storeRoot: string,
+  name: string,
+  extraFrontmatter = "",
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fileSystem.makeDirectory(path.join(storeRoot, "skills", name), { recursive: true });
+  yield* fileSystem.writeFileString(
+    path.join(storeRoot, "skills", name, "SKILL.md"),
+    `---\nname: ${name}\ndescription: ${name} things\n${extraFrontmatter}---\n\nBody.\n`,
+  );
+});
 
 it.layer(NodeServices.layer)("materializeBotSkills", (it) => {
   it.effect(
@@ -16,20 +30,9 @@ it.layer(NodeServices.layer)("materializeBotSkills", (it) => {
         const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-skills-" });
         const storeRoot = path.join(root, "store");
         const folderPath = path.join(root, "bot");
-        const writeSkill = (name: string, extraFrontmatter = "") =>
-          fileSystem
-            .makeDirectory(path.join(storeRoot, "skills", name), { recursive: true })
-            .pipe(
-              Effect.andThen(
-                fileSystem.writeFileString(
-                  path.join(storeRoot, "skills", name, "SKILL.md"),
-                  `---\nname: ${name}\ndescription: ${name} things\n${extraFrontmatter}---\n\nBody.\n`,
-                ),
-              ),
-            );
-        yield* writeSkill("poteto-mode", "disable-model-invocation: true\n");
-        yield* writeSkill("diagnosing-bugs");
-        yield* writeSkill("grilling");
+        yield* writeSkill(storeRoot, "poteto-mode", "disable-model-invocation: true\n");
+        yield* writeSkill(storeRoot, "diagnosing-bugs");
+        yield* writeSkill(storeRoot, "grilling");
         yield* fileSystem.makeDirectory(path.join(storeRoot, "docs", "harness"), {
           recursive: true,
         });
@@ -74,6 +77,48 @@ it.layer(NodeServices.layer)("materializeBotSkills", (it) => {
 
         assert.isUndefined(yield* materialize([]));
         assert.isFalse(yield* fileSystem.exists(plugin.path));
+      }),
+  );
+
+  it.effect(
+    "lists the shared library, each skill in the pack the installer's lock file names",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const storeRoot = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-library-" });
+        yield* writeSkill(storeRoot, "poteto-mode", "disable-model-invocation: true\n");
+        yield* writeSkill(storeRoot, "codebase-design");
+        yield* writeSkill(storeRoot, "design-md");
+        assert.deepEqual(
+          (yield* listBotSkillLibrary(storeRoot)).map((skill) => skill.pack),
+          [undefined, undefined, undefined],
+        );
+
+        yield* fileSystem.writeFileString(
+          path.join(storeRoot, ".skill-lock.json"),
+          JSON.stringify({
+            version: 3,
+            skills: {
+              "poteto-mode": { source: "cursor/plugins", skillPath: "pstack/skills/poteto-mode" },
+              "codebase-design": { source: "mattpocock/skills", pluginName: "mattpocock-skills" },
+            },
+          }),
+        );
+        assert.deepEqual(yield* listBotSkillLibrary(storeRoot), [
+          {
+            name: "codebase-design",
+            description: "codebase-design things",
+            pack: "mattpocock/skills › mattpocock-skills",
+          },
+          { name: "design-md", description: "design-md things" },
+          {
+            name: "poteto-mode",
+            description: "poteto-mode things",
+            userInvocationOnly: true,
+            pack: "cursor/plugins",
+          },
+        ]);
       }),
   );
 });

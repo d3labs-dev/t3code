@@ -133,6 +133,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.botsUpdate]: "bots",
   [WS_METHODS.botsDelete]: "bots",
   [WS_METHODS.botsListExchanges]: "bots",
+  [WS_METHODS.botsListSkillLibrary]: "bots",
   [WS_METHODS.secretsAnswerRequest]: "secrets",
   [WS_METHODS.agentFeedbackAnswerRequest]: "agentFeedback",
   [WS_METHODS.guestShareCreate]: "guest-share",

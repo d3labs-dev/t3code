@@ -1,11 +1,19 @@
-import type { BotSkillPlugin } from "@t3tools/contracts";
+import {
+  type BotLibrarySkill,
+  type BotSkillPlugin,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
-import { discoverClaudePluginSkills } from "../provider/Drivers/ClaudeSkills.ts";
+import {
+  discoverClaudePluginSkills,
+  discoverClaudeSkillFolder,
+} from "../provider/Drivers/ClaudeSkills.ts";
 
 const PLUGIN_NAME = "agents";
 
@@ -69,4 +77,52 @@ export const materializeBotSkills = Effect.fn("BotSkills.materialize")(function*
     ],
   };
   return plugin;
+});
+
+const SkillLock = Schema.fromJsonString(
+  Schema.Struct({
+    skills: Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        source: TrimmedNonEmptyString,
+        pluginName: Schema.optionalKey(TrimmedNonEmptyString),
+      }),
+    ),
+  }),
+);
+const decodeSkillLock = Schema.decodeUnknownOption(SkillLock);
+
+/**
+ * The skills in `<storeRoot>/skills`, each in the pack the `skills` installer recorded in
+ * `<storeRoot>/.skill-lock.json`. A skill the lock doesn't name was added by hand and has none.
+ */
+export const listBotSkillLibrary = Effect.fn("BotSkills.listLibrary")(function* (
+  storeRoot: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const [skills, lock] = yield* Effect.all([
+    discoverClaudeSkillFolder(path.join(storeRoot, "skills")),
+    fileSystem.readFileString(path.join(storeRoot, ".skill-lock.json")).pipe(
+      Effect.map(decodeSkillLock),
+      Effect.orElseSucceed(() => Option.none()),
+    ),
+  ]);
+  const packByName = new Map(
+    Object.entries(Option.getOrUndefined(lock)?.skills ?? {}).map(([name, record]) => [
+      name,
+      TrimmedNonEmptyString.make(
+        record.pluginName === undefined ? record.source : `${record.source} › ${record.pluginName}`,
+      ),
+    ]),
+  );
+  return skills.map((skill): BotLibrarySkill => {
+    const pack = packByName.get(skill.name);
+    return {
+      name: skill.name,
+      ...(skill.description === undefined ? {} : { description: skill.description }),
+      ...(skill.userInvocationOnly === true ? { userInvocationOnly: true } : {}),
+      ...(pack === undefined ? {} : { pack }),
+    };
+  });
 });

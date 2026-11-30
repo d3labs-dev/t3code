@@ -7,6 +7,7 @@ import {
   type BotHarnessProfile,
   type BotId,
   BotMcpServerConfig,
+  type BotLibrarySkill,
   type BotRecord,
   type BotSkillPlugin,
   botAvatarFileName,
@@ -29,7 +30,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
-import { materializeBotSkills } from "./BotSkills.ts";
+import { listBotSkillLibrary, materializeBotSkills } from "./BotSkills.ts";
 
 export type BotAuthSettings = NonNullable<BotHarnessProfile["authSettings"]>;
 export interface BotAvatarImage {
@@ -100,6 +101,7 @@ export class BotFolders extends Context.Service<
       custom: BotMcpServers,
     ) => Effect.Effect<BotMcpServers>;
     readonly readAuthSettings: Effect.Effect<BotAuthSettings | undefined>;
+    readonly listSkillLibrary: Effect.Effect<ReadonlyArray<BotLibrarySkill>>;
     /** Links the named skills from `~/.agents` into the Bot's folder; none when it has none. */
     readonly linkSkills: (
       folderPath: string,
@@ -346,12 +348,17 @@ const make = Effect.gen(function* () {
     return authSettings;
   }).pipe(Effect.withSpan("BotFolders.readAuthSettings"));
 
+  const skillStoreRoot = path.join(homeDirectory, ".agents");
+
+  const listSkillLibrary: BotFolders["Service"]["listSkillLibrary"] = listBotSkillLibrary(
+    skillStoreRoot,
+  ).pipe(
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(Path.Path, path),
+  );
+
   const linkSkills: BotFolders["Service"]["linkSkills"] = (folderPath, names) =>
-    materializeBotSkills({
-      folderPath,
-      names,
-      storeRoot: path.join(homeDirectory, ".agents"),
-    }).pipe(
+    materializeBotSkills({ folderPath, names, storeRoot: skillStoreRoot }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
       Effect.mapError(
@@ -373,6 +380,7 @@ const make = Effect.gen(function* () {
     listAvailableMcpServers,
     resolveMcpServers,
     readAuthSettings,
+    listSkillLibrary,
     linkSkills,
   });
 });
