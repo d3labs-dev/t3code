@@ -86,6 +86,7 @@ import {
   OrchestrationV2RuntimeRequestJson as OrchestrationV2RuntimeRequestJsonSchema,
   OrchestrationV2SubagentJson as OrchestrationV2SubagentJsonSchema,
   OrchestrationV2TurnItemJson as OrchestrationV2TurnItemJsonSchema,
+  OrchestrationV2UserRequestKind,
   orchestrationV2RunWorkStartedAt,
   RunId,
   MessageId,
@@ -1381,6 +1382,7 @@ const shellIndexLineage = (row: {
 });
 
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const userRequestKinds = encodeIdList(OrchestrationV2UserRequestKind.literals);
 
 // Empty filters still scan SQLite rows; short-circuit them, including turnItemTypes: [].
 const matchesNothing = (...filters: ReadonlyArray<ReadonlyArray<unknown> | undefined>) =>
@@ -4558,6 +4560,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             SELECT payload_json FROM orchestration_v2_projection_runtime_requests
             WHERE thread_id = ${threadId}
               AND (status IN ('pending','waiting')
+                -- A card's outcome lives only on its record, and its row can be paged in later
+                -- or shown in a fork, which reads the record from this thread.
+                OR kind IN (SELECT value FROM json_each(${userRequestKinds}))
                 OR node_id IN (SELECT value FROM json_each(${cohortNodeIds}))
                 OR provider_turn_id IN (SELECT value FROM json_each(${cohortProviderTurnIds})))
             ORDER BY created_at ASC, runtime_request_id ASC
