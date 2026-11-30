@@ -45,7 +45,10 @@ import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
-import { buildBotCheckInHandoffPrompt } from "@t3tools/shared/botProactive";
+import {
+  BOT_MENTION_NOTICE_PREFIX,
+  buildBotCheckInHandoffPrompt,
+} from "@t3tools/shared/botProactive";
 import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 
@@ -87,6 +90,7 @@ const modelSelection = {
 } satisfies ModelSelection;
 const driver = ProviderDriverKind.make("codex");
 const CHECK_IN_PROMPT = buildBotCheckInHandoffPrompt("- PR #286 is ready to merge");
+const MENTION_NOTICE = `${BOT_MENTION_NOTICE_PREFIX} Fix login (thread-source). This is a notice, not a task.]\n\nAsk Kelsier to review this.`;
 const providerInstanceId = modelSelection.instanceId;
 const encodeUnknownJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
@@ -8571,18 +8575,20 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
   );
 
   it.effect.each([
-    ["NO_REPLY", true],
-    ["  **NO_REPLY.**  ", true],
-    ["```\nNO_REPLY\n```", true],
-    ["", true],
-    ["PR #286 is ready to merge", false],
+    ["check-in", CHECK_IN_PROMPT, "NO_REPLY", true],
+    ["check-in", CHECK_IN_PROMPT, "  **NO_REPLY.**  ", true],
+    ["check-in", CHECK_IN_PROMPT, "```\nNO_REPLY\n```", true],
+    ["check-in", CHECK_IN_PROMPT, "", true],
+    ["check-in", CHECK_IN_PROMPT, "PR #286 is ready to merge", false],
+    ["mention", MENTION_NOTICE, "NO_REPLY", true],
+    ["mention", MENTION_NOTICE, "Noted. I'll review it when you ask.", false],
   ] as const)(
-    "keeps a completed Bot check-in out of the shell unless it replies %j",
-    ([reply, silent]) =>
+    "keeps a completed Bot %s out of the shell unless it replies %j",
+    ([kind, prompt, reply, silent]) =>
       Effect.gen(function* () {
         const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
         const now = yield* DateTime.now;
-        const key = `${reply.replaceAll(/\W+/g, "-")}-${silent}`;
+        const key = `${kind}-${reply.replaceAll(/\W+/g, "-")}-${silent}`;
         const threadId = ThreadId.make(`thread:projection-shell-checkin:${key}`);
         const runId = RunId.make(`run:projection-shell-checkin:${key}`);
         const promptId = MessageId.make(`message:projection-shell-checkin:${key}:prompt`);
@@ -8635,7 +8641,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             createdBy: "agent",
             creationSource: "server",
             role: "user",
-            text: CHECK_IN_PROMPT,
+            text: prompt,
           },
         });
         yield* projectionStore.apply({

@@ -87,6 +87,7 @@ const EXCHANGE_COLUMNS = `
   from_bot_id AS "fromBotId",
   to_bot_id AS "toBotId",
   watched_thread_id AS "watchedThreadId",
+  source_thread_id AS "sourceThreadId",
   target_run_id AS "targetRunId",
   depth,
   expect_reply AS "expectReply",
@@ -160,7 +161,7 @@ export class BotStore extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
     /** Pending `bot_message` exchanges. */
     readonly listOpenHandoffs: () => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
-    /** `bot_message` exchanges to or from the bot since then, cancelled ones aside. */
+    /** `bot_message` exchanges to or from the bot and mentions of it since then, not cancelled. */
     readonly countHandoffsSince: (input: {
       readonly botId: BotId;
       readonly since: IsoDateTime;
@@ -188,6 +189,9 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
         yield* sql`ALTER TABLE bot_exchanges RENAME COLUMN hop_count TO depth`;
         // A hop count was a per-Bot message counter, not a chain depth.
         yield* sql`UPDATE bot_exchanges SET depth = 0`;
+      }
+      if (!(yield* hasColumn("bot_exchanges", "source_thread_id"))) {
+        yield* sql`ALTER TABLE bot_exchanges ADD COLUMN source_thread_id TEXT`;
       }
     }),
   );
@@ -241,6 +245,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       from_bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
       to_bot_id TEXT REFERENCES bots (bot_id) ON DELETE SET NULL,
       watched_thread_id TEXT NOT NULL,
+      source_thread_id TEXT,
       target_run_id TEXT,
       depth INTEGER NOT NULL,
       expect_reply INTEGER NOT NULL,
@@ -495,6 +500,7 @@ const make = Effect.gen(function* () {
         from_bot_id: encoded.fromBotId,
         to_bot_id: encoded.toBotId,
         watched_thread_id: encoded.watchedThreadId,
+        source_thread_id: encoded.sourceThreadId,
         target_run_id: encoded.targetRunId,
         depth: encoded.depth,
         expect_reply: encoded.expectReply,
@@ -613,7 +619,7 @@ const make = Effect.gen(function* () {
     const [row] = yield* sql<{ readonly count: number }>`
       SELECT COUNT(*) AS count
       FROM bot_exchanges
-      WHERE kind = 'bot_message'
+      WHERE kind IN ('bot_message', 'mention')
         AND status != 'cancelled'
         AND created_at >= ${input.since}
         AND (from_bot_id = ${input.botId} OR to_bot_id = ${input.botId})

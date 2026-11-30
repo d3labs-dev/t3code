@@ -3,6 +3,7 @@ import {
   type ProviderSkillSourceKind,
 } from "@t3tools/client-runtime/providerSkills";
 import type {
+  BotRecord,
   EnvironmentId,
   EnvironmentMachineKind,
   PullRequestContextMetadata,
@@ -19,6 +20,7 @@ import { Pressable, ScrollView, StyleSheet, View, type ViewStyle } from "react-n
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
+import { BotAvatar } from "../bots/BotAvatar";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import { ProviderIcon } from "../../components/ProviderIcon";
@@ -54,6 +56,14 @@ export type ComposerCommandItem =
       readonly type: "environment";
       readonly environmentId: EnvironmentId;
       readonly machine: EnvironmentMachineKind;
+      readonly label: string;
+      readonly description: string;
+    }
+  | {
+      readonly id: string;
+      readonly type: "bot";
+      readonly bot: BotRecord;
+      readonly environmentId: EnvironmentId;
       readonly label: string;
       readonly description: string;
     }
@@ -132,6 +142,7 @@ function itemIcon(item: ComposerCommandItem): AppSymbolName | null {
       return SKILL_SOURCE_SYMBOL_BY_KIND[resolveProviderSkillSourceKind(item.skill)];
     case "path":
     case "model":
+    case "bot":
       return null;
     case "thread":
       return "text.bubble";
@@ -200,6 +211,13 @@ const CommandRow = memo(function CommandRow(props: {
     >
       {props.item.type === "path" ? (
         <PierreEntryIcon path={props.item.path} kind={props.item.kind} size={16} />
+      ) : props.item.type === "bot" ? (
+        <BotAvatar
+          icon={props.item.bot.icon}
+          color={props.item.bot.color}
+          owner={{ environmentId: props.item.environmentId, bot: props.item.bot }}
+          size="xs"
+        />
       ) : props.item.type === "model" ? (
         <ProviderIcon
           iconUrl={props.item.option.providerIconUrl}

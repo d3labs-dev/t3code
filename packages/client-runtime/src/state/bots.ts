@@ -98,6 +98,12 @@ export const BOT_EXCHANGE_STATUS_LABEL: {
     replied: "Replied",
     cancelled: "Cancelled",
   },
+  mention: {
+    pending: "Notified",
+    woken: "Acknowledged",
+    replied: "Acknowledged",
+    cancelled: "Not delivered",
+  },
 };
 
 export interface BotsIndex {
@@ -323,4 +329,35 @@ export function groupBotsForSidebar(
       return left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
     });
   return { waiting, primary, groups };
+}
+
+/**
+ * The `@` menu's Bots on `environmentId` whose slug or name contains the query, in roster order.
+ * Archived Bots and the Bot whose own thread holds the composer are left out.
+ */
+export function mentionableBotItems(
+  bots: ReadonlyArray<ScopedBotEntry>,
+  environmentId: EnvironmentId,
+  query: string,
+  composerThreadId: ThreadId | null,
+) {
+  const needle = query.trim().toLowerCase().replace(/^@/, "");
+  return bots.flatMap((entry) => {
+    const { bot } = entry;
+    const offered =
+      entry.environmentId === environmentId &&
+      bot.archivedAt === null &&
+      bot.threadId !== composerThreadId &&
+      (bot.slug.includes(needle) || bot.name.toLowerCase().includes(needle));
+    if (!offered) return [];
+    const role = bot.role.trim();
+    return [
+      {
+        id: `bot:${bot.id}`,
+        bot,
+        label: bot.name,
+        description: role ? `@${bot.slug} · ${role}` : `@${bot.slug}`,
+      },
+    ];
+  });
 }

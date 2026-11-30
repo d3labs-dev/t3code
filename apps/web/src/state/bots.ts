@@ -9,11 +9,22 @@ import {
   createBotsEnvironmentAtoms,
   indexBotsAcrossEnvironments,
 } from "@t3tools/client-runtime/state/bots";
-import type { BotId, BotListResult, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  BotContextRecord,
+  BotId,
+  BotListResult,
+  EnvironmentId,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
+import {
+  botContextRecord,
+  collectComposerContextReferences,
+} from "@t3tools/shared/composerContextReferences";
 import * as Equal from "effect/Equal";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "./presentation";
 import { useEnvironmentQuery } from "./query";
 import { environmentThreadShells } from "./threads";
@@ -71,6 +82,22 @@ export function useBotsIndex(): BotsIndex {
 /** Keyed by `botKey`. */
 export function useBotAttention(): Readonly<Record<string, BotAttention>> {
   return useAtomValue(botAttentionAtom);
+}
+
+/** The records a message needs for the Bots its text mentions; a Bot gone from the machine gets none. */
+export function mentionedBotContexts(
+  environmentId: EnvironmentId,
+  text: string,
+): BotContextRecord[] {
+  const mentioned = new Set<string>(
+    collectComposerContextReferences(text).map(({ contextId }) => contextId),
+  );
+  // The composer's @ menu subscribes to the roster, so it is loaded whenever a message is sent.
+  return appAtomRegistry.get(botsIndexAtom).bots.flatMap((entry) => {
+    if (entry.environmentId !== environmentId) return [];
+    const record = botContextRecord(entry.bot);
+    return mentioned.has(record.contextId) ? [record] : [];
+  });
 }
 
 export function useBotForThread(ref: ScopedThreadRef | null): ScopedBotEntry | null {

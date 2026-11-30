@@ -1,5 +1,6 @@
-import { EnvironmentId, ScheduledTaskId, ThreadId } from "@t3tools/contracts";
+import { BotId, BotSlug, EnvironmentId, ScheduledTaskId, ThreadId } from "@t3tools/contracts";
 import {
+  botContextRecord,
   formatComposerContextReference,
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
@@ -106,7 +107,7 @@ describe("buildComposerPromptHistoryEntries", () => {
     ]);
   });
 
-  it("keeps thread and machine mentions with the records the draft needs to resolve them", () => {
+  it("keeps thread, machine and Bot mentions with the records the draft needs to resolve them", () => {
     const environmentId = EnvironmentId.make("env-1");
     const thread = threadContextRecord(
       { environmentId, threadId: ThreadId.make("thread-1") },
@@ -117,19 +118,27 @@ describe("buildComposerPromptHistoryEntries", () => {
       "Removed before send",
     );
     const machine = environmentContextRecord(environmentId, "Build box");
+    const bot = botContextRecord({
+      id: BotId.make("bot-1"),
+      name: "Reviewer",
+      slug: BotSlug.make("reviewer"),
+      role: "Reviews PRs",
+      threadId: ThreadId.make("thread-reviewer"),
+    });
     const threadChip = formatComposerContextReference(thread);
     const machineChip = formatComposerContextReference(machine);
+    const botChip = formatComposerContextReference(bot);
     const [entry] = buildComposerPromptHistoryEntries([
       {
         id: "m1",
         role: "user",
-        text: `Agent in ${threadChip} finished on ${machineChip}. See [Gone](t3-context://v1/thread/gone) ![shot](t3-context://v1/image/img-1)`,
-        context: { version: 1, records: [thread, unmentioned, machine] },
+        text: `Agent in ${threadChip} finished on ${machineChip}, ask ${botChip}. See [Gone](t3-context://v1/thread/gone) ![shot](t3-context://v1/image/img-1)`,
+        context: { version: 1, records: [thread, unmentioned, machine, bot] },
       },
     ]);
     expect(entry).toEqual({
       id: "m1",
-      prompt: `Agent in ${threadChip} finished on ${machineChip}. See`,
+      prompt: `Agent in ${threadChip} finished on ${machineChip}, ask ${botChip}. See`,
       mentions: { threadContexts: [thread], environmentContexts: [machine] },
     });
     const recalled = stepComposerPromptHistory({

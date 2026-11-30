@@ -39,7 +39,16 @@ import {
   slugifyBotName,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
-import { serverBotPromptKind } from "@t3tools/shared/botProactive";
+import {
+  BOT_MENTION_NOTICE_PREFIX,
+  BOT_NO_REPLY_TOKEN,
+  isBotNoReplyMessage,
+  serverBotPromptKind,
+} from "@t3tools/shared/botProactive";
+import {
+  collectComposerContextReferences,
+  replaceComposerContextReferences,
+} from "@t3tools/shared/composerContextReferences";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Context from "effect/Context";
@@ -62,7 +71,7 @@ import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as BotFolders from "./BotFolders.ts";
-import { checkHandoff } from "./BotHandoff.ts";
+import { checkHandoff, MAX_HANDOFFS_PER_HOUR } from "./BotHandoff.ts";
 import * as BotStore from "./BotStore.ts";
 
 export type BotHistoryMatch = Omit<ThreadSearch.ThreadMessageHit, "quality"> & {
@@ -109,8 +118,8 @@ export class BotService extends Context.Service<
       readonly includeCodingThreads?: boolean | undefined;
     }) => Effect.Effect<{ readonly matches: ReadonlyArray<BotHistoryMatch> }, BotError>;
     /**
-     * Starts a Bot's handoff chain afresh when a person answers in its thread, and wakes bots
-     * when the work they wait on ends.
+     * Starts a Bot's handoff chain afresh when a person answers in its thread, notifies Bots a
+     * person mentions, and wakes bots when the work they wait on ends.
      */
     readonly startReactor: () => Effect.Effect<void, never, Scope.Scope>;
   }
@@ -682,6 +691,7 @@ const make = Effect.gen(function* () {
               fromBotId: sender.id,
               toBotId: target.id,
               watchedThreadId: target.threadId,
+              sourceThreadId: null,
               targetRunId: null,
               depth: verdict.success,
               expectReply: input.expectReply ?? true,
@@ -895,6 +905,101 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const notifyMentionedBot = Effect.fnUntraced(function* (
+    message: OrchestrationV2ConversationMessage,
+    botId: BotId,
+  ) {
+    const bot = Option.getOrUndefined(yield* store.get(botId));
+    if (bot === undefined || bot.archivedAt !== null || bot.threadId === message.threadId) return;
+    // Deterministic, so a repeated message.updated finds the exchange and notifies once.
+    const exchangeId = BotExchangeId.make(`mention:${message.id}:${bot.id}`);
+    const nowDate = yield* DateTime.now;
+    const now = DateTime.formatIso(nowDate);
+    const recorded = yield* handoffLock.withPermits(1)(
+      Effect.gen(function* () {
+        const recentHandoffs = yield* store.countHandoffsSince({
+          botId: bot.id,
+          since: DateTime.formatIso(DateTime.subtract(nowDate, { hours: 1 })),
+        });
+        const pending: BotExchange = {
+          id: exchangeId,
+          kind: "mention",
+          fromBotId: bot.id,
+          toBotId: null,
+          watchedThreadId: bot.threadId,
+          sourceThreadId: message.threadId,
+          targetRunId: null,
+          depth: 0,
+          expectReply: false,
+          status: "pending",
+          summary: null,
+          createdAt: now,
+          resolvedAt: null,
+        };
+        // A person, not a Bot, sent it, so only the hourly cap applies.
+        const exchange: BotExchange =
+          recentHandoffs < MAX_HANDOFFS_PER_HOUR
+            ? pending
+            : {
+                ...pending,
+                status: "cancelled",
+                summary: `Not delivered: this Bot reached ${MAX_HANDOFFS_PER_HOUR} handoffs in the last hour.`,
+                resolvedAt: now,
+              };
+        return (yield* store.insertExchange(exchange)) ? exchange : null;
+      }),
+    );
+    if (recorded === null) return;
+    if (recorded.status === "cancelled") return yield* notifyChanged;
+    const source = yield* threads.getThreadShell(message.threadId);
+    const mentionText = truncate(
+      replaceComposerContextReferences(message.text, (reference) => reference.label).trim(),
+    );
+    const delivered = yield* sendToBotThread({
+      bot,
+      commandId: CommandId.make(`bot-mention:${exchangeId}`),
+      messageId: botMessageId(exchangeId),
+      senderThreadId: message.threadId,
+      text: `${BOT_MENTION_NOTICE_PREFIX} ${source?.title ?? "Untitled thread"} (${message.threadId}). This is a notice, not a task. If you need its latest messages, read them with t3_thread_read({"threadId":"${message.threadId}","limit":3}), never its whole history. Start work only when the user asks you directly in this thread or your own rules call for it. If this needs nothing from the user, make your final message exactly ${BOT_NO_REPLY_TOKEN}. Otherwise acknowledge it briefly.]\n\n${mentionText}`,
+      creationSource: "server",
+    }).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("Couldn't notify a mentioned Bot.", { botId: bot.id, cause }),
+      ),
+      Effect.option,
+    );
+    yield* Option.match(delivered, {
+      onNone: () =>
+        store.resolveExchange({
+          exchangeId,
+          status: "cancelled",
+          summary: "Delivery failed.",
+          resolvedAt: now,
+        }),
+      onSome: ({ run }) => store.retargetExchange({ exchangeId, targetRunId: run.id }),
+    });
+    yield* notifyChanged;
+  });
+
+  // Only Bots whose chip is still in the text count; a removed chip can leave its record behind.
+  const notifyMentionedBots = Effect.fnUntraced(function* (
+    message: OrchestrationV2ConversationMessage,
+  ) {
+    const records = message.context?.records ?? [];
+    if (message.context?.guest !== undefined || !records.some(({ kind }) => kind === "bot")) return;
+    const referenced = new Set(
+      collectComposerContextReferences(message.text).map(({ contextId }) => contextId),
+    );
+    const botIds = new Set(
+      records.flatMap((record) =>
+        record.kind === "bot" && "botId" in record && referenced.has(record.contextId)
+          ? [record.botId]
+          : [],
+      ),
+    );
+    for (const botId of botIds) yield* notifyMentionedBot(message, botId);
+  });
+
   // Every way a person answers in a Bot's thread lands here, so its next handoff is at depth 0.
   const onHumanInput = Effect.fnUntraced(function* (threadId: ThreadId, at: DateTime.Utc) {
     yield* store.startFreshChain({ threadId, at: DateTime.formatIso(at) });
@@ -905,7 +1010,8 @@ const make = Effect.gen(function* () {
   const onUserMessage = Effect.fnUntraced(function* (message: OrchestrationV2ConversationMessage) {
     if (serverBotPromptKind(message) !== null || isCompactionCommandMessage(message)) return;
     if (message.createdBy === "user" && message.senderThreadId === undefined) {
-      return yield* onHumanInput(message.threadId, message.createdAt);
+      yield* onHumanInput(message.threadId, message.createdAt);
+      return yield* notifyMentionedBots(message);
     }
     if (message.senderThreadId === undefined || message.runId === null) return;
     const sender = yield* store.findByThreadId(message.senderThreadId);
@@ -920,6 +1026,7 @@ const make = Effect.gen(function* () {
       fromBotId: sender.value.id,
       toBotId: null,
       watchedThreadId: message.threadId,
+      sourceThreadId: null,
       targetRunId: message.runId,
       depth: 0,
       expectReply: true,
@@ -943,7 +1050,7 @@ const make = Effect.gen(function* () {
   const onRunEnded = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
     const pending = yield* store.findPendingExchangesByWatchedThread(run.threadId);
     if (pending.length === 0) return;
-    const botMessages = pending.filter((exchange) => exchange.kind === "bot_message");
+    const botMessages = pending.filter((exchange) => exchange.kind !== "coding_thread");
     const carriers =
       botMessages.length === 0
         ? new Map<MessageId, RunId | null>()
@@ -970,11 +1077,11 @@ const make = Effect.gen(function* () {
       if (exchange.expectReply) {
         yield* wakeForBotReply(exchange, run.id, run.status, run);
       } else {
-        const outcome = yield* readOutcome(run.threadId, run.id, run);
+        const { finalMessage } = yield* readOutcome(run.threadId, run.id, run);
         yield* store.resolveExchange({
           exchangeId: exchange.id,
           status: "replied",
-          summary: outcome.finalMessage,
+          summary: isBotNoReplyMessage(finalMessage ?? "") ? "Acknowledged" : finalMessage,
           resolvedAt: yield* nowIso,
         });
         yield* notifyChanged;
