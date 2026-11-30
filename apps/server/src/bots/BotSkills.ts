@@ -79,18 +79,15 @@ export const materializeBotSkills = Effect.fn("BotSkills.materialize")(function*
   return plugin;
 });
 
-const SkillLock = Schema.fromJsonString(
+const decodeSkillLock = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ skills: Schema.Record(Schema.String, Schema.Unknown) })),
+);
+const decodeSkillLockRecord = Schema.decodeUnknownOption(
   Schema.Struct({
-    skills: Schema.Record(
-      Schema.String,
-      Schema.Struct({
-        source: TrimmedNonEmptyString,
-        pluginName: Schema.optionalKey(TrimmedNonEmptyString),
-      }),
-    ),
+    source: TrimmedNonEmptyString,
+    pluginName: Schema.optionalKey(TrimmedNonEmptyString),
   }),
 );
-const decodeSkillLock = Schema.decodeUnknownOption(SkillLock);
 
 /**
  * The skills in `<storeRoot>/skills`, each in the pack the `skills` installer recorded in
@@ -109,12 +106,21 @@ export const listBotSkillLibrary = Effect.fn("BotSkills.listLibrary")(function* 
     ),
   ]);
   const packByName = new Map(
-    Object.entries(Option.getOrUndefined(lock)?.skills ?? {}).map(([name, record]) => [
-      name,
-      TrimmedNonEmptyString.make(
-        record.pluginName === undefined ? record.source : `${record.source} › ${record.pluginName}`,
-      ),
-    ]),
+    Object.entries(Option.getOrUndefined(lock)?.skills ?? {}).flatMap(([name, raw]) =>
+      Option.match(decodeSkillLockRecord(raw), {
+        onNone: () => [],
+        onSome: (record) => [
+          [
+            name,
+            TrimmedNonEmptyString.make(
+              record.pluginName === undefined
+                ? record.source
+                : `${record.source} › ${record.pluginName}`,
+            ),
+          ] as const,
+        ],
+      }),
+    ),
   );
   return skills.map((skill): BotLibrarySkill => {
     const pack = packByName.get(skill.name);

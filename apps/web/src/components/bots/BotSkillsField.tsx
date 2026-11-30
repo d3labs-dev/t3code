@@ -31,7 +31,7 @@ export function BotSkillsField(props: {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<string | null>>(() => new Set());
   const picker = botSkillPicker({
-    library: library.data?.skills ?? [],
+    library: library.data?.skills ?? null,
     enabled: props.selected,
     pinned,
     query,
@@ -47,14 +47,12 @@ export function BotSkillsField(props: {
       return next;
     });
 
-  const status: ReactNode =
-    library.data === null
-      ? (library.error ?? gt("Loading skills…"))
-      : picker.libraryCount === 0 && picker.pinned.length === 0
-        ? gt("No skills in {folder} on this environment.", { folder: BOT_SKILL_STORE })
-        : picker.pinned.length === 0 && picker.packs.length === 0
-          ? gt("No skills match “{query}”.", { query: query.trim() })
-          : null;
+  const status = {
+    loading: library.error ?? gt("Loading skills…"),
+    "empty-library": gt("No skills in {folder} on this environment.", { folder: BOT_SKILL_STORE }),
+    "no-match": gt("No skills match “{query}”.", { query: query.trim() }),
+    ready: null,
+  }[picker.status];
 
   return (
     <BotField
@@ -83,9 +81,10 @@ export function BotSkillsField(props: {
             size="sm"
             value={query}
             aria-label={gt("Search skills")}
-            placeholder={gt("Search {count} skills by name, description or pack", {
-              count: picker.libraryCount,
-            })}
+            placeholder={gt(
+              "Search {count, plural, one {{count} skill} other {{count} skills}} by name, description or pack",
+              { count: picker.libraryCount },
+            )}
             onChange={(event) => setQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.key !== "Escape" || query === "") return;
@@ -124,7 +123,11 @@ export function BotSkillsField(props: {
                   key={row.name}
                   row={row}
                   trailing={
-                    row.skill === null ? gt("Not in library") : (row.skill.pack ?? localPack)
+                    row.listing.kind === "listed"
+                      ? (row.listing.skill.pack ?? localPack)
+                      : row.listing.kind === "not-in-library"
+                        ? gt("Not in library")
+                        : undefined
                   }
                   disabled={props.disabled}
                   onCheckedChange={(on) => set([row.name], on)}
@@ -137,7 +140,6 @@ export function BotSkillsField(props: {
           )}
           {picker.packs.map((pack) => {
             const open = searching || expanded.has(pack.pack);
-            const allOn = pack.enabledCount === pack.names.length;
             return (
               <div key={pack.pack ?? ""} className="flex flex-col gap-0.5">
                 <div className="flex items-center gap-2 rounded-lg px-1.5 py-1">
@@ -159,19 +161,16 @@ export function BotSkillsField(props: {
                       {pack.pack ?? localPack}
                     </span>
                     <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
-                      {gt("{on} of {total} on", {
-                        on: pack.enabledCount,
-                        total: pack.names.length,
-                      })}
+                      {gt("{on} of {total} on", { on: pack.enabledCount, total: pack.total })}
                     </span>
                   </button>
                   <Button
                     size="xs"
                     variant="outline"
                     disabled={props.disabled}
-                    onClick={() => set(pack.names, !allOn)}
+                    onClick={() => set(pack.turnAll.names, pack.turnAll.on)}
                   >
-                    {allOn ? gt("Turn all off") : gt("Turn all on")}
+                    {pack.turnAll.on ? gt("Turn all on") : gt("Turn all off")}
                   </Button>
                 </div>
                 {open
@@ -204,13 +203,14 @@ function SkillsSubhead(props: { readonly children: ReactNode }) {
 
 function SkillRow(props: {
   readonly row: BotSkillRow;
-  readonly trailing?: string;
+  readonly trailing?: string | undefined;
   readonly className?: string;
   readonly disabled: boolean;
   readonly onCheckedChange: (on: boolean) => void;
 }) {
   const gt = useGT();
   const { row } = props;
+  const description = row.listing.kind === "listed" ? row.listing.skill.description : undefined;
   return (
     <label
       className={cn(
@@ -236,15 +236,15 @@ function SkillRow(props: {
           })}
         </SharedTooltipTrigger>
       ) : null}
-      {row.skill?.description === undefined ? (
+      {description === undefined ? (
         <span className="flex-1" />
       ) : (
         <SharedTooltipTrigger
           render={<span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" />}
-          label={row.skill.description}
+          label={description}
           className="max-w-96"
         >
-          {row.skill.description}
+          {description}
         </SharedTooltipTrigger>
       )}
       {props.trailing === undefined ? null : (

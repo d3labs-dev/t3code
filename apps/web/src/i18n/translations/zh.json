@@ -13519,7 +13519,6 @@
   "c3400c2635753608": "{on} on · {total} in library",
   "176c4dcfef55f4a3": "From {folder} on this environment. {name} can use only the skills on.",
   "bdf6c42581fca429": "Search skills",
-  "bd0711e4bd71475e": "Search {count} skills by name, description or pack",
   "701964090d7b3438": "Clear search",
   "f19c22fc3481b804": "On for {name} · {count}",
   "cc97edd60957f3bf": "Not in library",
@@ -13528,5 +13527,6 @@
   "c934a3b8c0d90ce4": "Turn all off",
   "badcf96050ff5350": "Turn all on",
   "08b14c060bee99af": "Runs only when someone types /{name} in the Bot's thread.",
-  "106bbc59541b374d": "user-only"
+  "106bbc59541b374d": "user-only",
+  "de241b98977f163c": "Search {count, plural, one {{count} skill} other {{count} skills}} by name, description or pack"
 }

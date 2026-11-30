@@ -50,7 +50,7 @@ export function BotSkillsSheet(
   const searchRef = useRef<TextInputInstance | null>(null);
   const listRef = useRef<ScrollViewInstance | null>(null);
   const picker = botSkillPicker({
-    library: library.data?.skills ?? [],
+    library: library.data?.skills ?? null,
     enabled: selected,
     pinned,
     query,
@@ -67,12 +67,19 @@ export function BotSkillsSheet(
       if (!next.delete(pack)) next.add(pack);
       return next;
     });
-  const rowProps = (row: BotSkillRow, pack: string | null) => ({
+  const rowProps = (row: BotSkillRow, showPack: boolean) => ({
     label: row.name,
     description:
-      row.skill === null
-        ? gt("Not in library")
-        : [pack, row.skill.description].filter(Boolean).join(" · "),
+      row.listing.kind === "listed"
+        ? [
+            showPack ? (row.listing.skill.pack ?? localPack) : undefined,
+            row.listing.skill.description,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : row.listing.kind === "not-in-library"
+          ? gt("Not in library")
+          : undefined,
     descriptionLines: 2,
     meta: row.userOnlyTag ? <UserOnlyTag /> : undefined,
     value: row.enabled,
@@ -80,14 +87,12 @@ export function BotSkillsSheet(
     onValueChange: (on: boolean) => set([row.name], on),
   });
 
-  const status =
-    library.data === null
-      ? (library.error ?? gt("Loading skills…"))
-      : picker.libraryCount === 0 && picker.pinned.length === 0
-        ? gt("No skills in {folder} on this environment.", { folder: BOT_SKILL_STORE })
-        : picker.pinned.length === 0 && picker.packs.length === 0
-          ? gt("No skills match “{query}”.", { query: query.trim() })
-          : null;
+  const status = {
+    loading: library.error ?? gt("Loading skills…"),
+    "empty-library": gt("No skills in {folder} on this environment.", { folder: BOT_SKILL_STORE }),
+    "no-match": gt("No skills match “{query}”.", { query: query.trim() }),
+    ready: null,
+  }[picker.status];
 
   return (
     <View className="flex-1 bg-sheet">
@@ -102,7 +107,9 @@ export function BotSkillsSheet(
           autoFocus={false}
           accessibilityLabel={gt("Search skills")}
           clearAccessibilityLabel={gt("Clear search")}
-          placeholder={gt("Search {count} skills", { count: picker.libraryCount })}
+          placeholder={gt("Search {count, plural, one {{count} skill} other {{count} skills}}", {
+            count: picker.libraryCount,
+          })}
           value={query}
           onChangeText={(next) => {
             setQuery(next);
@@ -133,29 +140,28 @@ export function BotSkillsSheet(
             {picker.pinned.map((row, index) => (
               <View key={row.name}>
                 {index > 0 ? <View className="ms-4 h-px bg-border-subtle" /> : null}
-                <ListToggleRow {...rowProps(row, row.skill?.pack ?? localPack)} />
+                <ListToggleRow {...rowProps(row, true)} />
               </View>
             ))}
           </ListSection>
         )}
         {picker.packs.map((pack) => {
-          const allOn = pack.enabledCount === pack.names.length;
           return (
             <CollapsibleListSection
               key={pack.pack ?? ""}
               title={pack.pack ?? localPack}
-              count={gt("{on} of {total} on", { on: pack.enabledCount, total: pack.names.length })}
+              count={gt("{on} of {total} on", { on: pack.enabledCount, total: pack.total })}
               expanded={searching || expanded.has(pack.pack)}
               onToggle={() => toggleExpanded(pack.pack)}
               trailing={
                 <Pressable
                   accessibilityRole="button"
                   disabled={!editable}
-                  onPress={() => set(pack.names, !allOn)}
+                  onPress={() => set(pack.turnAll.names, pack.turnAll.on)}
                   className="rounded-full bg-grouped-card px-2.5 py-1 active:opacity-70 disabled:opacity-45"
                 >
                   <Text textRole="footnote" className="font-t3-medium text-foreground">
-                    {allOn ? gt("Turn all off") : gt("Turn all on")}
+                    {pack.turnAll.on ? gt("Turn all on") : gt("Turn all off")}
                   </Text>
                 </Pressable>
               }
@@ -163,7 +169,7 @@ export function BotSkillsSheet(
               {pack.rows.map((row, index) => (
                 <View key={row.name}>
                   {index > 0 ? <View className="ms-4 h-px bg-border-subtle" /> : null}
-                  <ListToggleRow {...rowProps(row, null)} />
+                  <ListToggleRow {...rowProps(row, false)} />
                 </View>
               ))}
             </CollapsibleListSection>

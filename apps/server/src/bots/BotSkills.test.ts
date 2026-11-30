@@ -102,6 +102,7 @@ it.layer(NodeServices.layer)("materializeBotSkills", (it) => {
             skills: {
               "poteto-mode": { source: "cursor/plugins", skillPath: "pstack/skills/poteto-mode" },
               "codebase-design": { source: "mattpocock/skills", pluginName: "mattpocock-skills" },
+              "design-md": { skillPath: "skills/design-md/SKILL.md" },
             },
           }),
         );

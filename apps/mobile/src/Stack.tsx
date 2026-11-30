@@ -837,7 +837,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     BotSkills: createNativeStackScreen({
       screen: BotSkillsSheet,
-      options: THREAD_SETTINGS_ROUTE,
+      options: sheetRoute({ detent: 0.9, android: "card" }),
     }),
     LinkedThread: createNativeStackScreen({
       screen: LinkedThreadSheet,
