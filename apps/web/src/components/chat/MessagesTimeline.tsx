@@ -93,7 +93,7 @@ import {
   TIMELINE_MINIMAP_TARGET_OFFSET,
   timelineTurnFoldRunIdsByEntryId,
   liveAnswerPreview,
-  withoutBotQuietReplies,
+  withoutBotNoReplyAnswers,
   type MessagesTimelineRow,
   type TimelineLatestRun,
 } from "./MessagesTimeline.logic";
@@ -663,8 +663,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
   }
 
-  const entriesWithoutQuietReplies = botThread
-    ? withoutBotQuietReplies(timelineEntries)
+  const entriesWithoutNoReplyAnswers = botThread
+    ? withoutBotNoReplyAnswers(timelineEntries)
     : timelineEntries;
   const settingsToolCallVisibility = useClientSettings((settings) => settings.toolCallVisibility);
   const preferredToolCallVisibility = botThread ? "showAll" : settingsToolCallVisibility;
@@ -1230,7 +1230,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     latestRunId: latestRun?.runId ?? null,
     liveAnswerPreview:
       isWorking && (toolCallVisibility === "zen" || botThread)
-        ? liveAnswerPreview(entriesWithoutQuietReplies)
+        ? liveAnswerPreview(entriesWithoutNoReplyAnswers)
         : null,
   };
   // Mounted in both the empty and filled timeline so a thread's first turn
@@ -1245,7 +1245,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
       detailBehind={detailBehindShell}
       level={screenReaderAnnouncements}
       entries={
-        screenReaderAnnouncements === "status" ? EMPTY_TIMELINE_ENTRIES : entriesWithoutQuietReplies
+        screenReaderAnnouncements === "status"
+          ? EMPTY_TIMELINE_ENTRIES
+          : entriesWithoutNoReplyAnswers
       }
       workspaceRoot={workspaceRoot}
     />

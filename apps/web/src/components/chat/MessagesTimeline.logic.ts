@@ -1587,7 +1587,7 @@ function entryStaysFromBackgroundRun(entry: TimelineEntry): boolean {
   );
 }
 
-export function withoutBotQuietReplies(
+export function withoutBotNoReplyAnswers(
   entries: ReadonlyArray<TimelineEntry>,
 ): ReadonlyArray<TimelineEntry> {
   return entries.filter(
@@ -1643,7 +1643,7 @@ function timelineRowEntries(
       : null,
   );
   const entries =
-    input.botThread === true ? withoutBotQuietReplies(foregroundEntries) : foregroundEntries;
+    input.botThread === true ? withoutBotNoReplyAnswers(foregroundEntries) : foregroundEntries;
   let shown = entries;
   const unsettledRunId = deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null);
   const answering =
