@@ -1,17 +1,17 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import { BOT_THEME_COLOR, DEFAULT_BOT_AVATAR_SHAPE } from "@t3tools/client-runtime/bot-avatar";
 import { botGroupSuggestions, shuffleBotIdentity } from "@t3tools/client-runtime/bot-form";
 import {
   AuthOrchestrationOperateScope,
   BOT_DOCUMENTS,
   type BotCreateInput,
+  DEFAULT_RUNTIME_MODE,
   EnvironmentId,
-  type ModelSelection,
 } from "@t3tools/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { msg, T, useGT, Var } from "gt-react-native";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,6 +33,7 @@ import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BotAvatar } from "./BotAvatar";
 import {
+  botModelPicksFamily,
   reportBotCommandFailure,
   useBotModelChoice,
   useBotVisualStyle,
@@ -69,10 +70,10 @@ export function NewBotSheet(
   const [groupName, setGroupName] = useState("");
   const [icon, setIcon] = useState<string>(DEFAULT_BOT_AVATAR_SHAPE.id);
   const [color, setColor] = useState<string>(BOT_THEME_COLOR);
-  const [chosenModel, setChosenModel] = useState<ModelSelection | null>(null);
+  const formKey = useId();
+  const [modelPicks, setModelPicks] = useAtom(botModelPicksFamily(formKey));
   const [soul, setSoul] = useState("");
   const [showMore, setShowMore] = useState(false);
-  const [showModelList, setShowModelList] = useState(false);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
 
@@ -86,7 +87,8 @@ export function NewBotSheet(
     reportFailure: false,
   });
 
-  const model = useBotModelChoice(environmentId, chosenModel);
+  const model = useBotModelChoice(environmentId, modelPicks.modelSelection ?? null);
+  const runtimeMode = modelPicks.runtimeMode ?? DEFAULT_RUNTIME_MODE;
   const trimmedName = name.trim();
   const canSubmit =
     environmentId !== null &&
@@ -119,6 +121,7 @@ export function NewBotSheet(
     const input: BotCreateInput = {
       name: trimmedName,
       modelSelection: model.selection,
+      runtimeMode,
       role: role.trim(),
       groupName: trimmedGroup === "" ? null : trimmedGroup,
       icon,
@@ -322,7 +325,7 @@ export function NewBotSheet(
                           onPress={() => {
                             void Haptics.selectionAsync();
                             setChosenEnvironmentId(id);
-                            setChosenModel(null);
+                            setModelPicks({});
                           }}
                           className={cn(
                             "flex-row items-center justify-between px-4 py-3 active:opacity-75",
@@ -350,11 +353,16 @@ export function NewBotSheet(
                   <ListSection>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityState={{ expanded: showModelList }}
-                      disabled={saving || model.options.length === 0}
+                      disabled={saving || environmentId === null || model.options.length === 0}
                       onPress={() => {
+                        if (environmentId === null) return;
                         void Haptics.selectionAsync();
-                        setShowModelList((value) => !value);
+                        navigation.navigate("BotModel", {
+                          formKey,
+                          environmentId: String(environmentId),
+                          modelSelection: model.selection,
+                          runtimeMode,
+                        });
                       }}
                       className="flex-row items-center justify-between gap-2 px-4 py-3 active:opacity-75"
                     >
@@ -362,47 +370,11 @@ export function NewBotSheet(
                         {model.label ?? gt("No models available")}
                       </Text>
                       <SymbolView
-                        name={showModelList ? "chevron.up" : "chevron.down"}
+                        name="chevron.right"
                         size={12}
                         tintColorClassName="accent-foreground-muted"
                       />
                     </Pressable>
-                    {showModelList
-                      ? model.options.map((option) => {
-                          const selected =
-                            model.selection?.instanceId === option.selection.instanceId &&
-                            model.selection?.model === option.selection.model;
-                          return (
-                            <Pressable
-                              key={option.key}
-                              accessibilityRole="button"
-                              accessibilityState={{ selected }}
-                              onPress={() => {
-                                void Haptics.selectionAsync();
-                                setChosenModel(option.selection);
-                                setShowModelList(false);
-                              }}
-                              className="flex-row items-center justify-between gap-2 border-t border-border-subtle px-4 py-2.5 active:opacity-75"
-                            >
-                              <View className="min-w-0 flex-1">
-                                <Text className="text-sm text-foreground" numberOfLines={1}>
-                                  {option.label}
-                                </Text>
-                                <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
-                                  {option.providerLabel}
-                                </Text>
-                              </View>
-                              {selected ? (
-                                <SymbolView
-                                  name="checkmark"
-                                  size={14}
-                                  tintColorClassName="accent-primary-text"
-                                />
-                              ) : null}
-                            </Pressable>
-                          );
-                        })
-                      : null}
                   </ListSection>
                 </View>
 

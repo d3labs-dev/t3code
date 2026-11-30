@@ -3,10 +3,13 @@ import {
   WORKSPACE_TAB_LABELS,
   NAVIGATION_TAB_ICONS,
   useEnabledNavigationTabs,
+  useHiddenNavigationTabs,
+  useNavigationTabOrder,
 } from "./navigation-tabs";
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -17,9 +20,10 @@ import { View, type NativeSyntheticEvent } from "react-native";
 import { Tabs, type TabSelectedEvent, type TabSelectionRejectedEvent } from "react-native-screens";
 
 import { WorkspaceTabsContext, useWorkspaceTabs } from "./WorkspaceTabsContext";
-import type { NavigationTab } from "./navigation-tab-order";
+import { selectedNavigationTab, type NavigationTab } from "./navigation-tab-order";
 import {
   NATIVE_WORKSPACE_TAB_SLOTS,
+  pinnedWorkspaceTabsAtom,
   workspaceTabForNativeSlot,
   workspaceUsesColumns,
 } from "./workspace-tabs-state";
@@ -58,23 +62,37 @@ function RetainedWorkspaceTab(props: {
     activeRef.current = props.active;
   }, [props.active]);
   const isActive = () => activeRef.current;
+  // Bound to this slot's tab, so a hidden slot keeps the page it showed while its search state
+  // stays live.
+  const slotAtom = useMemo(
+    () => pinnedWorkspaceTabsAtom(workspace.stateAtom, props.tab),
+    [workspace.stateAtom, props.tab],
+  );
+  const slotWorkspace = {
+    ...workspace,
+    // The settings slot also shows an overflow tab, which it does without Settings open.
+    settingsOpen: props.active ? workspace.settingsOpen : props.slot === "settings",
+    state: { ...workspace.state, selectedTab: props.tab },
+    stateAtom: slotAtom,
+  };
   const [content, setContent] = useState(
     props.active
-      ? { source: workspace, workspace, children: props.children, headerOnly: false }
+      ? { source: workspace, workspace: slotWorkspace, children: props.children, headerOnly: false }
       : null,
   );
   const stale = content?.source !== workspace || content?.children !== props.children;
   if (props.active && (content?.headerOnly !== false || stale))
-    setContent({ source: workspace, workspace, children: props.children, headerOnly: false });
+    setContent({
+      source: workspace,
+      workspace: slotWorkspace,
+      children: props.children,
+      headerOnly: false,
+    });
   // A slot not shown yet follows the workspace, so the page it opens with stays current.
   else if (!props.active && props.prewarm && (content === null || (content.headerOnly && stale)))
     setContent({
       source: workspace,
-      workspace: {
-        ...workspace,
-        settingsOpen: props.slot === "settings",
-        state: { ...workspace.state, selectedTab: props.tab },
-      },
+      workspace: slotWorkspace,
       children: props.children,
       headerOnly: true,
     });
@@ -147,6 +165,8 @@ export function WorkspaceNativeTabs(props: {
   const m = useMessages();
   const workspace = useWorkspaceTabs()!;
   const order = useEnabledNavigationTabs();
+  const savedOrder = useNavigationTabOrder();
+  const hiddenTabs = useHiddenNavigationTabs();
   const primaryTabs = order.slice(0, 4);
   const overflow = order[4];
   const selectTab = useSelectWorkspaceTab();
@@ -164,7 +184,13 @@ export function WorkspaceNativeTabs(props: {
     !panes.primarySidebarVisible;
   const { colors } = useControlTheme();
   const selectedTab = workspace.state.selectedTab;
-  const selectedSlot = workspace.settingsOpen ? -1 : primaryTabs.indexOf(selectedTab);
+  const shownTab = selectedNavigationTab(
+    savedOrder,
+    selectedTab,
+    workspace.settingsOpen,
+    hiddenTabs,
+  );
+  const selectedSlot = shownTab === "settings" ? -1 : primaryTabs.indexOf(shownTab);
   const selectedScreenKey =
     selectedSlot === -1 ? "settings" : NATIVE_WORKSPACE_TAB_SLOTS[selectedSlot]!;
   // A slot renders its body the first time it's selected. Until it has, UIKit keeps the last

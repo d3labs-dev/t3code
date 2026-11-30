@@ -4,16 +4,16 @@ import { AsyncResult } from "effect/reactivity";
 import { Platform } from "react-native";
 import {
   NAVIGATION_TAB_LABELS,
-  navigationCustomizationAvailable,
-  resolveHiddenNavigationTabs,
   enabledNavigationTabs,
-  sharedSlotAbsentee,
+  hiddenFromNavigationBar,
+  userHiddenNavigationTabs,
   type NavigationTab,
 } from "./navigation-tab-order";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
-import { useWorkspaceTabs } from "./WorkspaceTabsContext";
+import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
+import { useWorkspaceTabsSelector } from "./WorkspaceTabsContext";
 import { resolveWorkspaceTabOrder } from "./workspace-tabs-state";
 
 export const WORKSPACE_TAB_LABELS = {
@@ -45,14 +45,24 @@ export function useNavigationTabOrder() {
 
 export function useHiddenNavigationTabs() {
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const selected = useWorkspaceTabs()?.state.selectedTab ?? "threads";
+  const selected = useWorkspaceTabsSelector((state) => state.selectedTab) ?? "threads";
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
-  return [
-    ...(navigationCustomizationAvailable()
-      ? resolveHiddenNavigationTabs(saved?.hiddenNavigationTabs)
-      : []),
-    sharedSlotAbsentee(selected, saved?.sharedSlotTab),
-  ];
+  return hiddenFromNavigationBar(saved?.hiddenNavigationTabs, selected, saved?.sharedSlotTab);
+}
+
+export function useUserHiddenNavigationTabs() {
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  return userHiddenNavigationTabs(
+    AsyncResult.isSuccess(preferences) ? preferences.value.hiddenNavigationTabs : undefined,
+  );
+}
+
+/** Opens pull requests from the Threads header while the user keeps them out of the bar. */
+export function useOpenHiddenPullRequests() {
+  const selectTab = useSelectWorkspaceTab();
+  return useUserHiddenNavigationTabs().includes("pullRequests")
+    ? () => selectTab("pullRequests")
+    : null;
 }
 
 export function useEnabledNavigationTabs() {

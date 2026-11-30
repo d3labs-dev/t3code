@@ -9,12 +9,20 @@ import {
   createBotsEnvironmentAtoms,
   indexBotsAcrossEnvironments,
 } from "@t3tools/client-runtime/state/bots";
-import type { BotId, BotListResult, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
+import {
+  EnvironmentId,
+  ThreadId,
+  type BotId,
+  type BotListResult,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
-import { connectedEnvironmentIdsAtom } from "./presentation";
+import { appAtomRegistry } from "./atom-registry";
 import { useEnvironmentQuery } from "./query";
 import { environmentThreadShells } from "./threads";
 
@@ -22,23 +30,43 @@ export const botsEnvironment = createBotsEnvironmentAtoms(connectionAtomRuntime)
 
 const EMPTY_BOTS_INDEX: BotsIndex = indexBotsAcrossEnvironments([]);
 
+const rosterAtom = (environmentId: EnvironmentId) =>
+  botsEnvironment.botsLive({ environmentId, input: { includeArchived: true } });
+
 // Every emission decodes fresh objects, so equal rosters must compare structurally to keep the index.
+// A roster outlives its connection, so Bot chats stay hidden while their environment reconnects.
 const botListResultsAtom = Atom.make((get) => {
   const entries: Array<readonly [EnvironmentId, BotListResult]> = [];
-  for (const environmentId of get(connectedEnvironmentIdsAtom)) {
-    const result = AsyncResult.getOrElse(
-      get(botsEnvironment.botsLive({ environmentId, input: { includeArchived: true } })),
-      () => null,
-    );
+  for (const environmentId of enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))) {
+    const result = AsyncResult.getOrElse(get(rosterAtom(environmentId)), () => null);
     if (result !== null) entries.push([environmentId, result]);
   }
   return entries;
 }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile-bots:list-results"));
 
+// No Bots means none exist only once an environment has answered or its saved roster has loaded.
+const botsRosterPendingAtom = Atom.make((get) => {
+  const environmentIds = [...enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))];
+  return (
+    environmentIds.length > 0 &&
+    environmentIds.every((environmentId) => AsyncResult.isInitial(get(rosterAtom(environmentId))))
+  );
+}).pipe(Atom.withLabel("mobile-bots:roster-pending"));
+
 export const botsIndexAtom = Atom.make((get): BotsIndex => {
   const entries = get(botListResultsAtom);
   return entries.length === 0 ? EMPTY_BOTS_INDEX : indexBotsAcrossEnvironments(entries);
 }).pipe(Atom.withLabel("mobile-bots:index"));
+
+/** A chat belongs to the Bots tab exactly when it is a Bot's chat. */
+export function isBotChat(chat: { readonly environmentId: string; readonly threadId: string }) {
+  return appAtomRegistry.get(botsIndexAtom).botByThreadKey.has(
+    scopedThreadKey({
+      environmentId: EnvironmentId.make(chat.environmentId),
+      threadId: ThreadId.make(chat.threadId),
+    }),
+  );
+}
 
 const botAttentionAtom = Atom.make((get): Readonly<Record<string, BotAttention>> =>
   botAttentionByKey(
@@ -66,6 +94,10 @@ const supervisorByThreadKeyAtom = Atom.family((threadKey: string) =>
 
 export function useBotsIndex(): BotsIndex {
   return useAtomValue(botsIndexAtom);
+}
+
+export function useBotsRosterPending(): boolean {
+  return useAtomValue(botsRosterPendingAtom);
 }
 
 /** Keyed by `botKey`. */

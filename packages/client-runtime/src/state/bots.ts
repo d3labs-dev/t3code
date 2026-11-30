@@ -4,7 +4,7 @@ import {
   type BotExchangeKind,
   type BotExchangeStatus,
   type BotId,
-  type BotListResult,
+  BotListResult,
   type BotRecord,
   type BotStatus,
   type EnvironmentId,
@@ -19,6 +19,7 @@ import { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
+import { persistQuery } from "./queryPersistence.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -32,9 +33,11 @@ export function createBotsEnvironmentAtoms<R, E>(
     label: "environment-data:bots:detail",
     tag: WS_METHODS.botsGet,
   });
+  // Saved so a relaunch can tell Bot chats from threads before the environment reconnects.
   const botsLive = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "environment-data:bots:live",
     tag: WS_METHODS.botsSubscribe,
+    persistence: persistQuery(BotListResult),
   });
   const botExchanges = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:bots:exchanges",
