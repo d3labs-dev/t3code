@@ -292,7 +292,7 @@ const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* 
         });
       },
       Effect.catchCause((cause) =>
-        Effect.logWarning("Couldn't record the Bot setup a session saw.", { cause }),
+        Effect.logWarning("Couldn't record the Bot setup a session saw.", { botId: bot.id, cause }),
       ),
     ),
   });

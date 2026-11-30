@@ -2455,7 +2455,7 @@ export const layer: Layer.Layer<
       });
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
       let promptDroppedOnTerminal = false;
-      // The native session that accepted a prompt carrying this Bot turn's pending update.
+      // The native session this Bot turn records against, once the provider accepted it.
       let botUpdateSession: string | undefined;
       const inlineDeliveryLock = yield* Semaphore.make(1);
       // A turn recovered in a fresh native session delivers to that session instead.
