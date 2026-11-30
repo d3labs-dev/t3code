@@ -51,31 +51,39 @@ export function ListSection(props: {
 
 export function CollapsibleListSection(props: {
   readonly title: ReactNode;
-  readonly count: number;
+  readonly count: number | string;
   readonly expanded: boolean;
   readonly onToggle: () => void;
+  readonly trailing?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
     <View className="gap-1.5">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: props.expanded }}
-        onPress={props.onToggle}
-        className="flex-row items-center gap-1.5 px-2 py-1 active:opacity-70"
-      >
-        <SymbolView
-          name={props.expanded ? "chevron.down" : "chevron.right"}
-          size={11}
-          tintColorClassName="accent-foreground-muted"
-        />
-        <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-          {props.title}
-        </Text>
-        <Text textRole="caption" className="tabular-nums text-foreground-muted/70">
-          {props.count}
-        </Text>
-      </Pressable>
+      <View className="flex-row items-center gap-2">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: props.expanded }}
+          onPress={props.onToggle}
+          className="min-w-0 flex-1 flex-row items-center gap-1.5 px-2 py-1 active:opacity-70"
+        >
+          <SymbolView
+            name={props.expanded ? "chevron.down" : "chevron.right"}
+            size={11}
+            tintColorClassName="accent-foreground-muted"
+          />
+          <Text
+            textRole="footnote"
+            numberOfLines={1}
+            className="shrink font-t3-medium text-foreground-muted"
+          >
+            {props.title}
+          </Text>
+          <Text textRole="caption" className="tabular-nums text-foreground-muted/70">
+            {props.count}
+          </Text>
+        </Pressable>
+        {props.trailing}
+      </View>
       {props.expanded ? <ListSection>{props.children}</ListSection> : null}
     </View>
   );

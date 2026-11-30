@@ -6013,5 +6013,19 @@
   "c12b82206b5d49d5": "Det gick inte att skicka ditt svar.",
   "8f47e64b58aff23e": "{name} väntar på detta",
   "5be5d287dd179c67": "{name} fortsätter arbeta",
-  "5a66adff818e0143": "Dölj"
+  "5a66adff818e0143": "Dölj",
+  "2993108082b71939": "{count} on",
+  "b4ee15bf634274c7": "local",
+  "cc97edd60957f3bf": "Not in library",
+  "8a98398878132403": "Loading skills…",
+  "c355eb6b87b75f78": "No skills in {folder} on this environment.",
+  "c681f6c40281920e": "No skills match “{query}”.",
+  "421a535de8a8918f": "{name} · {count} on",
+  "bdf6c42581fca429": "Search skills",
+  "f4bd5f48c7fb3a9f": "Search {count} skills",
+  "f19c22fc3481b804": "On for {name} · {count}",
+  "aa9aea00a6d093b2": "{on} of {total} on",
+  "c934a3b8c0d90ce4": "Turn all off",
+  "badcf96050ff5350": "Turn all on",
+  "106bbc59541b374d": "user-only"
 }

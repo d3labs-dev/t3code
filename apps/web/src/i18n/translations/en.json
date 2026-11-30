@@ -3597,8 +3597,6 @@
   "13087312bc6a0b45": "Pull requests",
   "0e83c3bf28f8958e": "Commands",
   "75d18dac06f4f037": "Skills",
-  "6093fd5b0b137709": "Add skill",
-  "42bad9eeca3e8bd7": "Add a skill by name",
   "05340d7dfcc34edf": "App",
   "3178258413d56e4c": "App Skill",
   "7c85ea41b98b622d": "Repo",
@@ -11498,7 +11496,6 @@
     " is reserved for T3 Code's built-in MCP server."
   ],
   "62c6fff87f8a6306": "Enter a valid http:// or https:// URL.",
-  "0e86ab5f827f0b68": "No skills yet.",
   "0cc687eea7d65447": [
     "Supervised by",
     " ",
@@ -13507,5 +13504,22 @@
   "c12b82206b5d49d5": "Could not send your answer.",
   "8f47e64b58aff23e": "{name} is waiting for this",
   "5be5d287dd179c67": "{name} keeps working",
-  "5a66adff818e0143": "Hide"
+  "5a66adff818e0143": "Hide",
+  "b4ee15bf634274c7": "local",
+  "8a98398878132403": "Loading skills…",
+  "c355eb6b87b75f78": "No skills in {folder} on this environment.",
+  "c681f6c40281920e": "No skills match “{query}”.",
+  "c3400c2635753608": "{on} on · {total} in library",
+  "176c4dcfef55f4a3": "From {folder} on this environment. {name} can use only the skills on.",
+  "bdf6c42581fca429": "Search skills",
+  "bd0711e4bd71475e": "Search {count} skills by name, description or pack",
+  "701964090d7b3438": "Clear search",
+  "f19c22fc3481b804": "On for {name} · {count}",
+  "cc97edd60957f3bf": "Not in library",
+  "7e9866a07820718a": "Library · {count}",
+  "aa9aea00a6d093b2": "{on} of {total} on",
+  "c934a3b8c0d90ce4": "Turn all off",
+  "badcf96050ff5350": "Turn all on",
+  "08b14c060bee99af": "Runs only when someone types /{name} in the Bot's thread.",
+  "106bbc59541b374d": "user-only"
 }

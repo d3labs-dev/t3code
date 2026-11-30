@@ -71,6 +71,7 @@ import { GitOverviewSheet } from "./features/threads/git/GitOverviewSheet";
 import { ThreadPullRequestsSheet } from "./features/threads/ThreadPullRequestsSheet";
 import { ThreadAgentsSheet } from "./features/threads/ThreadAgentsSheet";
 import { BotModelSheet } from "./features/bots/BotModelSheet";
+import { BotSkillsSheet } from "./features/bots/BotSkillsSheet";
 import { BotSettingsSheet } from "./features/bots/BotSettingsSheet";
 import { NewBotSheet } from "./features/bots/NewBotSheet";
 import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
@@ -832,6 +833,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     BotModel: createNativeStackScreen({
       screen: BotModelSheet,
+      options: THREAD_SETTINGS_ROUTE,
+    }),
+    BotSkills: createNativeStackScreen({
+      screen: BotSkillsSheet,
       options: THREAD_SETTINGS_ROUTE,
     }),
     LinkedThread: createNativeStackScreen({

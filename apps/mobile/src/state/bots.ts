@@ -116,6 +116,10 @@ export function useBotDetail(environmentId: EnvironmentId, botId: BotId) {
   return useEnvironmentQuery(botsEnvironment.botDetail({ environmentId, input: { botId } }));
 }
 
+export function useBotSkillLibrary(environmentId: EnvironmentId) {
+  return useEnvironmentQuery(botsEnvironment.botSkillLibrary({ environmentId, input: {} }));
+}
+
 export function useBotExchanges(environmentId: EnvironmentId, botId: BotId) {
   return useEnvironmentQuery(botsEnvironment.botExchanges({ environmentId, input: { botId } }));
 }
