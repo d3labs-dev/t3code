@@ -1,5 +1,4 @@
 import type {
-  BotAccessWarning,
   BotDesignApproval,
   EnvironmentId,
   ScopedThreadRef,
@@ -319,39 +318,12 @@ export function pushHooksApprovalRows(
 
 export const BOT_CREATE_APPROVAL_LABEL = msg("Create a Bot");
 
-const BOT_TOOL_GROUPS = [
-  {
-    label: msg("Reads", { $context: "tools a Bot reads files with" }),
-    tools: ["Read", "Glob", "Grep"],
-  },
-  {
-    label: msg("Writes", { $context: "tools a Bot changes files with" }),
-    tools: ["Write", "Edit", "NotebookEdit"],
-  },
-  {
-    label: msg("Web", { $context: "tools a Bot uses the web with" }),
-    tools: ["WebSearch", "WebFetch"],
-  },
-  { label: msg("Runs", { $context: "tools a Bot runs commands with" }), tools: ["Bash"] },
-];
-
-/** A Bot's tools grouped by what they do; tools outside every group come last as "Other". */
-function botDesignToolGroups(
-  tools: ReadonlyArray<string>,
-  resolve: MFunctionType = mFallback,
-): ReadonlyArray<{ readonly label: string; readonly tools: ReadonlyArray<string> }> {
-  const grouped = BOT_TOOL_GROUPS.map((group) => ({
-    label: resolve(group.label),
-    tools: tools.filter((tool) => group.tools.includes(tool)),
-  }));
-  const other = tools.filter(
-    (tool) => !BOT_TOOL_GROUPS.some((group) => group.tools.includes(tool)),
-  );
-  return [
-    ...grouped,
-    { label: resolve(msg("Other", { $context: "tools of no listed kind" })), tools: other },
-  ].filter((group) => group.tools.length > 0);
-}
+const RUNTIME_MODE_LABELS = {
+  "approval-required": msg("Supervised", { $context: "permission mode, agent asks before acting" }),
+  "auto-accept-edits": msg("Auto-accept edits"),
+  auto: msg("Auto", { $context: "permission mode, provider approves routine actions" }),
+  "full-access": msg("Full access"),
+} satisfies Record<RuntimeMode, string>;
 
 /** The first sentence of the SOUL's first paragraph that is not a heading: the Bot's job. */
 function botDesignJob(soul: string): string | undefined {
@@ -362,73 +334,23 @@ function botDesignJob(soul: string): string | undefined {
   return paragraph?.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? paragraph;
 }
 
-function botDesignAccess(
-  runtimeMode: RuntimeMode,
-  resolve: MFunctionType = mFallback,
-): { readonly label: string; readonly description: string } {
-  switch (runtimeMode) {
-    case "full-access":
-      return {
-        label: resolve(msg("Full access.")),
-        description: resolve(msg("Runs commands and edits files without asking you first.")),
-      };
-    case "auto":
-      return {
-        label: resolve(msg("Auto.")),
-        description: resolve(msg("Approves routine actions and asks you before the rest.")),
-      };
-    case "auto-accept-edits":
-      return {
-        label: resolve(msg("Auto-accept edits.")),
-        description: resolve(msg("Edits files without asking, and asks you before commands.")),
-      };
-    case "approval-required":
-      return {
-        label: resolve(msg("Supervised.")),
-        description: resolve(msg("Asks you before commands and file changes.")),
-      };
-  }
-}
-
-function botAccessWarningMessage(
-  warning: BotAccessWarning,
-  resolve: MFunctionType = mFallback,
-): string {
-  return warning.kind === "reaches"
-    ? resolve(msg("Reaches {server}", { server: warning.server }))
-    : warning.withoutAsking
-      ? resolve(msg("Can run any shell command without asking"))
-      : resolve(msg("Can run any shell command after asking"));
-}
-
-/** Everything a `bot_create` approval card shows, so web and mobile render the same card. */
+/** What a `bot_create` approval card shows, so web and mobile render the same card. */
 export function botDesignCard(design: BotDesignApproval, resolve: MFunctionType = mFallback) {
+  const none = resolve(msg("none", { $context: "no tools or servers" }));
   return {
     initial: design.name.charAt(0).toUpperCase(),
-    subtitle:
-      design.role === ""
-        ? resolve(msg("new Bot"))
-        : resolve(msg("{role} · new Bot", { role: design.role })),
+    role: design.role === "" ? resolve(msg("new Bot")) : design.role,
     job:
       design.soul === undefined
         ? resolve(msg("Its SOUL will be written from its name and role."))
         : botDesignJob(design.soul),
-    access: botDesignAccess(design.runtimeMode, resolve),
-    /** Amber whenever the Bot acts unasked or holds a grant worth a second look. */
-    alarming: design.runtimeMode === "full-access" || design.warnings.length > 0,
-    warnings: design.warnings.map((warning) => ({
-      key: warning.kind === "reaches" ? `reaches:${warning.server}` : warning.kind,
-      text: botAccessWarningMessage(warning, resolve),
-    })),
-    toolGroups: botDesignToolGroups(design.tools, resolve),
-    footer: [
-      formatModelSlugName(design.model),
-      design.mcpServers.length === 0
-        ? resolve(msg("no MCP servers"))
-        : design.mcpServers.join(", "),
-      resolve(msg("avatar not set yet")),
-      ...(design.isPrimary ? [resolve(msg("replaces your primary Bot"))] : []),
-    ].join(" · "),
+    details: [
+      resolve(msg("Model: {model}", { model: formatModelSlugName(design.model) })),
+      resolve(msg("Access: {mode}", { mode: resolve(RUNTIME_MODE_LABELS[design.runtimeMode]) })),
+      resolve(msg("Tools: {tools}", { tools: design.tools.join(", ") || none })),
+      resolve(msg("MCP servers: {servers}", { servers: design.mcpServers.join(", ") || none })),
+      ...(design.isPrimary ? [resolve(msg("Replaces your primary Bot."))] : []),
+    ],
   };
 }
 

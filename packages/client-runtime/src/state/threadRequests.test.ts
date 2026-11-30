@@ -145,7 +145,6 @@ const botDesign = {
   color: "#8b5e3c",
   tools: ["Read", "Grep", "Write", "WebFetch", "Bash", "AskUserQuestion"],
   mcpServers: [],
-  warnings: [{ kind: "shell", withoutAsking: true }],
   soul: "# Sazed, Researcher\n\nYou research questions\nfor the crew.\n\n## Your job\n\nRead first.",
 } as const;
 
@@ -213,35 +212,23 @@ describe("a push hooks approval", () => {
 });
 
 describe("a Bot design approval", () => {
-  it("shows the job, the grants by kind, and the server's warnings", () => {
-    expect(botDesignCard(botDesign)).toMatchObject({
-      subtitle: "Researcher · new Bot",
+  it("shows the job and lists the grants as plain text", () => {
+    expect(botDesignCard(botDesign)).toEqual({
+      initial: "S",
+      role: "Researcher",
       job: "You research questions for the crew.",
-      alarming: true,
-      warnings: [{ key: "shell", text: "Can run any shell command without asking" }],
-      toolGroups: [
-        { label: "Reads", tools: ["Read", "Grep"] },
-        { label: "Writes", tools: ["Write"] },
-        { label: "Web", tools: ["WebFetch"] },
-        { label: "Runs", tools: ["Bash"] },
-        { label: "Other", tools: ["AskUserQuestion"] },
+      details: [
+        "Model: Claude Opus 5.5",
+        "Access: Full access",
+        "Tools: Read, Grep, Write, WebFetch, Bash, AskUserQuestion",
+        "MCP servers: none",
       ],
-      footer: "Claude Opus 5.5 · no MCP servers · avatar not set yet",
     });
   });
 
-  it("stays quiet for a supervised Bot with no warnings, and says where a default SOUL comes from", () => {
-    const quiet = botDesignCard({
-      ...botDesign,
-      runtimeMode: "approval-required",
-      warnings: [],
-      soul: undefined,
-    });
-    expect(quiet).toMatchObject({
-      alarming: false,
-      warnings: [],
-      job: "Its SOUL will be written from its name and role.",
-    });
+  it("says where a default SOUL comes from", () => {
+    const { soul: _soul, ...withoutSoul } = botDesign;
+    expect(botDesignCard(withoutSoul).job).toBe("Its SOUL will be written from its name and role.");
   });
 });
 

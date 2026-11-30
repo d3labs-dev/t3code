@@ -53,12 +53,6 @@ export const BOT_DEFAULT_TOOLS = [
 export const BOT_DEFAULT_ICON = "squircle";
 export const BOT_DEFAULT_COLOR = "#6366f1";
 
-export const BotAccessWarning = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("shell"), withoutAsking: Schema.Boolean }),
-  Schema.Struct({ kind: Schema.Literal("reaches"), server: Schema.String }),
-]);
-export type BotAccessWarning = typeof BotAccessWarning.Type;
-
 /** A Bot as `bot_create` would make it, shown as the approval card's body. */
 export const BotDesignApproval = Schema.Struct({
   name: Schema.String,
@@ -69,43 +63,10 @@ export const BotDesignApproval = Schema.Struct({
   tools: Schema.Array(Schema.String),
   /** Named and custom MCP servers alike. */
   mcpServers: Schema.Array(Schema.String),
-  /** Computed by the server, which alone knows whether the Bot's provider honors its tools. */
-  warnings: Schema.Array(BotAccessWarning),
   soul: Schema.optional(Schema.String),
   isPrimary: Schema.optional(Schema.Boolean),
 });
 export type BotDesignApproval = typeof BotDesignApproval.Type;
-
-/** Whether a Bot that asks before each command still gets the shell warning. */
-const WARN_SHELL_THAT_ASKS_FIRST = true;
-
-/**
- * The grants a user should weigh against the Bot's job before approving it. Under `auto` a
- * reviewer, not the user, approves routine commands. A provider that ignores the Bot's tool list
- * gives it a shell whatever the list says.
- */
-export const botAccessWarnings = (
-  design: Pick<BotDesignApproval, "tools" | "runtimeMode" | "mcpServers"> & {
-    readonly enforcesTools: boolean;
-  },
-): ReadonlyArray<BotAccessWarning> => {
-  const withoutAsking = design.runtimeMode === "full-access" || design.runtimeMode === "auto";
-  const shell = !design.enforcesTools || design.tools.includes("Bash");
-  return [
-    ...(shell && (withoutAsking || WARN_SHELL_THAT_ASKS_FIRST)
-      ? [{ kind: "shell", withoutAsking } as const]
-      : []),
-    ...[...new Set(design.mcpServers)].map((server) => ({ kind: "reaches", server }) as const),
-  ];
-};
-
-/** English for MCP clients' plain text; the cards translate the same lines in client-runtime. */
-export const botAccessWarningText = (warning: BotAccessWarning) =>
-  warning.kind === "reaches"
-    ? `Reaches ${warning.server}`
-    : warning.withoutAsking
-      ? "Can run any shell command without asking"
-      : "Can run any shell command after asking";
 
 const BOT_AVATAR_IMAGE_TYPES = ["webp", "png", "jpeg", "gif"] as const;
 export const BotAvatarImageType = Schema.Literals(BOT_AVATAR_IMAGE_TYPES);

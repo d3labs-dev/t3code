@@ -8584,7 +8584,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           runtimeMode: "full-access",
           tools: ["Read", "Bash"],
           mcpServers: ["gmail"],
-          warnings: [{ kind: "reaches", server: "gmail" }],
           soul: "# Sazed",
         } as const;
         yield* sessions.recordApprovalRequest(harness.threadId, {

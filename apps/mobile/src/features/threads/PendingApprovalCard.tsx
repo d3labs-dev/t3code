@@ -34,7 +34,7 @@ export interface PendingApprovalCardProps {
 export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const gt = useGT();
   const m = useMessages();
-  const allOptions: ReadonlyArray<ProviderApprovalOption> = props.approval.options ?? [
+  const options: ReadonlyArray<ProviderApprovalOption> = props.approval.options ?? [
     { decision: "accept", label: gt("Allow once") },
     { decision: "acceptForSession", label: gt("Allow session") },
     {
@@ -42,24 +42,18 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
       label: gt("Decline", { $context: "verb, rejects the approval request" }),
     },
   ];
-  const { pushHooks, botDesign } = props.approval;
-  // A Bot to create is answered yes or no; the composer still takes a redirect.
-  const options = botDesign
-    ? allOptions.filter((option) => option.decision === "decline" || option.decision === "accept")
-    : allOptions;
   const warning = options.find((option) => option.warning)?.warning;
   const canRespond = props.approval.responseCapability === "live";
   const disabled = !canRespond || props.respondingApprovalId === props.approval.requestId;
   const [explanationOpen, setExplanationOpen] = useState(false);
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
+  const { pushHooks, botDesign } = props.approval;
   const detail =
     !pushHooks && !botDesign && props.approval.detail
       ? approvalTextParts(props.approval.detail)
       : null;
   return (
-    <View
-      className={`gap-2.5 rounded-[20px] border bg-card-alt p-4 ${botDesign ? "border-warning-border" : "border-border"}`}
-    >
+    <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
       <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
         <T>Approval needed</T>
       </Text>
@@ -134,23 +128,22 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
       {warning ? (
         <Text className="font-sans text-xs leading-normal text-warning-foreground">{warning}</Text>
       ) : null}
-      <View className={botDesign ? "flex-row gap-2" : "gap-2"}>
+      <View className="gap-2">
         {options.map((option) => (
-          <View key={option.decision} className={botDesign ? "flex-1" : undefined}>
-            <Button
-              label={option.label}
-              tone={
-                option.decision === "accept"
-                  ? "primary"
-                  : option.decision === "decline" && !botDesign
-                    ? "danger"
-                    : "secondary"
-              }
-              disabled={disabled || !props.canOperateThread}
-              onPress={() => void props.onRespond(props.approval.requestId, option.decision)}
-              fullWidth
-            />
-          </View>
+          <Button
+            key={option.decision}
+            label={option.label}
+            tone={
+              option.decision === "accept"
+                ? "primary"
+                : option.decision === "decline"
+                  ? "danger"
+                  : "secondary"
+            }
+            disabled={disabled || !props.canOperateThread}
+            onPress={() => void props.onRespond(props.approval.requestId, option.decision)}
+            fullWidth
+          />
         ))}
       </View>
       {!props.canOperateThread ? (

@@ -22,7 +22,6 @@ import * as Struct from "effect/Struct";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as BotService from "../../../bots/BotService.ts";
-import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolExposure from "../../McpToolExposure.ts";
@@ -98,7 +97,6 @@ const BotMessageTool = Tool.make("bot_message", {
 
 const BotCreateTool = Tool.make("bot_create", {
   ...shared,
-  dependencies: [...shared.dependencies, ProviderRegistry.ProviderRegistry],
   description:
     "Create a Bot. Its thread starts idle until messaged. `modelSelection` defaults to this thread's. `soul`, `now`, `memory` and `heartbeat` seed its SOUL.md, NOW.md, MEMORY.md and HEARTBEAT.md.",
   parameters: Schema.Struct({
