@@ -729,3 +729,34 @@ it.effect("shows one card for a change that widens, narrows and replaces custom 
     }),
   ),
 );
+
+it.effect("asks before a Bot moves to another provider, but not to another model on its own", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const probe = (yield* bots.create({ name: "Probe", modelSelection: botModel })).bot;
+      const toCodex = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" };
+
+      const declining = askingClient(() => Effect.succeed("decline"));
+      expect(
+        yield* toolkit
+          .handle("bot_update", { slug: "probe", modelSelection: toCodex })
+          .pipe(lastResult, declining.provide, asCaller(probe.threadId)),
+      ).toMatchObject({ code: "capability_denied" });
+      expect(declining.asked).toEqual([
+        [
+          'Change what the Bot "Probe" (@probe) can use?',
+          "Provider: claude-haiku-4-5 (claudeAgent) → gpt-5 (codex)",
+        ].join("\n"),
+      ]);
+      expect((yield* bots.get({ botId: probe.id })).bot.modelSelection).toEqual(botModel);
+
+      const client = approving();
+      const sonnet = { ...botModel, model: "claude-sonnet-4-5" };
+      yield* toolkit
+        .handle("bot_update", { slug: "probe", modelSelection: sonnet })
+        .pipe(lastResult, client.provide, asCaller(probe.threadId));
+      expect(client.asked).toEqual([]);
+      expect((yield* bots.get({ botId: probe.id })).bot.modelSelection).toEqual(sonnet);
+    }),
+  ),
+);

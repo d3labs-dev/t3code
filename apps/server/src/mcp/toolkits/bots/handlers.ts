@@ -6,6 +6,7 @@ import {
   type BotMcpServerConfig,
   type BotRecord,
   type BotSlug,
+  type ModelSelection,
   BotUpdateInput,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
@@ -207,8 +208,10 @@ const approvalQuestion = (design: BotDesign) =>
 
 type GrantChange = Pick<
   BotUpdateInput,
-  "tools" | "mcpServerNames" | "runtimeMode" | "customMcpServers"
+  "tools" | "mcpServerNames" | "runtimeMode" | "customMcpServers" | "modelSelection"
 >;
+
+const modelLabel = (selection: ModelSelection) => `${selection.model} (${selection.instanceId})`;
 
 const namesChange = (
   label: string,
@@ -232,6 +235,7 @@ const namesChange = (
 /**
  * The card for a change that widens what a Bot can use, listing every grant it changes; none when
  * it only narrows. A custom MCP server is new capability that no grant names, so it always asks.
+ * Another provider instance may not enforce the Bot's tools (only the Claude adapter does).
  */
 const grantChangeQuestion = (bot: BotRecord, change: GrantChange) => {
   const changes = [
@@ -242,6 +246,15 @@ const grantChangeQuestion = (bot: BotRecord, change: GrantChange) => {
       : {
           widens: runtimeModeRank(change.runtimeMode) > runtimeModeRank(bot.runtimeMode),
           lines: [`Runtime mode: ${bot.runtimeMode} → ${change.runtimeMode}`],
+        },
+    change.modelSelection === undefined ||
+    change.modelSelection.instanceId === bot.modelSelection.instanceId
+      ? undefined
+      : {
+          widens: true,
+          lines: [
+            `Provider: ${modelLabel(bot.modelSelection)} → ${modelLabel(change.modelSelection)}`,
+          ],
         },
     change.customMcpServers === undefined
       ? undefined
