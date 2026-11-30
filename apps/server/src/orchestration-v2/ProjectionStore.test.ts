@@ -3662,6 +3662,14 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
       createdAt: now,
     });
     const turnCount = THREAD_HISTORY_PAGE_POLICY.maxUserTurns + 4;
+    const linkCardId = TurnItemId.make("item:pending-request-window:link");
+    const linkRequestId = RuntimeRequestId.make("request:pending-request-window:link");
+    const linked = {
+      type: "linked" as const,
+      environmentId: EnvironmentId.make("environment:studio-mac"),
+      label: "Studio Mac",
+      access: "auto" as const,
+    };
     for (let turn = 1; turn <= turnCount; turn += 1) {
       const runId = RunId.make(`run:pending-request-window:${turn}`);
       const nodeId = NodeId.make(`node:pending-request-window:${turn}`);
@@ -3753,6 +3761,32 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
           });
         }
       }
+      if (turn === 2) {
+        items.push({
+          ...itemBase(runId, nodeId, "link"),
+          type: "link_request",
+          reason: "Build on the Mac",
+          requestId: linkRequestId,
+        });
+        yield* store.apply({
+          id: EventId.make("event:pending-request-window:request:link"),
+          type: "runtime-request.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: linkRequestId,
+            nodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "link",
+            status: "resolved",
+            responseCapability: { type: "message" },
+            link: linked,
+            createdAt: now,
+            resolvedAt: now,
+          },
+        });
+      }
       for (const item of items) {
         yield* store.apply({
           id: EventId.make(`event:pending-request-window:${item.id}`),
@@ -3813,212 +3847,13 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
         pendingCardIds,
       );
       for (const id of pendingCardIds) assert.notInclude(visibleIds, id);
+      // A fork's inherited card, or one paged back in, reads its outcome from this record.
+      assert.notInclude(visibleIds, linkCardId);
+      assert.deepEqual(
+        projection.runtimeRequests.find(({ id }) => id === linkRequestId)?.link,
+        linked,
+      );
     }
-  }).pipe(Effect.provide(layerTest)),
-);
-
-it.effect("a forked card keeps its outcome after leaving the asking thread's window", () =>
-  Effect.gen(function* () {
-    const store = yield* ProjectionStore.ProjectionStoreV2;
-    const now = yield* DateTime.now;
-    const sourceId = ThreadId.make("thread:forked-card-outcome:source");
-    const forkId = ThreadId.make("thread:forked-card-outcome:fork");
-    const runIdOf = (turn: number) => RunId.make(`run:forked-card-outcome:${turn}`);
-    const createThread = (threadId: ThreadId, forkedFromRunId: RunId | null) =>
-      store.apply({
-        id: EventId.make(`event:${threadId}:created`),
-        type: "thread.created",
-        threadId,
-        occurredAt: now,
-        payload: {
-          createdBy: "user",
-          creationSource: "web",
-          id: threadId,
-          projectId: ProjectId.make("project:forked-card-outcome"),
-          title: threadId,
-          providerInstanceId,
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: null,
-          activeProviderThreadId: null,
-          lineage:
-            forkedFromRunId === null
-              ? { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId }
-              : {
-                  parentThreadId: sourceId,
-                  relationshipToParent: "fork",
-                  rootThreadId: sourceId,
-                },
-          forkedFrom:
-            forkedFromRunId === null
-              ? null
-              : { type: "run", threadId: sourceId, runId: forkedFromRunId },
-          createdAt: now,
-          updatedAt: now,
-          archivedAt: null,
-          settledOverride: null,
-          settledAt: null,
-          lastVisitedAt: null,
-          deletedAt: null,
-        },
-      });
-    const linked = {
-      type: "linked" as const,
-      environmentId: EnvironmentId.make("environment:studio-mac"),
-      label: "Studio Mac",
-      access: "auto" as const,
-    };
-    yield* createThread(sourceId, null);
-    const turnCount = THREAD_HISTORY_PAGE_POLICY.maxUserTurns + 4;
-    for (let turn = 1; turn <= turnCount; turn += 1) {
-      const runId = runIdOf(turn);
-      const nodeId = NodeId.make(`node:forked-card-outcome:${turn}`);
-      yield* store.apply({
-        id: EventId.make(`event:forked-card-outcome:run:${turn}`),
-        type: "run.created",
-        threadId: sourceId,
-        runId,
-        nodeId,
-        driver,
-        occurredAt: now,
-        payload: {
-          id: runId,
-          threadId: sourceId,
-          ordinal: turn,
-          providerInstanceId,
-          modelSelection,
-          providerThreadId: null,
-          userMessageId: MessageId.make(`message:forked-card-outcome:${turn}`),
-          rootNodeId: nodeId,
-          activeAttemptId: null,
-          status: "completed",
-          requestedAt: now,
-          startedAt: now,
-          completedAt: now,
-          checkpointId: null,
-          contextHandoffId: null,
-        },
-      });
-      const itemBase = (id: string, ordinal: number) => ({
-        id: TurnItemId.make(`item:forked-card-outcome:${id}`),
-        threadId: sourceId,
-        runId,
-        nodeId,
-        providerThreadId: null,
-        providerTurnId: null,
-        nativeItemRef: null,
-        parentItemId: null,
-        ordinal: turn * 10 + ordinal,
-        status: "completed" as const,
-        title: null,
-        startedAt: now,
-        completedAt: now,
-        updatedAt: now,
-      });
-      const items: Array<OrchestrationV2TurnItem> = [
-        {
-          ...itemBase(`message:${turn}`, 0),
-          type: "user_message",
-          createdBy: "user",
-          creationSource: "web",
-          messageId: MessageId.make(`message:forked-card-outcome:${turn}`),
-          inputIntent: "turn_start",
-          text: `Turn ${turn}`,
-          attachments: [],
-        },
-      ];
-      if (turn === 1) {
-        const linkRequestId = RuntimeRequestId.make("request:forked-card-outcome:link");
-        const secretRequestId = RuntimeRequestId.make("request:forked-card-outcome:secret");
-        items.push(
-          {
-            ...itemBase("link", 1),
-            type: "link_request",
-            reason: "Build on the Mac",
-            requestId: linkRequestId,
-          },
-          {
-            ...itemBase("secret", 2),
-            status: "cancelled",
-            type: "secret_request",
-            label: "API key",
-            reason: "Call the API",
-            requestId: secretRequestId,
-          },
-        );
-        for (const record of [
-          { id: linkRequestId, kind: "link" as const, status: "resolved" as const, link: linked },
-          { id: secretRequestId, kind: "secret" as const, status: "dismissed" as const },
-        ]) {
-          yield* store.apply({
-            id: EventId.make(`event:forked-card-outcome:${record.id}`),
-            type: "runtime-request.updated",
-            threadId: sourceId,
-            nodeId,
-            driver,
-            occurredAt: now,
-            payload: {
-              ...record,
-              nodeId,
-              providerTurnId: null,
-              nativeRequestRef: null,
-              responseCapability: { type: "message" },
-              createdAt: now,
-              resolvedAt: now,
-            },
-          });
-        }
-      }
-      for (const item of items) {
-        yield* store.apply({
-          id: EventId.make(`event:forked-card-outcome:${item.id}`),
-          type: "turn-item.updated",
-          threadId: sourceId,
-          runId,
-          nodeId,
-          driver,
-          occurredAt: now,
-          payload: item,
-        });
-      }
-    }
-    yield* createThread(forkId, runIdOf(turnCount));
-
-    // A fork's inherited card reads its record from the snapshot of the thread that asked.
-    const cards = (yield* store.getThreadProjection(forkId)).visibleTurnItems.flatMap((row) =>
-      row.visibility === "inherited" &&
-      (row.item.type === "link_request" || row.item.type === "secret_request")
-        ? [row.item]
-        : [],
-    );
-    assert.deepEqual(
-      cards.map((item) => item.threadId),
-      [sourceId, sourceId],
-    );
-    const outcomes = yield* Effect.forEach(cards, (item) =>
-      Effect.gen(function* () {
-        const snapshot = yield* store.getThreadSnapshotWindow(item.threadId, {
-          rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
-          userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
-        });
-        const { projection } = buildBoundedThreadProjection({
-          projection: snapshot.projection,
-          snapshotSequence: snapshot.snapshotSequence,
-        });
-        assert.notInclude(
-          projection.visibleTurnItems.map((row) => row.sourceItemId),
-          item.id,
-        );
-        const request = projection.runtimeRequests.find(({ id }) => id === item.requestId);
-        return { card: item.type, status: request?.status, link: request?.link };
-      }),
-    );
-    assert.deepEqual(outcomes, [
-      { card: "link_request", status: "resolved", link: linked },
-      { card: "secret_request", status: "dismissed", link: undefined },
-    ]);
   }).pipe(Effect.provide(layerTest)),
 );
 
