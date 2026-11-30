@@ -1205,6 +1205,65 @@ it.effect("wakes the sender once when the peer's run ends", () =>
   ),
 );
 
+it.effect(
+  "acknowledges a peer's quiet reply without waking the sender, unless its run failed",
+  () =>
+    withBots((harness, bots, store) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const alpha = (yield* bots.create({ name: "Alpha", modelSelection })).bot;
+        const beta = (yield* bots.create({ name: "Beta", modelSelection })).bot;
+        const askAndEndQuietly = (status: OrchestrationV2Run["status"]) =>
+          Effect.gen(function* () {
+            const { exchange } = yield* bots.sendMessage({
+              fromBotId: alpha.id,
+              to: beta.slug,
+              message: "Review the plan.",
+            });
+            yield* Queue.take(harness.sent);
+            harness.threads.get(beta.threadId)!.messages.push(
+              message({
+                id: harness.nextId("message"),
+                threadId: beta.threadId,
+                runId: exchange.targetRunId!,
+                role: "assistant",
+                text: "NO_REPLY",
+                createdBy: "agent",
+              }),
+            );
+            yield* Queue.offer(
+              harness.events,
+              runUpdated(beta.threadId, exchange.targetRunId!, status),
+            );
+            return exchange;
+          });
+
+        const quiet = yield* askAndEndQuietly("completed");
+        yield* harness.flushReactor(alpha);
+        const acknowledged = (yield* store.listExchangesForBot(alpha.id)).find(
+          (exchange) => exchange.id === quiet.id,
+        );
+        assert.deepStrictEqual(
+          { status: acknowledged?.status, summary: acknowledged?.summary },
+          { status: "replied", summary: "Acknowledged" },
+        );
+        assert.notInclude(
+          harness.threads
+            .get(alpha.threadId)!
+            .messages.map((delivered) => delivered.text)
+            .join("\n"),
+          "[Bot reply from",
+        );
+
+        const failed = yield* askAndEndQuietly("failed");
+        const wake = yield* Queue.take(harness.sent);
+        assert.strictEqual(wake.threadId, alpha.threadId);
+        assert.strictEqual(wake.text, "[Bot reply from Beta (beta), status: failed]\n\nNO_REPLY");
+        assert.strictEqual(yield* exchangeStatus(store, alpha, failed.id), "woken");
+      }),
+    ),
+);
+
 it.live("announces a one-way message as replied only after the exchange is resolved", () =>
   withBots((harness, bots, store) =>
     Effect.gen(function* () {
