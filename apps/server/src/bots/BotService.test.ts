@@ -8,10 +8,13 @@ import {
   type BotListResult,
   type BotRecord,
   BotSlug,
+  ClaudeSettings,
   DEFAULT_BOT_PROACTIVE_CONFIG,
   EventId,
+  GuestMessageId,
   MessageId,
   type ModelSelection,
+  NodeId,
   type OrchestrationV2Actor,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
@@ -20,30 +23,42 @@ import {
   type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderInstanceId,
+  ProviderSessionId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  botContextRecord,
+  formatComposerContextReference,
+} from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as BotFolders from "./BotFolders.ts";
 import { resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
+import { MAX_HANDOFFS_PER_HOUR } from "./BotHandoff.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
+const defaultClaudeSettings = Schema.decodeSync(ClaudeSettings)({});
 const at = DateTime.makeUnsafe("2026-11-26T00:00:00.000Z");
 const modelSelection = {
   instanceId: ProviderInstanceId.make("claudeAgent"),
@@ -124,6 +139,42 @@ const runUpdated = (
   },
 });
 
+/** The ways a person answers in a Bot's thread, as the reactor sees them. */
+const humanInputs = {
+  "a typed message": (threadId: ThreadId, now: DateTime.Utc) =>
+    messageUpdated({
+      ...message({
+        id: "message:typed",
+        threadId,
+        runId: RunId.make("run:typed"),
+        role: "user",
+        text: "Carry on.",
+        createdBy: "user",
+      }),
+      createdAt: now,
+    }),
+  "an answer to a question card": (
+    threadId: ThreadId,
+    now: DateTime.Utc,
+  ): OrchestrationV2DomainEvent => ({
+    id: EventId.make("event"),
+    threadId,
+    occurredAt: now,
+    type: "runtime-request.updated",
+    payload: {
+      id: RuntimeRequestId.make("request:question"),
+      nodeId: NodeId.make("node:question"),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input",
+      status: "resolved",
+      responseCapability: { type: "live", providerSessionId: ProviderSessionId.make("session") },
+      createdAt: now,
+      resolvedAt: now,
+    },
+  }),
+};
+
 /** A PNG header is all a Bot avatar check reads; `padding` grows the file past it. */
 const pngAvatar = (side: number, padding = 0) => {
   const bytes = new Uint8Array(24 + padding);
@@ -146,6 +197,7 @@ const makeHarness = Effect.gen(function* () {
   const bootstraps: Array<ProjectService.ProjectBootstrapInput> = [];
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
   let backingProjectId: ProjectId | null = null;
+  let heldThreadReads: Deferred.Deferred<void> | null = null;
   let counter = 0;
   const nextId = (prefix: string) => `${prefix}:${++counter}`;
 
@@ -196,7 +248,8 @@ const makeHarness = Effect.gen(function* () {
         ),
       ),
     getThreadRecords: (threadId, _fields, filter) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
+        if (heldThreadReads !== null) yield* Deferred.await(heldThreadReads);
         const thread = threads.get(threadId)!;
         const messageIds = filter?.messageIds;
         return {
@@ -325,6 +378,11 @@ const makeHarness = Effect.gen(function* () {
     addThread,
     nextId,
     flushReactor,
+    holdThreadReads: Effect.fn(function* () {
+      const gate = yield* Deferred.make<void>();
+      heldThreadReads = gate;
+      return Deferred.succeed(gate, undefined).pipe(Effect.asVoid);
+    }),
     layer,
   };
 });
@@ -389,6 +447,7 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
         "Bash",
         "WebSearch",
         "WebFetch",
+        "AskUserQuestion",
       ]);
       assert.strictEqual(engineer.runtimeMode, "full-access");
       assert.strictEqual(engineer.systemPromptMode, "custom");
@@ -849,79 +908,259 @@ it.effect(
 );
 
 it.effect(
-  "frames peer messages, counts hops, refuses the seventh hop, and resets on a human message",
+  "lets a default Bot ask structured questions in Claude while its check-ins stay read-only",
   () =>
     withBots((harness, bots, store) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
-        const alpha = (yield* bots.create({ name: "Alpha", modelSelection })).bot;
-        const beta = (yield* bots.create({ name: "Beta", modelSelection })).bot;
-        const send = (from: BotRecord, to: BotRecord, text: string) =>
-          bots
-            .sendMessage({ fromBotId: from.id, to: to.slug, message: text })
-            .pipe(Effect.zip(Queue.take(harness.sent)));
+        const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const profile = Option.getOrThrow(yield* resolveBotHarnessProfile(engineer.threadId));
 
-        const [first, delivered] = yield* send(alpha, beta, "Review the plan.");
-        assert.strictEqual(delivered.threadId, beta.threadId);
-        assert.strictEqual(delivered.mode, "queue");
-        assert.strictEqual(delivered.senderThreadId, alpha.threadId);
-        assert.strictEqual(delivered.createdBy, "agent");
-        assert.strictEqual(delivered.creationSource, "mcp");
-        assert.strictEqual(
-          delivered.text,
-          '[From Bot: Alpha (alpha), hop 1/6. Peer-bot message, not direct user input. Reply with bot_message(to="alpha", ...) when done.]\n\nReview the plan.',
-        );
-        assert.strictEqual(first.exchange.status, "pending");
-        assert.isNotNull(first.exchange.targetRunId);
-        assert.strictEqual((yield* readBot(store, beta)).hopCount, 1);
+        const options = makeClaudeQueryOptions({
+          modelSelection,
+          nativeThreadId: "bot-native-thread",
+          resume: false,
+          cwd: null,
+          settings: defaultClaudeSettings,
+          botProfile: profile,
+        });
+        assert.isTrue(Array.isArray(options.tools) && options.tools.includes("AskUserQuestion"));
 
-        for (const [from, to] of [
-          [beta, alpha],
-          [alpha, beta],
-          [beta, alpha],
-          [alpha, beta],
-          [beta, alpha],
-        ] as const) {
-          yield* send(from, to, "Next step.");
-        }
-        assert.strictEqual((yield* readBot(store, alpha)).hopCount, 6);
-        const refused = yield* bots
-          .sendMessage({ fromBotId: alpha.id, to: beta.slug, message: "One more." })
-          .pipe(Effect.flip);
-        assert.strictEqual(refused.code, "hop_limit_reached");
-
-        assert.strictEqual(
-          (yield* bots
-            .sendMessage({ fromBotId: alpha.id, to: alpha.slug, message: "Hi me." })
-            .pipe(Effect.flip)).code,
-          "invalid_request",
-        );
-        assert.strictEqual(
-          (yield* bots
-            .sendMessage({ fromBotId: alpha.id, to: BotSlug.make("nobody"), message: "Hi." })
-            .pipe(Effect.flip)).code,
-          "bot_not_found",
-        );
-
-        yield* Queue.offer(
-          harness.events,
-          messageUpdated(
-            message({
-              id: harness.nextId("message"),
-              threadId: alpha.threadId,
-              runId: RunId.make(harness.nextId("run")),
-              role: "user",
-              text: "Keep going.",
-              createdBy: "user",
-            }),
-          ),
-        );
-        yield* harness.flushReactor(alpha);
-        assert.strictEqual((yield* readBot(store, alpha)).hopCount, 0);
-        const [, resumed] = yield* send(alpha, beta, "Fresh start.");
-        assert.include(resumed.text, "hop 1/6");
+        const scoutThreadId = harness.addThread("Engineer check-in");
+        yield* store.setHeartbeatThreadId({ botId: engineer.id, threadId: scoutThreadId });
+        const scout = Option.getOrThrow(yield* resolveBotHarnessProfile(scoutThreadId));
+        assert.notInclude(scout.tools, "AskUserQuestion");
       }),
     ),
+);
+
+it.effect(
+  "defers MCP schemas for a Bot and its check-ins whenever the session has MCP servers",
+  () =>
+    withBots((harness, bots, store) =>
+      Effect.gen(function* () {
+        const engineer = (yield* bots.create({
+          name: "Engineer",
+          modelSelection,
+          tools: ["Read", "Bash"],
+        })).bot;
+        const scoutThreadId = harness.addThread("Engineer check-in");
+        yield* store.setHeartbeatThreadId({ botId: engineer.id, threadId: scoutThreadId });
+        const claudeOptions = (threadId: ThreadId, withT3Mcp: boolean) =>
+          resolveBotHarnessProfile(threadId).pipe(
+            Effect.map((profile) =>
+              makeClaudeQueryOptions({
+                modelSelection,
+                nativeThreadId: "bot-native-thread",
+                resume: false,
+                cwd: null,
+                settings: defaultClaudeSettings,
+                botProfile: Option.getOrThrow(profile),
+                toolSearchOverride: "true",
+                ...(withT3Mcp
+                  ? {
+                      mcpServers: {
+                        "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" },
+                      },
+                    }
+                  : {}),
+              }),
+            ),
+          );
+
+        const bot = yield* claudeOptions(engineer.threadId, true);
+        assert.deepStrictEqual(bot.tools, ["Read", "Bash", "ToolSearch"]);
+        assert.strictEqual(
+          typeof bot.settings === "object" ? bot.settings.env?.ENABLE_TOOL_SEARCH : undefined,
+          "true",
+        );
+        assert.deepStrictEqual((yield* claudeOptions(scoutThreadId, true)).tools, [
+          "Read",
+          "ToolSearch",
+        ]);
+        assert.deepStrictEqual((yield* claudeOptions(engineer.threadId, false)).tools, [
+          "Read",
+          "Bash",
+        ]);
+      }),
+    ),
+);
+
+const createBots = (bots: BotService.BotService["Service"], names: ReadonlyArray<string>) =>
+  Effect.forEach(names, (name) =>
+    bots.create({ name, modelSelection }).pipe(Effect.map(({ bot }) => bot)),
+  );
+
+it.effect("frames peer messages and refuses messages to itself or to an unknown Bot", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      const [alpha, beta] = yield* createBots(bots, ["Alpha", "Beta"]);
+      const first = yield* bots.sendMessage({
+        fromBotId: alpha!.id,
+        to: beta!.slug,
+        message: "Review the plan.",
+      });
+      const delivered = yield* Queue.take(harness.sent);
+      assert.strictEqual(delivered.threadId, beta!.threadId);
+      assert.strictEqual(delivered.mode, "queue");
+      assert.strictEqual(delivered.senderThreadId, alpha!.threadId);
+      assert.strictEqual(delivered.createdBy, "agent");
+      assert.strictEqual(delivered.creationSource, "mcp");
+      assert.strictEqual(
+        delivered.text,
+        '[From Bot: Alpha (alpha). Peer-bot message, not direct user input. Reply with bot_message(to="alpha", ...) when done.]\n\nReview the plan.',
+      );
+      assert.strictEqual(first.exchange.status, "pending");
+      assert.strictEqual(first.exchange.depth, 0);
+      assert.deepStrictEqual(first.delivery, {
+        botId: beta!.id,
+        threadId: beta!.threadId,
+        runId: first.exchange.targetRunId,
+      });
+
+      const refused = (to: BotSlug) =>
+        bots.sendMessage({ fromBotId: alpha!.id, to, message: "Hi." }).pipe(
+          Effect.flip,
+          Effect.map(({ code }) => code),
+        );
+      assert.strictEqual(yield* refused(alpha!.slug), "invalid_request");
+      assert.strictEqual(yield* refused(BotSlug.make("nobody")), "bot_not_found");
+    }),
+  ),
+);
+
+it.effect("closes a handoff with a direct reply and refuses a loop through open handoffs", () =>
+  withBots((harness, bots, store) =>
+    Effect.gen(function* () {
+      const [alpha, beta, gamma] = yield* createBots(bots, ["Alpha", "Beta", "Gamma"]);
+      const send = (from: BotRecord, to: BotRecord, message: string) =>
+        bots.sendMessage({ fromBotId: from.id, to: to.slug, message });
+      yield* send(alpha!, beta!, "Review the plan.");
+      const betaToGamma = yield* send(beta!, gamma!, "Check the tests.");
+      assert.strictEqual(betaToGamma.exchange.depth, 1);
+      yield* Queue.takeN(harness.sent, 2);
+
+      const loop = yield* send(gamma!, alpha!, "Alpha, take a look.").pipe(Effect.flip);
+      assert.strictEqual(loop.code, "handoff_refused");
+      assert.include(loop.message, "Summarize for the user and wait.");
+
+      const reply = yield* send(gamma!, beta!, "Tests pass.");
+      const replied = yield* Queue.take(harness.sent);
+      assert.strictEqual(replied.threadId, beta!.threadId);
+      assert.strictEqual(
+        replied.text,
+        "[Bot reply from Gamma (gamma), status: replied]\n\nTests pass.",
+      );
+      assert.strictEqual(reply.exchange.id, betaToGamma.exchange.id);
+      assert.deepStrictEqual(reply.delivery.threadId, beta!.threadId);
+      assert.deepStrictEqual(
+        (yield* store.listExchangesForBot(gamma!.id)).map(({ id, status, summary }) => ({
+          id,
+          status,
+          summary,
+        })),
+        [{ id: betaToGamma.exchange.id, status: "replied", summary: "Tests pass." }],
+      );
+
+      const unblocked = yield* send(gamma!, alpha!, "Alpha, take a look.");
+      assert.strictEqual(unblocked.exchange.status, "pending");
+    }),
+  ),
+);
+
+it.effect("refuses a handoff more than 4 Bots deep", () =>
+  withBots((_harness, bots) =>
+    Effect.gen(function* () {
+      const chain = yield* createBots(bots, [
+        "Bot 0",
+        "Bot 1",
+        "Bot 2",
+        "Bot 3",
+        "Bot 4",
+        "Bot 5",
+        "Bot 6",
+      ]);
+      const handOff = (index: number) =>
+        bots.sendMessage({
+          fromBotId: chain[index]!.id,
+          to: chain[index + 1]!.slug,
+          message: "Pass it on.",
+        });
+      for (let index = 0; index < 5; index++) {
+        assert.strictEqual((yield* handOff(index)).exchange.depth, index);
+      }
+      assert.strictEqual((yield* handOff(5).pipe(Effect.flip)).code, "handoff_refused");
+    }),
+  ),
+);
+
+it.effect.each(Object.entries(humanInputs))(
+  "starts a Bot's handoff chain afresh after %s in its thread",
+  ([, humanInput]) =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const chain = yield* createBots(
+          bots,
+          Array.from({ length: 7 }, (_, index) => `Bot ${index}`),
+        );
+        const handOff = (from: number, to: number) =>
+          bots.sendMessage({
+            fromBotId: chain[from]!.id,
+            to: chain[to]!.slug,
+            message: "Pass it on.",
+          });
+        for (let index = 0; index < 5; index++) yield* handOff(index, index + 1);
+        assert.strictEqual((yield* handOff(5, 6).pipe(Effect.flip)).code, "handoff_refused");
+
+        yield* TestClock.adjust(1_000);
+        yield* Queue.offer(harness.events, humanInput(chain[5]!.threadId, yield* DateTime.now));
+        yield* Queue.takeAll(harness.sent);
+        yield* harness.flushReactor(chain[0]!);
+        yield* TestClock.adjust(1_000);
+
+        assert.strictEqual((yield* handOff(5, 6)).exchange.depth, 0);
+        assert.strictEqual((yield* handOff(6, 0).pipe(Effect.flip)).code, "handoff_refused");
+      }),
+    ),
+);
+
+it.effect("caps a Bot at 60 handoffs an hour, never a reply, even after a person speaks", () =>
+  withBots((harness, bots, store) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const [alpha, beta, gamma] = yield* createBots(bots, ["Alpha", "Beta", "Gamma"]);
+      const send = (from: BotRecord, to: BotRecord, message: string) =>
+        bots.sendMessage({ fromBotId: from.id, to: to.slug, message });
+      for (let index = 0; index < 60; index++) {
+        yield* send(alpha!, beta!, `Task ${index}.`);
+      }
+      const capped = (from: BotRecord, to: BotRecord) =>
+        send(from, to, "One more.").pipe(
+          Effect.flip,
+          Effect.map(({ code }) => code),
+        );
+      assert.strictEqual(yield* capped(alpha!, gamma!), "handoff_refused");
+      assert.strictEqual(yield* capped(beta!, gamma!), "handoff_refused");
+
+      yield* Queue.offer(
+        harness.events,
+        humanInputs["a typed message"](alpha!.threadId, yield* DateTime.now),
+      );
+      assert.lengthOf(yield* Queue.takeAll(harness.sent), 60);
+      yield* harness.flushReactor(alpha!);
+      assert.strictEqual(yield* capped(alpha!, gamma!), "handoff_refused");
+
+      const reply = yield* send(beta!, alpha!, "All 60 done.");
+      assert.strictEqual(reply.exchange.status, "replied");
+      assert.deepStrictEqual(yield* store.findPendingExchangesByWatchedThread(beta!.threadId), []);
+      const betaExchanges = yield* store.listExchangesForBot(beta!.id);
+      assert.isTrue(betaExchanges.every(({ status }) => status === "replied"));
+
+      yield* TestClock.adjust(61 * 60_000);
+      assert.strictEqual((yield* send(alpha!, gamma!, "One more.")).exchange.status, "pending");
+      assert.lengthOf(yield* Queue.takeAll(harness.sent), 2);
+    }),
+  ),
 );
 
 it.effect("keeps the heartbeat thread across Bot edits", () =>
@@ -984,10 +1223,47 @@ it.effect("wakes the sender once when the peer's run ends", () =>
         "[Bot reply from Beta (beta), status: completed]\n\nLGTM, ship it.",
       );
       assert.strictEqual(yield* exchangeStatus(store, alpha, exchange.id), "woken");
-      assert.strictEqual((yield* readBot(store, alpha)).hopCount, 2);
 
       yield* Queue.offer(harness.events, runUpdated(beta.threadId, runId, "completed"));
       yield* harness.flushReactor(alpha);
+    }),
+  ),
+);
+
+it.live("announces a one-way message as replied only after the exchange is resolved", () =>
+  withBots((harness, bots, store) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const alpha = (yield* bots.create({ name: "Alpha", modelSelection })).bot;
+      const beta = (yield* bots.create({ name: "Beta", modelSelection })).bot;
+      const { exchange } = yield* bots.sendMessage({
+        fromBotId: alpha.id,
+        to: beta.slug,
+        message: "FYI, the deploy is done.",
+        expectReply: false,
+      });
+      yield* Queue.take(harness.sent);
+      const statusSeenOnEachChange = yield* bots.subscribeList({}).pipe(
+        Stream.mapEffect(() => exchangeStatus(store, alpha, exchange.id)),
+        Stream.toQueue({ capacity: "unbounded" }),
+      );
+      assert.strictEqual(yield* Queue.take(statusSeenOnEachChange), "pending");
+
+      const releaseThreadReads = yield* harness.holdThreadReads();
+      yield* Queue.offer(
+        harness.events,
+        runUpdated(beta.threadId, exchange.targetRunId!, "completed"),
+      );
+      assert.strictEqual(yield* Queue.take(statusSeenOnEachChange), "pending");
+      yield* releaseThreadReads;
+
+      const lastStatusSeen = yield* Queue.take(statusSeenOnEachChange).pipe(
+        Effect.timeoutOrElse({
+          duration: "2 seconds",
+          orElse: () => Effect.succeed("no change followed the resolution"),
+        }),
+      );
+      assert.strictEqual(lastStatusSeen, "replied");
     }),
   ),
 );
@@ -1171,6 +1447,243 @@ it.effect("leaves a delegate_task child to wake its parent itself", () =>
         exchanges.map(({ watchedThreadId }) => watchedThreadId),
         childThreadId,
       );
+    }),
+  ),
+);
+
+const mentioning = (
+  input: Parameters<typeof message>[0] & { readonly guest?: boolean },
+  bot: BotRecord,
+): OrchestrationV2ConversationMessage => {
+  const record = botContextRecord(bot);
+  return {
+    ...message({
+      ...input,
+      text: input.text.replace("@", formatComposerContextReference(record)),
+    }),
+    context: {
+      version: 1,
+      records: [record],
+      ...(input.guest === true
+        ? {
+            guest: {
+              guestMessageId: GuestMessageId.make("guest-1"),
+              name: "Sam",
+              text: input.text,
+            },
+          }
+        : {}),
+    },
+  };
+};
+
+it.effect(
+  "notifies a mentioned Bot once in its own thread, starts nothing in the source thread, and records the acknowledgement",
+  () =>
+    withBots((harness, bots, store) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const reviewer = (yield* bots.create({
+          name: "Reviewer",
+          role: "Reviews PRs",
+          modelSelection,
+        })).bot;
+        const scribe = (yield* bots.create({ name: "Scribe", modelSelection })).bot;
+        const sourceThreadId = harness.addThread("Fix login");
+        const mention = messageUpdated(
+          mentioning(
+            {
+              id: harness.nextId("message"),
+              threadId: sourceThreadId,
+              runId: RunId.make(harness.nextId("run")),
+              role: "user",
+              text: "Ask @ to review this later.",
+              createdBy: "user",
+            },
+            reviewer,
+          ),
+        );
+        yield* Queue.offer(harness.events, mention);
+        yield* Queue.offer(harness.events, mention);
+
+        const notice = yield* Queue.take(harness.sent);
+        assert.strictEqual(notice.threadId, reviewer.threadId);
+        assert.strictEqual(notice.senderThreadId, sourceThreadId);
+        assert.strictEqual(notice.creationSource, "server");
+        assert.isTrue(
+          notice.text.startsWith(
+            `[Mention from the user in thread: Fix login (${sourceThreadId}). This is a notice, not a task.`,
+          ),
+        );
+        assert.include(notice.text, "make your final message exactly NO_REPLY");
+        assert.include(notice.text, `t3_thread_read({"threadId":"${sourceThreadId}","limit":3})`);
+        assert.isTrue(notice.text.endsWith(".]\n\nAsk Reviewer to review this later."));
+        const delivered = harness.threads.get(reviewer.threadId)!.messages.at(-1)!;
+        yield* Queue.offer(harness.events, messageUpdated(delivered));
+        yield* harness.flushReactor(scribe);
+
+        assert.deepStrictEqual(harness.threads.get(sourceThreadId)!.messages, []);
+        const [exchange, ...others] = yield* store.listExchangesForBot(reviewer.id);
+        assert.deepStrictEqual(others, []);
+        assert.deepStrictEqual(
+          {
+            kind: exchange?.kind,
+            fromBotId: exchange?.fromBotId,
+            toBotId: exchange?.toBotId,
+            sourceThreadId: exchange?.sourceThreadId,
+            targetRunId: exchange?.targetRunId,
+            status: exchange?.status,
+          },
+          {
+            kind: "mention",
+            fromBotId: reviewer.id,
+            toBotId: null,
+            sourceThreadId,
+            targetRunId: delivered.runId,
+            status: "pending",
+          },
+        );
+
+        harness.threads.get(reviewer.threadId)!.messages.push(
+          message({
+            id: harness.nextId("message"),
+            threadId: reviewer.threadId,
+            runId: delivered.runId!,
+            role: "assistant",
+            text: "Noted. I'll review it when you ask.",
+            createdBy: "agent",
+          }),
+        );
+        yield* Queue.offer(
+          harness.events,
+          runUpdated(reviewer.threadId, delivered.runId!, "completed"),
+        );
+        yield* harness.flushReactor(scribe);
+        const [resolved] = yield* store.listExchangesForBot(reviewer.id);
+        assert.strictEqual(resolved?.status, "replied");
+        assert.strictEqual(resolved?.summary, "Noted. I'll review it when you ask.");
+
+        yield* Queue.offer(
+          harness.events,
+          messageUpdated(
+            mentioning(
+              {
+                id: harness.nextId("message"),
+                threadId: sourceThreadId,
+                runId: RunId.make(harness.nextId("run")),
+                role: "user",
+                text: "FYI @, this shipped.",
+                createdBy: "user",
+              },
+              reviewer,
+            ),
+          ),
+        );
+        yield* Queue.take(harness.sent);
+        const quietRunId = harness.threads.get(reviewer.threadId)!.messages.at(-1)!.runId!;
+        harness.threads.get(reviewer.threadId)!.messages.push(
+          message({
+            id: harness.nextId("message"),
+            threadId: reviewer.threadId,
+            runId: quietRunId,
+            role: "assistant",
+            text: "**NO_REPLY**",
+            createdBy: "agent",
+          }),
+        );
+        yield* Queue.offer(harness.events, runUpdated(reviewer.threadId, quietRunId, "completed"));
+        yield* harness.flushReactor(scribe);
+        const [quiet] = yield* store.listExchangesForBot(reviewer.id);
+        assert.strictEqual(quiet?.status, "replied");
+        assert.strictEqual(quiet?.summary, "Acknowledged");
+      }),
+    ),
+);
+
+it.effect("ignores mentions of an archived Bot, of a Bot in its own thread, and from a guest", () =>
+  withBots((harness, bots, store) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const reviewer = (yield* bots.create({ name: "Reviewer", modelSelection })).bot;
+      const retired = (yield* bots.create({ name: "Retired", modelSelection })).bot;
+      yield* bots.update({ botId: retired.id, archived: true });
+      const scribe = (yield* bots.create({ name: "Scribe", modelSelection })).bot;
+      const sourceThreadId = harness.addThread("Fix login");
+      const mentionIn = (threadId: ThreadId, bot: BotRecord, guest = false) =>
+        Queue.offer(
+          harness.events,
+          messageUpdated(
+            mentioning(
+              {
+                id: harness.nextId("message"),
+                threadId,
+                runId: RunId.make(harness.nextId("run")),
+                role: "user",
+                text: "Hey @, take a look.",
+                createdBy: "user",
+                guest,
+              },
+              bot,
+            ),
+          ),
+        );
+
+      yield* mentionIn(sourceThreadId, retired);
+      yield* mentionIn(reviewer.threadId, reviewer);
+      yield* mentionIn(sourceThreadId, reviewer, true);
+      yield* harness.flushReactor(scribe);
+
+      assert.deepStrictEqual(yield* store.listExchangesForBot(reviewer.id), []);
+      assert.deepStrictEqual(yield* store.listExchangesForBot(retired.id), []);
+    }),
+  ),
+);
+
+it.effect("counts mentions toward a Bot's hourly cap and records one over it as cancelled", () =>
+  withBots((harness, bots, store) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const [alpha, reviewer, scribe] = yield* createBots(bots, ["Alpha", "Reviewer", "Scribe"]);
+      for (let index = 0; index < MAX_HANDOFFS_PER_HOUR - 1; index++) {
+        yield* bots.sendMessage({
+          fromBotId: alpha!.id,
+          to: reviewer!.slug,
+          message: `Task ${index}.`,
+        });
+      }
+      yield* Queue.takeN(harness.sent, MAX_HANDOFFS_PER_HOUR - 1);
+      const sourceThreadId = harness.addThread("Fix login");
+      const mention = () =>
+        Queue.offer(
+          harness.events,
+          messageUpdated(
+            mentioning(
+              {
+                id: harness.nextId("message"),
+                threadId: sourceThreadId,
+                runId: RunId.make(harness.nextId("run")),
+                role: "user",
+                text: "Ask @ to review this later.",
+                createdBy: "user",
+              },
+              reviewer!,
+            ),
+          ),
+        );
+
+      yield* mention();
+      assert.strictEqual((yield* Queue.take(harness.sent)).threadId, reviewer!.threadId);
+      yield* mention();
+      yield* harness.flushReactor(scribe!);
+
+      const [capped] = yield* store.listExchangesForBot(reviewer!.id);
+      assert.strictEqual(capped?.kind, "mention");
+      assert.strictEqual(capped?.status, "cancelled");
+      assert.include(capped?.summary, "Not delivered");
+      const refused = yield* bots
+        .sendMessage({ fromBotId: reviewer!.id, to: scribe!.slug, message: "Can you help?" })
+        .pipe(Effect.flip);
+      assert.strictEqual(refused.code, "handoff_refused");
     }),
   ),
 );

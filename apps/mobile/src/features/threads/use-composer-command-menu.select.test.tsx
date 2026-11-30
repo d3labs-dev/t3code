@@ -21,6 +21,9 @@ vi.mock("../../state/server", () => ({
   },
 }));
 
+import { type BotRecord, BotId, BotSlug, EnvironmentId, ThreadId } from "@t3tools/contracts";
+
+import { getComposerDraftSnapshot } from "../../state/use-composer-drafts";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 
 it("/model clears only its trigger and opens the model picker", async () => {
@@ -94,5 +97,47 @@ it("/ ranks a skill whose name matches exactly above skills that only mention it
   await act(async () => root.render(<Probe />));
 
   expect(menu?.items[0]?.id).toBe("skill:review");
+  act(() => root.unmount());
+});
+
+it("@ offers a matching Bot and mentions it as a chip", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.mocked(getComposerDraftSnapshot).mockReturnValue({ context: undefined } as never);
+  const environmentId = EnvironmentId.make("env-1");
+  const reviewer = {
+    id: BotId.make("bot-reviewer"),
+    slug: BotSlug.make("reviewer"),
+    name: "Reviewer",
+    role: "Reviews PRs",
+    threadId: ThreadId.make("thread-reviewer"),
+    archivedAt: null,
+  } as BotRecord;
+  const onChangeDraftMessage = vi.fn();
+  let menu: ReturnType<typeof useComposerCommandMenu> | undefined;
+  function Probe() {
+    menu = useComposerCommandMenu({
+      draftMessage: "ask @rev",
+      ownerKey: "draft",
+      environmentId,
+      bots: [{ environmentId, bot: reviewer, status: "idle" }],
+      projectCwd: null,
+      selectedProviderStatus: null,
+      hasThread: true,
+      hasCompactableConversation: false,
+      onChangeDraftMessage,
+      onOpenModelPicker: vi.fn(),
+    });
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Probe />));
+  const botItems = menu?.items.filter((item) => item.type === "bot") ?? [];
+  expect(botItems.map((item) => item.id)).toEqual([`bot:${reviewer.id}`]);
+  await act(async () => menu?.onSelect(botItems[0]!));
+
+  expect(onChangeDraftMessage).toHaveBeenCalledWith(
+    "ask [Reviewer](t3-context://v1/bot/bot_bot-reviewer) ",
+  );
   act(() => root.unmount());
 });

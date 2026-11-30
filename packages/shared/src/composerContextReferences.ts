@@ -1,4 +1,6 @@
 import {
+  type BotContextRecord,
+  type BotRecord,
   COMPOSER_CONTEXT_LABEL_MAX_CHARS,
   type ComposerContextId,
   type ComposerContextKind,
@@ -97,6 +99,24 @@ export function threadContextRecord(ref: ScopedThreadRef, title: string): Thread
     environmentId: ref.environmentId,
     threadId: ref.threadId,
     title: label,
+  };
+}
+
+const BOT_CONTEXT_ROLE_MAX_CHARS = 2_048;
+
+/** One record per Bot, so mentioning it twice reuses its chip. */
+export function botContextRecord(
+  bot: Pick<BotRecord, "id" | "name" | "slug" | "role" | "threadId">,
+): BotContextRecord {
+  return {
+    version: 1,
+    kind: "bot",
+    contextId: toKindScopedComposerContextId("bot", bot.id),
+    label: sanitizeComposerContextLabel(bot.name, "bot"),
+    botId: bot.id,
+    slug: bot.slug,
+    role: bot.role.trim().slice(0, BOT_CONTEXT_ROLE_MAX_CHARS),
+    threadId: bot.threadId,
   };
 }
 
@@ -418,6 +438,13 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
       );
       return lines.join("\n");
     }
+    case "bot":
+      return [
+        `Bot: ${record.label} (@${record.slug})`,
+        `role: ${record.role.replace(/\s+/g, " ").trim() || "Unspecified"}`,
+        `Bot threadId: ${record.threadId}`,
+        `The mention notified this Bot in its own thread; it is not a task. Hand the Bot work only when the user asks: bot_message(to="${record.slug}") from a Bot thread, otherwise t3_thread_send with threadId="${record.threadId}".`,
+      ].join("\n");
     case "environment":
       return [
         `label: ${record.label}`,

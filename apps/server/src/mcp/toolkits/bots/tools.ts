@@ -24,6 +24,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as BotService from "../../../bots/BotService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolExposure from "../../McpToolExposure.ts";
 
 const shared = {
   failure: OrchestratorMcpFailure,
@@ -35,14 +36,8 @@ const shared = {
   ],
 };
 
-// Custom MCP servers carry credentials and proactive check-ins are the user's opt-in, so both stay out.
-const botSettings = Struct.omit(BotUpdateInput.fields, [
-  "botId",
-  "slug",
-  "customMcpServers",
-  "proactive",
-  "documents",
-]);
+// Proactive check-ins are the user's opt-in, so they stay out.
+const botSettings = Struct.omit(BotUpdateInput.fields, ["botId", "slug", "proactive", "documents"]);
 
 const BotSaved = Schema.Struct({
   botId: BotId,
@@ -92,12 +87,13 @@ const BotMessageTool = Tool.make("bot_message", {
     targetThreadId: BotExchange.fields.watchedThreadId,
     link: Schema.String,
     runId: BotExchange.fields.targetRunId,
-    hopCount: BotExchange.fields.hopCount,
+    depth: BotExchange.fields.depth,
   }),
 })
   .annotate(Tool.Title, "Message a Bot")
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD);
 
 const BotCreateTool = Tool.make("bot_create", {
   ...shared,
@@ -117,7 +113,7 @@ const BotCreateTool = Tool.make("bot_create", {
 const BotUpdateTool = Tool.make("bot_update", {
   ...shared,
   description:
-    "Change a Bot found by `botId` or `slug`. Omitted fields stay. `soul`, `now`, `memory` and `heartbeat` replace its SOUL.md, NOW.md, MEMORY.md and HEARTBEAT.md. `archived: true` hides it from the roster.",
+    "Change a Bot found by `botId` or `slug`. Omitted fields stay. `soul`, `now`, `memory` and `heartbeat` replace its SOUL.md, NOW.md, MEMORY.md and HEARTBEAT.md. `archived: true` hides it from the roster. `customMcpServers` replaces all its custom MCP servers and `{}` clears them. That, and adding `tools` or `mcpServerNames`, a broader `runtimeMode` or another provider in `modelSelection`, waits for the user's approval.",
   parameters: Schema.Struct({
     botId: Schema.optionalKey(BotId),
     slug: Schema.optionalKey(BotSlug),

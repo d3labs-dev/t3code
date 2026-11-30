@@ -39,7 +39,6 @@ export function slugifyBotName(name: string): BotSlug {
   return BotSlug.make(slug || BOT_FALLBACK_SLUG);
 }
 
-export const BOT_MAX_HOPS = 6;
 export const BOT_DEFAULT_TOOLS = [
   "Read",
   "Write",
@@ -49,6 +48,7 @@ export const BOT_DEFAULT_TOOLS = [
   "Bash",
   "WebSearch",
   "WebFetch",
+  "AskUserQuestion",
 ] as const;
 export const BOT_DEFAULT_ICON = "squircle";
 export const BOT_DEFAULT_COLOR = "#6366f1";
@@ -114,7 +114,7 @@ export type BotSystemPromptMode = typeof BotSystemPromptMode.Type;
 export const BotStatus = Schema.Literals(["idle", "working", "waiting", "error"]);
 export type BotStatus = typeof BotStatus.Type;
 
-export const BotExchangeKind = Schema.Literals(["bot_message", "coding_thread"]);
+export const BotExchangeKind = Schema.Literals(["bot_message", "coding_thread", "mention"]);
 export type BotExchangeKind = typeof BotExchangeKind.Type;
 
 export const BotExchangeStatus = Schema.Literals(["pending", "replied", "woken", "cancelled"]);
@@ -163,7 +163,6 @@ export const BotRecord = Schema.Struct({
   muted: Schema.Boolean,
   threadId: ThreadId,
   folderPath: TrimmedNonEmptyString,
-  hopCount: NonNegativeInt,
   archivedAt: Schema.NullOr(IsoDateTime),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -173,11 +172,18 @@ export type BotRecord = typeof BotRecord.Type;
 export const BotExchange = Schema.Struct({
   id: BotExchangeId,
   kind: BotExchangeKind,
+  /**
+   * The Bot this exchange belongs to: the sender of a bot_message, the watcher of a coding thread,
+   * the Bot a person mentioned.
+   */
   fromBotId: BotId,
   toBotId: Schema.NullOr(BotId),
   watchedThreadId: ThreadId,
+  /** The thread where a mention was typed; null for other kinds. */
+  sourceThreadId: Schema.NullOr(ThreadId),
   targetRunId: Schema.NullOr(RunId),
-  hopCount: NonNegativeInt,
+  /** Open handoffs that led to this one; 0 when nothing handed off to its sender. */
+  depth: NonNegativeInt,
   expectReply: Schema.Boolean,
   status: BotExchangeStatus,
   summary: Schema.NullOr(Schema.String),
@@ -238,7 +244,7 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
   code: Schema.Literals([
     "bot_not_found",
     "slug_conflict",
-    "hop_limit_reached",
+    "handoff_refused",
     "invalid_request",
     "operation_failed",
   ]),
@@ -335,7 +341,10 @@ export const BotMessageInput = Schema.Struct({
 export type BotMessageInput = typeof BotMessageInput.Type;
 
 export const BotMessageResult = Schema.Struct({
+  /** The new handoff, or the open one this message answered and closed. */
   exchange: BotExchange,
+  /** The Bot that received the message, its thread, and the run that carries the message. */
+  delivery: Schema.Struct({ botId: BotId, threadId: ThreadId, runId: RunId }),
 });
 export type BotMessageResult = typeof BotMessageResult.Type;
 

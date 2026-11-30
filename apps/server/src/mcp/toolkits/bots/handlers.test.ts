@@ -24,6 +24,7 @@ import * as Stream from "effect/Stream";
 import { McpSchema } from "effect/ai";
 
 import * as BotFolders from "../../../bots/BotFolders.ts";
+import * as BotHarnessProfile from "../../../bots/BotHarnessProfile.ts";
 import * as BotService from "../../../bots/BotService.ts";
 import * as BotStore from "../../../bots/BotStore.ts";
 import * as ServerConfig from "../../../config.ts";
@@ -106,7 +107,14 @@ const withBotTools = <A, E>(
     readonly launched: ReadonlyArray<string>;
     /** The Bot folders on disk. */
     readonly folders: Effect.Effect<ReadonlyArray<string>>;
-  }) => Effect.Effect<A, E, BotService.BotService | ThreadManagement.ThreadManagementService>,
+  }) => Effect.Effect<
+    A,
+    E,
+    | BotService.BotService
+    | BotStore.BotStore
+    | BotFolders.BotFolders
+    | ThreadManagement.ThreadManagementService
+  >,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -135,6 +143,7 @@ const withBotTools = <A, E>(
                 sent.push(input);
                 return { run: { id: RunId.make(`run:${sent.length}`) } } as never;
               }),
+            dispatch: () => Effect.succeed({} as never),
           }),
           Layer.mock(ThreadSearch.ThreadSearch)({
             searchThreadMessages: ({ threadIds, query }) =>
@@ -245,43 +254,42 @@ it.effect("creates a Bot on the calling thread's model, lists it, and updates it
   ),
 );
 
-it.effect("sends bot_message only as the calling Bot and reports the hop limit", () =>
-  withBotTools(({ toolkit, bots, store, sent }) =>
-    Effect.gen(function* () {
-      const alpha = (yield* bots.create({ name: "Alpha", modelSelection: botModel })).bot;
-      const beta = (yield* bots.create({ name: "Beta", modelSelection: botModel })).bot;
+it.effect(
+  "sends bot_message only as the calling Bot and returns a refused handoff as an error",
+  () =>
+    withBotTools(({ toolkit, bots, sent }) =>
+      Effect.gen(function* () {
+        const alpha = (yield* bots.create({ name: "Alpha", modelSelection: botModel })).bot;
+        const beta = (yield* bots.create({ name: "Beta", modelSelection: botModel })).bot;
+        const gamma = (yield* bots.create({ name: "Gamma", modelSelection: botModel })).bot;
+        const message = (caller: ThreadId, to: string, text: string) =>
+          toolkit.handle("bot_message", { to, message: text }).pipe(lastResult, asCaller(caller));
 
-      expect(
-        yield* toolkit
-          .handle("bot_message", { to: "beta", message: "Review the plan." })
-          .pipe(lastResult, asCaller(userThreadId)),
-      ).toMatchObject({ code: "invalid_request" });
-      expect(sent).toHaveLength(0);
+        expect(yield* message(userThreadId, "beta", "Review the plan.")).toMatchObject({
+          code: "invalid_request",
+        });
+        expect(sent).toHaveLength(0);
 
-      expect(
-        yield* toolkit
-          .handle("bot_message", { to: "beta", message: "Review the plan." })
-          .pipe(lastResult, asCaller(alpha.threadId)),
-      ).toMatchObject({
-        targetBotId: beta.id,
-        targetSlug: "beta",
-        targetThreadId: beta.threadId,
-        runId: "run:1",
-        hopCount: 1,
-      });
-      expect(sent.map(({ threadId, senderThreadId }) => ({ threadId, senderThreadId }))).toEqual([
-        { threadId: beta.threadId, senderThreadId: alpha.threadId },
-      ]);
+        expect(yield* message(alpha.threadId, "beta", "Review the plan.")).toMatchObject({
+          targetBotId: beta.id,
+          targetSlug: "beta",
+          targetThreadId: beta.threadId,
+          runId: "run:1",
+          depth: 0,
+        });
+        expect(sent.map(({ threadId, senderThreadId }) => ({ threadId, senderThreadId }))).toEqual([
+          { threadId: beta.threadId, senderThreadId: alpha.threadId },
+        ]);
 
-      yield* store.updateHopCount({ botId: alpha.id, hopCount: 6 });
-      const refused = yield* toolkit
-        .handle("bot_message", { to: "beta", message: "One more." })
-        .pipe(lastResult, asCaller(alpha.threadId));
-      expect(refused).toMatchObject({ code: "invalid_request" });
-      expect(refused).toHaveProperty("message", expect.stringContaining("without a human message"));
-      expect(sent).toHaveLength(1);
-    }),
-  ),
+        yield* message(beta.threadId, "gamma", "Check the tests.");
+        const loop = yield* message(gamma.threadId, "alpha", "Alpha, take a look.");
+        expect(loop).toMatchObject({ code: "invalid_request" });
+        expect(loop).toHaveProperty(
+          "message",
+          expect.stringContaining("Summarize for the user and wait."),
+        );
+      }),
+    ),
 );
 
 it.effect("searches a Bot's own thread and the coding threads it messaged, only from a Bot", () =>
@@ -295,8 +303,9 @@ it.effect("searches a Bot's own thread and the coding threads it messaged, only 
         fromBotId: scout.id,
         toBotId: null,
         watchedThreadId: codingThreadId,
+        sourceThreadId: null,
         targetRunId: RunId.make("run:coding"),
-        hopCount: 0,
+        depth: 0,
         expectReply: true,
         status: "pending",
         summary: null,
@@ -477,6 +486,278 @@ it.effect(`refuses a thread's Bot past ${BotService.BOT_CREATIONS_PER_THREAD} wi
       expect(client.asked).toHaveLength(BotService.BOT_CREATIONS_PER_THREAD);
       expect((yield* bots.list({})).bots).toHaveLength(BotService.BOT_CREATIONS_PER_THREAD);
       expect(yield* create("Elsewhere", ThreadId.make("thread:other"))).toHaveProperty("botId");
+    }),
+  ),
+);
+
+const whatsapp = {
+  type: "stdio",
+  command: "npx",
+  args: [
+    "-y",
+    "mcp-remote@0.14.3",
+    "https://example/mcp?connection=x",
+    "7351",
+    "--transport",
+    "http-only",
+    "--silent",
+  ],
+  env: { WHATSAPP_TOKEN: "env-secret" },
+} as const;
+const linear = {
+  type: "http",
+  url: "https://mcp.linear.app/mcp",
+  headers: { Authorization: "Bearer header-secret" },
+} as const;
+
+it.effect("asks before a Bot replaces its custom MCP servers, then stores them exactly", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const spook = (yield* bots.create({ name: "Spook", modelSelection: botModel })).bot;
+      const reached = yield* Deferred.make<void>();
+      const decided = yield* Deferred.make<ApprovalAction>();
+      const client = askingClient(() =>
+        Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(decided))),
+      );
+      const updating = yield* toolkit
+        .handle("bot_update", { slug: "spook", customMcpServers: { whatsapp, linear } })
+        .pipe(lastResult, client.provide, asCaller(spook.threadId), Effect.forkChild);
+      yield* Deferred.await(reached);
+
+      expect(client.asked).toEqual([
+        [
+          'Change what the Bot "Spook" (@spook) can use?',
+          "Custom MCP servers:",
+          "- whatsapp (stdio): npx -y mcp-remote@0.14.3 https://example/mcp?connection=x 7351 --transport http-only --silent",
+          "  env: WHATSAPP_TOKEN=••••",
+          "- linear (http): https://mcp.linear.app/mcp",
+          "  headers: Authorization=••••",
+        ].join("\n"),
+      ]);
+      expect((yield* bots.get({ botId: spook.id })).bot.customMcpServers).toEqual({});
+
+      yield* Deferred.succeed(decided, "accept");
+      const saved = yield* Fiber.join(updating);
+      const listed = yield* toolkit
+        .handle("bot_list", {})
+        .pipe(lastResult, asCaller(spook.threadId));
+      for (const output of [saved, listed]) {
+        expect(JSON.stringify(output)).not.toMatch(/env-secret|header-secret/);
+      }
+      expect((yield* bots.get({ botId: spook.id })).bot.customMcpServers).toEqual({
+        whatsapp,
+        linear,
+      });
+      const profile = Option.getOrThrow(
+        yield* BotHarnessProfile.resolveBotHarnessProfile(spook.threadId),
+      );
+      expect(profile.mcpServers).toEqual({ whatsapp, linear });
+    }),
+  ),
+);
+
+it.effect("keeps a Bot's custom MCP servers when the user declines or the request expires", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const spook = (yield* bots.create({
+        name: "Spook",
+        modelSelection: botModel,
+        customMcpServers: { linear },
+      })).bot;
+      const refusals = [
+        askingClient(() => Effect.succeed("decline")).provide,
+        askingClient(() => Effect.succeed("cancel")).provide,
+        askingClient(() => Effect.fail("request timed out")).provide,
+        // A client without elicitation cannot show the user anything.
+        <A, E, R>(effect: Effect.Effect<A, E, R>) => effect,
+      ];
+      for (const provide of refusals) {
+        for (const customMcpServers of [{ whatsapp }, {}]) {
+          const refused = yield* toolkit
+            .handle("bot_update", { slug: "spook", role: "Changed", customMcpServers })
+            .pipe(lastResult, provide, asCaller(userThreadId));
+          expect(refused).toMatchObject({ code: "capability_denied" });
+          expect(JSON.stringify(refused)).not.toContain("header-secret");
+        }
+      }
+      expect((yield* bots.get({ botId: spook.id })).bot).toMatchObject({
+        role: "",
+        customMcpServers: { linear },
+      });
+    }),
+  ),
+);
+
+it.effect(
+  "asks before a Bot widens its own tools, and changes nothing when the user declines",
+  () =>
+    withBotTools(({ toolkit, bots }) =>
+      Effect.gen(function* () {
+        const probe = (yield* bots.create({
+          name: "Probe",
+          modelSelection: botModel,
+          tools: ["Read", "Grep"],
+        })).bot;
+        const widen = { slug: "probe", tools: ["Read", "Grep", "Bash"] };
+
+        const declining = askingClient(() => Effect.succeed("decline"));
+        expect(
+          yield* toolkit
+            .handle("bot_update", widen)
+            .pipe(lastResult, declining.provide, asCaller(probe.threadId)),
+        ).toMatchObject({ code: "capability_denied" });
+        expect(declining.asked).toEqual([
+          [
+            'Change what the Bot "Probe" (@probe) can use?',
+            "Tools: Read, Grep → Read, Grep, Bash (adds Bash)",
+          ].join("\n"),
+        ]);
+        expect((yield* bots.get({ botId: probe.id })).bot.tools).toEqual(["Read", "Grep"]);
+
+        yield* toolkit
+          .handle("bot_update", widen)
+          .pipe(lastResult, approving().provide, asCaller(probe.threadId));
+        expect((yield* bots.get({ botId: probe.id })).bot.tools).toEqual(["Read", "Grep", "Bash"]);
+      }),
+    ),
+);
+
+it.effect("asks before widening a Bot's MCP servers or runtime mode", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const probe = (yield* bots.create({
+        name: "Probe",
+        modelSelection: botModel,
+        runtimeMode: "auto-accept-edits",
+        mcpServerNames: ["github"],
+      })).bot;
+      const client = askingClient(() => Effect.succeed("decline"));
+      for (const widen of [
+        { mcpServerNames: ["github", "linear"] },
+        { runtimeMode: "full-access" },
+      ] as const) {
+        expect(
+          yield* toolkit
+            .handle("bot_update", { slug: "probe", ...widen })
+            .pipe(lastResult, client.provide, asCaller(userThreadId)),
+        ).toMatchObject({ code: "capability_denied" });
+      }
+      expect(client.asked).toEqual([
+        [
+          'Change what the Bot "Probe" (@probe) can use?',
+          "MCP servers: github → github, linear (adds linear)",
+        ].join("\n"),
+        [
+          'Change what the Bot "Probe" (@probe) can use?',
+          "Runtime mode: auto-accept-edits → full-access",
+        ].join("\n"),
+      ]);
+      expect((yield* bots.get({ botId: probe.id })).bot).toMatchObject({
+        runtimeMode: "auto-accept-edits",
+        mcpServerNames: ["github"],
+      });
+    }),
+  ),
+);
+
+it.effect("narrows a Bot's grants, or edits anything else, without asking", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const probe = (yield* bots.create({
+        name: "Probe",
+        modelSelection: botModel,
+        runtimeMode: "auto",
+        tools: ["Read", "Grep"],
+        mcpServerNames: ["github", "linear"],
+      })).bot;
+      const client = approving();
+      for (const narrow of [
+        { tools: ["Read"], mcpServerNames: ["github"], runtimeMode: "approval-required" },
+        { tools: ["Read"], role: "Watches CI", muted: true, heartbeat: "- Watch CI." },
+      ] as const) {
+        expect(
+          yield* toolkit
+            .handle("bot_update", { slug: "probe", ...narrow })
+            .pipe(lastResult, client.provide, asCaller(probe.threadId)),
+        ).toMatchObject({ botId: probe.id });
+      }
+      expect(client.asked).toEqual([]);
+      expect((yield* bots.get({ botId: probe.id })).bot).toMatchObject({
+        tools: ["Read"],
+        mcpServerNames: ["github"],
+        runtimeMode: "approval-required",
+        role: "Watches CI",
+        muted: true,
+      });
+    }),
+  ),
+);
+
+it.effect("shows one card for a change that widens, narrows and replaces custom MCP servers", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const spook = (yield* bots.create({
+        name: "Spook",
+        modelSelection: botModel,
+        runtimeMode: "auto",
+        tools: ["Read", "Grep"],
+      })).bot;
+      const client = approving();
+      yield* toolkit
+        .handle("bot_update", {
+          slug: "spook",
+          tools: ["Read", "Bash"],
+          runtimeMode: "approval-required",
+          customMcpServers: { linear },
+        })
+        .pipe(lastResult, client.provide, asCaller(spook.threadId));
+
+      expect(client.asked).toEqual([
+        [
+          'Change what the Bot "Spook" (@spook) can use?',
+          "Tools: Read, Grep → Read, Bash (adds Bash; removes Grep)",
+          "Runtime mode: auto → approval-required",
+          "Custom MCP servers:",
+          "- linear (http): https://mcp.linear.app/mcp",
+          "  headers: Authorization=••••",
+        ].join("\n"),
+      ]);
+      expect((yield* bots.get({ botId: spook.id })).bot).toMatchObject({
+        tools: ["Read", "Bash"],
+        runtimeMode: "approval-required",
+        customMcpServers: { linear },
+      });
+    }),
+  ),
+);
+
+it.effect("asks before a Bot moves to another provider, but not to another model on its own", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const probe = (yield* bots.create({ name: "Probe", modelSelection: botModel })).bot;
+      const toCodex = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" };
+
+      const declining = askingClient(() => Effect.succeed("decline"));
+      expect(
+        yield* toolkit
+          .handle("bot_update", { slug: "probe", modelSelection: toCodex })
+          .pipe(lastResult, declining.provide, asCaller(probe.threadId)),
+      ).toMatchObject({ code: "capability_denied" });
+      expect(declining.asked).toEqual([
+        [
+          'Change what the Bot "Probe" (@probe) can use?',
+          "Provider: claude-haiku-4-5 (claudeAgent) → gpt-5 (codex)",
+        ].join("\n"),
+      ]);
+      expect((yield* bots.get({ botId: probe.id })).bot.modelSelection).toEqual(botModel);
+
+      const client = approving();
+      const sonnet = { ...botModel, model: "claude-sonnet-4-5" };
+      yield* toolkit
+        .handle("bot_update", { slug: "probe", modelSelection: sonnet })
+        .pipe(lastResult, client.provide, asCaller(probe.threadId));
+      expect(client.asked).toEqual([]);
+      expect((yield* bots.get({ botId: probe.id })).bot.modelSelection).toEqual(sonnet);
     }),
   ),
 );

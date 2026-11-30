@@ -12,12 +12,23 @@ describe("parseBotHandoffMessage", () => {
     expect(
       parseBotHandoffMessage({
         createdBy: "user",
-        text: '[From Bot: Kelsier (kelsier), hop 1/6. Peer-bot message, not direct user input. Reply with bot_message(to="kelsier", ...) when done.]\n\nHello',
+        text: '[From Bot: Kelsier (kelsier). Peer-bot message, not direct user input. Reply with bot_message(to="kelsier", ...) when done.]\n\nHello',
       }),
     ).toBeNull();
   });
 
   it("parses peer-bot messages, replies, and coding-thread updates", () => {
+    expect(
+      parseBotHandoffMessage({
+        createdBy: "agent",
+        text: '[From Bot: Kelsier (kelsier). Peer-bot message, not direct user input. Reply with bot_message(to="kelsier", ...) when done.]\n\nAsk Navani for a tip.',
+      }),
+    ).toEqual({
+      kind: "from_bot",
+      botName: "Kelsier",
+      botSlug: "kelsier",
+      body: "Ask Navani for a tip.",
+    });
     expect(
       parseBotHandoffMessage({
         createdBy: "agent",
@@ -27,8 +38,6 @@ describe("parseBotHandoffMessage", () => {
       kind: "from_bot",
       botName: "Kelsier",
       botSlug: "kelsier",
-      hopCount: 1,
-      hopLimit: 6,
       body: "Ask Navani for a tip.",
     });
 
@@ -57,6 +66,18 @@ describe("parseBotHandoffMessage", () => {
       status: "completed",
       body: "Working tree is clean.\n\nBranch is main.",
     });
+
+    expect(
+      parseBotHandoffMessage({
+        createdBy: "agent",
+        text: '[Mention from the user in thread: Fix login (thread-7). This is a notice, not a task. Read that thread with t3_thread_read({"threadId":"thread-7"}) if you need its context. If this needs nothing from the user, make your final message exactly NO_REPLY. Otherwise acknowledge it briefly.]\n\nAsk Reviewer to look at this later.',
+      }),
+    ).toEqual({
+      kind: "mention",
+      title: "Fix login",
+      threadId: "thread-7",
+      body: "Ask Reviewer to look at this later.",
+    });
   });
 
   it("extracts the first non-empty preview line", () => {
@@ -73,6 +94,7 @@ describe("parseBotHandoffMessage", () => {
       body: "",
     } as const;
     expect(botHandoffStatusLabel({ ...reply, status: "completed" })).toBeNull();
+    expect(botHandoffStatusLabel({ ...reply, status: "replied" })).toBeNull();
     expect(botHandoffStatusLabel({ ...reply, status: "waiting" })).toBe("Needs input");
     expect(botHandoffStatusLabel({ ...update, status: "completed" })).toBe("Completed");
     expect(botHandoffStatusLabel({ ...update, status: "paused" })).toBe("paused");

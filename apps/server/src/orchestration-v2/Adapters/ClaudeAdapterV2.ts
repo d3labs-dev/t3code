@@ -2813,24 +2813,28 @@ function claudeBotQueryOptions(
 ): ClaudeAgentSdkQueryOptions {
   const policyTools = options.tools;
   const settings = claudeBotSettings(options.settings, profile.authSettings);
+  const mcpServers = {
+    ...Object.fromEntries(
+      Object.entries(profile.mcpServers).map(
+        ([name, config]) => [name, claudeBotMcpServer(config)] as const,
+      ),
+    ),
+    ...options.mcpServers,
+  };
+  // A sandbox that narrowed the tool list keeps it narrowed for a bot.
+  const grantedTools = Array.isArray(policyTools)
+    ? profile.tools.filter((tool) => policyTools.includes(tool))
+    : profile.tools;
+  // Without ToolSearch, Claude Code sends every MCP schema on every request. It grants no capability.
+  const deferMcpSchemas = Object.keys(mcpServers).length > 0;
   return {
     ...options,
     systemPrompt: claudeBotSystemPrompt(profile),
-    // A sandbox that narrowed the tool list keeps it narrowed for a bot.
-    tools: Array.isArray(policyTools)
-      ? profile.tools.filter((tool) => policyTools.includes(tool))
-      : [...profile.tools],
+    tools: Array.from(new Set([...grantedTools, ...(deferMcpSchemas ? ["ToolSearch"] : [])])),
     settingSources: [],
     strictMcpConfig: true,
     skills: [...profile.skills],
-    mcpServers: {
-      ...Object.fromEntries(
-        Object.entries(profile.mcpServers).map(
-          ([name, config]) => [name, claudeBotMcpServer(config)] as const,
-        ),
-      ),
-      ...options.mcpServers,
-    },
+    mcpServers,
     additionalDirectories: Array.from(
       new Set([...(options.additionalDirectories ?? []), ...profile.additionalDirectories]),
     ),

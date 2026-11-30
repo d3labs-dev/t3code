@@ -5,7 +5,9 @@ import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import {
+  BOT_MENTION_NOTICE_PREFIX,
   BOT_NO_REPLY_TOKEN,
+  isBotMentionNotice,
   isBotNoReplyMessage,
   SERVER_BOT_PROMPT_PREFIXES,
   serverBotPromptKind,
@@ -1308,6 +1310,7 @@ type ShellThreadRow = {
   readonly pending_request_payload_json: string | null;
   readonly pending_secret_request_payload_json: string | null;
   readonly pending_link_request_payload_json: string | null;
+  readonly pending_link_request_ids_json: string;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly has_actionable_proposed_plan: number;
@@ -1472,6 +1475,9 @@ const decodePullRequestThread = Schema.decodeUnknownEffect(
 
 const forkRunIdsJson = Schema.fromJsonString(Schema.Array(RunId));
 const decodeForkRunIds = Schema.decodeUnknownEffect(forkRunIdsJson);
+const decodeRuntimeRequestIds = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(RuntimeRequestId)),
+);
 const encodeForkRunIds = Schema.encodeEffect(forkRunIdsJson);
 
 const decodeThreadPayload = Schema.decodeUnknownEffect(
@@ -2037,6 +2043,9 @@ export function threadShellFromProjection(
       providerSession?.lastError ?? null,
     ),
     pendingRuntimeRequest,
+    pendingLinkRequestIds: projection.turnItems
+      .filter((item) => item.type === "link_request" && item.linkStatus === "pending")
+      .map((item) => RuntimeRequestId.make(item.id)),
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
@@ -2111,11 +2120,15 @@ function activeProviderGoalForShell(
 }
 
 function isSilentShellPrompt(message: OrchestrationV2ThreadProjection["messages"][number]) {
-  return idleCompactionOf(message) !== undefined || serverBotPromptKind(message) !== null;
+  return (
+    idleCompactionOf(message) !== undefined ||
+    serverBotPromptKind(message) !== null ||
+    isBotMentionNotice(message)
+  );
 }
 
-/** A check-in the Bot answered with a real message reaches the user like any reply. */
-function isAnsweredCheckInRun(
+/** A check-in or mention the Bot answered with a real message reaches the user like any reply. */
+function isAnsweredRun(
   run: OrchestrationV2ThreadProjection["runs"][number],
   messages: OrchestrationV2ThreadProjection["messages"],
 ): boolean {
@@ -2141,7 +2154,8 @@ function isSilentRunForShell(
     prompt !== undefined &&
     isSilentShellPrompt(prompt) &&
     !(
-      serverBotPromptKind(prompt) === "checkIn" && isAnsweredCheckInRun(run, projection.messages)
+      (serverBotPromptKind(prompt) === "checkIn" || isBotMentionNotice(prompt)) &&
+      isAnsweredRun(run, projection.messages)
     ) &&
     !projection.turnItems.some(
       (item) => item.runId === run.id && item.type === "compaction" && item.status === "failed",
@@ -2200,6 +2214,7 @@ type ShellThreadState = {
   readonly lastErrorCode: OrchestrationV2ThreadShell["lastErrorCode"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
+  readonly pendingLinkRequestIds: OrchestrationV2ThreadShell["pendingLinkRequestIds"];
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
@@ -2379,6 +2394,7 @@ function shellFromState(input: {
     lastErrorCode: input.state.lastErrorCode,
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
+    pendingLinkRequestIds: input.state.pendingLinkRequestIds,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
@@ -8524,20 +8540,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const isSilentShellMessage = (alias: string) => sql`(
       ${isIdleCompactionMessage(alias)}
       OR ${sql.or(
-        Object.values(SERVER_BOT_PROMPT_PREFIXES).map((prefix) =>
+        [...Object.values(SERVER_BOT_PROMPT_PREFIXES), BOT_MENTION_NOTICE_PREFIX].map((prefix) =>
           isServerPrefixedMessage(alias, prefix),
         ),
       )}
     )`;
-    // Mirrors isAnsweredCheckInRun; strips the same marks as isBotNoReplyMessage.
-    const isAnsweredCheckInShellRun = (alias: string) => {
+    // Mirrors isAnsweredRun; strips the same marks as isBotNoReplyMessage.
+    const isAnsweredShellRun = (alias: string) => {
       const run = sql.literal(alias);
       return sql`(
         ${run}.status = 'completed'
         AND EXISTS (
           SELECT 1 FROM orchestration_v2_projection_messages checkin
           WHERE checkin.message_id = json_extract(${run}.payload_json, '$.userMessageId')
-            AND ${isServerPrefixedMessage("checkin", SERVER_BOT_PROMPT_PREFIXES.checkIn)}
+            AND (
+              ${isServerPrefixedMessage("checkin", SERVER_BOT_PROMPT_PREFIXES.checkIn)}
+              OR ${isServerPrefixedMessage("checkin", BOT_MENTION_NOTICE_PREFIX)}
+            )
         )
         AND EXISTS (
           SELECT 1 FROM (
@@ -8566,7 +8585,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           SELECT 1 FROM orchestration_v2_projection_messages prompt
           WHERE prompt.message_id = json_extract(${run}.payload_json, '$.userMessageId')
             AND ${isSilentShellMessage("prompt")}
-        ) AND NOT ${isAnsweredCheckInShellRun(alias)}
+        ) AND NOT ${isAnsweredShellRun(alias)}
         AND NOT EXISTS (
           SELECT 1 FROM orchestration_v2_projection_turn_items compaction
           WHERE compaction.thread_id = ${run}.thread_id AND compaction.run_id = ${run}.run_id
@@ -8776,6 +8795,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ORDER BY link.updated_at DESC, link.turn_item_id DESC
                 LIMIT 1
               ) AS pending_link_request_payload_json,
+              (
+                SELECT json_group_array(link.turn_item_id)
+                FROM orchestration_v2_projection_turn_items link
+                  INDEXED BY orchestration_v2_projection_turn_items_waiting_link_idx
+                WHERE link.thread_id = t.thread_id
+                  AND link.type = 'link_request' AND link.status = 'waiting'
+              ) AS pending_link_request_ids_json,
               (
                 SELECT message.updated_at
                 FROM orchestration_v2_projection_messages message
@@ -9577,6 +9603,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             row.last_error,
           ),
           pendingRuntimeRequest,
+          pendingLinkRequestIds: yield* decodeRuntimeRequestIds(row.pending_link_request_ids_json),
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null

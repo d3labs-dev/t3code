@@ -1,5 +1,6 @@
 import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requests";
 import * as Dialog from "../../components/ui/Dialog";
+import { mentionableBotItems, type ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
 import type {
   EnvironmentId,
   ProjectId,
@@ -16,9 +17,11 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = [];
 const EMPTY_ENVIRONMENTS: ReadonlyArray<ComposerEnvironmentCandidate> = [];
+const EMPTY_BOTS: ReadonlyArray<ScopedBotEntry> = [];
 const NO_LINKED_ENVIRONMENTS: ReadonlyMap<EnvironmentId, string> = new Map();
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@t3tools/contracts";
 import {
+  botContextRecord,
   formatComposerContextReference,
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
@@ -254,6 +257,7 @@ export function useComposerCommandMenu({
   environmentId,
   threadShells = EMPTY_THREAD_SHELLS,
   environments = EMPTY_ENVIRONMENTS,
+  bots = EMPTY_BOTS,
   linkedEnvironments = NO_LINKED_ENVIRONMENTS,
   currentThreadId = null,
   projectCwd,
@@ -278,6 +282,7 @@ export function useComposerCommandMenu({
   readonly environmentId: EnvironmentId | null;
   readonly threadShells?: ReadonlyArray<EnvironmentThreadShell>;
   readonly environments?: ReadonlyArray<ComposerEnvironmentCandidate>;
+  readonly bots?: ReadonlyArray<ScopedBotEntry>;
   /** The machines `environmentId` links to, by name, whose threads the picker also offers. */
   readonly linkedEnvironments?: ReadonlyMap<EnvironmentId, string>;
   readonly currentThreadId?: ThreadId | null;
@@ -545,7 +550,15 @@ export function useComposerCommandMenu({
         modelOptions && modelProviders
           ? buildComposerModelItems(modelOptions, trigger.query, modelProviders)
           : [];
+      const botItems = environmentId
+        ? mentionableBotItems(bots, environmentId, trigger.query, currentThreadId).map((item) => ({
+            ...item,
+            type: "bot" as const,
+            environmentId,
+          }))
+        : [];
       return [
+        ...botItems,
         ...threadItems,
         ...environmentItems,
         ...modelItems,
@@ -568,6 +581,23 @@ export function useComposerCommandMenu({
 
   const onSelect = (item: ComposerCommandItem) => {
     if (!trigger) return;
+    if (item.type === "bot") {
+      if (!ownerKey || trigger.kind !== "path") return;
+      const record = botContextRecord(item.bot);
+      const result = replaceTextRange(
+        draftMessage,
+        trigger.rangeStart,
+        trigger.rangeEnd,
+        `${formatComposerContextReference(record)} `,
+      );
+      onChangeDraftMessage(result.text);
+      const records = getComposerDraftSnapshot(ownerKey).context?.records ?? [];
+      if (!records.some((entry) => entry.contextId === record.contextId)) {
+        setComposerDraftContext(ownerKey, { version: 1, records: [...records, record] });
+      }
+      setSelection({ start: result.cursor, end: result.cursor });
+      return;
+    }
     if (item.type === "environment") {
       if (!ownerKey || trigger.kind !== "path") return;
       const record = environmentComposerContext(item.environmentId, item.label);

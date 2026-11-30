@@ -5,8 +5,6 @@ export type BotHandoffMessage =
       readonly kind: "from_bot";
       readonly botName: string;
       readonly botSlug: string;
-      readonly hopCount: number;
-      readonly hopLimit: number;
       readonly body: string;
     }
   | {
@@ -22,16 +20,25 @@ export type BotHandoffMessage =
       readonly threadId: ThreadId;
       readonly status: string;
       readonly body: string;
+    }
+  | {
+      readonly kind: "mention";
+      readonly title: string;
+      readonly threadId: ThreadId;
+      readonly body: string;
     };
 
+// Messages stored before handoff rules carry ", hop N/M" after the slug.
 const FROM_BOT_HEADER =
-  /^\[From Bot: (.+) \(([a-z0-9-]+)\), hop (\d+)\/(\d+)\.[^\]]*\]\r?\n\r?\n([\s\S]*)$/;
+  /^\[From Bot: (.+) \(([a-z0-9-]+)\)(?:, hop \d+\/\d+)?\.[^\]]*\]\r?\n\r?\n([\s\S]*)$/;
 const BOT_REPLY_HEADER =
   /^\[Bot reply from (.+) \(([a-z0-9-]+)\), status: ([^\]]+)\]\r?\n\r?\n([\s\S]*)$/;
 const CODING_THREAD_HEADER =
   /^\[Coding thread update: (.+) \(([^()]+)\), status: ([^\]]+)\]\r?\n\r?\n([\s\S]*)$/;
+const MENTION_HEADER =
+  /^\[Mention from the user in thread: (.+) \(([^()]+)\)\.[^\]]*\]\r?\n\r?\n([\s\S]*)$/;
 
-/** Parses Bot-to-Bot and coding-thread wake envelopes written by BotService. */
+/** Parses Bot-to-Bot, coding-thread and mention envelopes written by BotService. */
 export function parseBotHandoffMessage(message: {
   readonly createdBy?: string | undefined;
   readonly text: string;
@@ -45,9 +52,7 @@ export function parseBotHandoffMessage(message: {
       kind: "from_bot",
       botName: fromBot[1]!.trim(),
       botSlug: fromBot[2]!,
-      hopCount: Number.parseInt(fromBot[3]!, 10),
-      hopLimit: Number.parseInt(fromBot[4]!, 10),
-      body: fromBot[5]!.trim(),
+      body: fromBot[3]!.trim(),
     };
   }
 
@@ -75,6 +80,18 @@ export function parseBotHandoffMessage(message: {
     };
   }
 
+  const mention = MENTION_HEADER.exec(text);
+  if (mention !== null) {
+    const rawThreadId = mention[2]!.trim();
+    if (rawThreadId === "") return null;
+    return {
+      kind: "mention",
+      title: mention[1]!.trim(),
+      threadId: ThreadId.make(rawThreadId),
+      body: mention[3]!.trim(),
+    };
+  }
+
   return null;
 }
 
@@ -94,9 +111,24 @@ const BOT_HANDOFF_STATUS_LABELS: Readonly<Record<string, string>> = {
   cancelled: "Cancelled",
 };
 
-/** The status worth showing beside a handoff; a peer Bot's completed reply needs none. */
+/** The status worth showing beside a handoff; a peer Bot's completed or direct reply needs none. */
 export function botHandoffStatusLabel(handoff: BotHandoffMessage): string | null {
-  if (handoff.kind === "from_bot") return null;
-  if (handoff.kind === "bot_reply" && handoff.status === "completed") return null;
+  if (handoff.kind === "from_bot" || handoff.kind === "mention") return null;
+  if (
+    handoff.kind === "bot_reply" &&
+    (handoff.status === "completed" || handoff.status === "replied")
+  ) {
+    return null;
+  }
   return BOT_HANDOFF_STATUS_LABELS[handoff.status] ?? handoff.status;
+}
+
+export function botHandoffSource(
+  message: Parameters<typeof parseBotHandoffMessage>[0],
+): string | null {
+  const handoff = parseBotHandoffMessage(message);
+  if (handoff === null) return null;
+  return handoff.kind === "coding_thread_update" || handoff.kind === "mention"
+    ? handoff.title
+    : handoff.botName;
 }

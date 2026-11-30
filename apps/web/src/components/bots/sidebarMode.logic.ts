@@ -32,7 +32,7 @@ export function switchSidebarMode(
   if (lastBotChat !== null && bots.botByThreadKey.has(scopedThreadKey(lastBotChat))) {
     return { state: next, destination: lastBotChat };
   }
-  const { primary, groups } = groupBotsForSidebar(bots.bots);
+  const { primary, groups } = groupBotsForSidebar(bots.bots, {});
   const top = primary ?? groups[0]?.bots[0];
   return {
     state: next,

@@ -3274,6 +3274,72 @@ describe("v2 run and attempt history", () => {
       "dream-error",
     ]);
   });
+  it("keeps link and secret cards raised in a Bot memory consolidation", () => {
+    const at = "2026-01-01T00:00:00Z";
+    const chatRun = RunId.make("chat");
+    const dreamRun = RunId.make("dream");
+    const message = (
+      id: string,
+      role: "user" | "assistant",
+      runId: RunId,
+      text = id,
+    ): TimelineEntry => ({
+      id,
+      kind: "message",
+      createdAt: at,
+      message: {
+        id: MessageId.make(id),
+        role,
+        text,
+        runId,
+        createdBy: "agent",
+        creationSource: "server",
+        createdAt: at,
+        updatedAt: at,
+        streaming: false,
+      },
+    });
+    const card = (
+      id: string,
+      type: "link_request" | "secret_request",
+      status: "waiting" | "completed",
+    ): TimelineEntry => ({
+      id,
+      kind: "event",
+      createdAt: at,
+      projectedItem: { item: { type, status, runId: dreamRun } } as never,
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        message("user", "user", chatRun),
+        message("final", "assistant", chatRun),
+        message("dream", "user", dreamRun, BOT_DREAMING_PROMPT),
+        {
+          id: "edit-memory",
+          kind: "work",
+          createdAt: at,
+          entry: {
+            id: "edit-memory",
+            createdAt: at,
+            runId: dreamRun,
+            label: "edit-memory",
+            tone: "tool",
+            itemType: "file_change",
+          },
+        },
+        card("link-pending", "link_request", "waiting"),
+        card("link-answered", "link_request", "completed"),
+        card("secret-answered", "secret_request", "completed"),
+        message("no-reply", "assistant", dreamRun, "NO_REPLY"),
+      ],
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      toolCallVisibility: "zen",
+    }).map((row) => row.id);
+
+    expect(rows).toEqual(["user", "final", "link-pending", "link-answered", "secret-answered"]);
+  });
   it("keeps the finished reply and its card while a Bot memory consolidation runs after it", () => {
     const at = "2026-01-01T00:00:00Z";
     const chatRun = RunId.make("chat");
@@ -3323,6 +3389,59 @@ describe("v2 run and attempt history", () => {
       "user",
       "link-card",
       "final",
+      "working-indicator-row",
+      "live-activity-row",
+    ]);
+  });
+  it("shows a card from a live Bot memory consolidation below the finished reply", () => {
+    const at = "2026-01-01T00:00:00Z";
+    const chatRun = RunId.make("chat");
+    const dreamRun = RunId.make("dream");
+    const message = (
+      id: string,
+      role: "user" | "assistant",
+      runId: RunId,
+      text = id,
+    ): TimelineEntry => ({
+      id,
+      kind: "message",
+      createdAt: at,
+      message: {
+        id: MessageId.make(id),
+        role,
+        text,
+        runId,
+        createdBy: "agent",
+        creationSource: "server",
+        createdAt: at,
+        updatedAt: at,
+        streaming: false,
+      },
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        message("user", "user", chatRun),
+        message("final", "assistant", chatRun),
+        message("dream", "user", dreamRun, BOT_DREAMING_PROMPT),
+        message("thinking", "assistant", dreamRun, "Updating NOW.md"),
+        {
+          id: "link-card",
+          kind: "event",
+          createdAt: at,
+          projectedItem: { item: { type: "link_request", runId: dreamRun } } as never,
+        },
+      ],
+      isWorking: true,
+      latestRun: { runId: dreamRun, status: "running", startedAt: at, completedAt: null },
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      toolCallVisibility: "zen",
+    }).map((row) => row.id);
+
+    expect(rows).toEqual([
+      "user",
+      "final",
+      "link-card",
       "working-indicator-row",
       "live-activity-row",
     ]);
@@ -3382,6 +3501,104 @@ describe("v2 run and attempt history", () => {
     ).toEqual(["reply"]);
     expect(rows([checkIn, preamble], true)).toEqual(["working-indicator-row", "live-activity-row"]);
     expect(liveAnswerPreview([checkIn, preamble])).toBeNull();
+  });
+  it("reads a Bot thread as a DM: peer turns fold behind one row, action cards stay out", () => {
+    const [userRun, peerRun, quietRun] = [
+      RunId.make("user"),
+      RunId.make("peer"),
+      RunId.make("quiet"),
+    ];
+    const source = makeStreamingTimelineFixture().visibleTurnItems[0]!;
+    const approval = RuntimeRequestId.make("approval");
+    const item = (id: string, runId: RunId, second: number, fields: object) => {
+      const at = DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, 0, second));
+      const ids = { id: TurnItemId.make(id), messageId: MessageId.make(id), runId };
+      const overrides = { ...ids, startedAt: at, updatedAt: at, ...fields };
+      return { ...source, item: { ...source.item, ...overrides } as OrchestrationV2TurnItem };
+    };
+    const say = (id: string, runId: RunId, second: number, text: string) =>
+      item(id, runId, second, {
+        text,
+        ...(text.startsWith("[From") ? { createdBy: "agent" } : { type: "assistant_message" }),
+      });
+    const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [
+        item("ask", userRun, 0, {}),
+        item("check", userRun, 1, { type: "command_execution", input: "gh pr view", output: "" }),
+        say("answer", userRun, 2, "Navani is on it."),
+        say("peer-wake", peerRun, 10, "[From Bot: Navani (navani), hop 1/6.]\n\nTriage done."),
+        item("now-write", peerRun, 11, { type: "file_change", fileName: "/bots/kelsier/NOW.md" }),
+        item("link", peerRun, 12, { type: "link_request", reason: "VPS", linkStatus: "pending" }),
+        item("approved", peerRun, 12, {
+          type: "approval_request",
+          requestId: RuntimeRequestId.make("approved"),
+        }),
+        item("approval", peerRun, 13, { type: "approval_request", requestId: approval }),
+        say("peer-reply", peerRun, 14, "Triage is done; the merge is your call."),
+        say("quiet-wake", quietRun, 20, "[From Bot: Navani (navani), hop 2/6.]\n\nThanks."),
+        say("quiet-reply", quietRun, 21, "NO_REPLY"),
+      ].map((projected, position) => ({ ...projected, position })),
+      optimisticMessages: [],
+    });
+    const shown = (botName?: string, expanded: ReadonlyArray<RunId> = []) =>
+      deriveMessagesTimelineRows({
+        timelineEntries,
+        expandedRunIds: new Set(expanded),
+        pendingApprovalRequestIds: new Set([approval]),
+        isWorking: false,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+        botName,
+      })
+        .flatMap((row) =>
+          row.kind === "turn-fold"
+            ? [row.label]
+            : row.kind === "work"
+              ? row.groupedEntries.map((entry) => entry.id)
+              : [row.id],
+        )
+        .join(" | ");
+
+    expect(shown("Kelsier")).toBe(
+      "ask | Worked for 2s | answer | Navani → Kelsier | link | approval | peer-reply | Navani → Kelsier",
+    );
+    expect(shown("Kelsier", [peerRun])).toContain(
+      "Navani → Kelsier | peer-wake | now-write | link | approved | approval | peer-reply",
+    );
+    expect(shown()).toBe(
+      "ask | Worked for 2s | answer | peer-wake | Worked for 4s | link | approval | peer-reply | quiet-wake | quiet-reply",
+    );
+  });
+  it("folds a settled turn that contains an answered approval into one row", () => {
+    const run = RunId.make("supervised");
+    const source = makeStreamingTimelineFixture().visibleTurnItems[0]!;
+    const item = (id: string, second: number, fields: object) => {
+      const at = DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, 0, second));
+      const ids = { id: TurnItemId.make(id), messageId: MessageId.make(id), runId: run };
+      const overrides = { ...ids, startedAt: at, updatedAt: at, ...fields };
+      return { ...source, item: { ...source.item, ...overrides } as OrchestrationV2TurnItem };
+    };
+    const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [
+        item("ask", 0, {}),
+        item("read", 1, { type: "command_execution", input: "cat a", output: "" }),
+        item("approved", 2, {
+          type: "approval_request",
+          requestId: RuntimeRequestId.make("approved"),
+        }),
+        item("push", 3, { type: "command_execution", input: "git push", output: "" }),
+        item("answer", 4, { type: "assistant_message", text: "Pushed." }),
+      ].map((projected, position) => ({ ...projected, position })),
+      optimisticMessages: [],
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries,
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    }).map((row) => (row.kind === "turn-fold" ? row.label : row.id));
+
+    expect(rows).toEqual(["ask", "Worked for 4s", "answer"]);
   });
   it("collapses only output from a superseded V2 attempt within the active logical run", () => {
     const runId = "run-steered" as never;

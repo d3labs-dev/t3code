@@ -1896,8 +1896,9 @@ function BotHandoffMessageRow(props: {
   const resolve = useMessages();
   const index = useBotsIndex();
   const openLinkedThread = useOpenLinkedThread();
+  const linksThread = handoff.kind === "coding_thread_update" || handoff.kind === "mention";
   const peerBot =
-    handoff.kind === "coding_thread_update"
+    handoff.kind === "coding_thread_update" || handoff.kind === "mention"
       ? null
       : ((senderThreadId !== undefined
           ? index.botByThreadKey.get(
@@ -1910,7 +1911,9 @@ function BotHandoffMessageRow(props: {
         ) ??
         null);
   const peerName =
-    handoff.kind === "coding_thread_update" ? null : (peerBot?.bot.name ?? handoff.botName);
+    handoff.kind === "coding_thread_update" || handoff.kind === "mention"
+      ? null
+      : (peerBot?.bot.name ?? handoff.botName);
   const statusLabel = botHandoffStatusLabel(handoff);
   const resolvedStatusLabel = statusLabel === null ? null : resolve(statusLabel);
   const heading =
@@ -1918,16 +1921,16 @@ function BotHandoffMessageRow(props: {
       ? gt("From {name}", { name: peerName })
       : handoff.kind === "bot_reply"
         ? gt("Reply from {name}", { name: peerName })
-        : handoff.title;
+        : handoff.kind === "mention"
+          ? gt("Mentioned in {title}", { title: handoff.title })
+          : handoff.title;
   const detail =
-    handoff.kind === "from_bot"
-      ? gt("Hop {hop}/{limit}", { hop: handoff.hopCount, limit: handoff.hopLimit })
-      : handoff.kind === "coding_thread_update"
-        ? [gt("Coding thread"), resolvedStatusLabel].filter(Boolean).join(" · ")
-        : resolvedStatusLabel;
+    handoff.kind === "coding_thread_update"
+      ? [gt("Coding thread"), resolvedStatusLabel].filter(Boolean).join(" · ")
+      : resolvedStatusLabel;
   const preview = botHandoffPreviewLine(handoff.body);
   const targetThreadId =
-    handoff.kind === "coding_thread_update"
+    handoff.kind === "coding_thread_update" || handoff.kind === "mention"
       ? handoff.threadId
       : (peerBot?.bot.threadId ?? senderThreadId ?? null);
 
@@ -1957,9 +1960,13 @@ function BotHandoffMessageRow(props: {
             props.onToggle();
           }}
         >
-          {handoff.kind === "coding_thread_update" ? (
+          {linksThread ? (
             <SymbolView
-              name="chevron.left.forwardslash.chevron.right"
+              name={
+                handoff.kind === "mention"
+                  ? "text.bubble"
+                  : "chevron.left.forwardslash.chevron.right"
+              }
               size={14}
               weight="medium"
               tintColorClassName="accent-user-bubble-foreground-muted"
@@ -2033,9 +2040,7 @@ function BotHandoffMessageRow(props: {
               }
             >
               <Text className="font-t3-medium text-xs text-foreground-secondary">
-                {handoff.kind === "coding_thread_update"
-                  ? gt("Open thread")
-                  : gt("Open {name}", { name: peerName })}
+                {linksThread ? gt("Open thread") : gt("Open {name}", { name: peerName })}
               </Text>
             </Pressable>
           ) : null}
@@ -3253,6 +3258,7 @@ function useThreadFeedPresentation(
   expandedTurnIds: ReadonlySet<RunId>,
   expandedWorkGroups: Record<string, boolean>,
   revealedMessageId: MessageId | null,
+  botName: string | undefined,
 ) {
   const [feedCache] = useState(createThreadFeedCache);
   const messages = useMessages();
@@ -3270,7 +3276,12 @@ function useThreadFeedPresentation(
       props.activeWorkStartedAt,
       props.runlessWorkActive ?? false,
       feedCache,
-      { toolCallVisibility: props.toolCallVisibility ?? "showAll", revealedMessageId },
+      {
+        toolCallVisibility:
+          botName === undefined ? (props.toolCallVisibility ?? "showAll") : "showAll",
+        revealedMessageId,
+        botName,
+      },
       messages,
       locale,
     ),
@@ -4117,8 +4128,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const [appendPendingTurn] = useState(createPendingTurnAppender);
   const presentedFeed = appendGuestPendingMessages(
     appendPendingTurn(
-      useThreadFeedPresentation(props, expandedTurnIds, expandedWorkGroups, revealedMessageId),
-      { zen: props.toolCallVisibility === "zen" },
+      useThreadFeedPresentation(
+        props,
+        expandedTurnIds,
+        expandedWorkGroups,
+        revealedMessageId,
+        bot?.bot.name,
+      ),
+      { zen: bot === null && props.toolCallVisibility === "zen" },
       m,
     ),
     guestShare,

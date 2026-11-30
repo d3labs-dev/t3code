@@ -1,9 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  type BotAttention,
   type BotsIndex,
   type ScopedBotEntry,
   type ScopedCodingThreadSupervisor,
+  botAttentionByKey,
   createBotsEnvironmentAtoms,
   indexBotsAcrossEnvironments,
 } from "@t3tools/client-runtime/state/bots";
@@ -22,6 +24,7 @@ import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "./atom-registry";
 import { useEnvironmentQuery } from "./query";
+import { environmentThreadShells } from "./threads";
 
 export const botsEnvironment = createBotsEnvironmentAtoms(connectionAtomRuntime);
 
@@ -65,6 +68,15 @@ export function isBotChat(chat: { readonly environmentId: string; readonly threa
   );
 }
 
+const botAttentionAtom = Atom.make((get): Readonly<Record<string, BotAttention>> =>
+  botAttentionByKey(
+    get(botsIndexAtom),
+    (environmentId, threadId) =>
+      get(environmentThreadShells.quietThreadShellAtom({ environmentId, threadId }))?.source ??
+      null,
+  ),
+).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile-bots:attention"));
+
 const NULL_ATOM = Atom.make(null).pipe(Atom.withLabel("mobile-bots:null"));
 
 const botByThreadKeyAtom = Atom.family((threadKey: string) =>
@@ -86,6 +98,11 @@ export function useBotsIndex(): BotsIndex {
 
 export function useBotsRosterPending(): boolean {
   return useAtomValue(botsRosterPendingAtom);
+}
+
+/** Keyed by `botKey`. */
+export function useBotAttention(): Readonly<Record<string, BotAttention>> {
+  return useAtomValue(botAttentionAtom);
 }
 
 export function useBotForThread(ref: ScopedThreadRef | null): ScopedBotEntry | null {

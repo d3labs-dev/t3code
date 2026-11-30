@@ -8,6 +8,7 @@ import {
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
 import { useAtomValue } from "@effect/atom-react";
+import { mentionableBotItems } from "@t3tools/client-runtime/state/bots";
 import { useState } from "react";
 import type {
   EnvironmentId,
@@ -34,6 +35,7 @@ import {
   getProviderSlashCommandsForSlashMenu,
 } from "@t3tools/client-runtime/providerSkills";
 import { searchProviderSkills } from "../../providerSkillSearch";
+import { useBotsIndex } from "~/state/bots";
 import { useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
 import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
@@ -141,6 +143,7 @@ export function useComposerMenuItems({
     ...identity,
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
   }));
+  const { bots } = useBotsIndex();
   const workspaceEntries = useComposerPathSearch(
     {
       environmentId,
@@ -212,6 +215,11 @@ export function useComposerMenuItems({
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
       return [
+        // An answer to an agent's question isn't a message, so it never notifies a Bot.
+        ...(questionAttachmentTarget === null
+          ? mentionableBotItems(bots, environmentId, composerTrigger.query, activeThreadId)
+          : []
+        ).map((item) => ({ ...item, type: "bot" as const, environmentId })),
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,

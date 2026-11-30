@@ -8,29 +8,36 @@ import {
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
+  RuntimeRequestId,
   ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
+import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { scopedThreadKey } from "../environment/scoped.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import { EnvironmentQueryStore } from "./queryPersistence.ts";
 import {
+  type BotAttention,
+  botAttention,
   botKey,
   createBotsEnvironmentAtoms,
   groupBotsForSidebar,
   indexBotsAcrossEnvironments,
+  mentionableBotItems,
   projectKey,
   type ScopedBotEntry,
   withoutBotsModeThreads,
@@ -62,7 +69,6 @@ const bot = (
   muted: false,
   threadId: ThreadId.make(`thread-${slug}`),
   folderPath: `/bots/${slug}`,
-  hopCount: 0,
   archivedAt: null,
   createdAt: "2026-11-26T00:00:00.000Z",
   updatedAt: "2026-11-26T00:00:00.000Z",
@@ -279,6 +285,38 @@ describe("botsLive", () => {
   );
 });
 
+describe("mentionableBotItems", () => {
+  it("offers the environment's live Bots whose slug or name matches, except the composer's own", () => {
+    const entry = (environmentId: EnvironmentId, record: BotRecord): ScopedBotEntry => ({
+      environmentId,
+      bot: record,
+      status: "idle",
+    });
+    const designer = { ...bot("design"), name: "Review Designer" };
+    const reviewer = { ...bot("reviewer"), name: "Reviewer", role: " Reviews PRs " };
+    const roster = [
+      entry(local, designer),
+      entry(local, reviewer),
+      entry(local, bot("reviewer-old", { archivedAt: "2026-11-01T00:00:00.000Z" })),
+      entry(remote, bot("reviewer-remote")),
+      entry(local, bot("writer")),
+    ];
+
+    expect(mentionableBotItems(roster, local, "@Review", null)).toEqual([
+      { id: "bot:bot-design", bot: designer, label: "Review Designer", description: "@design" },
+      {
+        id: "bot:bot-reviewer",
+        bot: reviewer,
+        label: "Reviewer",
+        description: "@reviewer · Reviews PRs",
+      },
+    ]);
+    expect(
+      mentionableBotItems(roster, local, "", reviewer.threadId).map(({ bot }) => bot.slug),
+    ).toEqual(["design", "writer"]);
+  });
+});
+
 describe("withoutBotsModeThreads", () => {
   const scout = bot("scout");
   const backingProjectId = ProjectId.make("bots-project");
@@ -330,18 +368,12 @@ describe("groupBotsForSidebar", () => {
     );
 
     expect(
-      groupBotsForSidebar([
-        archivedPrimary,
-        loose,
-        chief,
-        writer,
-        builder,
-        remoteChief,
-        reviewer,
-        editor,
-        archived,
-      ]),
+      groupBotsForSidebar(
+        [archivedPrimary, loose, chief, writer, builder, remoteChief, reviewer, editor, archived],
+        {},
+      ),
     ).toEqual({
+      waiting: [],
       primary: chief,
       groups: [
         { name: "Engineering", bots: [builder, reviewer] },
@@ -352,6 +384,125 @@ describe("groupBotsForSidebar", () => {
   });
 
   it("returns no primary and no groups for an empty roster", () => {
-    expect(groupBotsForSidebar([])).toEqual({ primary: null, groups: [] });
+    expect(groupBotsForSidebar([], {})).toEqual({ waiting: [], primary: null, groups: [] });
   });
+
+  it("leads with Bots waiting on the user, most open cards first, ahead of the primary", () => {
+    const chief = entry(local, bot("chief", { isPrimary: true }));
+    const writer = entry(local, bot("writer"));
+    const reviewer = entry(local, bot("reviewer"));
+    const reader = entry(local, bot("reader"));
+    const attention: Record<string, BotAttention> = {
+      [botKey(local, chief.bot.id)]: { kind: "waiting", count: 1 },
+      [botKey(local, reviewer.bot.id)]: { kind: "waiting", count: 3 },
+      [botKey(local, reader.bot.id)]: { kind: "unread" },
+    };
+
+    expect(groupBotsForSidebar([chief, writer, reviewer, reader], attention)).toEqual({
+      waiting: [reviewer, chief],
+      primary: null,
+      groups: [{ name: null, bots: [writer, reader] }],
+    });
+  });
+});
+
+describe("botAttention", () => {
+  const at = (minute: number) => DateTime.makeUnsafe(`2026-11-26T00:${minute}:00.000Z`);
+  const card = (id: string, kind: "user_input" | "command" = "user_input") => ({
+    id: RuntimeRequestId.make(id),
+    kind,
+    createdAt: at(10),
+  });
+  const shell = (overrides: Partial<Parameters<typeof botAttention>[0] & object> = {}) => ({
+    pendingRuntimeRequest: null,
+    status: "idle" as const,
+    latestRunCompletedAt: at(15),
+    lastVisitedAt: at(20),
+    ...overrides,
+  });
+  const links = (...ids: Array<string>) => ids.map((id) => RuntimeRequestId.make(id));
+
+  it("counts open cards across the Bot thread and its coding threads, each card once", () => {
+    expect(
+      botAttention(shell({ pendingRuntimeRequest: card("question") }), [
+        shell({ pendingRuntimeRequest: card("approval", "command") }),
+        shell({ pendingRuntimeRequest: card("link"), pendingLinkRequestIds: links("link") }),
+        shell({ pendingLinkRequestIds: links("link-the-shell-moved-past") }),
+        shell(),
+        null,
+      ]),
+    ).toEqual({ kind: "waiting", count: 4 });
+  });
+
+  it("shows a dot only for a Bot thread run finished since the last visit", () => {
+    const finishedLater = { latestRunCompletedAt: at(30) };
+    expect(botAttention(shell(finishedLater), [])).toEqual({ kind: "unread" });
+    expect(botAttention(shell(), [])).toEqual({ kind: "none" });
+    expect(botAttention(shell({ ...finishedLater, status: "interrupted" }), [])).toEqual({
+      kind: "none",
+    });
+    expect(botAttention(shell({ ...finishedLater, lastVisitedAt: null }), [])).toEqual({
+      kind: "none",
+    });
+    expect(botAttention(shell(), [shell(finishedLater)])).toEqual({ kind: "none" });
+    expect(
+      botAttention(shell(finishedLater), [shell({ pendingLinkRequestIds: links("link") })]),
+    ).toEqual({ kind: "waiting", count: 1 });
+  });
+});
+
+describe("botExchanges", () => {
+  it.effect("reads the exchanges again when the Bot roster stream emits", () =>
+    Effect.gen(function* () {
+      const environmentId = EnvironmentId.make("environment-1");
+      const botId = BotId.make("bot-writer");
+      let status: "pending" | "replied" = "pending";
+      const roster = yield* PubSub.unbounded<BotListResult>();
+      const subscribeInputs: unknown[] = [];
+      const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+        target: new BearerConnectionTarget({ environmentId, label: "Test", connectionId: "test" }),
+        session: yield* SubscriptionRef.make(
+          Option.some({
+            client: {
+              [WS_METHODS.botsSubscribe]: (input: unknown) => {
+                subscribeInputs.push(input);
+                return Stream.fromPubSub(roster);
+              },
+              [WS_METHODS.botsListExchanges]: () =>
+                Effect.sync(() => ({ exchanges: [{ status }] })),
+            },
+          } as unknown as RpcSession.RpcSession),
+        ),
+        state: yield* SubscriptionRef.make({
+          ...AVAILABLE_CONNECTION_STATE,
+          phase: "connected" as const,
+        }),
+      } as EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+      const runtime = Atom.runtime(
+        Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
+          run: (_environmentId, effect) =>
+            Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          followStream: (_environmentId, stream) =>
+            Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        } as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+      );
+      const { botsLive, botExchanges } = createBotsEnvironmentAtoms(runtime);
+      const registry = AtomRegistry.make();
+      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+      const exchanges = botExchanges({ environmentId, input: { botId } });
+      const readStatus = AtomRegistry.getResult(registry, exchanges, {
+        suspendOnWaiting: true,
+      }).pipe(Effect.map((result) => (result.exchanges[0] as { status: string }).status));
+
+      registry.mount(botsLive({ environmentId, input: { includeArchived: true } }));
+      registry.mount(exchanges);
+      expect(yield* readStatus).toBe("pending");
+
+      status = "replied";
+      yield* PubSub.publish(roster, listResult({}));
+      yield* Effect.yieldNow;
+      expect(yield* readStatus).toBe("replied");
+      expect(subscribeInputs).toEqual([{ includeArchived: true }]);
+    }),
+  );
 });

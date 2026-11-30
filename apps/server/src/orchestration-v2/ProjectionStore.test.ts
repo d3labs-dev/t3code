@@ -45,7 +45,10 @@ import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
-import { buildBotCheckInHandoffPrompt } from "@t3tools/shared/botProactive";
+import {
+  BOT_MENTION_NOTICE_PREFIX,
+  buildBotCheckInHandoffPrompt,
+} from "@t3tools/shared/botProactive";
 import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 
@@ -87,6 +90,7 @@ const modelSelection = {
 } satisfies ModelSelection;
 const driver = ProviderDriverKind.make("codex");
 const CHECK_IN_PROMPT = buildBotCheckInHandoffPrompt("- PR #286 is ready to merge");
+const MENTION_NOTICE = `${BOT_MENTION_NOTICE_PREFIX} Fix login (thread-source). This is a notice, not a task.]\n\nAsk Kelsier to review this.`;
 const providerInstanceId = modelSelection.instanceId;
 const encodeUnknownJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
@@ -8668,18 +8672,20 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
   );
 
   it.effect.each([
-    ["NO_REPLY", true],
-    ["  **NO_REPLY.**  ", true],
-    ["```\nNO_REPLY\n```", true],
-    ["", true],
-    ["PR #286 is ready to merge", false],
+    ["check-in", CHECK_IN_PROMPT, "NO_REPLY", true],
+    ["check-in", CHECK_IN_PROMPT, "  **NO_REPLY.**  ", true],
+    ["check-in", CHECK_IN_PROMPT, "```\nNO_REPLY\n```", true],
+    ["check-in", CHECK_IN_PROMPT, "", true],
+    ["check-in", CHECK_IN_PROMPT, "PR #286 is ready to merge", false],
+    ["mention", MENTION_NOTICE, "NO_REPLY", true],
+    ["mention", MENTION_NOTICE, "Noted. I'll review it when you ask.", false],
   ] as const)(
-    "keeps a completed Bot check-in out of the shell unless it replies %j",
-    ([reply, silent]) =>
+    "keeps a completed Bot %s out of the shell unless it replies %j",
+    ([kind, prompt, reply, silent]) =>
       Effect.gen(function* () {
         const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
         const now = yield* DateTime.now;
-        const key = `${reply.replaceAll(/\W+/g, "-")}-${silent}`;
+        const key = `${kind}-${reply.replaceAll(/\W+/g, "-")}-${silent}`;
         const threadId = ThreadId.make(`thread:projection-shell-checkin:${key}`);
         const runId = RunId.make(`run:projection-shell-checkin:${key}`);
         const promptId = MessageId.make(`message:projection-shell-checkin:${key}:prompt`);
@@ -8732,7 +8738,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             createdBy: "agent",
             creationSource: "server",
             role: "user",
-            text: CHECK_IN_PROMPT,
+            text: prompt,
           },
         });
         yield* projectionStore.apply({
@@ -10317,6 +10323,69 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           [thread?.pendingRuntimeRequest?.userOnly, memoryShell.pendingRuntimeRequest?.userOnly],
           terminal ? [undefined, undefined] : [true, true],
         );
+      }
+    }),
+  );
+
+  it.effect("lists pending link cards after a later run stops presenting them", () =>
+    Effect.gen(function* () {
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      const suffix = "shell-pending-links";
+      const threadId = yield* addRolledBackRecoveryCandidate(suffix);
+      const runId = RunId.make(`run:${suffix}:rolled-back`);
+      const nodeId = NodeId.make(`node:${suffix}:rolled-back`);
+      const now = yield* DateTime.now;
+      const askedAt = DateTime.subtract(now, { hours: 1 });
+      for (const [id, linkStatus] of [
+        ["link:pending", "pending"],
+        ["link:linked", "linked"],
+      ] as const) {
+        yield* projectionStore.apply({
+          id: EventId.make(`event:${id}`),
+          type: "turn-item.updated",
+          threadId,
+          runId,
+          nodeId,
+          driver,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(id),
+            threadId,
+            runId,
+            nodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 2,
+            status: linkStatus === "pending" ? "waiting" : "completed",
+            title: null,
+            startedAt: askedAt,
+            completedAt: null,
+            updatedAt: askedAt,
+            type: "link_request",
+            reason: "Link the build box",
+            linkStatus,
+          },
+        });
+      }
+      yield* sql`
+        UPDATE orchestration_v2_projection_runs
+        SET status = 'completed', payload_json = json_set(payload_json, '$.status', 'completed')
+        WHERE run_id = ${runId}
+      `;
+
+      for (const shell of [
+        (yield* projectionStore.getShellSnapshot()).threads.find(
+          (thread) => thread.id === threadId,
+        ),
+        ProjectionStore.threadShellFromProjection(
+          yield* projectionStore.getThreadProjection(threadId),
+        ),
+      ]) {
+        assert.isNull(shell?.pendingRuntimeRequest);
+        assert.deepEqual(shell?.pendingLinkRequestIds, [RuntimeRequestId.make("link:pending")]);
       }
     }),
   );

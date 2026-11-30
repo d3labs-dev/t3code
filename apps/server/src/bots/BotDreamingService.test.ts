@@ -60,7 +60,6 @@ const bot: BotRecord = {
   muted: false,
   threadId: botThreadId,
   folderPath: "/bots/bot",
-  hopCount: 0,
   archivedAt: null,
   createdAt: DateTime.formatIso(at()),
   updatedAt: DateTime.formatIso(at()),

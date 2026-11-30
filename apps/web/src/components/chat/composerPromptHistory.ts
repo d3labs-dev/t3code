@@ -153,11 +153,15 @@ export function recallComposerMessage(
   const records = message.context?.records ?? [];
   const threadRecords = records.filter(isThreadContextRecord);
   const environmentRecords = records.filter(isEnvironmentContextRecord);
+  // A Bot chip renders from its label, so recall keeps it without a draft record.
+  const botRecords = records.filter((record) => record.kind === "bot");
   const prompt = replaceComposerContextReferences(
     recallableComposerPrompt(
       message.text,
       new Set([
-        ...[...threadRecords, ...environmentRecords].map((record) => record.contextId),
+        ...[...threadRecords, ...environmentRecords, ...botRecords].map(
+          (record) => record.contextId,
+        ),
         ...attachmentChips.keys(),
       ]),
     ),

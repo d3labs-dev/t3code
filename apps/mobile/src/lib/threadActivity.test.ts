@@ -498,6 +498,68 @@ describe("buildThreadFeed", () => {
     ]);
   });
 
+  it("keeps link and secret cards raised in a Bot memory consolidation", () => {
+    const dreamRunId = RunId.make("dream-run");
+    const dreamItem = (id: string, second: number, fields: object) =>
+      ({
+        ...base(id, `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`, second),
+        runId: dreamRunId,
+        ...fields,
+      }) as OrchestrationV2TurnItem;
+    const dream: ReadonlyArray<OrchestrationV2TurnItem> = [
+      {
+        ...userMessage("2026-06-20T00:00:04.000Z"),
+        id: TurnItemId.make("dream-prompt"),
+        runId: dreamRunId,
+        messageId: MessageId.make("dream-prompt"),
+        createdBy: "agent",
+        creationSource: "server",
+        text: BOT_DREAMING_PROMPT,
+      },
+      {
+        ...command("2026-06-20T00:00:05.000Z"),
+        id: TurnItemId.make("dream-edit"),
+        runId: dreamRunId,
+      },
+      dreamItem("link-pending", 6, {
+        type: "link_request",
+        reason: "VPS",
+        linkStatus: "pending",
+        status: "waiting",
+      }),
+      dreamItem("link-answered", 7, { type: "link_request", reason: "VPS", linkStatus: "linked" }),
+      dreamItem("secret-answered", 8, { type: "secret_request", status: "completed" }),
+      dreamItem("feedback-sent", 9, {
+        type: "feedback_request",
+        feedbackStatus: "sent",
+        preview: { subject: "Sync drops edits" },
+      }),
+      {
+        ...assistantMessage("2026-06-20T00:00:09.000Z"),
+        id: TurnItemId.make("dream-reply"),
+        runId: dreamRunId,
+        messageId: MessageId.make("dream-reply"),
+        text: "NO_REPLY",
+      },
+    ];
+    const feedIds = buildThreadFeed(
+      [userMessage(), assistantMessage(), ...dream].map((item, index) => projected(item, index)),
+    ).flatMap((entry) =>
+      entry.type === "activity-group"
+        ? entry.activities.map((activity) => activity.projectedItem.item.id)
+        : [entry.id],
+    );
+
+    expect(feedIds).toEqual([
+      "message-user",
+      "message-assistant",
+      "link-pending",
+      "link-answered",
+      "secret-answered",
+      "feedback-sent",
+    ]);
+  });
+
   it("hides a Bot check-in prompt and shows only a real reply", () => {
     const checkInRunId = RunId.make("check-in-run");
     const prompt: OrchestrationV2TurnItem = {
@@ -540,6 +602,103 @@ describe("buildThreadFeed", () => {
       "check-in-reply",
     ]);
     expect(feedIds([prompt, preamble, runningRead])).toEqual([]);
+  });
+
+  it("reads a Bot thread as a DM: peer turns fold behind one row, action cards stay out", () => {
+    const [peerRun, quietRun] = [RunId.make("peer-run"), RunId.make("quiet-run")];
+    const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;
+    const item = (id: string, run: RunId, second: number, fields: object) =>
+      ({ ...fields, ...base(id, at(second), second), runId: run }) as OrchestrationV2TurnItem;
+    const say = (id: string, run: RunId, second: number, text: string) =>
+      item(id, run, second, {
+        ...(text.startsWith("[From")
+          ? { ...userMessage(), createdBy: "agent" }
+          : assistantMessage()),
+        messageId: MessageId.make(id),
+        text,
+      });
+    const feed = buildThreadFeed(
+      [
+        userMessage(at(0)),
+        item("check", runId, 1, command()),
+        say("answer", runId, 2, "Navani is on it."),
+        say("peer-wake", peerRun, 10, "[From Bot: Navani (navani), hop 1/6.]\n\nTriage done."),
+        item("now-write", peerRun, 11, { type: "file_change", fileName: "/bots/kelsier/NOW.md" }),
+        item("link", peerRun, 12, { type: "link_request", reason: "VPS", linkStatus: "pending" }),
+        item("approved", peerRun, 13, { type: "approval_request", requestKind: "command" }),
+        say("peer-reply", peerRun, 14, "Triage is done; the merge is your call."),
+        say("quiet-wake", quietRun, 20, "[From Bot: Navani (navani), hop 2/6.]\n\nThanks."),
+        say("quiet-reply", quietRun, 21, "NO_REPLY"),
+      ].map((item, position) => projected(item, position)),
+    );
+    const shown = (botName?: string, expanded: ReadonlyArray<RunId> = []) => {
+      const display = { toolCallVisibility: "showAll", revealedMessageId: null, botName } as const;
+      return deriveThreadFeedPresentation(
+        feed,
+        null,
+        new Set(expanded),
+        new Set(),
+        null,
+        false,
+        undefined,
+        display,
+      )
+        .flatMap((row) =>
+          row.type === "activity-group"
+            ? row.activities.map((activity) => String(activity.projectedItem.item.id))
+            : row.type === "run-fold"
+              ? [row.label]
+              : row.type === "message"
+                ? [String(row.message.id)]
+                : [],
+        )
+        .join(" | ");
+    };
+
+    expect(shown("Kelsier")).toBe(
+      "message-user | Worked for 2s | answer | Navani → Kelsier | link | peer-reply | Navani → Kelsier",
+    );
+    expect(shown("Kelsier", [peerRun])).toContain(
+      "Navani → Kelsier | peer-wake | now-write | link | approved | peer-reply",
+    );
+    expect(shown()).toBe(
+      "message-user | Worked for 2s | answer | peer-wake | Worked for 4s | link | peer-reply | quiet-wake | quiet-reply",
+    );
+  });
+
+  it("folds a settled turn that contains an answered approval into one row", () => {
+    const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;
+    const step = (id: string, second: number, fields: object) =>
+      ({ ...base(id, at(second), second), ...fields }) as OrchestrationV2TurnItem;
+    const feed = buildThreadFeed(
+      [
+        userMessage(at(0)),
+        step("read-a", 1, { type: "file_search", query: "a", results: [] }),
+        step("read-b", 2, { type: "file_search", query: "b", results: [] }),
+        step("approved", 3, { type: "approval_request", requestKind: "command" }),
+        step("push", 4, command()),
+        step("test", 5, command()),
+        { ...assistantMessage(at(6)), id: TurnItemId.make("answer") },
+      ].map((item, position) => projected(item, position)),
+    );
+    const rows = deriveThreadFeedPresentation(
+      feed,
+      null,
+      new Set(),
+      new Set(),
+      null,
+      false,
+      undefined,
+      { toolCallVisibility: "showAll", revealedMessageId: null },
+    ).map((row) =>
+      row.type === "run-fold"
+        ? row.label
+        : row.type === "message"
+          ? String(row.message.id)
+          : row.type,
+    );
+
+    expect(rows).toEqual(["message-user", "Worked for 6s", "message-assistant"]);
   });
 
   it("keeps async answers in question history instead of user bubbles", () => {
@@ -1573,6 +1732,55 @@ describe("buildThreadFeed", () => {
     ).map((row) => (row.type === "thinking" ? `thinking:${row.label ?? ""}` : row.id));
 
     expect(rows).toEqual(["message-user", "message-assistant", "thinking:"]);
+  });
+  it("shows a card from a live Bot memory consolidation below the finished reply", () => {
+    const dreamRunId = RunId.make("dream-run");
+    const feed = buildThreadFeed(
+      [
+        userMessage(),
+        assistantMessage(),
+        {
+          ...userMessage("2026-06-20T00:00:04.000Z"),
+          id: TurnItemId.make("dream-prompt"),
+          runId: dreamRunId,
+          messageId: MessageId.make("dream-prompt"),
+          createdBy: "agent" as const,
+          creationSource: "server" as const,
+          text: BOT_DREAMING_PROMPT,
+        },
+        {
+          ...base("link-card", "2026-06-20T00:00:05.000Z", 5),
+          runId: dreamRunId,
+          type: "link_request",
+          reason: "VPS",
+          linkStatus: "pending",
+          status: "waiting",
+        } as OrchestrationV2TurnItem,
+      ].map((item, index) => projected(item, index)),
+    );
+    const rows = deriveThreadFeedPresentation(
+      feed,
+      {
+        runId: dreamRunId,
+        status: "running",
+        startedAt: "2026-06-20T00:00:04.000Z",
+        completedAt: null,
+      },
+      new Set(),
+      new Set(),
+      "2026-06-20T00:00:04.000Z",
+      false,
+      undefined,
+      { toolCallVisibility: "zen", revealedMessageId: null },
+    ).map((row) =>
+      row.type === "thinking"
+        ? `thinking:${row.label ?? ""}`
+        : row.type === "activity-group"
+          ? row.activities.map((activity) => String(activity.projectedItem.item.id)).join("+")
+          : row.id,
+    );
+
+    expect(rows).toEqual(["message-user", "message-assistant", "link-card", "thinking:"]);
   });
   it("hides tool calls or everything but the final answer", () => {
     const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;

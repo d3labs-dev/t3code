@@ -8,10 +8,12 @@ import {
   type BotRecord,
   type BotStatus,
   type EnvironmentId,
+  type OrchestrationV2ThreadShell,
   type ProjectId,
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 
@@ -31,17 +33,20 @@ export function createBotsEnvironmentAtoms<R, E>(
     label: "environment-data:bots:detail",
     tag: WS_METHODS.botsGet,
   });
+  // Saved so a relaunch can tell Bot chats from threads before the environment reconnects.
+  const botsLive = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:bots:live",
+    tag: WS_METHODS.botsSubscribe,
+    persistence: persistQuery(BotListResult),
+  });
   const botExchanges = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:bots:exchanges",
     tag: WS_METHODS.botsListExchanges,
+    refreshTrigger: ({ environmentId }) =>
+      botsLive({ environmentId, input: { includeArchived: true } }),
   });
   return {
-    // Saved so a relaunch can tell Bot chats from threads before the environment reconnects.
-    botsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:bots:live",
-      tag: WS_METHODS.botsSubscribe,
-      persistence: persistQuery(BotListResult),
-    }),
+    botsLive,
     botDetail,
     botExchanges,
     createBot: createEnvironmentRpcCommand(runtime, {
@@ -95,6 +100,12 @@ export const BOT_EXCHANGE_STATUS_LABEL: {
     woken: "Delivered",
     replied: "Replied",
     cancelled: "Cancelled",
+  },
+  mention: {
+    pending: "Notified",
+    woken: "Acknowledged",
+    replied: "Acknowledged",
+    cancelled: "Not delivered",
   },
 };
 
@@ -206,19 +217,105 @@ export function withoutBotsModeThreads<
   return kept.length === threads.length ? threads : kept;
 }
 
+type AttentionShell = Pick<
+  OrchestrationV2ThreadShell,
+  | "pendingRuntimeRequest"
+  | "pendingLinkRequestIds"
+  | "status"
+  | "latestRunCompletedAt"
+  | "lastVisitedAt"
+>;
+
+/** A Bot waits on the user while any card in its thread or coding threads is open; otherwise a result it finished since the last visit is unread. */
+export type BotAttention =
+  | { readonly kind: "waiting"; readonly count: number }
+  | { readonly kind: "unread" }
+  | { readonly kind: "none" };
+
+const NO_ATTENTION: BotAttention = { kind: "none" };
+
+const openCardCount = (shell: AttentionShell | null): number => {
+  if (shell === null) return 0;
+  const ids = new Set<string>(shell.pendingLinkRequestIds ?? []);
+  if (shell.pendingRuntimeRequest !== null) ids.add(shell.pendingRuntimeRequest.id);
+  return ids.size;
+};
+
+const hasUnreadResult = (shell: AttentionShell | null): boolean => {
+  if (shell === null || shell.status === "interrupted" || shell.status === "cancelled") {
+    return false;
+  }
+  const completedAt = shell.latestRunCompletedAt ?? null;
+  const visitedAt = shell.lastVisitedAt ?? null;
+  return (
+    completedAt !== null && visitedAt !== null && DateTime.isGreaterThan(completedAt, visitedAt)
+  );
+};
+
+export function botAttention(
+  botThread: AttentionShell | null,
+  codingThreads: ReadonlyArray<AttentionShell | null>,
+): BotAttention {
+  const count = [botThread, ...codingThreads].reduce(
+    (total, shell) => total + openCardCount(shell),
+    0,
+  );
+  if (count > 0) return { kind: "waiting", count };
+  return hasUnreadResult(botThread) ? { kind: "unread" } : NO_ATTENTION;
+}
+
+/** Keyed by `botKey`. */
+export function botAttentionByKey(
+  index: BotsIndex,
+  shellOf: (environmentId: EnvironmentId, threadId: ThreadId) => AttentionShell | null,
+): Readonly<Record<string, BotAttention>> {
+  const attention: Record<string, BotAttention> = {};
+  for (const { environmentId, bot } of index.bots) {
+    const key = botKey(environmentId, bot.id);
+    attention[key] = botAttention(
+      shellOf(environmentId, bot.threadId),
+      (index.codingThreadsByBotKey.get(key) ?? []).map((scoped) =>
+        shellOf(scoped.environmentId, scoped.link.threadId),
+      ),
+    );
+  }
+  return attention;
+}
+
+export const attentionOf = (
+  attention: Readonly<Record<string, BotAttention>>,
+  entry: ScopedBotEntry,
+): BotAttention => attention[botKey(entry.environmentId, entry.bot.id)] ?? NO_ATTENTION;
+
+const waitingCount = (attention: BotAttention) =>
+  attention.kind === "waiting" ? attention.count : 0;
+
 export interface BotSidebarGroup {
   readonly name: string | null;
   readonly bots: ReadonlyArray<ScopedBotEntry>;
 }
 
 export interface BotSidebar {
+  /** Most open cards first. */
+  readonly waiting: ReadonlyArray<ScopedBotEntry>;
   readonly primary: ScopedBotEntry | null;
   readonly groups: ReadonlyArray<BotSidebarGroup>;
 }
 
-/** Archived Bots stay out; named groups sort by name and ungrouped Bots come last. */
-export function groupBotsForSidebar(bots: ReadonlyArray<ScopedBotEntry>): BotSidebar {
-  const active = bots.filter(({ bot }) => bot.archivedAt === null);
+/**
+ * Archived Bots stay out. Bots waiting on the user lead, ahead of the primary Bot. Named groups
+ * sort by name and ungrouped Bots come last.
+ */
+export function groupBotsForSidebar(
+  bots: ReadonlyArray<ScopedBotEntry>,
+  attention: Readonly<Record<string, BotAttention>>,
+): BotSidebar {
+  const countOf = (entry: ScopedBotEntry) => waitingCount(attentionOf(attention, entry));
+  const unarchived = bots.filter(({ bot }) => bot.archivedAt === null);
+  const waiting = unarchived
+    .filter((entry) => countOf(entry) > 0)
+    .sort((left, right) => countOf(right) - countOf(left));
+  const active = unarchived.filter((entry) => countOf(entry) === 0);
   const primary = active.find(({ bot }) => bot.isPrimary) ?? null;
   const byGroup = new Map<string | null, Array<ScopedBotEntry>>();
   for (const entry of active) {
@@ -234,5 +331,36 @@ export function groupBotsForSidebar(bots: ReadonlyArray<ScopedBotEntry>): BotSid
       if (right.name === null) return -1;
       return left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
     });
-  return { primary, groups };
+  return { waiting, primary, groups };
+}
+
+/**
+ * The `@` menu's Bots on `environmentId` whose slug or name contains the query, in roster order.
+ * Archived Bots and the Bot whose own thread holds the composer are left out.
+ */
+export function mentionableBotItems(
+  bots: ReadonlyArray<ScopedBotEntry>,
+  environmentId: EnvironmentId,
+  query: string,
+  composerThreadId: ThreadId | null,
+) {
+  const needle = query.trim().toLowerCase().replace(/^@/, "");
+  return bots.flatMap((entry) => {
+    const { bot } = entry;
+    const offered =
+      entry.environmentId === environmentId &&
+      bot.archivedAt === null &&
+      bot.threadId !== composerThreadId &&
+      (bot.slug.includes(needle) || bot.name.toLowerCase().includes(needle));
+    if (!offered) return [];
+    const role = bot.role.trim();
+    return [
+      {
+        id: `bot:${bot.id}`,
+        bot,
+        label: bot.name,
+        description: role ? `@${bot.slug} · ${role}` : `@${bot.slug}`,
+      },
+    ];
+  });
 }

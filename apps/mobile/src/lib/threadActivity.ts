@@ -3,6 +3,8 @@ import type {
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
+import { botHandoffSource } from "@t3tools/client-runtime/bot-handoff-message";
+import { isBotNoReplyMessage } from "@t3tools/shared/botProactive";
 import { linkRequestTargetName } from "@t3tools/client-runtime/link-request";
 import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
@@ -1226,6 +1228,7 @@ function deriveThreadFeedRunFolds(
   runlessWorkActive: boolean,
   feedFailedRunIds: ReadonlySet<RunId>,
   resolve: MessageResolver,
+  botName: string | undefined,
 ): ReadonlyMap<string, ThreadFeedRunFold> {
   const terminalAssistantMessageIdByRun = new Map<RunId, string>();
   const retainedAnswerIds = finalAnswerIds(feed);
@@ -1253,10 +1256,12 @@ function deriveThreadFeedRunFolds(
       steerSegments: Array<{ startIndex: number; steer: ThreadFeedEntry }>;
     }
   >();
+  const handoffLabelByRunId = new Map<RunId, string>();
   let runlessKey: RunId | null = null;
   let responseKey: RunId | null = null;
   let pendingUserBoundary: string | null = null;
   for (const [index, entry] of feed.entries()) {
+    let handoffSource: string | null = null;
     if (entry.type === "message" && entry.message.role === "user") {
       const steerGroup =
         isSteerMessage(entry.message) && entry.message.runId != null
@@ -1272,9 +1277,18 @@ function deriveThreadFeedRunFolds(
       pendingUserBoundary = entry.message.createdAt;
       runlessKey = entry.message.runId == null ? RunId.make(`runless:${entry.id}`) : null;
       responseKey = entry.message.runId ?? runlessKey;
-      continue;
+      handoffSource =
+        botName === undefined || isSteerMessage(entry.message)
+          ? null
+          : botHandoffSource(entry.message);
+      if (handoffSource === null || responseKey === null) continue;
+      // A peer's wake-up folds with the turn it started, so the turn reads as one row.
+      handoffLabelByRunId.set(
+        responseKey,
+        resolve(msg("{source} → {bot}", { source: handoffSource, bot: botName })),
+      );
     }
-    const ownRunId = feedEntryFoldRunId(entry, runlessKey);
+    const ownRunId = handoffSource === null ? feedEntryFoldRunId(entry, runlessKey) : responseKey;
     if (!ownRunId) continue;
     // Resumed subagents keep their original turn position and fold, leaving later run folds under their own prompts.
     const runId =
@@ -1288,7 +1302,7 @@ function deriveThreadFeedRunFolds(
       groupsByRunId.set(runId, group);
     }
     group.entries.push(entry);
-    if (entry.type === "message") {
+    if (entry.type === "message" && entry.message.role === "assistant") {
       terminalAssistantMessageIdByRun.set(runId, entry.id);
     }
     if (entry.type !== "activity-group") continue;
@@ -1327,10 +1341,13 @@ function deriveThreadFeedRunFolds(
       group.entries
         .filter(
           (entry) =>
-            entry.id !== terminalAssistantId &&
-            !(entry.type === "message" && retainedAnswerIds.has(entry.message.id)) &&
-            entry.id !== visibleCompactionId &&
-            !staysOutOfFold(entry),
+            (botName !== undefined &&
+              entry.type === "message" &&
+              isBotNoReplyMessage(entry.message.text)) ||
+            (entry.id !== terminalAssistantId &&
+              !(entry.type === "message" && retainedAnswerIds.has(entry.message.id)) &&
+              entry.id !== visibleCompactionId &&
+              !staysOutOfFold(entry)),
         )
         .map((entry) => entry.id),
     );
@@ -1376,7 +1393,7 @@ function deriveThreadFeedRunFolds(
       {
         runId,
         entries: group.entries.slice(0, group.steerSegments[0]?.startIndex),
-        label,
+        label: handoffLabelByRunId.get(runId) ?? label,
       },
       ...group.steerSegments.map(({ startIndex, steer }, index) => {
         const entries = group.entries.slice(startIndex, group.steerSegments[index + 1]?.startIndex);
@@ -1530,6 +1547,24 @@ function feedEntryRunId(entry: ThreadFeedEntry): RunId | null {
   return entry.type === "message" ? (entry.message.runId ?? null) : entry.runId;
 }
 
+const BACKGROUND_RUN_KEPT_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
+  "error",
+  "approval_request",
+  "user_input_request",
+  "link_request",
+  "secret_request",
+  "feedback_request",
+]);
+
+function entryStaysFromBackgroundRun(entry: ThreadFeedEntry): boolean {
+  return (
+    entry.type === "activity-group" &&
+    entry.activities.every((activity) =>
+      BACKGROUND_RUN_KEPT_ITEM_TYPES.has(activity.projectedItem.item.type),
+    )
+  );
+}
+
 function isUserMessageEntry(entry: ThreadFeedEntry | undefined): boolean {
   return entry?.type === "message" && entry.message.role === "user";
 }
@@ -1559,6 +1594,7 @@ function presentationRestart(
     previous.runlessWorkActive !== runlessWorkActive ||
     previous.display.toolCallVisibility !== display.toolCallVisibility ||
     previous.display.revealedMessageId !== display.revealedMessageId ||
+    previous.display.botName !== display.botName ||
     !setsEqual(previous.expandedRunIds, expandedRunIds) ||
     !setsEqual(previous.expandedWorkGroupIds, expandedWorkGroupIds)
   ) {
@@ -1711,6 +1747,7 @@ function liveAnswerPreview(feed: ReadonlyArray<ThreadFeedEntry>): string | null 
 export interface ThreadFeedDisplay {
   readonly toolCallVisibility: ToolCallVisibility;
   readonly revealedMessageId: MessageId | null;
+  readonly botName?: string | undefined;
 }
 
 const DEFAULT_THREAD_FEED_DISPLAY: ThreadFeedDisplay = {
@@ -1762,16 +1799,29 @@ export function deriveThreadFeedPresentation(
     >
   > = [];
   const retainedFeedIndices: number[] = [];
-  const { toolCallVisibility, revealedMessageId } = display;
+  const { toolCallVisibility, revealedMessageId, botName } = display;
   const isWorking = activeWorkStartedAt !== null && latestRun?.status !== "preparing";
   const activeRunId = unsettledRunId(latestRun);
   const zen = toolCallVisibility === "zen";
-  // A Bot's background run shows nothing, so the reply before it is still the latest answer.
+  // A Bot's background run hides its prompt, so the cards it keeps leave the reply before it as
+  // the latest answer.
   const liveRunShown =
     activeRunId === null ||
-    feed.findLastIndex((entry) => feedEntryRunId(entry) === activeRunId) !== -1;
+    feed.findLastIndex(
+      (entry) => feedEntryRunId(entry) === activeRunId && !entryStaysFromBackgroundRun(entry),
+    ) !== -1;
   const answering = isWorking && latestRun?.turnEnded !== true && liveRunShown;
-  const zenAnswerIds = zen
+  // A Bot's settled turns fold, so only its live turn stays quiet the way zen does.
+  const zenFrom = zen
+    ? 0
+    : botName !== undefined && answering
+      ? feed.findLastIndex(startsResponse)
+      : feed.length;
+  const liveZen = zenFrom < feed.length;
+  const liveWake = botName === undefined ? undefined : feed[zenFrom];
+  const liveWakeId =
+    liveWake?.type === "message" && botHandoffSource(liveWake.message) ? liveWake.id : null;
+  const zenAnswerIds = liveZen
     ? zenAnswerMessageIds(feed, start, answering, answering ? activeRunId : null)
     : null;
   for (let index = start; index < feed.length; index += 1) {
@@ -1788,11 +1838,14 @@ export function deriveThreadFeedPresentation(
       if (!firstEntryByRun.has(runId)) firstEntryByRun.set(runId, index);
       lastEntryByRun.set(runId, index);
     }
-    if (entry.type === "activity-group" && toolCallVisibility !== "showAll") {
-      const shown = activityGroupForVisibility(entry, toolCallVisibility);
+    const zenHere = index >= zenFrom;
+    if (entry.id === liveWakeId) continue;
+    if (entry.type === "activity-group" && (zenHere || toolCallVisibility !== "showAll")) {
+      const shown = activityGroupForVisibility(entry, zenHere ? "zen" : toolCallVisibility);
       if (shown === null) continue;
       entry = shown;
     } else if (
+      zenHere &&
       zenAnswerIds !== null &&
       entry.type === "message" &&
       entry.message.role === "assistant" &&
@@ -1837,6 +1890,7 @@ export function deriveThreadFeedPresentation(
         isWorking && runlessWorkActive,
         failedRunIds,
         resolve,
+        botName,
       );
   const collapsedEntryIds = new Set<string>();
   for (const fold of foldsByAnchorId.values()) {
@@ -1854,7 +1908,7 @@ export function deriveThreadFeedPresentation(
   const liveRunId =
     activeRunId ?? (runlessPrompt ? RunId.make(`runless:${runlessPrompt.id}`) : null);
   const liveFold =
-    !zen &&
+    !liveZen &&
     isWorking &&
     activeWorkStartedAt !== null &&
     liveRunId !== null &&
@@ -1992,7 +2046,7 @@ export function deriveThreadFeedPresentation(
         activeRunId,
         waitingOn > 0
           ? waitingOnSubagentsLabel(waitingOn, resolve)
-          : zen && liveRunShown
+          : liveZen && liveRunShown
             ? liveAnswerPreview(feed)
             : null,
         latestRun?.providerStartingLabelMsg === undefined
@@ -2650,12 +2704,15 @@ export function buildThreadFeed(
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "todo_list" || item.type === "checkpoint") continue;
-    // Bot consolidations and check-ins run in the background: only errors, pending requests and a
-    // check-in's answer show.
+    // Bot consolidations and check-ins run in the background: only errors, pending requests, link,
+    // secret and feedback cards and a check-in's answer show.
     if (
       item.runId !== null &&
       backgroundRunIds.has(item.runId) &&
       item.type !== "error" &&
+      item.type !== "link_request" &&
+      item.type !== "secret_request" &&
+      item.type !== "feedback_request" &&
       !(item.type === "assistant_message" && checkInAnswerIds.has(item.messageId)) &&
       !(
         (item.type === "approval_request" || item.type === "user_input_request") &&

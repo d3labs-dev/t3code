@@ -103,7 +103,7 @@ import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
-import { type TimestampFormat, type ToolCallVisibility } from "@t3tools/contracts/settings";
+import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 
@@ -348,8 +348,7 @@ interface MessagesTimelineProps {
   findQuery?: string;
   activeFindMatch?: ThreadFindMatch | null;
   findNavigationId?: number;
-  /** Forces a specific timeline density for specialized threads (e.g. quiet Bot chats). */
-  toolCallVisibilityOverride?: ToolCallVisibility | undefined;
+  botName?: string | undefined;
 }
 
 export function MessagesTimeline(props: MessagesTimelineProps) {
@@ -398,7 +397,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   findQuery = "",
   activeFindMatch = null,
   findNavigationId = 0,
-  toolCallVisibilityOverride,
+  botName,
   latestRun,
   usageLimitRunId = null,
   announcedRun = null,
@@ -663,7 +662,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   }
 
   const settingsToolCallVisibility = useClientSettings((settings) => settings.toolCallVisibility);
-  const preferredToolCallVisibility = toolCallVisibilityOverride ?? settingsToolCallVisibility;
+  const preferredToolCallVisibility =
+    botName === undefined ? settingsToolCallVisibility : "showAll";
   const screenReaderAnnouncements = useClientSettings(
     (settings) => settings.screenReaderAnnouncements,
   );
@@ -680,6 +680,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         runlessWorkActive,
         toolCallVisibility,
         revealedMessageId,
+        botName,
       })
     : null;
   const activeFindRunId =
@@ -724,6 +725,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         runlessWorkActive,
         toolCallVisibility,
         revealedMessageId,
+        botName,
       })
     ).get(citedEntry.id);
     setCitationExpandedFor(citationRequest.key);
@@ -785,6 +787,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     worktreeSetup,
     toolCallVisibility,
     revealedMessageId,
+    botName,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
   const matchedApprovalRequestIds = new Set<string>();
@@ -1222,7 +1225,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
     providerStarting,
     latestRunId: latestRun?.runId ?? null,
     liveAnswerPreview:
-      isWorking && toolCallVisibility === "zen" ? liveAnswerPreview(timelineEntries) : null,
+      isWorking && (toolCallVisibility === "zen" || botName !== undefined)
+        ? liveAnswerPreview(timelineEntries)
+        : null,
   };
   // Mounted in both the empty and filled timeline so a thread's first turn
   // starts from a baseline instead of a fresh, silent region.
@@ -1373,6 +1378,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     isWorking,
     runlessWorkActive,
     toolCallVisibility,
+    botName,
     rows,
     contentInsetEndAdjustment,
   });
