@@ -11,6 +11,7 @@ import {
   RunId,
   ThreadId,
   type ModelSelection,
+  type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
@@ -58,6 +59,8 @@ const asCaller = (threadId: ThreadId) =>
     capabilities: new Set(["orchestration" as const]),
     issuedAt: 0,
   });
+
+type BotThreadModes = Pick<OrchestrationV2ThreadShell, "modelSelection" | "runtimeMode">;
 
 type ApprovalAction = "accept" | "decline" | "cancel";
 
@@ -127,6 +130,11 @@ const withBotTools = <A, E>(
       Effect.orElseSucceed(() => []),
     );
     let backingProjectId: ProjectId | null = null;
+    const threadModes = new Map<ThreadId, BotThreadModes>();
+    const setThreadModes = (threadId: ThreadId, change: Partial<BotThreadModes>) => {
+      const modes = threadModes.get(threadId);
+      if (modes !== undefined) threadModes.set(threadId, { ...modes, ...change });
+    };
     const dependencies = BotService.layer.pipe(
       Layer.provideMerge(
         Layer.mergeAll(
@@ -137,13 +145,22 @@ const withBotTools = <A, E>(
             Layer.provide(NodeCrypto.layer),
           ),
           Layer.mock(ThreadManagement.ThreadManagementService)({
-            getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
+            getThreadShell: (threadId) =>
+              Effect.succeed({ ...liveThreadShell(threadId), ...threadModes.get(threadId) }),
             sendToThread: (input) =>
               Effect.sync(() => {
                 sent.push(input);
                 return { run: { id: RunId.make(`run:${sent.length}`) } } as never;
               }),
-            dispatch: () => Effect.succeed({} as never),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                if (command.type === "thread.model-selection.set") {
+                  setThreadModes(command.threadId, { modelSelection: command.modelSelection });
+                } else if (command.type === "thread.runtime-mode.set") {
+                  setThreadModes(command.threadId, { runtimeMode: command.runtimeMode });
+                }
+                return {} as never;
+              }),
           }),
           Layer.mock(ThreadSearch.ThreadSearch)({
             searchThreadMessages: ({ threadIds, query }) =>
@@ -163,8 +180,13 @@ const withBotTools = <A, E>(
             launch: (input) =>
               Effect.sync(() => {
                 launched.push(input.title);
+                const threadId = ThreadId.make(`thread:bot:${input.title}`);
+                threadModes.set(threadId, {
+                  modelSelection: input.modelSelection,
+                  runtimeMode: input.runtimeMode,
+                });
                 return {
-                  threadId: ThreadId.make(`thread:bot:${input.title}`),
+                  threadId,
                   projection: {} as never,
                   resumed: false,
                 };
@@ -678,7 +700,7 @@ it.effect("narrows a Bot's grants, or edits anything else, without asking", () =
         expect(
           yield* toolkit
             .handle("bot_update", { slug: "probe", ...narrow })
-            .pipe(lastResult, client.provide, asCaller(probe.threadId)),
+            .pipe(lastResult, client.provide, asCaller(userThreadId)),
         ).toMatchObject({ botId: probe.id });
       }
       expect(client.asked).toEqual([]);
@@ -710,7 +732,7 @@ it.effect("shows one card for a change that widens, narrows and replaces custom 
           runtimeMode: "approval-required",
           customMcpServers: { linear },
         })
-        .pipe(lastResult, client.provide, asCaller(spook.threadId));
+        .pipe(lastResult, client.provide, asCaller(userThreadId));
 
       expect(client.asked).toEqual([
         [
