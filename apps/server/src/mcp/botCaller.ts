@@ -1,4 +1,9 @@
-import { OrchestratorMcpFailure, type BotRecord, type ThreadId } from "@t3tools/contracts";
+import {
+  OrchestratorMcpFailure,
+  type BotRecord,
+  type ProviderInstanceId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -22,4 +27,13 @@ export const callerBot = Effect.gen(function* () {
   return yield* botOnThread(scope.thread?.threadId);
 });
 
-export const BOT_PROVIDER_CHANGE_REFUSAL = "Provider changes are made by the user in the UI.";
+/** Only the user moves a Bot to another provider: another adapter may ignore the Bot's tools. */
+export const refuseBotProviderChange = (held: ProviderInstanceId, next: ProviderInstanceId) =>
+  held === next
+    ? Effect.void
+    : Effect.fail(
+        new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: `A Bot can't move from ${held} to ${next} here. Provider changes are made by the user in the UI.`,
+        }),
+      );

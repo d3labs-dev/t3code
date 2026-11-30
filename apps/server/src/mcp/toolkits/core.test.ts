@@ -1170,7 +1170,9 @@ it.effect("a Bot's thread changes provider only through bot_update", () =>
 
     const toCodex = yield* configure({ modelSelection: { instanceId: "codex", model: "gpt-5" } });
     expect(declaredFailure(toCodex)).toMatchObject({ code: "capability_denied" });
-    expect(declaredFailure(toCodex).message).toContain("bot_update");
+    expect(declaredFailure(toCodex).message).toContain(
+      "Provider changes are made by the user in the UI.",
+    );
 
     const otherBot = yield* configure({
       threadId: "other-bot-thread",

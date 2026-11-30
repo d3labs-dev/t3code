@@ -807,3 +807,40 @@ it.effect("asks before a Bot picks another agent mode, but not for its other mod
     }),
   ),
 );
+
+it.effect("refuses a Bot making a Bot on another provider, and lets anyone else", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const spook = (yield* bots.create({ name: "Spook", modelSelection: botModel })).bot;
+      const toCodex = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" };
+
+      const fromBot = approving();
+      const refused = yield* toolkit
+        .handle("bot_create", { name: "Shell", modelSelection: toCodex })
+        .pipe(lastResult, fromBot.provide, asCaller(spook.threadId));
+      expect(refused).toMatchObject({ code: "capability_denied" });
+      expect((refused as { readonly message: string }).message).toContain(
+        "Provider changes are made by the user in the UI.",
+      );
+      expect(fromBot.asked).toEqual([]);
+      expect((yield* bots.list({})).bots.map((entry) => entry.bot.slug)).toEqual(["spook"]);
+
+      const sameProvider = approving();
+      yield* toolkit
+        .handle("bot_create", { name: "Helper", modelSelection: botModel })
+        .pipe(lastResult, sameProvider.provide, asCaller(spook.threadId));
+      const fromUser = approving();
+      yield* toolkit
+        .handle("bot_create", { name: "Coder", modelSelection: toCodex })
+        .pipe(lastResult, fromUser.provide, asCaller(userThreadId));
+      expect(
+        (yield* bots.list({})).bots.map(({ bot }) => [bot.slug, bot.modelSelection.instanceId]),
+      ).toEqual(
+        expect.arrayContaining([
+          ["helper", "claudeAgent"],
+          ["coder", "codex"],
+        ]),
+      );
+    }),
+  ),
+);

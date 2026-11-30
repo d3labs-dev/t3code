@@ -6,6 +6,7 @@ import {
   type RunId,
   OrchestratorMcpFailure,
   type OrchestrationV2Command,
+  type ProviderInstanceId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -21,7 +22,7 @@ import {
   readThread,
   unavailable,
 } from "../../threadAccess.ts";
-import { BOT_PROVIDER_CHANGE_REFUSAL, botOnThread } from "../../botCaller.ts";
+import { botOnThread, refuseBotProviderChange } from "../../botCaller.ts";
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -48,20 +49,19 @@ function queueEntry(
     truncated: characters.length > limit,
   };
 }
-/**
- * A Bot's thread follows its Bot record, and only the Claude adapter applies the Bot's tools. So a
- * Bot changes only its own model here, within its instance; only the user changes its provider.
- */
+/** A Bot's thread follows its Bot record, so only the Bot itself changes its model here. */
 const refuseBotThreadChange = Effect.fn("mcp.refuseBotThreadChange")(function* (input: {
-  readonly threadId: ThreadId;
-  readonly switchesProvider: boolean;
+  readonly thread: { readonly id: ThreadId; readonly providerInstanceId: ProviderInstanceId };
+  readonly next: ProviderInstanceId;
   readonly ownThread: boolean;
 }) {
-  const bot = yield* botOnThread(input.threadId);
-  if (Option.isNone(bot) || (input.ownThread && !input.switchesProvider)) return;
+  const bot = yield* botOnThread(input.thread.id);
+  if (Option.isNone(bot)) return;
+  yield* refuseBotProviderChange(input.thread.providerInstanceId, input.next);
+  if (input.ownThread) return;
   return yield* new OrchestratorMcpFailure({
     code: "capability_denied",
-    message: `Thread ${input.threadId} belongs to the Bot @${bot.value.slug}. Change its model with bot_update. ${BOT_PROVIDER_CHANGE_REFUSAL}`,
+    message: `Thread ${input.thread.id} belongs to the Bot @${bot.value.slug}. Change its model with bot_update.`,
   });
 });
 
@@ -264,8 +264,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
         const { scope, limits } = yield* readCaller();
         yield* refuseBotThreadChange({
-          threadId: thread.id,
-          switchesProvider: type === "provider.switch",
+          thread,
+          next: modelSelection.instanceId,
           ownThread: thread.id === scope.thread?.threadId,
         });
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;

@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 import type { Tool } from "effect/ai";
 
 import * as BotService from "../../../bots/BotService.ts";
-import { BOT_PROVIDER_CHANGE_REFUSAL, callerBot } from "../../botCaller.ts";
+import { callerBot, refuseBotProviderChange } from "../../botCaller.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import {
   isAgentModePick,
@@ -126,10 +126,6 @@ const designBot = Effect.fn("mcp.designBot")(function* (
   { soul, now, memory, heartbeat, ...input }: BotCreateParams,
   { caller, limits }: Caller,
 ) {
-  const modelSelection = input.modelSelection ?? caller?.modelSelection;
-  if (modelSelection === undefined) {
-    return yield* invalidRequest("Pass modelSelection when calling outside a thread.");
-  }
   const bots = yield* BotService.BotService;
   const callingBot =
     caller === undefined
@@ -137,6 +133,14 @@ const designBot = Effect.fn("mcp.designBot")(function* (
       : Option.getOrUndefined(
           yield* bots.getByThreadId(caller.id).pipe(Effect.mapError(toMcpFailure)),
         );
+  const modelSelection =
+    input.modelSelection ?? callingBot?.modelSelection ?? caller?.modelSelection;
+  if (modelSelection === undefined) {
+    return yield* invalidRequest("Pass modelSelection when calling outside a thread.");
+  }
+  if (callingBot !== undefined) {
+    yield* refuseBotProviderChange(callingBot.modelSelection.instanceId, modelSelection.instanceId);
+  }
   return {
     ...input,
     modelSelection,
@@ -433,13 +437,10 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
         const { bot: held } = yield* bots
           .get({ botId: change.botId })
           .pipe(Effect.mapError(toMcpFailure));
-        if (
-          change.modelSelection !== undefined &&
-          change.modelSelection.instanceId !== held.modelSelection.instanceId &&
-          Option.isSome(yield* callerBot)
-        ) {
-          return yield* capabilityDenied(
-            `A Bot can't move a Bot to another provider. ${BOT_PROVIDER_CHANGE_REFUSAL}`,
+        if (change.modelSelection !== undefined && Option.isSome(yield* callerBot)) {
+          yield* refuseBotProviderChange(
+            held.modelSelection.instanceId,
+            change.modelSelection.instanceId,
           );
         }
         const providers =
