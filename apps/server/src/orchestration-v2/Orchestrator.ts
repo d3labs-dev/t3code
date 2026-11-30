@@ -69,6 +69,8 @@ import {
   type OrchestrationV2UserRequestKind,
   type OrchestrationV2CardAnswer,
   RuntimeRequestId,
+  cardAnswerProblem,
+  cardChoices,
   isUserRequestKind,
   isQuestionKind,
   isBlockingRequest,
@@ -844,55 +846,27 @@ function askedForLinkedMachine(
   return hint !== "" && hint === normalize(linked.hint) && hint === normalize(linked.linkedLabel);
 }
 
-/** The record of a request T3 Code asks the user. It shares the id of the item that shows it. */
-function userRequestRecord(input: {
-  readonly item: Pick<OrchestrationV2TurnItem, "id" | "providerTurnId" | "startedAt">;
-  readonly nodeId: NodeId;
-  readonly kind: OrchestrationV2UserRequestKind;
-  readonly status: OrchestrationV2RuntimeRequest["status"];
-  readonly held: boolean;
-  readonly now: DateTime.Utc;
-}): OrchestrationV2RuntimeRequest {
-  return {
-    id: RuntimeRequestId.make(input.item.id),
-    nodeId: input.nodeId,
-    providerTurnId: input.item.providerTurnId,
-    nativeRequestRef: null,
-    kind: input.kind,
-    status: input.status,
-    responseCapability: { type: input.held ? "held" : "message" },
-    createdAt: input.item.startedAt ?? input.now,
-    resolvedAt: input.status === "pending" ? null : input.now,
-  };
-}
-
 type RequestStatus = OrchestrationV2RuntimeRequest["status"];
 type RecordCommand<T extends OrchestrationV2InternalCommand["type"]> = Extract<
   OrchestrationV2InternalCommand,
   { readonly type: T }
 >;
-const SECRET_REQUEST_STATUS = {
+
+/** How the answer a secret, link or feedback card records ends its request. */
+const REQUEST_STATUS_OF_ANSWER = {
   pending: "pending",
   saved: "resolved",
-  declined: "dismissed",
-  cancelled: "cancelled",
-} as const satisfies Record<RecordCommand<"secret_request.record">["secretStatus"], RequestStatus>;
-const FEEDBACK_REQUEST_STATUS = {
-  pending: "pending",
   sent: "resolved",
-  declined: "dismissed",
-  cancelled: "cancelled",
-} as const satisfies Record<
-  RecordCommand<"feedback_request.record">["feedbackStatus"],
-  RequestStatus
->;
-const LINK_REQUEST_STATUS = {
-  pending: "pending",
   linked: "resolved",
   failed: "resolved",
   declined: "dismissed",
   cancelled: "cancelled",
-} as const satisfies Record<RecordCommand<"link_request.record">["linkStatus"], RequestStatus>;
+} as const satisfies Record<
+  | RecordCommand<"secret_request.record">["secretStatus"]
+  | RecordCommand<"feedback_request.record">["feedbackStatus"]
+  | RecordCommand<"link_request.record">["linkStatus"],
+  RequestStatus
+>;
 
 const ITEM_STATUS_OF_REQUEST = {
   pending: "waiting",
@@ -902,48 +876,40 @@ const ITEM_STATUS_OF_REQUEST = {
   cancelled: "cancelled",
 } as const satisfies Record<OrchestrationV2RuntimeRequest["status"], string>;
 
-type CardRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "card_request" }>;
+/** The fields every user request's item shares; each kind adds what it asked. */
+type UserRequestItemFrame = Pick<
+  CardRequestItem,
+  | "id"
+  | "threadId"
+  | "runId"
+  | "nodeId"
+  | "providerThreadId"
+  | "providerTurnId"
+  | "nativeItemRef"
+  | "parentItemId"
+  | "ordinal"
+  | "status"
+  | "startedAt"
+  | "completedAt"
+  | "updatedAt"
+  | "requestId"
+>;
 
-const chosenValues = (value: string | ReadonlyArray<string> | undefined): ReadonlyArray<string> =>
-  value === undefined
-    ? []
-    : typeof value === "string"
-      ? value.trim() === ""
-        ? []
-        : [value]
-      : value;
-
-/** Why `answer` does not answer `card`, or undefined when it does. */
-function cardAnswerProblem(card: CardRequestItem, answer: OrchestrationV2CardAnswer) {
-  if (!card.actions.some((action) => action.id === answer.actionId)) {
-    return `The card has no action "${answer.actionId}".`;
-  }
-  const fields = card.fields ?? [];
-  const unknown = Object.keys(answer.values).find(
-    (name) => !fields.some((field) => field.name === name),
+const isAnswered = (
+  requests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
+  turnItemId: TurnItemId,
+) =>
+  requests.some(
+    (request) => request.id === RuntimeRequestId.make(turnItemId) && request.status !== "pending",
   );
-  if (unknown !== undefined) return `The card has no field "${unknown}".`;
-  for (const field of fields) {
-    const value = answer.values[field.name];
-    const chosen = chosenValues(value);
-    if (field.required === true && chosen.length === 0) return `"${field.label}" is required.`;
-    if (field.type === "text" && Array.isArray(value)) return `"${field.label}" takes text.`;
-    if (field.type === "choice") {
-      if (field.multiple !== true && Array.isArray(value))
-        return `"${field.label}" takes one choice.`;
-      if (chosen.some((choice) => !field.options.includes(choice))) {
-        return `"${field.label}" has no such option.`;
-      }
-    }
-  }
-  return undefined;
-}
+
+type CardRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "card_request" }>;
 
 /** The message that brings a later answer to the agent that asked without waiting. */
 function cardAnswerText(card: CardRequestItem, answer: OrchestrationV2CardAnswer): string {
   const action = card.actions.find((candidate) => candidate.id === answer.actionId);
   const lines = (card.fields ?? []).flatMap((field) => {
-    const chosen = chosenValues(answer.values[field.name]);
+    const chosen = cardChoices(answer.values[field.name]);
     return chosen.length === 0 ? [] : [`- ${field.label} (${field.name}): ${chosen.join(", ")}`];
   });
   return [
@@ -11472,130 +11438,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
           ),
         );
-      const run = projection.runs.find((candidate) => candidate.id === command.runId);
-      if (run === undefined) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Run ${command.runId} was not found.`,
-        });
-      }
-      const existing = projection.turnItems.find((item) => item.id === command.turnItemId);
-      // Only a new card needs its run's current root. A steer restarts the run
-      // under a new root, and the card asked before it must still close.
-      if (existing === undefined && run.rootNodeId !== command.nodeId) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Node ${command.nodeId} is not the root of run ${command.runId}.`,
-        });
-      }
-      if (existing !== undefined && existing.type !== "secret_request") {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Turn item ${command.turnItemId} is not a secret request.`,
-        });
-      }
-      if (existing !== undefined && existing.runId !== command.runId) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Secret request ${command.turnItemId} belongs to another run.`,
-        });
-      }
-      const nodeId = existing?.nodeId ?? command.nodeId;
+      const { run, existing } = yield* userRequestTarget(command, projection, "secret_request");
       const now = yield* DateTime.now;
-      const requestId = RuntimeRequestId.make(command.turnItemId);
-      const answered = projection.runtimeRequests.some(
-        (request) => request.id === requestId && request.status !== "pending",
-      );
-      const unchanged = existing !== undefined && (answered || command.secretStatus === "pending");
-      const pending = command.secretStatus === "pending";
-      const turnItem: OrchestrationV2TurnItem = unchanged
-        ? existing
-        : {
-            id: command.turnItemId,
-            threadId: command.threadId,
-            runId: command.runId,
-            nodeId,
-            // An update keeps where the card was asked, even after a restart.
-            ...(existing === undefined
-              ? {
-                  providerThreadId: run.providerThreadId,
-                  providerTurnId: providerTurnForRun(projection, run)?.id ?? null,
-                }
-              : {
-                  providerThreadId: existing.providerThreadId,
-                  providerTurnId: existing.providerTurnId,
-                }),
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
-            status: pending
-              ? "waiting"
-              : command.secretStatus === "saved"
-                ? "completed"
-                : "cancelled",
-            title: command.label,
-            startedAt: existing?.startedAt ?? now,
-            completedAt: pending ? null : now,
-            updatedAt: now,
-            type: "secret_request",
-            label: command.label,
-            reason: command.reason,
-            ...(command.url === undefined ? {} : { url: command.url }),
-            ...(command.placeholder === undefined ? {} : { placeholder: command.placeholder }),
-            ...(command.delivery === undefined ? {} : { delivery: command.delivery }),
-            ...(command.fields === undefined ? {} : { fields: command.fields }),
-            requestId,
-          };
-      if (
-        !unchanged &&
-        command.secretStatus === "saved" &&
-        projection.thread.snoozedUntil != null
-      ) {
-        yield* emit(
-          events,
-          command,
-        )({
-          type: "thread.unsnoozed",
-          threadId: command.threadId,
-          providerInstanceId: projection.thread.providerInstanceId,
-          occurredAt: now,
-          payload: { ...projection.thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
-        });
-      }
-      yield* emit(
-        events,
+      const unchanged =
+        existing !== undefined &&
+        (isAnswered(projection.runtimeRequests, command.turnItemId) ||
+          command.secretStatus === "pending");
+      yield* recordUserRequest({
         command,
-      )({
-        type: "turn-item.updated",
-        threadId: command.threadId,
-        runId: command.runId,
-        nodeId,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: turnItem,
-      });
-      if (unchanged) return;
-      yield* emit(
         events,
-        command,
-      )({
-        type: "runtime-request.updated",
-        threadId: command.threadId,
-        runId: command.runId,
-        nodeId,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: userRequestRecord({
-          item: turnItem,
-          nodeId,
-          kind: "secret",
-          status: SECRET_REQUEST_STATUS[command.secretStatus],
-          held: true,
-          now,
+        projection,
+        run,
+        existing,
+        unchanged,
+        now,
+        kind: "secret",
+        status: REQUEST_STATUS_OF_ANSWER[command.secretStatus],
+        held: true,
+        unsnoozes: command.secretStatus === "saved",
+        item: (frame) => ({
+          ...frame,
+          title: command.label,
+          type: "secret_request",
+          label: command.label,
+          reason: command.reason,
+          ...(command.url === undefined ? {} : { url: command.url }),
+          ...(command.placeholder === undefined ? {} : { placeholder: command.placeholder }),
+          ...(command.delivery === undefined ? {} : { delivery: command.delivery }),
+          ...(command.fields === undefined ? {} : { fields: command.fields }),
         }),
       });
     },
@@ -11621,89 +11491,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
           ),
         );
-      const fail = (cause: string) =>
-        new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause,
-        });
-      const run = projection.runs.find((candidate) => candidate.id === command.runId);
-      const existing = projection.turnItems.find((item) => item.id === command.turnItemId);
-      if (
-        existing !== undefined &&
-        (existing.type !== "feedback_request" || existing.runId !== command.runId)
-      ) {
-        return yield* fail(
-          `Turn item ${command.turnItemId} is not a feedback report of run ${command.runId}.`,
-        );
-      }
-      const requestId = RuntimeRequestId.make(command.turnItemId);
+      const { run, existing } = yield* userRequestTarget(command, projection, "feedback_request");
       // A decided card stays decided, so a late close cannot reopen or relabel it.
       if (
         existing !== undefined &&
         (command.feedbackStatus === "pending" ||
-          projection.runtimeRequests.some(
-            (request) => request.id === requestId && request.status !== "pending",
-          ))
+          isAnswered(projection.runtimeRequests, command.turnItemId))
       ) {
         return;
       }
-      if (run === undefined) return yield* fail(`Run ${command.runId} does not exist.`);
-      // Only a new card must sit on the run's current root. A steering restart can replace the
-      // root before the user answers, and the answer must still close the card.
-      if (existing === undefined && run.rootNodeId !== command.nodeId) {
-        return yield* fail(`Node ${command.nodeId} is not the root of run ${command.runId}.`);
-      }
-      const nodeId = existing?.nodeId ?? command.nodeId;
-      const now = yield* DateTime.now;
-      const pending = command.feedbackStatus === "pending";
-      const turnItem: OrchestrationV2TurnItem = {
-        id: command.turnItemId,
-        threadId: command.threadId,
-        runId: command.runId,
-        nodeId,
-        providerThreadId: existing?.providerThreadId ?? run.providerThreadId,
-        providerTurnId:
-          existing === undefined
-            ? (providerTurnForRun(projection, run)?.id ?? null)
-            : existing.providerTurnId,
-        nativeItemRef: null,
-        parentItemId: null,
-        ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
-        status: pending ? "waiting" : command.feedbackStatus === "sent" ? "completed" : "cancelled",
-        title: "Feedback for the T3 team",
-        startedAt: existing?.startedAt ?? now,
-        completedAt: pending ? null : now,
-        updatedAt: now,
-        type: "feedback_request",
-        preview: command.preview,
-        // An answered card keeps only what was sent, so its answer drops the unsent text.
-        ...(command.conversationTrace === undefined
-          ? {}
-          : { conversationTrace: command.conversationTrace }),
-        requestId,
-      };
-      const at = {
-        threadId: command.threadId,
-        runId: command.runId,
-        nodeId,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-      };
-      yield* emit(events, command)({ ...at, type: "turn-item.updated", payload: turnItem });
-      yield* emit(
-        events,
+      yield* recordUserRequest({
         command,
-      )({
-        ...at,
-        type: "runtime-request.updated",
-        payload: userRequestRecord({
-          item: turnItem,
-          nodeId,
-          kind: "feedback",
-          status: FEEDBACK_REQUEST_STATUS[command.feedbackStatus],
-          held: false,
-          now,
+        events,
+        projection,
+        run,
+        existing,
+        unchanged: false,
+        now: yield* DateTime.now,
+        kind: "feedback",
+        status: REQUEST_STATUS_OF_ANSWER[command.feedbackStatus],
+        held: false,
+        item: (frame) => ({
+          ...frame,
+          title: "Feedback for the T3 team",
+          type: "feedback_request",
+          preview: command.preview,
+          // An answered card keeps only what was sent, so its answer drops the unsent text.
+          ...(command.conversationTrace === undefined
+            ? {}
+            : { conversationTrace: command.conversationTrace }),
         }),
       });
     },
@@ -11726,39 +11542,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
           ),
         );
-      const run = projection.runs.find((candidate) => candidate.id === command.runId);
-      if (run === undefined) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Run ${command.runId} was not found.`,
-        });
-      }
-      const existing = projection.turnItems.find((item) => item.id === command.turnItemId);
-      if (existing !== undefined && existing.type !== "link_request") {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Turn item ${command.turnItemId} is not a link request.`,
-        });
-      }
-      if (existing !== undefined && existing.runId !== command.runId) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Link request ${command.turnItemId} belongs to another run.`,
-        });
-      }
-      // Only a new card needs its run's current root and a live run. An answer
-      // may land long after a steer restarted the run or the run ended, and the
+      const { run, existing } = yield* userRequestTarget(command, projection, "link_request");
+      // Only a new card needs a live run. An answer may land long after the run ended, and the
       // link it reports is already made.
-      if (existing === undefined && run.rootNodeId !== command.nodeId) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Node ${command.nodeId} is not the root of run ${command.runId}.`,
-        });
-      }
       if (
         existing === undefined &&
         (!isActiveRun(run) || (yield* stopReachedRun(command, command.threadId, run.id)))
@@ -11769,9 +11555,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Run ${command.runId} is not active.`,
         });
       }
-      const nodeId = existing?.nodeId ?? command.nodeId;
       const now = yield* DateTime.now;
-      const requestId = RuntimeRequestId.make(command.turnItemId);
       const pendingRequestIds = new Set(
         projection.runtimeRequests
           .filter((request) => request.status === "pending")
@@ -11781,8 +11565,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // asked: either one records the card unchanged.
       const unchanged =
         existing !== undefined &&
-        (!pendingRequestIds.has(requestId) || command.linkStatus === "pending");
-      const pending = command.linkStatus === "pending";
+        (isAnswered(projection.runtimeRequests, command.turnItemId) ||
+          command.linkStatus === "pending");
       const {
         type: _type,
         commandId: _commandId,
@@ -11796,100 +11580,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         failure,
         ...fields
       } = command;
-      const turnItem: OrchestrationV2TurnItem = unchanged
-        ? existing
-        : {
-            ...fields,
-            id: command.turnItemId,
-            // An update keeps where the card was asked, even after a restart.
-            ...(existing === undefined
-              ? {
-                  providerThreadId: run.providerThreadId,
-                  providerTurnId: providerTurnForRun(projection, run)?.id ?? null,
-                }
-              : {
-                  nodeId: existing.nodeId,
-                  providerThreadId: existing.providerThreadId,
-                  providerTurnId: existing.providerTurnId,
-                }),
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
-            status: pending
-              ? "waiting"
-              : command.linkStatus === "linked"
-                ? "completed"
-                : command.linkStatus === "failed"
-                  ? "failed"
-                  : "cancelled",
-            title: command.label ?? command.url ?? "Link an environment",
-            startedAt: existing?.startedAt ?? now,
-            completedAt: pending ? null : now,
-            updatedAt: now,
-            type: "link_request",
-            requestId,
-          };
-      if (!unchanged && command.linkStatus === "linked" && projection.thread.snoozedUntil != null) {
-        yield* emit(
-          events,
-          command,
-        )({
-          type: "thread.unsnoozed",
-          threadId: command.threadId,
-          providerInstanceId: projection.thread.providerInstanceId,
-          occurredAt: now,
-          payload: { ...projection.thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
-        });
-      }
-      yield* emit(
-        events,
+      const turnItem = yield* recordUserRequest({
         command,
-      )({
-        type: "turn-item.updated",
-        threadId: command.threadId,
-        runId: command.runId,
-        nodeId,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: turnItem,
+        events,
+        projection,
+        run,
+        existing,
+        unchanged,
+        now,
+        kind: "link",
+        status: REQUEST_STATUS_OF_ANSWER[linkStatus],
+        held: false,
+        unsnoozes: linkStatus === "linked",
+        item: (frame) => ({
+          ...fields,
+          ...frame,
+          ...(linkStatus === "failed" ? { status: "failed" } : {}),
+          title: command.label ?? command.url ?? "Link an environment",
+          type: "link_request",
+        }),
+        answer:
+          linkStatus === "linked" && linkedEnvironmentId !== undefined && linkedAccess !== undefined
+            ? {
+                link: {
+                  type: "linked",
+                  environmentId: linkedEnvironmentId,
+                  access: linkedAccess,
+                  ...(linkedLabel === undefined ? {} : { label: linkedLabel }),
+                },
+              }
+            : linkStatus === "failed"
+              ? { link: { type: "failed", failure: failure ?? "" } }
+              : {},
       });
-      if (!unchanged) {
-        const record = userRequestRecord({
-          item: turnItem,
-          nodeId,
-          kind: "link",
-          status: LINK_REQUEST_STATUS[linkStatus],
-          held: false,
-          now,
-        });
-        yield* emit(
-          events,
-          command,
-        )({
-          type: "runtime-request.updated",
-          threadId: command.threadId,
-          runId: command.runId,
-          nodeId,
-          providerInstanceId: run.providerInstanceId,
-          occurredAt: now,
-          payload:
-            linkStatus === "linked" &&
-            linkedEnvironmentId !== undefined &&
-            linkedAccess !== undefined
-              ? {
-                  ...record,
-                  link: {
-                    type: "linked",
-                    environmentId: linkedEnvironmentId,
-                    access: linkedAccess,
-                    ...(linkedLabel === undefined ? {} : { label: linkedLabel }),
-                  },
-                }
-              : linkStatus === "failed"
-                ? { ...record, link: { type: "failed", failure: failure ?? "" } }
-                : record,
-        });
-      }
       // The link answers the older cards that asked for the same machine and
       // access. They end without waking anyone: the agent hears this link.
       // A card still being answered stays open for its own answer to end.
@@ -11944,6 +11667,141 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     },
   );
+
+  /**
+   * The run and the item a user request's record command updates. Only a new request must sit on
+   * its run's current root: a steer can replace the root before the user answers, and the answer
+   * must still close the card.
+   */
+  const userRequestTarget = Effect.fn("orchestrationV2.userRequestTarget")(function* (
+    command: RecordCommand<
+      | "secret_request.record"
+      | "feedback_request.record"
+      | "link_request.record"
+      | "card_request.record"
+    >,
+    projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">,
+    itemType: OrchestrationV2TurnItem["type"],
+  ) {
+    const fail = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+    const run = projection.runs.find((candidate) => candidate.id === command.runId);
+    if (run === undefined) return yield* fail(`Run ${command.runId} was not found.`);
+    const existing = projection.turnItems.find((item) => item.id === command.turnItemId);
+    if (
+      existing !== undefined &&
+      (existing.type !== itemType || existing.runId !== command.runId)
+    ) {
+      return yield* fail(`Turn item ${command.turnItemId} is not a ${itemType} of run ${run.id}.`);
+    }
+    if (existing === undefined && run.rootNodeId !== command.nodeId) {
+      return yield* fail(`Node ${command.nodeId} is not the root of run ${command.runId}.`);
+    }
+    return { run, existing };
+  });
+
+  /**
+   * Writes a user request's timeline item and its record in one commit. The item keeps where it
+   * was first asked, and its status follows the record's. An unchanged request re-emits its item
+   * as it is and leaves the record alone.
+   */
+  const recordUserRequest = Effect.fn("orchestrationV2.recordUserRequest")(function* (input: {
+    readonly command: RecordCommand<
+      | "secret_request.record"
+      | "feedback_request.record"
+      | "link_request.record"
+      | "card_request.record"
+    >;
+    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly projection: Pick<
+      OrchestrationV2ThreadProjection,
+      "thread" | "providerTurns" | "attempts"
+    >;
+    readonly run: OrchestrationV2Run;
+    readonly existing: OrchestrationV2TurnItem | undefined;
+    readonly unchanged: boolean;
+    readonly now: DateTime.Utc;
+    readonly kind: OrchestrationV2UserRequestKind;
+    readonly status: RequestStatus;
+    readonly held: boolean;
+    /** The answer wakes a snoozed thread: what the user gave is ready to use. */
+    readonly unsnoozes?: boolean;
+    readonly item: (frame: UserRequestItemFrame) => OrchestrationV2TurnItem;
+    readonly answer?: Pick<OrchestrationV2RuntimeRequest, "link">;
+  }) {
+    const { command, existing, now, run } = input;
+    const { thread } = input.projection;
+    if (!input.unchanged && input.unsnoozes === true && thread.snoozedUntil != null) {
+      yield* emit(
+        input.events,
+        command,
+      )({
+        type: "thread.unsnoozed",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
+      });
+    }
+    const nodeId = existing?.nodeId ?? command.nodeId;
+    const requestId = RuntimeRequestId.make(command.turnItemId);
+    const item =
+      input.unchanged && existing !== undefined
+        ? existing
+        : input.item({
+            id: command.turnItemId,
+            threadId: command.threadId,
+            runId: command.runId,
+            nodeId,
+            providerThreadId:
+              existing === undefined ? run.providerThreadId : (existing.providerThreadId ?? null),
+            providerTurnId:
+              existing === undefined
+                ? (providerTurnForRun(input.projection, run)?.id ?? null)
+                : existing.providerTurnId,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(input.projection)),
+            status: ITEM_STATUS_OF_REQUEST[input.status],
+            startedAt: existing?.startedAt ?? now,
+            completedAt: input.status === "pending" ? null : now,
+            updatedAt: now,
+            requestId,
+          });
+    const at = {
+      threadId: command.threadId,
+      runId: command.runId,
+      nodeId,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+    };
+    yield* emit(input.events, command)({ ...at, type: "turn-item.updated", payload: item });
+    if (input.unchanged) return item;
+    yield* emit(
+      input.events,
+      command,
+    )({
+      ...at,
+      type: "runtime-request.updated",
+      payload: {
+        id: requestId,
+        nodeId,
+        providerTurnId: item.providerTurnId,
+        nativeRequestRef: null,
+        kind: input.kind,
+        status: input.status,
+        responseCapability: { type: input.held ? "held" : "message" },
+        createdAt: item.startedAt ?? now,
+        resolvedAt: input.status === "pending" ? null : now,
+        ...input.answer,
+      },
+    });
+    return item;
+  });
 
   /**
    * Closes the link and card requests still waiting for the user that no tool call waits on.
@@ -12036,59 +11894,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const projection = yield* projectionStore
         .getRunCardRecords(command.threadId, command.runId, command.nodeId, "card_request")
         .pipe(mapDispatchError(command));
+      const { run, existing } = yield* userRequestTarget(command, projection, "card_request");
       // A retry finds its card as it was asked.
-      if (projection.turnItems.some((item) => item.id === command.turnItemId)) return;
-      const run = projection.runs.find((candidate) => candidate.id === command.runId);
-      if (run === undefined || run.rootNodeId !== command.nodeId) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Node ${command.nodeId} is not the root of run ${command.runId}.`,
-        });
-      }
-      const now = yield* DateTime.now;
-      const turnItem: OrchestrationV2TurnItem = {
-        id: command.turnItemId,
-        threadId: command.threadId,
-        runId: command.runId,
-        nodeId: command.nodeId,
-        providerThreadId: run.providerThreadId,
-        providerTurnId: providerTurnForRun(projection, run)?.id ?? null,
-        nativeItemRef: null,
-        parentItemId: null,
-        ordinal: yield* nextTurnItemOrdinal(projection),
-        status: "waiting",
-        title: command.title,
-        startedAt: now,
-        completedAt: null,
-        updatedAt: now,
-        type: "card_request",
-        requestId: RuntimeRequestId.make(command.turnItemId),
-        ...(command.body === undefined ? {} : { body: command.body }),
-        ...(command.fields === undefined ? {} : { fields: command.fields }),
-        actions: command.actions,
-      };
-      const at = {
-        threadId: command.threadId,
-        runId: command.runId,
-        nodeId: command.nodeId,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-      };
-      yield* emit(events, command)({ ...at, type: "turn-item.updated", payload: turnItem });
-      yield* emit(
-        events,
+      if (existing !== undefined) return;
+      yield* recordUserRequest({
         command,
-      )({
-        ...at,
-        type: "runtime-request.updated",
-        payload: userRequestRecord({
-          item: turnItem,
-          nodeId: command.nodeId,
-          kind: "card",
-          status: "pending",
-          held: command.held,
-          now,
+        events,
+        projection,
+        run,
+        existing: undefined,
+        unchanged: false,
+        now: yield* DateTime.now,
+        kind: "card",
+        status: "pending",
+        held: command.held,
+        item: (frame) => ({
+          ...frame,
+          title: command.title,
+          type: "card_request",
+          ...(command.body === undefined ? {} : { body: command.body }),
+          ...(command.fields === undefined ? {} : { fields: command.fields }),
+          actions: command.actions,
         }),
       });
     },

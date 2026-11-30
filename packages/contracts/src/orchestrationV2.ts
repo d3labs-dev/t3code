@@ -1470,6 +1470,49 @@ export const OrchestrationV2CardAnswer = Schema.Struct({
 });
 export type OrchestrationV2CardAnswer = typeof OrchestrationV2CardAnswer.Type;
 
+/** What a card value picks: a list for a multiple choice, otherwise the trimmed text if any. */
+export const cardChoices = (
+  value: string | ReadonlyArray<string> | undefined,
+): ReadonlyArray<string> =>
+  value === undefined
+    ? []
+    : typeof value === "string"
+      ? value.trim() === ""
+        ? []
+        : [value.trim()]
+      : value;
+
+/** Why `answer` does not answer a card with these fields and actions, or undefined when it does. */
+export function cardAnswerProblem(
+  card: {
+    readonly fields?: ReadonlyArray<OrchestrationV2CardField> | undefined;
+    readonly actions: ReadonlyArray<OrchestrationV2CardAction>;
+  },
+  answer: OrchestrationV2CardAnswer,
+): string | undefined {
+  if (!card.actions.some((action) => action.id === answer.actionId)) {
+    return `The card has no action "${answer.actionId}".`;
+  }
+  const fields = card.fields ?? [];
+  const unknown = Object.keys(answer.values).find(
+    (name) => !fields.some((field) => field.name === name),
+  );
+  if (unknown !== undefined) return `The card has no field "${unknown}".`;
+  for (const field of fields) {
+    const value = answer.values[field.name];
+    const chosen = cardChoices(value);
+    if (field.required === true && chosen.length === 0) return `"${field.label}" is required.`;
+    if (field.type === "text" && Array.isArray(value)) return `"${field.label}" takes text.`;
+    if (field.type === "choice" && field.multiple !== true && Array.isArray(value)) {
+      return `"${field.label}" takes one choice.`;
+    }
+    if (field.type === "choice" && chosen.some((choice) => !field.options.includes(choice))) {
+      return `"${field.label}" has no such option.`;
+    }
+  }
+  return undefined;
+}
+
 export const OrchestrationV2LinkOutcome = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("linked"),

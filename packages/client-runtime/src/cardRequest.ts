@@ -1,8 +1,10 @@
-import type {
-  OrchestrationV2CardAnswer,
-  OrchestrationV2CardValues,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2TurnItem,
+import {
+  cardAnswerProblem,
+  cardChoices,
+  type OrchestrationV2CardAnswer,
+  type OrchestrationV2CardValues,
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
@@ -28,31 +30,20 @@ export function toggleCardChoice(draft: CardDraft, field: CardField, option: str
   };
 }
 
-const chosen = (value: string | ReadonlyArray<string> | undefined): ReadonlyArray<string> =>
-  value === undefined
-    ? []
-    : typeof value === "string"
-      ? value.trim() === ""
-        ? []
-        : [value.trim()]
-      : value;
-
-/** The answer to send, or null while a required field is empty. */
+/** The answer to send, or null while the server would refuse it, such as a required field empty. */
 export function cardAnswer(
-  item: Pick<CardRequestItem, "fields">,
+  item: Pick<CardRequestItem, "fields" | "actions">,
   actionId: string,
   draft: CardDraft,
 ): OrchestrationV2CardAnswer | null {
   const values: Record<string, string | ReadonlyArray<string>> = {};
   for (const field of item.fields ?? []) {
-    const picked = chosen(draft[field.name]);
-    if (picked.length === 0) {
-      if (field.required === true) return null;
-      continue;
-    }
+    const picked = cardChoices(draft[field.name]);
+    if (picked.length === 0) continue;
     values[field.name] = field.type === "choice" && field.multiple === true ? picked : picked[0]!;
   }
-  return { actionId, values: values satisfies OrchestrationV2CardValues };
+  const answer = { actionId, values: values satisfies OrchestrationV2CardValues };
+  return cardAnswerProblem(item, answer) === undefined ? answer : null;
 }
 
 /** The line a closed card keeps: what the user chose, or how the card ended without an answer. */
@@ -70,7 +61,7 @@ export function cardOutcome(
   const { actionId, values } = request.card;
   const action = item.actions.find((candidate) => candidate.id === actionId)?.label ?? actionId;
   const parts = (item.fields ?? []).flatMap((field) => {
-    const picked = chosen(values[field.name]);
+    const picked = cardChoices(values[field.name]);
     return picked.length === 0 ? [] : [picked.join(", ")];
   });
   return {
