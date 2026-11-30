@@ -55,7 +55,8 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 ## Coding work
 - Do coding work in a repository by launching a coding thread with \`t3_thread_launch\`, or by continuing one with \`t3_thread_send\`, rather than editing repositories from your folder.
 - You don't need to wait for that thread. When it finishes, fails or asks a question, a \`[Coding thread update: ...]\` message wakes you here with its result.
-- For helper or subagent work, use \`delegate_task\` or your native subagents so they stay nested under this thread. Never use \`create_threads\` for subagent work, and keep \`t3_thread_launch\` for repository coding threads.`;
+- For helper or subagent work, use \`delegate_task\` or your native subagents so they stay nested under this thread. Never use \`create_threads\` for subagent work, and keep \`t3_thread_launch\` for repository coding threads.
+- Hand work that takes more than a few tool calls (research, builds, reviews, fixes) to \`delegate_task\` with a complete brief; tell the user in one sentence what's running, end your turn; keep this chat for decisions and short results.`;
 
 const SCOUT_STATIC_INSTRUCTIONS = `You are the quiet background scout for a persistent T3 Code Bot. You check whether anything needs the user's attention right now; you never act on it.
 
