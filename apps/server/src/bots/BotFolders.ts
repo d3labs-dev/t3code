@@ -106,6 +106,8 @@ const agentsFileContents = (bot: Pick<BotRecord, "name" | "role">) =>
     "",
     `You are ${bot.name}, a persistent T3 Code Bot.${bot.role.trim() === "" ? "" : ` Role: ${bot.role.trim()}`}`,
     "",
+    `If \`delegate_task\` started you, you are a worker for ${bot.name}, not the Bot. Don't edit \`SOUL.md\`, \`NOW.md\`, \`MEMORY.md\`, \`HEARTBEAT.md\` or \`notes/\`.`,
+    "",
     "Before you act, read these files in this folder:",
     "",
     "- `SOUL.md`: your identity, voice and standing rules.",

@@ -499,6 +499,7 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       assert.include(agentsFile, "`SOUL.md`");
       assert.include(agentsFile, "`NOW.md`");
       assert.include(agentsFile, "`notes/`");
+      assert.include(agentsFile, "If `delegate_task` started you, you are a worker");
       assert.isTrue(yield* fileSystem.exists(path.join(engineerFolder, "notes")));
       assert.isTrue(yield* fileSystem.exists(path.join(harness.baseDir, "bots", "_shared")));
       // Empty, so a fresh primary Bot doesn't start background check-ins.
