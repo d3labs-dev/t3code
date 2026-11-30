@@ -1,6 +1,7 @@
 import {
   type BotAvailableMcpServer,
   type BotCodingThreadLink,
+  type BotExchange,
   type BotExchangeKind,
   type BotExchangeStatus,
   type BotId,
@@ -16,6 +17,7 @@ import {
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { isBotNoReplyMessage } from "@t3tools/shared/botProactive";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
@@ -114,6 +116,14 @@ export const BOT_EXCHANGE_STATUS_LABEL: {
     cancelled: "Not delivered",
   },
 };
+
+/** A Bot panel's exchange rows, without the ones whose only news is a peer staying quiet. */
+export const listedBotExchanges = (
+  exchanges: ReadonlyArray<BotExchange>,
+): ReadonlyArray<BotExchange> =>
+  exchanges.filter(
+    (exchange) => exchange.summary === null || !isBotNoReplyMessage(exchange.summary),
+  );
 
 export interface BotsIndex {
   readonly bots: ReadonlyArray<ScopedBotEntry>;

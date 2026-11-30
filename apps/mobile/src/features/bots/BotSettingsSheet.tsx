@@ -12,6 +12,7 @@ import {
   type ScopedBotEntry,
   type ScopedCodingThreadLink,
   botKey,
+  listedBotExchanges,
 } from "@t3tools/client-runtime/state/bots";
 import {
   BOT_CLOCK_TIME,
@@ -139,6 +140,7 @@ function BotSettingsSheetBody(props: {
 
   const detail = useBotDetail(environmentId, bot.id);
   const exchanges = useBotExchanges(environmentId, bot.id);
+  const listedExchanges = listedBotExchanges(exchanges.data?.exchanges ?? []);
 
   const [tab, setTab] = useState<BotSettingsTab>(props.initialTab);
   const [patch, setPatch] = useState<BotSettingsPatch>({});
@@ -558,7 +560,7 @@ function BotSettingsSheetBody(props: {
 
               <CollapsibleListSection
                 title={gt("Exchanges")}
-                count={exchanges.data?.exchanges.length ?? 0}
+                count={listedExchanges.length}
                 expanded={exchangesExpanded}
                 onToggle={() => setExchangesExpanded((value) => !value)}
               >
@@ -570,14 +572,14 @@ function BotSettingsSheetBody(props: {
                   <View className="px-4 py-4">
                     <Text className="text-sm text-danger-foreground">{exchanges.error}</Text>
                   </View>
-                ) : (exchanges.data?.exchanges.length ?? 0) === 0 ? (
+                ) : listedExchanges.length === 0 ? (
                   <View className="px-4 py-4">
                     <Text className="text-sm text-foreground-muted">
                       <T>No exchanges yet.</T>
                     </Text>
                   </View>
                 ) : (
-                  exchanges.data!.exchanges.map((exchange, idx, list) => (
+                  listedExchanges.map((exchange, idx, list) => (
                     <BotExchangeRow
                       key={exchange.id}
                       exchange={exchange}
