@@ -1500,7 +1500,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const supervisorPill = props.supervisedByBot ? (
     <View
       className={cn(
-        "min-w-0 max-w-[50%] shrink flex-row items-center gap-1 rounded-full px-1.5 py-0.5",
+        "min-w-0 shrink flex-row items-center gap-1 rounded-full px-1.5 py-0.5",
         selected ? "bg-primary-foreground/15" : "bg-subtle",
       )}
     >
@@ -1948,7 +1948,7 @@ export function threadRowItemNode(
       ) : null;
       // The layout has no item for the Bot pill, so it follows the environment.
       return content.supervisorPill ? (
-        <View className="min-w-0 flex-row items-center gap-2">
+        <View className="min-w-0 shrink flex-row items-center gap-2">
           {environment ? <View className="min-w-0 shrink">{environment}</View> : null}
           {content.supervisorPill}
         </View>
