@@ -32,6 +32,7 @@ import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
@@ -114,6 +115,7 @@ const withBotTools = <A, E>(
     | BotStore.BotStore
     | BotFolders.BotFolders
     | ThreadManagement.ThreadManagementService
+    | ProviderRegistry.ProviderRegistry
   >,
 ) =>
   Effect.gen(function* () {
@@ -145,6 +147,7 @@ const withBotTools = <A, E>(
               }),
             dispatch: () => Effect.succeed({} as never),
           }),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
           Layer.mock(ThreadSearch.ThreadSearch)({
             searchThreadMessages: ({ threadIds, query }) =>
               Effect.succeed({
@@ -731,25 +734,35 @@ it.effect("shows one card for a change that widens, narrows and replaces custom 
   ),
 );
 
-it.effect("asks before a Bot moves to another provider, but not to another model on its own", () =>
+it.effect("refuses a Bot moving a Bot to another provider, and asks anyone else", () =>
   withBotTools(({ toolkit, bots }) =>
     Effect.gen(function* () {
       const probe = (yield* bots.create({ name: "Probe", modelSelection: botModel })).bot;
       const toCodex = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" };
 
-      const declining = askingClient(() => Effect.succeed("decline"));
+      const fromBot = approving();
+      const refused = yield* toolkit
+        .handle("bot_update", { slug: "probe", modelSelection: toCodex })
+        .pipe(lastResult, fromBot.provide, asCaller(probe.threadId));
+      expect(refused).toMatchObject({ code: "capability_denied" });
+      expect((refused as { readonly message: string }).message).toContain(
+        "Provider changes are made by the user in the UI.",
+      );
+      expect(fromBot.asked).toEqual([]);
+      expect((yield* bots.get({ botId: probe.id })).bot.modelSelection).toEqual(botModel);
+
+      const fromUser = askingClient(() => Effect.succeed("decline"));
       expect(
         yield* toolkit
           .handle("bot_update", { slug: "probe", modelSelection: toCodex })
-          .pipe(lastResult, declining.provide, asCaller(probe.threadId)),
+          .pipe(lastResult, fromUser.provide, asCaller(userThreadId)),
       ).toMatchObject({ code: "capability_denied" });
-      expect(declining.asked).toEqual([
+      expect(fromUser.asked).toEqual([
         [
           'Change what the Bot "Probe" (@probe) can use?',
           "Provider: claude-haiku-4-5 (claudeAgent) → gpt-5 (codex)",
         ].join("\n"),
       ]);
-      expect((yield* bots.get({ botId: probe.id })).bot.modelSelection).toEqual(botModel);
 
       const client = approving();
       const sonnet = { ...botModel, model: "claude-sonnet-4-5" };
@@ -758,6 +771,76 @@ it.effect("asks before a Bot moves to another provider, but not to another model
         .pipe(lastResult, client.provide, asCaller(probe.threadId));
       expect(client.asked).toEqual([]);
       expect((yield* bots.get({ botId: probe.id })).bot.modelSelection).toEqual(sonnet);
+    }),
+  ),
+);
+
+it.effect("asks before a Bot picks another agent mode, but not for its other model options", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const askMode = {
+        instanceId: ProviderInstanceId.make("acp-agent"),
+        model: "default",
+        options: [{ id: "_t3/session-mode", value: "ask" }],
+      };
+      const probe = (yield* bots.create({ name: "Probe", modelSelection: askMode })).bot;
+      const yolo = { ...askMode, options: [{ id: "_t3/session-mode", value: "yolo" }] };
+
+      const declining = askingClient(() => Effect.succeed("decline"));
+      expect(
+        yield* toolkit
+          .handle("bot_update", { slug: "probe", modelSelection: yolo })
+          .pipe(lastResult, declining.provide, asCaller(probe.threadId)),
+      ).toMatchObject({ code: "capability_denied" });
+      expect(declining.asked).toEqual([
+        ['Change what the Bot "Probe" (@probe) can use?', "Agent mode: ask → yolo"].join("\n"),
+      ]);
+      expect((yield* bots.get({ botId: probe.id })).bot.modelSelection).toEqual(askMode);
+
+      const client = approving();
+      const effort = { ...askMode, options: [...askMode.options, { id: "effort", value: "high" }] };
+      yield* toolkit
+        .handle("bot_update", { slug: "probe", modelSelection: effort })
+        .pipe(lastResult, client.provide, asCaller(probe.threadId));
+      expect(client.asked).toEqual([]);
+      expect((yield* bots.get({ botId: probe.id })).bot.modelSelection).toEqual(effort);
+    }),
+  ),
+);
+
+it.effect("refuses a Bot making a Bot on another provider, and lets anyone else", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const spook = (yield* bots.create({ name: "Spook", modelSelection: botModel })).bot;
+      const toCodex = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" };
+
+      const fromBot = approving();
+      const refused = yield* toolkit
+        .handle("bot_create", { name: "Shell", modelSelection: toCodex })
+        .pipe(lastResult, fromBot.provide, asCaller(spook.threadId));
+      expect(refused).toMatchObject({ code: "capability_denied" });
+      expect((refused as { readonly message: string }).message).toContain(
+        "Provider changes are made by the user in the UI.",
+      );
+      expect(fromBot.asked).toEqual([]);
+      expect((yield* bots.list({})).bots.map((entry) => entry.bot.slug)).toEqual(["spook"]);
+
+      const sameProvider = approving();
+      yield* toolkit
+        .handle("bot_create", { name: "Helper", modelSelection: botModel })
+        .pipe(lastResult, sameProvider.provide, asCaller(spook.threadId));
+      const fromUser = approving();
+      yield* toolkit
+        .handle("bot_create", { name: "Coder", modelSelection: toCodex })
+        .pipe(lastResult, fromUser.provide, asCaller(userThreadId));
+      expect(
+        (yield* bots.list({})).bots.map(({ bot }) => [bot.slug, bot.modelSelection.instanceId]),
+      ).toEqual(
+        expect.arrayContaining([
+          ["helper", "claudeAgent"],
+          ["coder", "codex"],
+        ]),
+      );
     }),
   ),
 );
