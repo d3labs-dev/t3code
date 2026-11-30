@@ -3401,7 +3401,7 @@
   "03285961d4307dc5": "Restaurar Bot",
   "f97173c95f9968e0": "Excluir Bot",
   "0481f6c0bc631631": "Não foi possível carregar os documentos do Bot",
-  "9d8526516769d59d": "Threads de código ({count})",
+  "c17118904e27b5b8": "Threads de código",
   "2ff451a20a406444": "Trocas",
   "2017729457726f5a": "Verificações proativas",
   "dc152803a6029a1c": "Verifica periodicamente {now} e {heartbeat} em segundo plano e só envia mensagem quando algo precisa de atenção.",

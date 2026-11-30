@@ -35,7 +35,7 @@ import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { ListSection } from "../../components/ui/ListSection";
+import { CollapsibleListSection, ListSection } from "../../components/ui/ListSection";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
@@ -146,6 +146,8 @@ function BotSettingsSheetBody(props: {
   const formKey = useId();
   const [modelPicks, setModelPicks] = useAtom(botModelPicksFamily(formKey));
   const [busy, setBusy] = useState(false);
+  const [codingThreadsExpanded, setCodingThreadsExpanded] = useState(false);
+  const [exchangesExpanded, setExchangesExpanded] = useState(false);
 
   const savedDocuments = detail.data?.documents ?? null;
   const { shown, nameMissing, changeCount, dirtyDocuments, pendingDrafts, saveInput } =
@@ -530,7 +532,12 @@ function BotSettingsSheetBody(props: {
             </View>
           ) : (
             <View className="gap-5">
-              <ListSection title={gt("Coding threads ({count})", { count: props.links.length })}>
+              <CollapsibleListSection
+                title={gt("Coding threads")}
+                count={props.links.length}
+                expanded={codingThreadsExpanded}
+                onToggle={() => setCodingThreadsExpanded((value) => !value)}
+              >
                 {props.links.length === 0 ? (
                   <View className="px-4 py-4">
                     <Text className="text-sm text-foreground-muted">
@@ -547,9 +554,14 @@ function BotSettingsSheetBody(props: {
                     />
                   ))
                 )}
-              </ListSection>
+              </CollapsibleListSection>
 
-              <ListSection title={gt("Exchanges")}>
+              <CollapsibleListSection
+                title={gt("Exchanges")}
+                count={exchanges.data?.exchanges.length ?? 0}
+                expanded={exchangesExpanded}
+                onToggle={() => setExchangesExpanded((value) => !value)}
+              >
                 {exchanges.isPending && exchanges.data === null ? (
                   <View className="items-center py-5">
                     <AppActivityIndicator colorClassName="accent-foreground-muted" />
@@ -574,7 +586,7 @@ function BotSettingsSheetBody(props: {
                     />
                   ))
                 )}
-              </ListSection>
+              </CollapsibleListSection>
             </View>
           )}
         </ScrollView>

@@ -35,6 +35,7 @@ import { useQuietThreadShell } from "../../state/entities";
 import { OpenInPicker } from "../chat/OpenInPicker";
 import { ThreadAutomationsPanel } from "../chat/ThreadAutomationsPanel";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
+import { ThreadDetailsDisclosure } from "../chat/ThreadDetailsDisclosure";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import { ThreadRelationshipsPanel } from "../chat/ThreadRelationshipsControl";
 import {
@@ -120,14 +121,21 @@ export function BotDetailsPanel({
         <ThreadDetailsSection
           headingId="bot-details-coding-threads-heading"
           title={gt("Coding threads")}
+          showHeading={false}
         >
-          <ul className="m-0 max-h-56 list-none overflow-y-auto p-0">
-            {links.map((scoped) => (
-              <li key={`${scoped.environmentId}:${scoped.link.threadId}`}>
-                <CodingThreadLinkRow scoped={scoped} />
-              </li>
-            ))}
-          </ul>
+          <ThreadDetailsDisclosure
+            icon={CodeXmlIcon}
+            label={gt("Coding threads")}
+            count={links.length}
+          >
+            <ul className="m-0 max-h-56 list-none overflow-y-auto p-0">
+              {links.map((scoped) => (
+                <li key={`${scoped.environmentId}:${scoped.link.threadId}`}>
+                  <CodingThreadLinkRow scoped={scoped} />
+                </li>
+              ))}
+            </ul>
+          </ThreadDetailsDisclosure>
         </ThreadDetailsSection>
       ) : null}
       <BotExchangesSection entry={entry} />
@@ -304,35 +312,34 @@ function BotExchangesSection({ entry }: { readonly entry: ScopedBotEntry }) {
     <ThreadDetailsSection
       headingId="bot-details-exchanges-heading"
       title={gt("Bot exchanges")}
-      actions={
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <ThreadDetailsControl
-                size="icon-xs"
-                variant="ghost"
-                part="icon"
-                aria-label={gt("Refresh exchanges")}
-                disabled={exchanges.isPending}
-                onClick={exchanges.refresh}
-              >
-                <RefreshCwIcon className="size-3.5" aria-hidden />
-              </ThreadDetailsControl>
-            }
-          />
-          <TooltipPopup>
-            <T>Refresh</T>
-          </TooltipPopup>
-        </Tooltip>
-      }
+      showHeading={false}
     >
-      {exchanges.error !== null ? (
-        <p className="px-2.5 text-2xs text-destructive">
-          <T>
-            Could not load exchanges: <Var>{exchanges.error}</Var>
-          </T>
-        </p>
-      ) : (
+      <ThreadDetailsDisclosure
+        icon={MessagesSquareIcon}
+        label={gt("Bot exchanges")}
+        count={listed.length}
+        actions={
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <ThreadDetailsControl
+                  size="icon-xs"
+                  variant="ghost"
+                  part="icon"
+                  aria-label={gt("Refresh exchanges")}
+                  disabled={exchanges.isPending}
+                  onClick={exchanges.refresh}
+                >
+                  <RefreshCwIcon className="size-3.5" aria-hidden />
+                </ThreadDetailsControl>
+              }
+            />
+            <TooltipPopup>
+              <T>Refresh</T>
+            </TooltipPopup>
+          </Tooltip>
+        }
+      >
         <ul className="m-0 flex max-h-64 list-none flex-col gap-1 overflow-y-auto p-0">
           {listed.map((exchange) => {
             const outgoing = exchange.fromBotId === entry.bot.id;
@@ -394,7 +401,14 @@ function BotExchangesSection({ entry }: { readonly entry: ScopedBotEntry }) {
             );
           })}
         </ul>
-      )}
+      </ThreadDetailsDisclosure>
+      {exchanges.error !== null ? (
+        <p className="px-2.5 text-2xs text-destructive">
+          <T>
+            Could not load exchanges: <Var>{exchanges.error}</Var>
+          </T>
+        </p>
+      ) : null}
     </ThreadDetailsSection>
   );
 }
