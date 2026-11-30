@@ -11,6 +11,7 @@ import {
   SecretRef,
   ThreadId,
   TurnItemId,
+  type OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts";
 import { defineSecretProviderDriver } from "@t3tools/secret-provider-core/server/driver";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
@@ -32,14 +33,6 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SecretRequests from "./SecretRequests.ts";
-
-/** The record status each answer the card records leaves. */
-const RECORD_STATUS = {
-  pending: "pending",
-  saved: "resolved",
-  declined: "dismissed",
-  cancelled: "cancelled",
-} as const;
 
 const threadId = ThreadId.make("thread-orchestrator");
 const turnItemId = TurnItemId.make("turn-item:secret-request:1");
@@ -98,7 +91,7 @@ const withService = <A, E>(
   Effect.gen(function* () {
     const stored = new Map<string, Uint8Array>();
     const dispatched: Array<OrchestrationV2ServerCommand> = [];
-    let secretStatus: keyof typeof RECORD_STATUS = "pending";
+    let recordStatus: OrchestrationV2RuntimeRequest["status"] = "pending";
     let failedRecords = options.failedRecords ?? 0;
     const requestThreadId = options.threadId ?? threadId;
     const layerDependencies = Layer.mergeAll(
@@ -169,7 +162,7 @@ const withService = <A, E>(
                   requestId: turnItemId,
                 },
               ],
-              runtimeRequests: [{ id: turnItemId, status: RECORD_STATUS[secretStatus] }],
+              runtimeRequests: [{ id: turnItemId, status: recordStatus }],
             } as never),
           ),
         dispatch: (command) => {
@@ -180,9 +173,9 @@ const withService = <A, E>(
           return Effect.sync(() => {
             dispatched.push(command);
             if (options.closedFirst && command.type === "secret_request.record") {
-              secretStatus = "cancelled";
-            } else if (command.type === "secret_request.record" && secretStatus === "pending") {
-              secretStatus = command.secretStatus;
+              recordStatus = "cancelled";
+            } else if (command.type === "secret_request.record" && recordStatus === "pending") {
+              recordStatus = command.status;
             }
             return {} as never;
           });
@@ -214,7 +207,7 @@ it.effect("a saved answer becomes a one-use ref, and the thread only learns it w
       assert.equal(dispatched.length, 1);
       assert.include(dispatched[0] as object, {
         type: "secret_request.record",
-        secretStatus: "saved",
+        status: "resolved",
         url: "https://github.com/settings/tokens",
       });
       assert.notInclude(Object.values(dispatched[0] as object).map(String), "ghp_secret");
@@ -239,7 +232,7 @@ it.effect("a secret provider reference is read once and saved like a typed value
           reference: { provider: vault, reference: "fake://github/token" },
         },
       });
-      assert.include(dispatched[0] as object, { secretStatus: "saved" });
+      assert.include(dispatched[0] as object, { status: "resolved" });
       assert.notInclude(JSON.stringify(dispatched), "fake://");
       const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
       assert.equal(yield* service.consume({ ref, projectId }), "ghp_from_vault");
@@ -497,7 +490,7 @@ it.effect("a file request moves its value to an owner-only file, once", () =>
             turnItemId,
             answer: { type: "save", secret: "cf_token'$(id)" },
           });
-          assert.include(dispatched[0] as object, { secretStatus: "saved", delivery: "file" });
+          assert.include(dispatched[0] as object, { status: "resolved", delivery: "file" });
           const file = singleFile(yield* service.saveToFile({ threadId, turnItemId }));
           assert.equal(yield* fs.readFileString(file), "cf_token'$(id)");
           assert.deepEqual(valuesOf(stored), []);
@@ -549,7 +542,7 @@ it.effect("a fields request keeps each value apart and delivers one file per fie
           assert.deepEqual(valuesOf(stored), []);
 
           yield* answer({ email: "qa@acme.dev", password: "hunter2" });
-          assert.include(dispatched[0] as object, { secretStatus: "saved", delivery: "file" });
+          assert.include(dispatched[0] as object, { status: "resolved", delivery: "file" });
           assert.deepEqual((dispatched[0] as { fields?: unknown }).fields, [
             { name: "email", label: "Email" },
             { name: "password", label: "Password" },

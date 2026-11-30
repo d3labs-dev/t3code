@@ -218,11 +218,11 @@ const make = Effect.gen(function* () {
         }),
       ).pipe(Effect.onError(() => removeAnswered(input.threadId, item)));
     }
-    const secretStatus = values === undefined ? "declined" : "saved";
+    const status = values === undefined ? "dismissed" : "resolved";
     yield* threadManagement
       .dispatch({
         type: "secret_request.record",
-        commandId: CommandId.make(`secret-request:${item.id}:${secretStatus}`),
+        commandId: CommandId.make(`secret-request:${item.id}:${status}`),
         threadId: input.threadId,
         runId: item.runId,
         nodeId: item.nodeId,
@@ -233,7 +233,7 @@ const make = Effect.gen(function* () {
         ...(item.placeholder === undefined ? {} : { placeholder: item.placeholder }),
         ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
         ...(item.fields === undefined ? {} : { fields: item.fields }),
-        secretStatus,
+        status,
       })
       .pipe(
         Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })),

@@ -1506,7 +1506,7 @@ it("requestSecret returns the unsaved note for a declined, cancelled or timed-ou
     const dispatched: Array<{
       readonly type: string;
       readonly turnItemId?: string;
-      readonly secretStatus?: string;
+      readonly status?: string;
     }> = [];
     const projection = () => {
       const card = dispatched.find((command) => command.type === "secret_request.record");
@@ -1564,7 +1564,7 @@ it("requestSecret returns the unsaved note for a declined, cancelled or timed-ou
         .pipe(Effect.forkChild({ startImmediately: true }));
       yield* TestClock.adjust("2 seconds");
       const result = yield* Fiber.join(request);
-      return { result, recorded: dispatched.map((command) => command.secretStatus) };
+      return { result, recorded: dispatched.map((command) => command.status) };
     }).pipe(Effect.provide(Layer.merge(layer, TestClock.layer())));
   }).pipe(Effect.runPromise);
 
@@ -1591,12 +1591,12 @@ it("requestSecret cancels its card when a steering restart supersedes the reques
     readonly type: string;
     readonly turnItemId?: TurnItemId;
     readonly nodeId?: NodeId;
-    readonly secretStatus?: string;
+    readonly status?: string;
   }> = [];
   let steered = false;
   const projection = () => {
     const card = dispatched.find(
-      (command) => command.type === "secret_request.record" && command.secretStatus === "pending",
+      (command) => command.type === "secret_request.record" && command.status === "pending",
     );
     return {
       thread: baseThread({
@@ -1616,7 +1616,7 @@ it("requestSecret cancels its card when a steering restart supersedes the reques
       turnItems:
         card === undefined
           ? []
-          : [{ type: "secret_request", id: card.turnItemId, secretStatus: "pending" }],
+          : [{ type: "secret_request", id: card.turnItemId, requestId: card.turnItemId }],
       providerTurns: [],
       runtimeRequests: [],
       messages: [],
@@ -1636,7 +1636,7 @@ it("requestSecret cancels its card when a steering restart supersedes the reques
             Effect.sync(() => {
               dispatched.push(command as (typeof dispatched)[number]);
               // The user steers right after the card opens, replacing the run's root.
-              if (command.type === "secret_request.record" && command.secretStatus === "pending") {
+              if (command.type === "secret_request.record" && command.status === "pending") {
                 steered = true;
               }
               return undefined as never;
@@ -1667,7 +1667,7 @@ it("requestSecret cancels its card when a steering restart supersedes the reques
     // the agent's turn until the timeout, and the card closed with it.
     expect(result).toEqual({ status: "cancelled", note: SECRET_REQUEST_UNSAVED_NOTE.cancelled });
     const records = dispatched.filter((command) => command.type === "secret_request.record");
-    expect(records.map((command) => command.secretStatus)).toEqual(["pending", "cancelled"]);
+    expect(records.map((command) => command.status)).toEqual(["pending", "cancelled"]);
     expect(records.every((command) => command.nodeId === originalRoot)).toBe(true);
   }).pipe(Effect.provide(layer), Effect.runPromise);
 });
@@ -1709,8 +1709,8 @@ it("requestSecret closes its card when the call is aborted while the card is bei
             dispatch: (command) =>
               Effect.gen(function* () {
                 if (command.type !== "secret_request.record") return {} as never;
-                statuses.push(command.secretStatus);
-                if (command.secretStatus === "pending") {
+                statuses.push(command.status);
+                if (command.status === "pending") {
                   yield* Deferred.succeed(recorded, undefined);
                   yield* Deferred.await(release);
                 }
@@ -1754,7 +1754,7 @@ it("requestSecret delivers a fields card as one file per field", async () => {
   const dispatched: Array<{
     readonly type: string;
     readonly turnItemId?: string;
-    readonly secretStatus?: string;
+    readonly status?: string;
   }> = [];
   const files = {
     email: "/home/user/.t3/userdata/secrets/files/0123456789abcdef0123456789abcdef",
@@ -1833,7 +1833,7 @@ it("requestSecret delivers a fields card as one file per field", async () => {
     expect(result).toEqual({ status: "saved", files });
     expect(dispatched[0]).toMatchObject({
       type: "secret_request.record",
-      secretStatus: "pending",
+      status: "pending",
       delivery: "file",
       fields,
     });

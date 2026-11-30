@@ -1350,7 +1350,7 @@ it.effect("restarts the turn for an image when native steering takes text only",
       yield* orchestrator.dispatch({
         ...card,
         commandId: CommandId.make("feedback-pending"),
-        feedbackStatus: "pending",
+        status: "pending",
       });
       yield* TestClock.adjust("10 seconds");
       yield* orchestrator.dispatch({
@@ -1397,7 +1397,7 @@ it.effect("restarts the turn for an image when native steering takes text only",
       yield* orchestrator.dispatch({
         ...card,
         commandId: CommandId.make("feedback-sent"),
-        feedbackStatus: "sent",
+        status: "resolved",
       });
       const projection = yield* orchestrator.getThreadProjection(threadId);
       const closed = projection.turnItems.find((item) => item.id === card.turnItemId);

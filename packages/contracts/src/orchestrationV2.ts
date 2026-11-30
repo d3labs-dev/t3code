@@ -8,11 +8,7 @@ import * as SchemaAST from "effect/SchemaAST";
 import * as SchemaGetter from "effect/SchemaGetter";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import {
-  AgentFeedbackPreview,
-  AgentFeedbackRequestStatus,
-  AgentFeedbackTrace,
-} from "./agentFeedback.ts";
+import { AgentFeedbackPreview, AgentFeedbackTrace } from "./agentFeedback.ts";
 import {
   GitRefName,
   CheckpointId,
@@ -1967,14 +1963,6 @@ export const OrchestrationV2WebSearchResult = Schema.Struct({
 });
 export type OrchestrationV2WebSearchResult = typeof OrchestrationV2WebSearchResult.Type;
 
-export const OrchestrationV2SecretRequestStatus = Schema.Literals([
-  "pending",
-  "saved",
-  "declined",
-  "cancelled",
-]);
-export type OrchestrationV2SecretRequestStatus = typeof OrchestrationV2SecretRequestStatus.Type;
-
 /** `file`: the value goes to an owner-only file the agent's shell commands can read. */
 export const OrchestrationV2SecretRequestDelivery = Schema.Literal("file");
 
@@ -1997,15 +1985,6 @@ const OrchestrationV2SecretRequestFields = {
   fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
   requestId: RuntimeRequestId,
 } as const;
-
-export const OrchestrationV2LinkRequestStatus = Schema.Literals([
-  "pending",
-  "linked",
-  "declined",
-  "cancelled",
-  "failed",
-]);
-export type OrchestrationV2LinkRequestStatus = typeof OrchestrationV2LinkRequestStatus.Type;
 
 /**
  * An agent asked the user to link another environment. The user picks the
@@ -4256,7 +4235,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     placeholder: Schema.optional(Schema.String),
     delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
-    secretStatus: OrchestrationV2SecretRequestStatus,
+    status: OrchestrationV2RuntimeRequest.fields.status,
   }),
   /** Internal so no client can mark a report sent without it being stored and sent. */
   Schema.Struct({
@@ -4268,7 +4247,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     turnItemId: TurnItemId,
     preview: AgentFeedbackPreview,
     conversationTrace: Schema.optionalKey(AgentFeedbackTrace),
-    feedbackStatus: AgentFeedbackRequestStatus,
+    status: OrchestrationV2RuntimeRequest.fields.status,
   }),
   /**
    * Records or updates a link an agent asked the user to make. Internal so no
@@ -4287,11 +4266,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
     label: Schema.optional(Schema.String),
     hint: Schema.optional(Schema.String),
     requestedAccess: Schema.optional(AuthMcpClientAccess),
-    linkStatus: OrchestrationV2LinkRequestStatus,
-    linkedEnvironmentId: Schema.optional(EnvironmentId),
-    linkedLabel: Schema.optional(Schema.String),
-    linkedAccess: Schema.optional(AuthMcpClientAccess),
-    failure: Schema.optional(Schema.String),
+    status: OrchestrationV2RuntimeRequest.fields.status,
+    link: Schema.optional(OrchestrationV2LinkOutcome),
     /**
      * Cards still being answered when this one linked. Their own answers end
      * them, so the link leaves them open; never stored on a card.

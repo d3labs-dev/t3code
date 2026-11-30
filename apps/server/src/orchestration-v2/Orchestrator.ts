@@ -839,33 +839,18 @@ function askedForLinkedMachine(
   linked: Extract<OrchestrationV2InternalCommand, { readonly type: "link_request.record" }>,
 ): boolean {
   if (card.requestedAccess !== linked.requestedAccess) return false;
-  if (card.environmentId !== undefined) return card.environmentId === linked.linkedEnvironmentId;
+  const link = linked.link?.type === "linked" ? linked.link : undefined;
+  if (card.environmentId !== undefined) return card.environmentId === link?.environmentId;
   if (card.url !== undefined) return linked.url !== undefined && card.url === linked.url;
   const normalize = (text: string | undefined) => text?.trim().toLowerCase() ?? "";
   const hint = normalize(card.hint);
-  return hint !== "" && hint === normalize(linked.hint) && hint === normalize(linked.linkedLabel);
+  return hint !== "" && hint === normalize(linked.hint) && hint === normalize(link?.label);
 }
 
 type RequestStatus = OrchestrationV2RuntimeRequest["status"];
 type RecordCommand<T extends OrchestrationV2InternalCommand["type"]> = Extract<
   OrchestrationV2InternalCommand,
   { readonly type: T }
->;
-
-/** How the answer a secret, link or feedback card records ends its request. */
-const REQUEST_STATUS_OF_ANSWER = {
-  pending: "pending",
-  saved: "resolved",
-  sent: "resolved",
-  linked: "resolved",
-  failed: "resolved",
-  declined: "dismissed",
-  cancelled: "cancelled",
-} as const satisfies Record<
-  | RecordCommand<"secret_request.record">["secretStatus"]
-  | RecordCommand<"feedback_request.record">["feedbackStatus"]
-  | RecordCommand<"link_request.record">["linkStatus"],
-  RequestStatus
 >;
 
 const ITEM_STATUS_OF_REQUEST = {
@@ -11443,7 +11428,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const unchanged =
         existing !== undefined &&
         (isAnswered(projection.runtimeRequests, command.turnItemId) ||
-          command.secretStatus === "pending");
+          command.status === "pending");
       yield* recordUserRequest({
         command,
         events,
@@ -11453,9 +11438,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         unchanged,
         now,
         kind: "secret",
-        status: REQUEST_STATUS_OF_ANSWER[command.secretStatus],
+        status: command.status,
         held: true,
-        unsnoozes: command.secretStatus === "saved",
+        unsnoozes: command.status === "resolved",
         item: (frame) => ({
           ...frame,
           title: command.label,
@@ -11495,8 +11480,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // A decided card stays decided, so a late close cannot reopen or relabel it.
       if (
         existing !== undefined &&
-        (command.feedbackStatus === "pending" ||
-          isAnswered(projection.runtimeRequests, command.turnItemId))
+        (command.status === "pending" || isAnswered(projection.runtimeRequests, command.turnItemId))
       ) {
         return;
       }
@@ -11509,7 +11493,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         unchanged: false,
         now: yield* DateTime.now,
         kind: "feedback",
-        status: REQUEST_STATUS_OF_ANSWER[command.feedbackStatus],
+        status: command.status,
         held: false,
         item: (frame) => ({
           ...frame,
@@ -11566,18 +11550,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const unchanged =
         existing !== undefined &&
         (isAnswered(projection.runtimeRequests, command.turnItemId) ||
-          command.linkStatus === "pending");
+          command.status === "pending");
       const {
         type: _type,
         commandId: _commandId,
         turnItemId: _turnItemId,
         answeringTurnItemIds,
         wake,
-        linkStatus,
-        linkedEnvironmentId,
-        linkedLabel,
-        linkedAccess,
-        failure,
+        status,
+        link,
         ...fields
       } = command;
       const turnItem = yield* recordUserRequest({
@@ -11589,34 +11570,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         unchanged,
         now,
         kind: "link",
-        status: REQUEST_STATUS_OF_ANSWER[linkStatus],
+        status,
         held: false,
-        unsnoozes: linkStatus === "linked",
+        unsnoozes: link?.type === "linked",
         item: (frame) => ({
           ...fields,
           ...frame,
-          ...(linkStatus === "failed" ? { status: "failed" } : {}),
+          ...(link?.type === "failed" ? { status: "failed" } : {}),
           title: command.label ?? command.url ?? "Link an environment",
           type: "link_request",
         }),
-        answer:
-          linkStatus === "linked" && linkedEnvironmentId !== undefined && linkedAccess !== undefined
-            ? {
-                link: {
-                  type: "linked",
-                  environmentId: linkedEnvironmentId,
-                  access: linkedAccess,
-                  ...(linkedLabel === undefined ? {} : { label: linkedLabel }),
-                },
-              }
-            : linkStatus === "failed"
-              ? { link: { type: "failed", failure: failure ?? "" } }
-              : {},
+        answer: link === undefined ? {} : { link },
       });
       // The link answers the older cards that asked for the same machine and
       // access. They end without waking anyone: the agent hears this link.
       // A card still being answered stays open for its own answer to end.
-      if (!unchanged && command.linkStatus === "linked") {
+      if (!unchanged && link?.type === "linked") {
         for (const item of projection.turnItems) {
           if (
             item.type !== "link_request" ||

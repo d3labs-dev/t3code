@@ -165,7 +165,7 @@ const harness = Effect.gen(function* () {
   // Each gate holds the first record of its status until released.
   const recordGates = yield* Ref.make<
     ReadonlyArray<{
-      readonly status: CardRecord["feedbackStatus"];
+      readonly status: CardRecord["status"];
       readonly entered: Deferred.Deferred<void>;
       readonly release: Deferred.Deferred<void>;
     }>
@@ -193,9 +193,9 @@ const harness = Effect.gen(function* () {
           ordinal: 0,
           type: "feedback_request",
           status:
-            card.feedbackStatus === "pending"
+            card.status === "pending"
               ? "waiting"
-              : card.feedbackStatus === "sent"
+              : card.status === "resolved"
                 ? "completed"
                 : "cancelled",
           updated_at: "2026-01-01T00:00:00.000Z",
@@ -207,11 +207,11 @@ const harness = Effect.gen(function* () {
         dispatch: (command) =>
           Effect.gen(function* () {
             const card = command as CardRecord;
-            if (card.feedbackStatus !== "pending" && (yield* Ref.get(failRecords))) {
+            if (card.status !== "pending" && (yield* Ref.get(failRecords))) {
               return yield* new FeedbackStorageError({ cause: "The card record failed." });
             }
             const gate = (yield* Ref.get(recordGates)).find(
-              (candidate) => candidate.status === card.feedbackStatus,
+              (candidate) => candidate.status === card.status,
             );
             if (gate !== undefined) {
               yield* Ref.update(recordGates, (gates) => gates.filter((other) => other !== gate));
@@ -221,7 +221,7 @@ const harness = Effect.gen(function* () {
             yield* Ref.update(shown, (cards) => {
               const existing = cards.get(card.turnItemId);
               // A decided card stays decided, as the orchestrator keeps it.
-              return existing === undefined || existing.feedbackStatus === "pending"
+              return existing === undefined || existing.status === "pending"
                 ? new Map(cards).set(card.turnItemId, card)
                 : cards;
             });
@@ -263,12 +263,7 @@ const harness = Effect.gen(function* () {
                 ? {
                     runtimeRequests: [...(yield* Ref.get(shown)).values()].map((card) => ({
                       id: card.turnItemId,
-                      status: {
-                        pending: "pending",
-                        sent: "resolved",
-                        declined: "dismissed",
-                        cancelled: "cancelled",
-                      }[card.feedbackStatus],
+                      status: card.status,
                     })),
                   }
                 : {}),
@@ -367,7 +362,7 @@ const show = (cards: Queue.Queue<CardRecord>, report: FeedbackInput) =>
     const feedback = yield* Feedback.FeedbackService;
     expect(yield* feedback.submit(report, fromThread)).toEqual(awaiting);
     const card = yield* Queue.take(cards);
-    expect(card.feedbackStatus).toBe("pending");
+    expect(card.status).toBe("pending");
     return card;
   });
 
@@ -462,7 +457,7 @@ it.effect("scrubs the caller's private values and sends only the event contract"
       expect(yield* Ref.get(events)).toEqual([]);
       // Stored with telemetry off, but not sent: the card says so, and keeps only the outline.
       expect(local.trace).toEqual(card.conversationTrace);
-      expect(closed).toMatchObject({ feedbackStatus: "cancelled", preview: card.preview });
+      expect(closed).toMatchObject({ status: "cancelled", preview: card.preview });
       expect(closed.conversationTrace).toBeUndefined();
 
       yield* Ref.set(telemetry, true);
@@ -650,9 +645,9 @@ it.effect("a card holds the outline and the conversation, and sends the one the 
       expect(included.stored.trace).toEqual(included.card.conversationTrace);
       expect(included.closed.preview.trace).toEqual(included.card.conversationTrace);
       expect(included.closed.conversationTrace).toBeUndefined();
-      expect([...(yield* Ref.get(shown)).values()].map((shown) => shown.feedbackStatus)).toEqual([
-        "sent",
-        "sent",
+      expect([...(yield* Ref.get(shown)).values()].map((shown) => shown.status)).toEqual([
+        "resolved",
+        "resolved",
       ]);
       const sent = (yield* Ref.get(events)).slice(1).map(([, properties]) => properties);
       const stored = (yield* listFeedbackReports).slice(0, 2).toReversed();
@@ -727,7 +722,7 @@ it.effect("returns as the card is shown, and stores and sends it only on Send, o
       yield* nothingKept;
       yield* answer(declined, "decline");
       const closed = yield* Queue.take(cards);
-      expect(closed).toMatchObject({ feedbackStatus: "declined", preview: declined.preview });
+      expect(closed).toMatchObject({ status: "dismissed", preview: declined.preview });
       expect(closed.conversationTrace).toBeUndefined();
       yield* nothingKept;
       // A decided card takes no second answer.
@@ -748,7 +743,7 @@ it.effect("returns as the card is shown, and stores and sends it only on Send, o
 
       // Send: exactly the shown preview is stored and sent, marked as requested.
       const { card, closed: sentCard, stored } = yield* approved(cards, requested);
-      expect(sentCard.feedbackStatus).toBe("sent");
+      expect(sentCard.status).toBe("resolved");
       const [[, properties]] = (yield* Ref.get(events)) as [[string, Record<string, unknown>]];
       for (const kept of [properties, stored]) {
         expect({
@@ -779,8 +774,8 @@ it.effect("returns as the card is shown, and stores and sends it only on Send, o
         expect(results.find((result) => result._tag === "Failure")).toMatchObject({
           failure: { reason: "already_answered" },
         });
-        const status = (yield* Ref.get(shown)).get(raced.turnItemId)?.feedbackStatus;
-        expect((yield* listFeedbackReports).length - before).toBe(status === "sent" ? 1 : 0);
+        const status = (yield* Ref.get(shown)).get(raced.turnItemId)?.status;
+        expect((yield* listFeedbackReports).length - before).toBe(status === "resolved" ? 1 : 0);
         yield* Queue.take(cards);
         expect(yield* Queue.size(cards)).toBe(0);
       }
@@ -810,7 +805,7 @@ it.effect("Send works after the turn stopped, while a later turn runs, and after
       yield* Ref.set(runId, RunId.make("run:2"));
       // A store started after the card was shown, as after a restart, answers from the card.
       yield* answer(card, "send", true).pipe(Effect.provide(Store.layer));
-      expect((yield* Queue.take(cards)).feedbackStatus).toBe("sent");
+      expect((yield* Queue.take(cards)).status).toBe("resolved");
       const [stored] = yield* listFeedbackReports;
       expect(stored).toMatchObject({ trace: card.conversationTrace, sent: true });
       expect(yield* Ref.get(events)).toHaveLength(1);
@@ -826,7 +821,7 @@ it.effect("Send refuses while Off and closes the card; When I ask and Automatic 
       yield* Ref.set(mode, "off");
       expect((yield* Effect.flip(answer(off, "send", true))).reason).toBe("feedback_off");
       const closed = yield* Queue.take(cards);
-      expect(closed.feedbackStatus).toBe("cancelled");
+      expect(closed.status).toBe("cancelled");
       expect(closed.conversationTrace).toBeUndefined();
       yield* Ref.set(mode, "auto");
       expect(yield* listFeedbackReports).toEqual([]);
@@ -835,7 +830,7 @@ it.effect("Send refuses while Off and closes the card; When I ask and Automatic 
       const onRequest = yield* show(cards, requested);
       yield* Ref.set(mode, "on-request");
       yield* answer(onRequest, "send");
-      expect((yield* Queue.take(cards)).feedbackStatus).toBe("sent");
+      expect((yield* Queue.take(cards)).status).toBe("resolved");
       expect(yield* Ref.get(events)).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   }),
@@ -846,7 +841,7 @@ it.effect("a report stored before its card was settled settles the card on the n
     const { telemetry, events, cards, shown, failRecords, runId, layer } = yield* harness;
     yield* Effect.gen(function* () {
       const status = (card: CardRecord) =>
-        Ref.get(shown).pipe(Effect.map((all) => all.get(card.turnItemId)?.feedbackStatus));
+        Ref.get(shown).pipe(Effect.map((all) => all.get(card.turnItemId)?.status));
       // The report is stored and sent, then recording the card fails, as a crash would leave it.
       const sentCard = yield* show(cards, requested);
       yield* Ref.set(failRecords, true);
@@ -863,7 +858,7 @@ it.effect("a report stored before its card was settled settles the card on the n
       yield* answer(sentCard, "decline").pipe(Effect.provide(Store.layer));
       const settled = yield* Queue.take(cards);
       expect(settled).toMatchObject({
-        feedbackStatus: "sent",
+        status: "resolved",
         preview: { ...sentCard.preview, trace: sentCard.conversationTrace },
       });
       expect(settled.conversationTrace).toBeUndefined();
@@ -883,7 +878,7 @@ it.effect("a report stored before its card was settled settles the card on the n
       yield* Ref.set(failRecords, false);
       yield* answer(keptCard, "send");
       const closed = yield* Queue.take(cards);
-      expect(closed).toMatchObject({ feedbackStatus: "cancelled", preview: keptCard.preview });
+      expect(closed).toMatchObject({ status: "cancelled", preview: keptCard.preview });
       expect(closed.conversationTrace).toBeUndefined();
       expect(yield* listFeedbackReports).toHaveLength(2);
     }).pipe(Effect.provide(layer));
@@ -909,7 +904,7 @@ it.effect("a report handed to telemetry heals as sent even if the sent write fai
       yield* Ref.set(failRecords, false);
       // The report left the machine, so the next answer settles the card as sent.
       yield* answer(card, "decline");
-      expect((yield* Queue.take(cards)).feedbackStatus).toBe("sent");
+      expect((yield* Queue.take(cards)).status).toBe("resolved");
       expect(yield* listFeedbackReports).toMatchObject([{ sent: true }]);
     }).pipe(Effect.provide(layer));
   }),
@@ -938,7 +933,7 @@ it.effect("a card is shown while an answer waits for the settings lock", () =>
       yield* Deferred.succeed(done, undefined);
       yield* Fiber.join(holder);
       yield* Fiber.join(parked);
-      expect((yield* Queue.take(cards)).feedbackStatus).toBe("sent");
+      expect((yield* Queue.take(cards)).status).toBe("resolved");
       expect(yield* Ref.get(events)).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   }),
@@ -948,7 +943,7 @@ it.effect("a Send refused while Off settles the card before a later Send can sto
   Effect.gen(function* () {
     const { mode, events, cards, shown, recordGates, layer } = yield* harness;
     yield* Effect.gen(function* () {
-      const gate = (status: CardRecord["feedbackStatus"]) =>
+      const gate = (status: CardRecord["status"]) =>
         Effect.gen(function* () {
           const held = {
             status,
@@ -967,7 +962,7 @@ it.effect("a Send refused while Off settles the card before a later Send can sto
       // Agent feedback is turned back on, and a second Send would be held as it marks the card
       // sent, after storing and sending its report.
       yield* Ref.set(mode, "auto");
-      const marking = yield* gate("sent");
+      const marking = yield* gate("resolved");
       const second = yield* Effect.forkChild(Effect.result(answer(card, "send", true)));
       const reachedSent = yield* Effect.forkChild(
         Deferred.await(marking.entered).pipe(Effect.timeoutOption("1 second")),
@@ -985,7 +980,7 @@ it.effect("a Send refused while Off settles the card before a later Send can sto
         _tag: "Failure",
         failure: { reason: "already_answered" },
       });
-      expect((yield* Ref.get(shown)).get(card.turnItemId)?.feedbackStatus).toBe("cancelled");
+      expect((yield* Ref.get(shown)).get(card.turnItemId)?.status).toBe("cancelled");
       expect(yield* listFeedbackReports).toEqual([]);
       expect(yield* Ref.get(events)).toEqual([]);
     }).pipe(Effect.provide(layer));
@@ -1037,7 +1032,7 @@ it.effect("a mode switch under way when a report is stored wins", () =>
         _tag: "Failure",
         failure: { _tag: "AgentFeedbackRequestError", reason: "feedback_off" },
       });
-      expect((yield* Queue.take(cards)).feedbackStatus).toBe("cancelled");
+      expect((yield* Queue.take(cards)).status).toBe("cancelled");
       yield* nothingKept;
 
       // Automatic to When I ask while an unprompted report is on its way: refused as itself.

@@ -4,7 +4,7 @@ import {
   type AgentFeedbackAnswerInput,
   type AgentFeedbackMode,
   type AgentFeedbackPreview,
-  type AgentFeedbackRequestStatus,
+  type OrchestrationV2RuntimeRequest,
   AgentFeedbackRequestError,
   type AgentFeedbackTrace,
   CommandId,
@@ -112,20 +112,20 @@ const make = Effect.gen(function* () {
 
   const record = (
     card: Omit<FeedbackCard, "conversationTrace">,
-    feedbackStatus: AgentFeedbackRequestStatus,
+    status: OrchestrationV2RuntimeRequest["status"],
     conversationTrace?: AgentFeedbackTrace,
   ) =>
     threads
       .dispatch({
         type: "feedback_request.record",
-        commandId: CommandId.make(`feedback-request:${card.reportId}:${feedbackStatus}`),
+        commandId: CommandId.make(`feedback-request:${card.reportId}:${status}`),
         threadId: card.threadId,
         runId: card.runId,
         nodeId: card.nodeId,
         turnItemId: TurnItemId.make(`${CARD_PREFIX}${card.reportId}`),
         preview: card.preview,
         ...(conversationTrace === undefined ? {} : { conversationTrace }),
-        feedbackStatus,
+        status,
       })
       .pipe(Effect.mapError(storageError));
 
@@ -300,7 +300,7 @@ const make = Effect.gen(function* () {
       nodeId: item.nodeId,
     };
     // Settles the card with the trace it sent. Without one, it keeps only the outline.
-    const settle = (status: AgentFeedbackRequestStatus, trace = item.preview.trace) =>
+    const settle = (status: OrchestrationV2RuntimeRequest["status"], trace = item.preview.trace) =>
       record({ ...card, preview: { ...item.preview, trace } }, status);
     const { runs } = yield* threads
       .getThreadRecords(input.threadId, ["runs"], { runIds: [card.runId] })
@@ -325,9 +325,9 @@ const make = Effect.gen(function* () {
             SELECT sent, trace FROM agent_feedback WHERE id = ${card.reportId}`;
           if (stored !== undefined) {
             if (stored.sent !== 1) return yield* settle("cancelled");
-            return yield* settle("sent", yield* decodeTrace(stored.trace));
+            return yield* settle("resolved", yield* decodeTrace(stored.trace));
           }
-          if (input.answer === "decline") return yield* settle("declined");
+          if (input.answer === "decline") return yield* settle("dismissed");
 
           const trace =
             input.includeConversation === true && item.conversationTrace !== undefined
@@ -355,7 +355,7 @@ const make = Effect.gen(function* () {
             run === undefined ? {} : providerDimensions(providerList, run.modelSelection),
           );
           // Telemetry off keeps the report on this machine, so the card says not sent.
-          yield* sent ? settle("sent", trace) : settle("cancelled");
+          yield* sent ? settle("resolved", trace) : settle("cancelled");
         }),
       )
       .pipe(

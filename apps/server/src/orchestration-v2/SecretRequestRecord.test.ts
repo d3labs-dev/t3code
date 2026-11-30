@@ -200,7 +200,7 @@ it.effect("closes a secret card recorded under an earlier root after a steering 
         turnItemId,
         label: "Booking details",
         reason: "To check the passenger in.",
-        secretStatus: "pending" as const,
+        status: "pending" as const,
       });
     const readCard = (id: TurnItemId) =>
       projections
@@ -278,7 +278,7 @@ it.effect("closes a secret card recorded under an earlier root after a steering 
       turnItemId: cardId,
       label: "Booking details",
       reason: "To check the passenger in.",
-      secretStatus: "cancelled" as const,
+      status: "cancelled" as const,
     });
     const cancelled = yield* readCard(cardId);
     assert.equal(cancelled?.requestStatus, "cancelled");

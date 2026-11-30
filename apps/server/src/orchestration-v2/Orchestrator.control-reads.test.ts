@@ -2471,7 +2471,7 @@ it.effect("records a secret and a link card without reading the thread's history
         commandId: CommandId.make("record-long-cards:secret"),
         turnItemId: TurnItemId.make("item:long-cards:secret"),
         label: "Token",
-        secretStatus: "pending",
+        status: "pending",
       })
       .pipe(recordStatements);
     yield* orchestrator
@@ -2481,7 +2481,7 @@ it.effect("records a secret and a link card without reading the thread's history
         commandId: CommandId.make("record-long-cards:link"),
         turnItemId: TurnItemId.make("item:long-cards:link"),
         url: "https://example.test",
-        linkStatus: "pending",
+        status: "pending",
       })
       .pipe(recordStatements);
     const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"], {

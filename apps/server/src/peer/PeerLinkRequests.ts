@@ -54,8 +54,13 @@ type LinkRequestWake = {
 /** What a card update may change. */
 type LinkRequestOutcome = Pick<
   Extract<OrchestrationV2InternalCommand, { readonly type: "link_request.record" }>,
-  "linkStatus" | "linkedEnvironmentId" | "linkedLabel" | "linkedAccess" | "failure"
+  "status" | "link"
 >;
+
+const failedOutcome = (failure: string): LinkRequestOutcome => ({
+  status: "resolved",
+  link: { type: "failed", failure },
+});
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : typeof error === "string" ? error : "unknown error";
@@ -142,10 +147,13 @@ const make = Effect.gen(function* () {
     });
 
   const linkedOutcome = (linked: PeerLink): LinkRequestOutcome => ({
-    linkStatus: "linked",
-    linkedEnvironmentId: linked.environmentId,
-    linkedLabel: linked.label,
-    linkedAccess: linked.access,
+    status: "resolved",
+    link: {
+      type: "linked",
+      environmentId: linked.environmentId,
+      label: linked.label,
+      access: linked.access,
+    },
   });
 
   // One answer per card at a time: two answers racing on one card must not
@@ -278,7 +286,7 @@ const make = Effect.gen(function* () {
             ? {}
             : { requestedAccess: input.requestedAccess }),
         },
-        { linkStatus: "pending" },
+        { status: "pending" },
         CommandId.make(
           `command:mcp:${encodeURIComponent(scope.requestNamespace)}:link-pending:${encodeURIComponent(key)}`,
         ),
@@ -302,7 +310,7 @@ const make = Effect.gen(function* () {
   ): Effect.Effect<LinkRequestOutcome> => {
     switch (answer.type) {
       case "decline":
-        return Effect.succeed({ linkStatus: "declined" });
+        return Effect.succeed({ status: "dismissed" });
       case "use-existing":
         return usableLink(answer.environmentId).pipe(
           Effect.flatMap(
@@ -318,9 +326,7 @@ const make = Effect.gen(function* () {
               onSome: (linked) => Effect.succeed(linkedOutcome(linked)),
             }),
           ),
-          Effect.catch((error) =>
-            Effect.succeed<LinkRequestOutcome>({ linkStatus: "failed", failure: error.message }),
-          ),
+          Effect.catch((error) => Effect.succeed(failedOutcome(error.message))),
         );
       case "link": {
         const [url, ...alternateUrls] = answer.urls;
@@ -337,9 +343,7 @@ const make = Effect.gen(function* () {
           })
           .pipe(
             Effect.map(linkedOutcome),
-            Effect.catch((error) =>
-              Effect.succeed<LinkRequestOutcome>({ linkStatus: "failed", failure: error.message }),
-            ),
+            Effect.catch((error) => Effect.succeed(failedOutcome(error.message))),
           );
       }
     }
@@ -375,10 +379,7 @@ const make = Effect.gen(function* () {
         card.environmentId !== undefined &&
         input.answer.type === "link" &&
         input.answer.environmentId !== undefined
-          ? {
-              linkStatus: "failed",
-              failure: "This request is from before an update. Ask for the link again.",
-            }
+          ? failedOutcome("This request is from before an update. Ask for the link again.")
           : yield* answerOutcome(input.answer);
       // If Stop closed the card while linking, the card keeps that; the link
       // itself stands and Settings lists it.
@@ -388,7 +389,7 @@ const make = Effect.gen(function* () {
           record(
             card,
             outcome,
-            CommandId.make(`link-request:${card.id}:${outcome.linkStatus}`),
+            CommandId.make(`link-request:${card.id}:${outcome.link?.type ?? outcome.status}`),
             {
               messageId: MessageId.make(`message:link-request:${card.id}`),
               ...outcomeNotice(card, outcome),
@@ -457,11 +458,12 @@ const outcomeNotice = (
   outcome: LinkRequestOutcome,
 ): Omit<LinkRequestWake, "messageId"> => {
   const target = linkTarget(card);
-  switch (outcome.linkStatus) {
+  switch (outcome.link?.type) {
     case "linked": {
-      const label = outcome.linkedLabel ?? target;
+      const linked = outcome.link;
+      const label = linked.label ?? target;
       return {
-        text: `The user linked ${label} with ${outcome.linkedAccess} access. Pass environmentId ${outcome.linkedEnvironmentId} to act there.`,
+        text: `The user linked ${label} with ${linked.access} access. Pass environmentId ${linked.environmentId} to act there.`,
         notification: {
           source: { kind: "background_task" },
           outcome: "completed",
@@ -471,7 +473,7 @@ const outcomeNotice = (
     }
     case "failed":
       return {
-        text: `Linking ${target} failed: ${outcome.failure ?? "the other environment refused"}. Call t3_environment_link again if the user still wants it.`,
+        text: `Linking ${target} failed: ${outcome.link.failure || "the other environment refused"}. Call t3_environment_link again if the user still wants it.`,
         notification: {
           source: { kind: "background_task" },
           outcome: "failed",

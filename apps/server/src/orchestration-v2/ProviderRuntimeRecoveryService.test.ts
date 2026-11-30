@@ -454,7 +454,6 @@ it.effect(
           nodeId: null,
           type: "secret_request",
           status: "waiting",
-          secretStatus: "pending",
           label: "GitHub token",
           reason: "Used as GH_TOKEN.",
         },
@@ -465,7 +464,6 @@ it.effect(
           nodeId: null,
           type: "link_request",
           status: "waiting",
-          linkStatus: "pending",
           url: "https://box.example.ts.net",
           reason: "Run the suite there.",
         },
@@ -476,7 +474,6 @@ it.effect(
           nodeId: null,
           type: "feedback_request",
           status: "waiting",
-          feedbackStatus: "pending",
         },
         {
           id: "turn-item:steer:recovery",
