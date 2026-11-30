@@ -3,8 +3,11 @@ import {
   type OrchestrationV2LinkOrigin,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
+  type OrchestratorMcpSaveScheduledTaskInput,
+  type ProjectId,
   type ProviderInteractionMode,
   type RuntimeMode,
+  type ScheduledTaskId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -18,7 +21,10 @@ import type * as Scope from "effect/Scope";
 import { McpSchema } from "effect/ai";
 import type { Tool, Toolkit } from "effect/ai";
 
+import * as BotService from "../bots/BotService.ts";
 import * as BotStore from "../bots/BotStore.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
@@ -463,6 +469,109 @@ const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenWithoutBackgroundWait,
 ]);
 
+/** Where the work a call starts runs. */
+type StartedWork =
+  | { readonly runsIn: "new_thread" }
+  | { readonly runsIn: "caller_thread" }
+  | { readonly runsIn: "caller_project_thread"; readonly projectId: ProjectId | undefined }
+  | { readonly runsIn: "scheduled_task"; readonly taskId: ScheduledTaskId };
+
+const NEW_THREAD = { runsIn: "new_thread" } as const;
+
+/**
+ * The tools and actions that start a thread or task. Only the Claude adapter applies a Bot's tools
+ * and a new thread gets the default set, so a Bot without Bash may start work only in its own
+ * thread. A tool that starts one belongs here.
+ */
+const WORK_STARTS: Readonly<Record<string, (params: never) => StartedWork | undefined>> = {
+  delegate_task: () => NEW_THREAD,
+  create_threads: () => NEW_THREAD,
+  t3_thread_launch: () => NEW_THREAD,
+  t3_thread_transfer: (params: { readonly action: string }) =>
+    params.action === "fork" ? NEW_THREAD : undefined,
+  // An update starts work when it enables the task, gives it a new prompt or moves where it runs.
+  schedule_task: (params: OrchestratorMcpSaveScheduledTaskInput) =>
+    params.scheduledTaskId !== undefined &&
+    params.enabled !== true &&
+    params.prompt === undefined &&
+    params.bindToCurrentThread === undefined
+      ? undefined
+      : params.bindToCurrentThread !== undefined
+        ? params.bindToCurrentThread
+          ? { runsIn: "caller_thread" }
+          : NEW_THREAD
+        : params.scheduledTaskId === undefined
+          ? { runsIn: "caller_project_thread", projectId: params.projectId }
+          : { runsIn: "scheduled_task", taskId: params.scheduledTaskId },
+  run_scheduled_task_now: (params: { readonly taskId: ScheduledTaskId }) => ({
+    runsIn: "scheduled_task",
+    taskId: params.taskId,
+  }),
+};
+
+interface WorkStartServices {
+  readonly bots: Option.Option<BotService.BotService["Service"]>;
+  readonly threads: Option.Option<ThreadManagement.ThreadManagementService["Service"]>;
+  readonly scheduledTasks: Option.Option<ScheduledTaskService.ScheduledTaskService["Service"]>;
+}
+
+const workStartUnknown = new OrchestratorMcpFailure({
+  code: "capability_denied",
+  message:
+    "Couldn't tell whether this call would give a Bot without Bash a shell, so it didn't run.",
+});
+
+const lookedUp = <S, A, E>(
+  service: Option.Option<S>,
+  lookup: (service: S) => Effect.Effect<A, E>,
+): Effect.Effect<A, OrchestratorMcpFailure> =>
+  Option.isNone(service)
+    ? Effect.fail(workStartUnknown)
+    : lookup(service.value).pipe(Effect.mapError(() => workStartUnknown));
+
+/** The thread the work will run in; null for a new one. Fails closed when it can't tell. */
+const threadRunningWork = (
+  services: WorkStartServices,
+  work: StartedWork,
+  callerThreadId: ThreadId,
+): Effect.Effect<ThreadId | null, OrchestratorMcpFailure> => {
+  switch (work.runsIn) {
+    case "new_thread":
+      return Effect.succeed(null);
+    case "caller_thread":
+      return Effect.succeed(callerThreadId);
+    case "caller_project_thread":
+      return work.projectId === undefined
+        ? Effect.succeed(callerThreadId)
+        : lookedUp(services.threads, (threads) => threads.getThreadShell(callerThreadId)).pipe(
+            Effect.map((shell) => (shell?.projectId === work.projectId ? callerThreadId : null)),
+          );
+    case "scheduled_task":
+      return lookedUp(services.scheduledTasks, (tasks) => tasks.list()).pipe(
+        Effect.map(({ tasks }) => tasks.find((task) => task.id === work.taskId)?.threadId ?? null),
+      );
+  }
+};
+
+/**
+ * The one check for the rule above, before every listed call runs here or goes to a linked
+ * environment. Work a link runs is never in the Bot's own thread.
+ */
+const refuseShellFreeBotStartingWork = Effect.fn("McpToolAccess.refuseShellFreeBotStartingWork")(
+  function* (services: WorkStartServices, work: StartedWork, forwarded: boolean) {
+    const callerThreadId = (yield* McpInvocationContext.McpInvocationContext).thread?.threadId;
+    if (callerThreadId === undefined) return;
+    const bot = yield* lookedUp(services.bots, (bots) => bots.getByThreadId(callerThreadId));
+    if (Option.isNone(bot) || bot.value.tools.includes("Bash")) return;
+    if (!forwarded && (yield* threadRunningWork(services, work, callerThreadId)) === callerThreadId)
+      return;
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: `The Bot @${bot.value.slug} has no Bash, so it can't start threads or tasks.`,
+    });
+  },
+);
+
 /**
  * Every tool that takes a linked environment runs there the same way: its
  * declaration checks the caller here, and the same call goes to the other
@@ -476,6 +585,11 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
 ) {
   // Optional so toolkits that never leave this environment build without it.
   const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+  const workStartServices: WorkStartServices = {
+    bots: yield* Effect.serviceOption(BotService.BotService),
+    threads: yield* Effect.serviceOption(ThreadManagement.ThreadManagementService),
+    scheduledTasks: yield* Effect.serviceOption(ScheduledTaskService.ScheduledTaskService),
+  };
   const handlers: Record<string, unknown> = { ...checked };
   for (const [name, declaration] of Object.entries<Declaration<unknown>>(declarations)) {
     const tool = toolkit.tools[name];
@@ -488,7 +602,26 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
       return yield* Effect.die(
         `${name} acts as its calling thread, so outside clients must not be offered it.`,
       );
-    if (!takesLinkedEnvironment(tool)) continue;
+    const startsWork = WORK_STARTS[name];
+    const checkWork = (params: object, forwarded: boolean) => {
+      const work = startsWork?.(params as never);
+      return work === undefined
+        ? Effect.void
+        : refuseShellFreeBotStartingWork(workStartServices, work, forwarded);
+    };
+    if (!takesLinkedEnvironment(tool)) {
+      if (startsWork !== undefined) {
+        const handle = handlers[name] as (
+          params: object,
+        ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>;
+        handlers[name] = (params: object) =>
+          Effect.gen(function* () {
+            yield* checkWork(params, false);
+            return yield* handle(params);
+          });
+      }
+      continue;
+    }
     const forwarded = forwardedOf(declaration) as
       | Forwarded<object, unknown, Tool.Failure<Tools[keyof Tools]>, never>
       | undefined;
@@ -503,6 +636,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const target = PeerForwarding.remoteTarget(scope, environmentId);
+        yield* checkWork(params, target !== undefined);
         if (target === undefined) return yield* here(params);
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
         yield* (remote as RemoteCheck<typeof params>)(params);

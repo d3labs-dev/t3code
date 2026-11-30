@@ -2364,6 +2364,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       ).pipe(
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(McpToolAccessTestkit.layerNoBots),
         Layer.provide(
           Layer.mock(DeviceService.DeviceService)({
             locateSession: () => Effect.succeedNone,

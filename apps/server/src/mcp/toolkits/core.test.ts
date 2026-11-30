@@ -48,6 +48,9 @@ import * as ServerConfig from "../../config.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
+import * as ProjectCloneTracker from "../../project/ProjectCloneTracker.ts";
+import * as SourceControlRepositoryService from "../../sourceControl/SourceControlRepositoryService.ts";
 import * as BotService from "../../bots/BotService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import type * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
@@ -67,6 +70,9 @@ import { dispatchFailure } from "../threadAccess.ts";
 import * as EnvironmentHandlers from "./environment/handlers.ts";
 import * as AttachmentHandlers from "./attachment/handlers.ts";
 import { ThreadToolkit } from "./thread/tools.ts";
+import * as WorkflowHandlers from "./workflow/handlers.ts";
+import { WorkflowToolkit } from "./workflow/tools.ts";
+import * as Workflows from "../../workflows/Workflows.ts";
 import * as PeerForwarding from "../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
@@ -1209,6 +1215,175 @@ it.effect("a Bot's thread changes provider only through bot_update", () =>
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
+      ),
+    ),
+  ),
+);
+
+/** Every toolkit with a tool that starts work; Bot "spook" holds two threads, one without Bash. */
+const layerBotStartingWork = (forward: PeerForwarding.PeerForwarding["Service"]["call"]) =>
+  Layer.mergeAll(
+    layerOrchestratorToolkitWithoutBots,
+    McpHttpServer.layerProjectRegistration,
+    McpHttpServer.layerThreadToolkit,
+  ).pipe(
+    Layer.provide(
+      Layer.mock(BotService.BotService)({
+        getByThreadId: (id) =>
+          Effect.succeed(
+            id === "plain-thread"
+              ? Option.none()
+              : Option.some({
+                  slug: "spook",
+                  tools: id === "bot-with-bash" ? ["Read", "Bash"] : ["Read"],
+                } as never),
+          ),
+      }),
+    ),
+    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provide(
+      Layer.mergeAll(
+        McpToolAccessTestkit.liveThreadsLayer,
+        ServerSettings.layerTest(),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+        Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+          list: () =>
+            Effect.succeed({
+              tasks: [
+                {
+                  ...(scheduledTask("task-here", "auto") as object),
+                  threadId: "bot-without-bash",
+                },
+                scheduledTask("task-elsewhere", "auto"),
+              ],
+            } as never),
+        }),
+        Layer.mock(ThreadSearch.ThreadSearch)({}),
+        Layer.mock(PeerForwarding.PeerForwarding)({ call: forward }),
+        Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
+        Layer.mock(PeerLinks.PeerLinks)({}),
+        Layer.mock(ProjectService.ProjectService)({}),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+        Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+        Layer.mock(DocumentText.DocumentText)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          namedProjectsRoot: process.cwd(),
+        }),
+        Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
+        Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-bot-starts-" }),
+      ),
+    ),
+    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  );
+
+it.effect(
+  "a Bot without Bash starts threads and tasks only in its own thread, never a link's",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const ran = "ran";
+      const outcome = (caller: string, name: string, args: object) =>
+        server.callTool({ name, arguments: args as Record<string, unknown> }).pipe(
+          Effect.map((result) => declaredFailure(result)?.message ?? ran),
+          Effect.catchCause(() => Effect.succeed(ran)),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...scope,
+            thread: { ...scope.thread!, threadId: ThreadId.make(caller) },
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      const schedule = { type: "once", runAt: "2027-01-01T00:00:00Z" };
+      // [tool, arguments, where its work runs, whether it can go to a linked environment]
+      const entryPoints = [
+        ["delegate_task", { task: "Run ls", mode: "async" }, "elsewhere", false],
+        ["create_threads", { threads: [{ title: "Child", prompt: "Run ls" }] }, "elsewhere", false],
+        ["t3_thread_launch", { title: "Child", message: "Run ls" }, "elsewhere", true],
+        ["t3_thread_transfer", { action: "fork" }, "elsewhere", true],
+        [
+          "schedule_task",
+          { prompt: "Run ls", schedule, bindToCurrentThread: false },
+          "elsewhere",
+          true,
+        ],
+        ["schedule_task", { scheduledTaskId: "task-elsewhere", enabled: true }, "elsewhere", true],
+        ["run_scheduled_task_now", { taskId: "task-elsewhere" }, "elsewhere", true],
+        [
+          "schedule_task",
+          { scheduledTaskId: "task-here", bindToCurrentThread: false },
+          "elsewhere",
+          true,
+        ],
+        ["schedule_task", { prompt: "Reply", schedule }, "own thread", true],
+        ["schedule_task", { scheduledTaskId: "task-here", enabled: true }, "own thread", true],
+        ["run_scheduled_task_now", { taskId: "task-here" }, "own thread", true],
+        [
+          "t3_thread_transfer",
+          { action: "merge_back", targetThreadId: "plain-thread" },
+          "none",
+          true,
+        ],
+      ] as const;
+      const refusal = "The Bot @spook has no Bash, so it can't start threads or tasks.";
+
+      for (const [name, args, runs, linkable] of entryPoints) {
+        const label = `${name} ${JSON.stringify(args)}`;
+        expect(yield* outcome("bot-without-bash", name, args), label).toBe(
+          runs === "elsewhere" ? refusal : ran,
+        );
+        for (const caller of ["bot-with-bash", "plain-thread"]) {
+          expect(yield* outcome(caller, name, args), `${caller} ${label}`).not.toBe(refusal);
+        }
+        if (!linkable) continue;
+        const linked = { ...args, environmentId: "linked-env" };
+        forwardedCalls.length = 0;
+        expect(yield* outcome("bot-without-bash", name, linked), `linked ${label}`).toBe(
+          runs === "none" ? ran : refusal,
+        );
+        expect(forwardedCalls, `linked ${label}`).toEqual(runs === "none" ? [name] : []);
+        for (const caller of ["bot-with-bash", "plain-thread"]) {
+          forwardedCalls.length = 0;
+          yield* outcome(caller, name, linked);
+          expect(forwardedCalls, `${caller} linked ${label}`).toEqual([name]);
+        }
+      }
+    }).pipe(
+      Effect.provide(
+        layerBotStartingWork((_scope, tool) =>
+          Effect.sync(() => {
+            forwardedCalls.push(tool.name);
+            return {} as never;
+          }),
+        ),
+      ),
+    ),
+);
+const forwardedCalls: Array<string> = [];
+
+it.effect("a Bot cannot start a workflow, because no thread can call t3_workflow", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const error = yield* server
+      .callTool({
+        name: "t3_workflow",
+        arguments: { action: "start", workflow: "shell", idempotencyKey: "k" },
+      })
+      .pipe(
+        Effect.flip,
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    expect(error.message).toContain("Tool 't3_workflow' not found");
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.toolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer).pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(Layer.mock(Workflows.Workflows)({})),
       ),
     ),
   ),
