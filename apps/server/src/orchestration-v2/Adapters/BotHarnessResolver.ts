@@ -25,6 +25,8 @@ export interface BotUpdate {
   readonly text: string;
   /** Marks this setup seen by the session; run it only once the provider accepted the prompt. */
   readonly record: (nativeThreadId: string) => Effect.Effect<void>;
+  /** Marks the Bot's own NOW.md and MEMORY.md edits seen; run it once that provider turn ends. */
+  readonly recordOwnEdits: (nativeThreadId: string) => Effect.Effect<void>;
 }
 
 export class BotHarnessResolver extends Context.Reference<{

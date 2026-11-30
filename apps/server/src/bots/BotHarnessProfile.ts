@@ -41,6 +41,7 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 - \`NOW.md\` is your hot working state: active coding threads, pending decisions, open commitments and exact next actions. Keep it under about 2 KB and remove items once they are done.
 - \`MEMORY.md\` is your curated long-term index of durable facts, preferences and decisions. Keep it under about 4 KB. Put detailed project or topic notes in \`notes/<topic>.md\` and link them from \`MEMORY.md\`, so you read details only when you need them.
 - The current contents of \`SOUL.md\`, \`NOW.md\` and \`MEMORY.md\` are below.
+- Read \`NOW.md\` or \`MEMORY.md\` fresh before you edit them.
 - \`bot_search_history\` searches your earlier conversation history. Use it to recover exact past quotes, peer handoffs or coding thread updates.
 - The shared folder holds handoffs between Bots. Put files a peer needs there and tell the peer the path.
 
@@ -259,24 +260,31 @@ const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* 
   nativeThreadId: string,
 ) {
   const store = yield* BotStore.BotStore;
+  const folders = yield* BotFolders.BotFolders;
   const digest = yield* Digest.Digest;
   const found = yield* store
     .findByThreadId(threadId)
     .pipe(Effect.mapError(failed("Couldn't read the Bot.")));
   if (Option.isNone(found)) return Option.none<BotHarnessResolver.BotUpdate>();
-  const sections: Record<string, string> = setupSections(yield* readBotSetup(found.value));
-  const digests = yield* Effect.all(
-    Record.map(sections, (section) =>
-      digest.digest(Digest.sha256, new TextEncoder().encode(section)).pipe(Effect.map(Hex.encode)),
-    ),
-  );
+  const bot = found.value;
+  const setup = yield* readBotSetup(bot);
+  const sections: Record<string, string> = setupSections(setup);
+  const digestAll = (texts: Record<string, string>) =>
+    Effect.all(
+      Record.map(texts, (text) =>
+        digest.digest(Digest.sha256, new TextEncoder().encode(text)).pipe(Effect.map(Hex.encode)),
+      ),
+    );
+  // The Bot writes these itself, so others' edits get a notice and its own get none.
+  const ownDocuments = ({ now, memory }: BotDocuments) => ({ "NOW.md": now, "MEMORY.md": memory });
+  const digests = yield* digestAll({ ...sections, ...ownDocuments(setup.documents) });
   const seen = yield* store
     .getSeenSetup(nativeThreadId)
     .pipe(Effect.mapError(failed("Couldn't read the setup this session saw.")));
   // The session's first prompt carries the whole setup in its system prompt.
   const changed = Option.match(seen, {
     onNone: () => [],
-    onSome: (seen) => Object.keys(sections).filter((key) => seen[key] !== digests[key]),
+    onSome: (seen) => Object.keys(digests).filter((key) => seen[key] !== digests[key]),
   });
   return Option.some<BotHarnessResolver.BotUpdate>({
     text:
@@ -284,14 +292,26 @@ const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* 
         ? ""
         : [
             "<bot-update>",
-            "Your Bot setup changed. These sections replace the ones in your instructions.",
-            ...changed.map((key) => `\n${sections[key]}`),
+            "Your Bot setup changed. Any section below replaces the one in your instructions.",
+            ...changed.map(
+              (key) =>
+                `\n${key in sections ? sections[key] : `${key} changed since your session started; re-read it before relying on it.`}`,
+            ),
             "</bot-update>",
           ].join("\n"),
     record: (sessionId) =>
       store
-        .recordSeenSetup({ botId: found.value.id, nativeThreadId: sessionId, digests })
+        .recordSeenSetup({ botId: bot.id, nativeThreadId: sessionId, digests })
         .pipe(Effect.orDie),
+    recordOwnEdits: Effect.fn("BotHarnessProfile.recordOwnEdits")(function* (sessionId: string) {
+      const own = yield* digestAll(ownDocuments(yield* folders.readDocuments(bot.folderPath)));
+      const seenAfterTurn = { ...digests, ...own };
+      yield* store.recordSeenSetup({
+        botId: bot.id,
+        nativeThreadId: sessionId,
+        digests: seenAfterTurn,
+      });
+    }, Effect.orDie),
   });
 });
 

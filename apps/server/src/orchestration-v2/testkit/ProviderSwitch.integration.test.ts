@@ -7610,10 +7610,12 @@ describe("orchestration v2 provider switching", () => {
 });
 
 describe("Bot setup updates", () => {
-  it.live("tells a Bot about a SOUL.md edit made between turns exactly once", () =>
+  it.live("tells a Bot once about what others changed between turns, not about its own edits", () =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("bot-setup-update");
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const ownEditTurnStarted = yield* Deferred.make<void>();
+      const ownEditMade = yield* Deferred.make<void>();
       const botThreadId = ThreadId.make("thread:bot-setup-update");
       const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
@@ -7623,6 +7625,9 @@ describe("Bot setup updates", () => {
           modelSelection: CODEX_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
+          holdRunOrdinal: 3,
+          holdFirstTurn: ownEditTurnStarted,
+          releaseFirstTurn: ownEditMade,
         }),
       ]);
       const layerBotStorage = Layer.mergeAll(
@@ -7678,11 +7683,8 @@ describe("Bot setup updates", () => {
           branch: null,
           worktreePath: null,
         });
-        const send = Effect.fn("BotSetupUpdateTest.send")(function* (
-          ordinal: number,
-          text: string,
-        ) {
-          yield* orchestrator.dispatch({
+        const dispatch = (ordinal: number, text: string) =>
+          orchestrator.dispatch({
             type: "message.dispatch",
             commandId: CommandId.make(`bot-setup-update:${ordinal}`),
             threadId: botThreadId,
@@ -7694,7 +7696,8 @@ describe("Bot setup updates", () => {
             modelSelection: CODEX_MODEL_SELECTION,
             dispatchMode: { type: "start_immediately" },
           });
-          yield* orchestrator.streamStoredEvents.pipe(
+        const settled = (ordinal: number) =>
+          orchestrator.streamStoredEvents.pipe(
             Stream.filter(
               ({ event }) =>
                 event.type === "run.updated" &&
@@ -7704,21 +7707,38 @@ describe("Bot setup updates", () => {
             Stream.runHead,
             Effect.andThen(worker.drain()),
           );
-        });
+        const send = (ordinal: number, text: string) =>
+          dispatch(ordinal, text).pipe(Effect.andThen(settled(ordinal)));
 
         yield* send(1, "First");
-        yield* folders.writeDocuments(folderPath, { soul: "Speak like a pirate." }, "replace");
+        yield* folders.writeDocuments(
+          folderPath,
+          { soul: "Speak like a pirate.", now: "- Ship the release." },
+          "replace",
+        );
         yield* send(2, "Second");
-        yield* send(3, "Third");
+        yield* dispatch(3, "Third");
+        yield* Deferred.await(ownEditTurnStarted);
+        yield* folders.writeDocuments(folderPath, { now: "- Release shipped." }, "replace");
+        yield* Deferred.succeed(ownEditMade, undefined);
+        yield* settled(3);
+        yield* send(4, "Fourth");
 
-        const [first, second, third] = (yield* Ref.get(capturedTurns)).map((turn) => turn.text);
-        assert.equal(first, "First");
+        const [first, second, third, fourth] = (yield* Ref.get(capturedTurns)).map(
+          (turn) => turn.text,
+        );
+        assert.deepStrictEqual([first, third, fourth], ["First", "Third", "Fourth"]);
         assert.match(
           second ?? "",
           /^<bot-update>\n[\s\S]*Speak like a pirate\.[\s\S]*<\/bot-update>\n\nUser message:\nSecond$/,
         );
-        assert.notInclude(second ?? "", "Bot roster");
-        assert.equal(third, "Third");
+        assert.include(
+          second ?? "",
+          "NOW.md changed since your session started; re-read it before relying on it.",
+        );
+        for (const unchanged of ["Ship the release", "MEMORY.md", "Bot roster"]) {
+          assert.notInclude(second ?? "", unchanged);
+        }
       }).pipe(
         Effect.provide(
           ProviderReplayHarness.layerWithRegistry(

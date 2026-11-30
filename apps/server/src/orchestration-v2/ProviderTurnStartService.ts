@@ -2459,6 +2459,8 @@ export const layer: Layer.Layer<
       });
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
       let promptDroppedOnTerminal = false;
+      // The native session whose prompt the provider accepted with this Bot turn's setup.
+      let botUpdateSession: string | undefined;
       const inlineDeliveryLock = yield* Semaphore.make(1);
       // A turn recovered in a fresh native session delivers to that session instead.
       let deliveryTarget = {
@@ -2569,6 +2571,7 @@ export const layer: Layer.Layer<
               if (promptDroppedOnTerminal) return;
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = targetThread.nativeThreadRef?.nativeId;
+              if (deliversBotUpdate && nativeThreadId != null) botUpdateSession = nativeThreadId;
               yield* Effect.forEach(
                 [
                   delivery.delivered,
@@ -2767,6 +2770,16 @@ export const layer: Layer.Layer<
         hasUnpairedRunInterruptRequest: runControls.hasUnpairedRunInterruptRequest,
         loadRunInterruptReason: runControls.loadRunInterruptReason,
         hasWorkspaceMoved: runControls.hasWorkspaceMoved,
+        // The Bot's own NOW.md and MEMORY.md edits are no news to its next turn.
+        afterProviderTurn: Effect.suspend(() =>
+          botUpdate === undefined || botUpdateSession === undefined
+            ? Effect.void
+            : botUpdate.recordOwnEdits(botUpdateSession),
+        ).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to record the Bot's own edits", { runId: run.id }, cause),
+          ),
+        ),
         loadDroppedInlineHandoffs: () =>
           inlineDeliveryLock.withPermits(1)(
             Effect.sync(() => {
