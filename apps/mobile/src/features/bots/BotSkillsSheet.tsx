@@ -10,7 +10,13 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";
-import { Pressable, ScrollView, type TextInputInstance, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  type ScrollViewInstance,
+  type TextInputInstance,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -21,7 +27,6 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { useBotSkillLibrary } from "../../state/bots";
 import { botSheetPicksFamily } from "./botFormHelpers";
 
-/** Switches a Bot form's skills; the Bot settings sheet saves them. */
 export function BotSkillsSheet(
   props: StaticScreenProps<{
     readonly formKey: string;
@@ -43,6 +48,7 @@ export function BotSkillsSheet(
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<string | null>>(() => new Set());
   const searchRef = useRef<TextInputInstance | null>(null);
+  const listRef = useRef<ScrollViewInstance | null>(null);
   const picker = botSkillPicker({
     library: library.data?.skills ?? [],
     enabled: selected,
@@ -98,10 +104,14 @@ export function BotSkillsSheet(
           clearAccessibilityLabel={gt("Clear search")}
           placeholder={gt("Search {count} skills", { count: picker.libraryCount })}
           value={query}
-          onChangeText={setQuery}
+          onChangeText={(next) => {
+            setQuery(next);
+            listRef.current?.scrollTo({ y: 0, animated: false });
+          }}
         />
       </View>
       <ScrollView
+        ref={listRef}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         className="flex-1"
@@ -142,7 +152,7 @@ export function BotSkillsSheet(
                   accessibilityRole="button"
                   disabled={!editable}
                   onPress={() => set(pack.names, !allOn)}
-                  className="rounded-full bg-subtle px-3 py-1.5 active:opacity-70 disabled:opacity-45"
+                  className="rounded-full bg-grouped-card px-2.5 py-1 active:opacity-70 disabled:opacity-45"
                 >
                   <Text textRole="footnote" className="font-t3-medium text-foreground">
                     {allOn ? gt("Turn all off") : gt("Turn all on")}

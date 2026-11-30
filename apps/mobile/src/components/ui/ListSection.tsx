@@ -71,11 +71,7 @@ export function CollapsibleListSection(props: {
             size={11}
             tintColorClassName="accent-foreground-muted"
           />
-          <Text
-            textRole="footnote"
-            numberOfLines={1}
-            className="shrink font-t3-medium text-foreground-muted"
-          >
+          <Text textRole="footnote" className="shrink font-t3-medium text-foreground-muted">
             {props.title}
           </Text>
           <Text textRole="caption" className="tabular-nums text-foreground-muted/70">
