@@ -9,6 +9,7 @@ import {
   createBotsEnvironmentAtoms,
   indexBotsAcrossEnvironments,
 } from "@t3tools/client-runtime/state/bots";
+import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type {
   BotContextRecord,
   BotId,
@@ -23,9 +24,9 @@ import {
 import * as Equal from "effect/Equal";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { environmentSummaries } from "./presentation";
 import { useEnvironmentQuery } from "./query";
 import { environmentThreadShells } from "./threads";
 
@@ -34,9 +35,10 @@ export const botsEnvironment = createBotsEnvironmentAtoms(connectionAtomRuntime)
 const EMPTY_BOTS_INDEX: BotsIndex = indexBotsAcrossEnvironments([]);
 
 // Every emission decodes fresh objects, so equal rosters must compare structurally to keep the index.
+// A roster outlives its connection, so Bot chats stay hidden while their environment reconnects.
 const botListResultsAtom = Atom.make((get) => {
   const entries: Array<readonly [EnvironmentId, BotListResult]> = [];
-  for (const environmentId of get(environmentSummaries.connectedEnvironmentIdsAtom)) {
+  for (const environmentId of enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))) {
     const result = AsyncResult.getOrElse(
       get(botsEnvironment.botsLive({ environmentId, input: { includeArchived: true } })),
       () => null,
@@ -77,6 +79,10 @@ const supervisorByThreadKeyAtom = Atom.family((threadKey: string) =>
 
 export function useBotsIndex(): BotsIndex {
   return useAtomValue(botsIndexAtom);
+}
+
+export function readBotsIndex(): BotsIndex {
+  return appAtomRegistry.get(botsIndexAtom);
 }
 
 /** Keyed by `botKey`. */

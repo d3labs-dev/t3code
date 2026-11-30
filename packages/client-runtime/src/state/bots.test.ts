@@ -14,19 +14,22 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { scopedThreadKey } from "../environment/scoped.ts";
-import type { RpcSession } from "../rpc/session.ts";
+import type * as RpcSession from "../rpc/session.ts";
+import { EnvironmentQueryStore } from "./queryPersistence.ts";
 import {
   type BotAttention,
   botAttention,
@@ -199,6 +202,87 @@ describe("indexBotsAcrossEnvironments", () => {
     expect(index.backingProjectKeys.size).toBe(0);
     expect(index.activeCodingThreadCount).toBe(0);
   });
+});
+
+describe("botsLive", () => {
+  // One app launch against an environment that stays unreachable until `connect`, sharing the
+  // device's query store with every other launch.
+  const launch = Effect.fn("TestBots.launch")(function* (
+    deviceStore: Map<string, string>,
+    serverRoster: BotListResult,
+  ) {
+    const session = yield* SubscriptionRef.make(Option.none<RpcSession.RpcSession>());
+    const supervisor = {
+      target: { environmentId: local },
+      session,
+    } as unknown as EnvironmentSupervisor.EnvironmentSupervisor["Service"];
+    const registry = {
+      followStream: (_environmentId: EnvironmentId, stream: Stream.Stream<unknown>) =>
+        Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+    } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"];
+    const runtime = Atom.runtime(
+      Layer.mergeAll(
+        Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registry),
+        Layer.succeed(EnvironmentQueryStore, {
+          load: (environmentId, key) =>
+            Effect.sync(() => Option.fromUndefinedOr(deviceStore.get(`${environmentId}:${key}`))),
+          save: (environmentId, key, payload) =>
+            Effect.sync(() => {
+              deviceStore.set(`${environmentId}:${key}`, payload);
+            }),
+        }),
+      ),
+    );
+    const roster = createBotsEnvironmentAtoms(runtime).botsLive({
+      environmentId: local,
+      input: { includeArchived: true },
+    });
+    const atomRegistry = AtomRegistry.make();
+    const shown: Array<BotListResult> = [];
+    const serverAnswered = yield* Deferred.make<void>();
+    const unsubscribe = atomRegistry.subscribe(
+      roster,
+      (result) => {
+        if (!AsyncResult.isSuccess(result)) return;
+        shown.push(result.value);
+        if (result.value.bots[0]?.status === serverRoster.bots[0]?.status) {
+          Deferred.doneUnsafe(serverAnswered, Exit.void);
+        }
+      },
+      { immediate: true },
+    );
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        unsubscribe();
+        atomRegistry.dispose();
+      }),
+    );
+    const client = {
+      [WS_METHODS.botsSubscribe]: () => Stream.concat(Stream.succeed(serverRoster), Stream.never),
+    };
+    return {
+      shown,
+      connect: SubscriptionRef.set(
+        session,
+        Option.some({ client } as unknown as RpcSession.RpcSession),
+      ).pipe(Effect.andThen(Deferred.await(serverAnswered))),
+    };
+  });
+
+  it.effect("shows the roster an environment last reported before it reconnects", () =>
+    Effect.gen(function* () {
+      const deviceStore = new Map<string, string>();
+      const lastSeen = listResult({ bots: [{ bot: bot("scout"), status: "idle" }] });
+      const reconnected = listResult({ bots: [{ bot: bot("scout"), status: "working" }] });
+
+      const first = yield* launch(deviceStore, lastSeen);
+      yield* first.connect;
+
+      const relaunch = yield* launch(deviceStore, reconnected);
+      yield* relaunch.connect;
+      expect(relaunch.shown).toEqual([lastSeen, reconnected]);
+    }),
+  );
 });
 
 describe("mentionableBotItems", () => {
@@ -387,7 +471,7 @@ describe("botExchanges", () => {
               [WS_METHODS.botsListExchanges]: () =>
                 Effect.sync(() => ({ exchanges: [{ status }] })),
             },
-          } as unknown as RpcSession),
+          } as unknown as RpcSession.RpcSession),
         ),
         state: yield* SubscriptionRef.make({
           ...AVAILABLE_CONNECTION_STATE,

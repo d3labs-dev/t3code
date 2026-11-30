@@ -5,6 +5,7 @@ import {
   moveNavigationTab,
   overflowNavigationTabs,
   enabledNavigationTabs,
+  hiddenFromNavigationBar,
   sharedSlotAbsentee,
   toggleNavigationTabVisibility,
   resolveSelectedNavigationTab,
@@ -14,10 +15,10 @@ import {
 } from "./navigation-tab-order";
 
 describe("navigation tab order", () => {
-  it("enables customization only above four registered sections, excluding Settings", () => {
-    expect(navigationCustomizationAvailable()).toBe(false);
+  it("enables customization once the sections fill a phone's four places, excluding Settings", () => {
+    expect(navigationCustomizationAvailable()).toBe(true);
     expect(navigationCustomizationAvailable(3)).toBe(false);
-    expect(navigationCustomizationAvailable(4)).toBe(false);
+    expect(navigationCustomizationAvailable(4)).toBe(true);
     expect(navigationCustomizationAvailable(5)).toBe(true);
     expect(navigationCustomizationAvailable(6)).toBe(true);
   });
@@ -34,6 +35,24 @@ describe("navigation tab order", () => {
     expect(sharedSlotAbsentee("pullRequests", "issues")).toBe("issues");
     expect(sharedSlotAbsentee("threads", "issues")).toBe("pullRequests");
     expect(sharedSlotAbsentee("usage", undefined)).toBe("issues");
+  });
+
+  it("keeps the shared slot for the list the user left in the bar", () => {
+    expect(hiddenFromNavigationBar(["pullRequests"], "threads", undefined)).not.toContain("issues");
+    expect(hiddenFromNavigationBar(["pullRequests"], "pullRequests", "pullRequests")).not.toContain(
+      "issues",
+    );
+    expect(hiddenFromNavigationBar(["issues"], "threads", "issues")).not.toContain("pullRequests");
+  });
+
+  it("gives the shared slot to a list the user shows again", () => {
+    const shown = {
+      sharedSlotTab: "issues",
+      ...toggleNavigationTabVisibility(["pullRequests"], "pullRequests"),
+    };
+    expect(
+      hiddenFromNavigationBar(shown.hiddenNavigationTabs, "threads", shown.sharedSlotTab),
+    ).toEqual(["issues"]);
   });
 
   it("moves a section without changing the relative order of the others", () => {
@@ -60,16 +79,25 @@ describe("navigation tab order", () => {
     expect(selectedNavigationTab(undefined, "usage", false, absent, 2)).toBe("settings");
   });
 
+  it("opens hidden pull requests from Threads, which the bar keeps selected", () => {
+    const hidden = hiddenFromNavigationBar(["pullRequests"], "pullRequests", "pullRequests");
+    expect(resolveSelectedNavigationTab(undefined, hidden, "pullRequests")).toBe("pullRequests");
+    expect(selectedNavigationTab(undefined, "pullRequests", false, hidden)).toBe("threads");
+    expect(resolveSelectedNavigationTab(undefined, [...hidden, "threads"], "pullRequests")).toBe(
+      "bots",
+    );
+  });
+
   it("removes hidden sections from navigation and restores their saved positions", () => {
     const order = moveNavigationTab(undefined, "usage", 0);
-    const hidden = toggleNavigationTabVisibility([], "usage");
+    const hidden = toggleNavigationTabVisibility([], "usage").hiddenNavigationTabs;
     expect(enabledNavigationTabs(order, hidden)).toEqual([
       "bots",
       "threads",
       "pullRequests",
       "issues",
     ]);
-    expect(toggleNavigationTabVisibility(hidden, "usage")).toEqual([]);
+    expect(toggleNavigationTabVisibility(hidden, "usage").hiddenNavigationTabs).toEqual([]);
     expect(visibleNavigationTabs(order, [], 5)).toEqual(order);
     expect(enabledNavigationTabs(undefined, ["home", "inbox", "settings"])).toEqual(
       NAVIGATION_TAB_ORDER,

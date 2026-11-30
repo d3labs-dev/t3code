@@ -41,9 +41,17 @@ type Dispatched =
   | { readonly type: "thread.create"; readonly parent: ThreadId | undefined }
   | Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
 
+/** What the Bot's thread runs on after a pick in its chat; the stored Bot still names the old one. */
+const pickedInChat = {
+  instanceId: primaryBot.modelSelection.instanceId,
+  model: "model-picked-in-chat",
+  options: [{ id: "effort", value: "max" }],
+};
+
 const scoutHarness = Effect.gen(function* () {
   yield* TestClock.setTime(NOW_MS);
   const records = botRecords();
+  records.thread = { ...records.thread, modelSelection: pickedInChat };
   const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
   const dispatched = yield* Queue.unbounded<Dispatched>();
   const lists = yield* Queue.unbounded<BotRecord>();
@@ -243,7 +251,10 @@ describe("BotHeartbeatService", () => {
           threadId: harness.state.scoutThreadId,
           text: BOT_SCOUT_PROMPT,
           freshContext: true,
-          modelSelection: { options: [{ id: "effort", value: "medium" }] },
+          modelSelection: {
+            model: pickedInChat.model,
+            options: [{ id: "effort", value: "medium" }],
+          },
         });
       }
       expect(handOffs.afterQuiet).toBe(0);

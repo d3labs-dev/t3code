@@ -259,9 +259,16 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  // The Bot's chat sets its thread's model and runtime mode too, and every turn runs on those.
   const rosterEntry = (bot: BotRecord): Effect.Effect<BotRosterEntry, BotError> =>
     threads.getThreadShell(bot.threadId).pipe(
-      Effect.map((shell) => ({ bot, status: statusOf(shell) })),
+      Effect.map((shell) => ({
+        bot:
+          shell === null
+            ? bot
+            : { ...bot, modelSelection: shell.modelSelection, runtimeMode: shell.runtimeMode },
+        status: statusOf(shell),
+      })),
       Effect.mapError(failed("Couldn't read the Bot's thread.")),
     );
 
@@ -526,7 +533,7 @@ const make = Effect.gen(function* () {
               modelSelection: editable.modelSelection,
             },
           ]),
-      ...(next.runtimeMode === bot.runtimeMode
+      ...(editable.runtimeMode === undefined
         ? []
         : [
             {
@@ -1119,6 +1126,11 @@ const make = Effect.gen(function* () {
           if (event.payload.status !== "pending") return;
           yield* notifyIfBotThread(event.threadId);
           if (event.runId !== undefined) yield* onRequestPending(event.threadId, event.runId);
+          return;
+        case "thread.model-selection-updated":
+        case "thread.provider-switched":
+        case "thread.runtime-mode-updated":
+          yield* notifyIfBotThread(event.threadId);
           return;
         case "thread.deleted":
           yield* notifyIfCodingThread(event.threadId);

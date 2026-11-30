@@ -291,16 +291,14 @@ function NewBotForm(props: {
                   </BotField>
                 ) : null}
                 <BotField label={gt("Model")}>
-                  <div>
-                    <BotModelPicker
-                      environmentId={environmentId}
-                      selection={model.selection}
-                      instanceEntries={model.instanceEntries}
-                      modelOptionsByInstance={model.modelOptionsByInstance}
-                      disabled={saving}
-                      onChange={(selection) => update({ model: selection })}
-                    />
-                  </div>
+                  <BotModelPicker
+                    environmentId={environmentId}
+                    selection={model.selection}
+                    instanceEntries={model.instanceEntries}
+                    modelOptionsByInstance={model.modelOptionsByInstance}
+                    disabled={saving}
+                    onChange={(selection) => update({ model: selection })}
+                  />
                 </BotField>
                 <BotField label={gt("MCP servers")}>
                   <BotMcpServerChecklist

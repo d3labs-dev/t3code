@@ -16,6 +16,7 @@ import { useState } from "react";
 import { Platform, Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -32,7 +33,12 @@ import {
   ANDROID_READING_MAX_WIDTH,
   deriveCenteredContentHorizontalPadding,
 } from "../../lib/layout";
-import { botsEnvironment, useBotAttention, useBotsIndex } from "../../state/bots";
+import {
+  botsEnvironment,
+  useBotAttention,
+  useBotsIndex,
+  useBotsRosterPending,
+} from "../../state/bots";
 import { useQuietThreadShell } from "../../state/entities";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -87,6 +93,7 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
   const { state: catalogState } = useWorkspaceState();
   const connectedEnvironmentIds = useAtomValue(connectedEnvironmentIdsAtom);
   const index = useBotsIndex();
+  const rosterPending = useBotsRosterPending();
   const attention = useBotAttention();
   const [expandedBots, setExpandedBots] = useState<Readonly<Record<string, boolean>>>({});
   const [collapsedGroups, setCollapsedGroups] = useState<Readonly<Record<string, boolean>>>({});
@@ -208,6 +215,10 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
       onAction={() => openSettings(navigation, "SettingsEnvironmentNew")}
       variant="plain"
     />
+  ) : rosterPending ? (
+    <View className="items-center py-8">
+      <AppActivityIndicator colorClassName="accent-icon-muted" />
+    </View>
   ) : normalizedQuery !== "" ? (
     <EmptyState
       title={gt("No matching Bots")}

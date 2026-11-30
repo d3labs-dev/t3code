@@ -133,6 +133,8 @@ interface EnvironmentSubscriptionAtomOptions<Input, A, E, R> {
   readonly idleTtlMs?: number;
   /** Keeps a completed value this long after its last reader leaves, so reopening skips a resubscribe. */
   readonly completedTtlMs?: number;
+  /** Shows the last value saved on this device until the environment sends its own. */
+  readonly persistence?: QueryPersistence<A>;
 }
 
 export type SettledAsyncResult<A, E> = AsyncResult.Success<A, E> | AsyncResult.Failure<A, E>;
@@ -953,13 +955,37 @@ export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
     options.sensitiveInput
       ? `${options.label}:${parseEnvironmentRpcKey<Input>(key).environmentId}`
       : `${options.label}:${key}`;
+  const { persistence } = options;
   const live = Atom.family((key: string) => {
     const target = parseEnvironmentRpcKey<Input>(key);
+    const subscription = Stream.suspend(() =>
+      followStreamInEnvironment(target.environmentId, options.subscribe(target.input)),
+    );
+    const cacheKey = queryPersistenceKey(options.label, target.input);
+    const values =
+      persistence === undefined
+        ? subscription
+        : Stream.unwrap(
+            persistence
+              .load(target.environmentId, cacheKey)
+              .pipe(
+                Effect.map((cached) =>
+                  Stream.concat(
+                    Stream.fromIterable(Option.toArray(cached)),
+                    subscription.pipe(
+                      Stream.tap((value) =>
+                        persistence.save(target.environmentId, cacheKey, value),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          );
     return runtime
       .atom(
-        Stream.suspend(() =>
-          followStreamInEnvironment(target.environmentId, options.subscribe(target.input)),
-        ).pipe(options.completeWhen ? Stream.takeUntil(options.completeWhen) : (stream) => stream),
+        values.pipe(
+          options.completeWhen ? Stream.takeUntil(options.completeWhen) : (stream) => stream,
+        ),
       )
       .pipe(Atom.setIdleTTL(idleTtlMs), Atom.withLabel(label(key)));
   });
@@ -1073,6 +1099,7 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
     readonly idleTtlMs?: number;
     readonly completeWhen?: (value: B) => boolean;
     readonly completedTtlMs?: number;
+    readonly persistence?: QueryPersistence<B>;
     readonly transform?: (
       stream: Stream.Stream<
         EnvironmentRpcStreamValue<TTag>,
@@ -1091,6 +1118,7 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
     ...(options.completeWhen === undefined ? {} : { completeWhen: options.completeWhen }),
     ...(options.completedTtlMs === undefined ? {} : { completedTtlMs: options.completedTtlMs }),
     ...(options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs }),
+    ...(options.persistence === undefined ? {} : { persistence: options.persistence }),
     subscribe: (input: EnvironmentRpcInput<TTag>) => {
       const stream = subscribe(options.tag, input);
       return options.transform === undefined

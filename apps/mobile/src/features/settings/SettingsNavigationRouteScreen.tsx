@@ -5,9 +5,11 @@ import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  isSharedSlotTab,
   moveNavigationTab,
   navigationCustomizationAvailable,
   toggleNavigationTabVisibility,
+  type NavigationTab,
 } from "../layout/workspace/navigation-tab-order";
 import { AppText as Text } from "../../components/ui/AppText";
 import { IconButton } from "../../components/ui/IconButton";
@@ -20,7 +22,7 @@ import {
   NAVIGATION_TAB_ICONS,
   WORKSPACE_TAB_LABELS,
   useNavigationTabOrder,
-  useHiddenNavigationTabs,
+  useUserHiddenNavigationTabs,
   useEnabledNavigationTabs,
 } from "../layout/workspace/navigation-tabs";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -34,8 +36,11 @@ export function SettingsNavigationRouteScreen() {
   const order = useNavigationTabOrder();
   const { layout } = useAdaptiveWorkspaceLayout();
   const capacity = Platform.OS === "android" && layout.usesSplitView ? 5 : 4;
-  const hidden = useHiddenNavigationTabs();
+  const hidden = useUserHiddenNavigationTabs();
   const enabled = useEnabledNavigationTabs();
+  // Pull requests and issues share one place; the one out of the bar shows the place they share.
+  const position = (tab: NavigationTab) =>
+    enabled.includes(tab) ? enabled.indexOf(tab) : enabled.findIndex(isSharedSlotTab);
   const preferences = useAtomValue(mobilePreferencesAtom);
   const customizable = navigationCustomizationAvailable();
   const ready = customizable && AsyncResult.isSuccess(preferences) && !preferences.waiting;
@@ -69,8 +74,8 @@ export function SettingsNavigationRouteScreen() {
                 <Text className="text-xs text-foreground-muted">
                   {hidden.includes(tab)
                     ? gt("Hidden", { $context: "navigation tab visibility status" })
-                    : enabled.indexOf(tab) < capacity
-                      ? gt("Tab {position}", { position: enabled.indexOf(tab) + 1 })
+                    : position(tab) < capacity
+                      ? gt("Tab {position}", { position: position(tab) + 1 })
                       : gt("In Settings")}
                 </Text>
               </View>
@@ -84,12 +89,8 @@ export function SettingsNavigationRouteScreen() {
                 disabled={!ready}
                 onPress={() => {
                   void save({
-                    transform: (current) => ({
-                      hiddenNavigationTabs: toggleNavigationTabVisibility(
-                        current.hiddenNavigationTabs,
-                        tab,
-                      ),
-                    }),
+                    transform: (current) =>
+                      toggleNavigationTabVisibility(current.hiddenNavigationTabs, tab),
                   });
                 }}
               />
