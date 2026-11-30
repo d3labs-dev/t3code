@@ -2992,6 +2992,9 @@ const make = Effect.gen(function* () {
           "A local task in another project needs isolation \"worktree\". Omit target.projectId to run in this thread's project, or pass target.environmentId to run in that environment's project.",
         );
       }
+      if (input.baseRef !== undefined && input.isolation !== "worktree") {
+        return yield* failure("invalid_request", 'baseRef needs isolation "worktree".');
+      }
       const parentRun =
         ThreadManagementService.latestActiveRun(parent) ??
         (yield* backgroundSubagentRun(scope, parent.thread.id));
@@ -3038,6 +3041,16 @@ const make = Effect.gen(function* () {
       ) {
         // A plain project folder has no commit of its own; `HEAD` leaves each repository on its default branch.
         workspaceStrategy = { type: "worktree", baseRef: "HEAD" };
+      } else if (
+        input.isolation === "worktree" &&
+        !isRetryOfAcceptedDelegation &&
+        input.baseRef !== undefined
+      ) {
+        yield* requireProject(projectId);
+        workspaceStrategy = { type: "worktree", baseRef: input.baseRef, startFromOrigin: true };
+        yield* threadLaunch
+          .checkWorktreeBase({ projectId, workspaceStrategy })
+          .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
       } else if (
         input.isolation === "worktree" &&
         !isRetryOfAcceptedDelegation &&

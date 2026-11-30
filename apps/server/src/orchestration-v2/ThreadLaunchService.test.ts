@@ -1358,7 +1358,7 @@ it.effect("records the checkout's branch on a root launch that names none", () =
   }).pipe(Effect.provide(harness.layer));
 });
 
-it.effect("prepares a task delegated into another project in that project's repository", () => {
+it.effect("prepares a task delegated into another project in that project's own worktree", () => {
   const harness = makeHarness({
     git: { repositoryRoot: (cwd) => Effect.succeed(cwd) },
     createWorktree: (input) =>
@@ -1384,7 +1384,7 @@ it.effect("prepares a task delegated into another project in that project's repo
     );
     const parentRun = (yield* preparationSettled(parent.threadId)).runs[0]!;
     const delegation = CommandId.make("command:delegate-into-other-project");
-    yield* threads.dispatch({
+    const request = {
       type: "delegated_task.request",
       createdBy: "agent",
       creationSource: "mcp",
@@ -1397,9 +1397,15 @@ it.effect("prepares a task delegated into another project in that project's repo
       runtimeMode: "full-access",
       interactionMode: "default",
       projectId: otherProjectId,
-      workspaceStrategy: worktreeStrategy,
       completionWake: "always",
-    });
+    } as const;
+    const withoutWorkspace = yield* threads
+      .dispatch({ ...request, commandId: CommandId.make("command:delegate-without-workspace") })
+      .pipe(Effect.flip);
+    assert.equal(withoutWorkspace._tag, "OrchestratorDispatchError");
+    assert.lengthOf((yield* threads.getThreadProjection(parent.threadId)).subagents, 0);
+
+    yield* threads.dispatch({ ...request, workspaceStrategy: worktreeStrategy });
     const childThreadId = (yield* threads.getThreadProjection(parent.threadId)).subagents[0]!
       .childThreadId!;
     const childRun = (yield* threads.getThreadProjection(childThreadId)).runs[0]!;

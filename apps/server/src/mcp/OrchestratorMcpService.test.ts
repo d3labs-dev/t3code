@@ -2831,7 +2831,7 @@ describe("OrchestratorMcpService provider resolution", () => {
   );
 
   it.effect(
-    "delegates a worktree task into another local project, and refuses an unknown one",
+    "delegates into another local project only as a worktree from a base that resolves",
     () =>
       Effect.gen(function* () {
         const repositoryProjectId = ProjectId.make("project:repository");
@@ -2897,6 +2897,17 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({
             isNonGitProject: () => Effect.succeed(false),
+            checkWorktreeBase: ({ projectId, workspaceStrategy }) =>
+              workspaceStrategy.type === "worktree" && workspaceStrategy.baseRef === "feat/typo"
+                ? Effect.fail(
+                    new ThreadLaunchService.ThreadLaunchBaseRefError({
+                      projectId,
+                      projectTitle: "Repository",
+                      workspaceRoot: repositoryRoot,
+                      baseRef: workspaceStrategy.baseRef,
+                    }),
+                  )
+                : Effect.void,
           }),
           Layer.mock(GitVcsDriver.GitVcsDriver)({
             resolvePrimaryRemoteName: () => Effect.succeed("origin"),
@@ -2938,7 +2949,49 @@ describe("OrchestratorMcpService provider resolution", () => {
             })
             .pipe(Effect.flip);
           assert.equal(unknown.code, "invalid_request");
+
+          const refused = (input: Partial<Parameters<typeof service.delegateTask>[1]>) =>
+            service
+              .delegateTask(scope, {
+                task: "Fix the bug in the repository.",
+                target: { projectId: repositoryProjectId },
+                mode: "async",
+                ...input,
+              })
+              .pipe(
+                Effect.flip,
+                Effect.map((failure) => failure.code),
+              );
+          assert.equal(
+            yield* refused({ clientRequestId: "shared-into-repository" }),
+            "invalid_request",
+          );
+          assert.equal(
+            yield* refused({ baseRef: "feat/bots", clientRequestId: "base-without-worktree" }),
+            "invalid_request",
+          );
+          assert.equal(
+            yield* refused({
+              isolation: "worktree",
+              baseRef: "feat/typo",
+              clientRequestId: "unresolved-base",
+            }),
+            "invalid_request",
+          );
           assert.lengthOf(commands, 1);
+
+          yield* service.delegateTask(scope, {
+            task: "Fix the bug on the release branch.",
+            target: { projectId: repositoryProjectId },
+            isolation: "worktree",
+            baseRef: "feat/bots",
+            mode: "async",
+            clientRequestId: "delegate-from-base",
+          });
+          assert.deepInclude(commands[1], {
+            projectId: repositoryProjectId,
+            workspaceStrategy: { type: "worktree", baseRef: "feat/bots", startFromOrigin: true },
+          });
         }).pipe(Effect.provide(OrchestratorMcpService.layer.pipe(Layer.provide(dependencies))));
       }),
   );

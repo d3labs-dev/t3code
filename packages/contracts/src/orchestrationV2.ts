@@ -3807,8 +3807,6 @@ export const OrchestrationV2Command = Schema.Union([
     modelSelection: ModelSelection,
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
-    // Defaults to the parent's project. A child in another project needs a workspaceStrategy,
-    // or it keeps the parent's checkout.
     projectId: Schema.optional(ProjectId),
     workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
     // Defaults to settled_only; fire-and-forget wakes require always.

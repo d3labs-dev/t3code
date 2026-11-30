@@ -6,6 +6,7 @@ import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
   EnvironmentId,
+  GitRefName,
   IsoDateTime,
   MessageId,
   NodeId,
@@ -120,12 +121,10 @@ export const OrchestratorMcpTarget = Schema.Struct({
         "Linked environment to run in. Provider and model default to yours; others come from `orchestrator_capabilities` with this `environmentId`.",
     }),
   ),
-  projectId: Schema.optional(
-    ProjectId.annotate({
-      description:
-        "Project to run in. Here: needs isolation 'worktree', made from its default branch. With `environmentId`: its project there; default is the one with this project's repository.",
-    }),
-  ),
+  projectId: Schema.optional(ProjectId).annotate({
+    description:
+      "Project to run in. Here: needs isolation 'worktree'. With `environmentId`: its project there; default is the one with this project's repository.",
+  }),
 });
 export type OrchestratorMcpTarget = typeof OrchestratorMcpTarget.Type;
 
@@ -180,9 +179,12 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
       description:
-        "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit, for a separate checkout or PR per child. Uncommitted edits stay out.",
+        "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit, or another project's default branch, for a separate checkout or PR per child. Uncommitted edits stay out.",
     }),
   ),
+  baseRef: Schema.optional(GitRefName).annotate({
+    description: "Isolation 'worktree' only: branch to start from, fetched from origin.",
+  }),
   mode: Schema.optional(
     Schema.Literals(["async", "wait"]).annotate({
       description:
