@@ -12,12 +12,14 @@ import { BOT_NO_REPLY_TOKEN } from "@t3tools/shared/botProactive";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Record from "effect/Record";
 
 import * as BotHarnessResolver from "../orchestration-v2/Adapters/BotHarnessResolver.ts";
 import * as BotFolders from "./BotFolders.ts";
 import { MAX_HANDOFF_DEPTH, MAX_HANDOFFS_PER_HOUR } from "./BotHandoff.ts";
 import * as BotStore from "./BotStore.ts";
+import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 
 export type BotRosterLine = Pick<BotRecord, "slug" | "name" | "role" | "isPrimary">;
 
@@ -241,20 +243,37 @@ export const layerBotHarnessResolver = Layer.effect(
   BotHarnessResolver.BotHarnessResolver,
   Effect.gen(function* () {
     const storage = yield* Effect.context<BotStore.BotStore | BotFolders.BotFolders>();
+    const { root } = yield* BotFolders.BotFolders;
+    const path = yield* Path.Path;
     return {
       // resolveBotHarnessProfile already opens this operation's span.
       resolve: Effect.fnUntraced(
-        function* (threadId: ThreadId) {
+        function* ({ threadId }: BotHarnessResolver.BotHarnessThread) {
           return yield* resolveBotHarnessProfile(threadId).pipe(Effect.provideContext(storage));
         },
-        // The turn still runs, as a plain thread, rather than failing on a bot storage error.
-        (effect, threadId) =>
+        // Every Bot thread works in its folder under the Bots root. One there must not run
+        // without its tool limits; any other thread runs as a plain thread.
+        (effect, { threadId, cwd }) =>
           effect.pipe(
             Effect.catch((cause) =>
-              Effect.logWarning("Ran a Bot turn without its harness profile.", {
-                threadId,
-                cause,
-              }).pipe(Effect.as(Option.none<BotHarnessProfile>())),
+              cwd !== null && isWithinRoot(path, cwd, root)
+                ? Effect.logError("Stopped a Bot turn: couldn't read its harness profile.", {
+                    threadId,
+                    cause,
+                  }).pipe(
+                    Effect.andThen(
+                      Effect.fail(
+                        new BotHarnessResolver.BotHarnessUnavailableError({ threadId, cause }),
+                      ),
+                    ),
+                  )
+                : Effect.logWarning(
+                    "Couldn't read the Bot store; ran the turn as a plain thread.",
+                    {
+                      threadId,
+                      cause,
+                    },
+                  ).pipe(Effect.as(Option.none<BotHarnessProfile>())),
             ),
           ),
       ),

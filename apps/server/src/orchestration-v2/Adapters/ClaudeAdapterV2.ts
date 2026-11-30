@@ -14260,7 +14260,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : { allowedTools: queryPolicy.allowedTools }),
           });
           const botProfile = Option.getOrUndefined(
-            yield* botHarnessResolver.resolve(turnInput.threadId),
+            yield* botHarnessResolver.resolve({
+              threadId: turnInput.threadId,
+              cwd: turnInput.runtimePolicy.cwd,
+            }),
           );
           const queryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
