@@ -3520,7 +3520,7 @@ describe("v2 run and attempt history", () => {
     const say = (id: string, runId: RunId, second: number, text: string) =>
       item(id, runId, second, {
         text,
-        ...(text.startsWith("[From") ? { createdBy: "agent" } : { type: "assistant_message" }),
+        ...(text.startsWith("[") ? { createdBy: "agent" } : { type: "assistant_message" }),
       });
     const read = (id: string, runId: RunId, second: number) =>
       item(id, runId, second, { type: "command_execution", input: "cat NOW.md", output: "" });
@@ -3546,6 +3546,13 @@ describe("v2 run and attempt history", () => {
         read("stopped-read", stoppedRun, 31),
         say("stopped-reply", stoppedRun, 32, "NO_REPLY"),
         item("stop", stoppedRun, 33, { type: "run_interrupt_result", message: "Stopped" }),
+        say(
+          "mention",
+          RunId.make("mention"),
+          40,
+          "[Mention from the user in thread: Plan (t1).]\n\nFYI.",
+        ),
+        say("mention-reply", RunId.make("mention"), 41, "NO_REPLY"),
       ].map((projected, position) => ({ ...projected, position })),
       optimisticMessages: [],
     });

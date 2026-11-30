@@ -1634,7 +1634,7 @@ function timelineRowEntries(
   >,
 ) {
   const visibility = input.toolCallVisibility ?? "showAll";
-  // Background-run detection reads quiet replies, so they leave only after it.
+  // Background-run detection reads NO_REPLY answers, so they leave only after it.
   const foregroundEntries = withoutBotBackgroundRuns(
     input.timelineEntries,
     input.pendingApprovalRequestIds,
