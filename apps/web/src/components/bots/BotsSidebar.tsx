@@ -5,6 +5,7 @@ import {
   type ScopedCodingThreadLink,
   attentionOf,
   botKey,
+  botWaitingLabel,
   groupBotsForSidebar,
 } from "@t3tools/client-runtime/state/bots";
 import type { BotExchangeStatus, ScopedThreadRef } from "@t3tools/contracts";
@@ -308,11 +309,13 @@ function BotEntry(props: {
   const active = isSameThread(routeRef, scopeThreadRef(environmentId, bot.threadId));
   const role = bot.role.trim();
   const subtitle =
-    status === "idle"
-      ? role || null
-      : role
-        ? `${resolve(BOT_STATUS_LABEL[status])} · ${role}`
-        : resolve(BOT_STATUS_LABEL[status]);
+    attention.kind === "waiting"
+      ? botWaitingLabel(attention.waitingFor, resolve)
+      : status === "idle"
+        ? role || null
+        : role
+          ? `${resolve(BOT_STATUS_LABEL[status])} · ${role}`
+          : resolve(BOT_STATUS_LABEL[status]);
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <div className="group/bot-row relative min-w-0">

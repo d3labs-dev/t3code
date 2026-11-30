@@ -6,8 +6,12 @@ import {
   BotSlug,
   DEFAULT_BOT_PROACTIVE_CONFIG,
   EnvironmentId,
+  NodeId,
+  type OrchestrationV2RuntimeRequest,
+  pendingRequestSummaries,
   ProjectId,
   ProviderInstanceId,
+  ProviderSessionId,
   RuntimeRequestId,
   ThreadId,
   WS_METHODS,
@@ -392,9 +396,10 @@ describe("groupBotsForSidebar", () => {
     const writer = entry(local, bot("writer"));
     const reviewer = entry(local, bot("reviewer"));
     const reader = entry(local, bot("reader"));
+    const waiting = { kind: "waiting", waitingFor: "approval" } as const;
     const attention: Record<string, BotAttention> = {
-      [botKey(local, chief.bot.id)]: { kind: "waiting", count: 1 },
-      [botKey(local, reviewer.bot.id)]: { kind: "waiting", count: 3 },
+      [botKey(local, chief.bot.id)]: { ...waiting, count: 1 },
+      [botKey(local, reviewer.bot.id)]: { ...waiting, count: 3 },
       [botKey(local, reader.bot.id)]: { kind: "unread" },
     };
 
@@ -408,34 +413,60 @@ describe("groupBotsForSidebar", () => {
 
 describe("botAttention", () => {
   const at = (minute: number) => DateTime.makeUnsafe(`2026-11-26T00:${minute}:00.000Z`);
-  const request = (id: string, kind: "user_input" | "command" | "card", blocking: boolean) => ({
-    id: RuntimeRequestId.make(id),
+  const record = (
+    kind: OrchestrationV2RuntimeRequest["kind"],
+    responseCapability: OrchestrationV2RuntimeRequest["responseCapability"] = { type: "held" },
+  ): OrchestrationV2RuntimeRequest => ({
+    id: RuntimeRequestId.make(kind),
+    nodeId: NodeId.make(kind),
+    providerTurnId: null,
+    nativeRequestRef: null,
     kind,
+    status: "pending",
+    responseCapability,
     createdAt: at(10),
-    blocking,
+    resolvedAt: null,
   });
-  const shell = (overrides: Partial<Parameters<typeof botAttention>[0] & object> = {}) => ({
-    pendingRequests: [],
-    status: "idle" as const,
-    latestRunCompletedAt: at(15),
-    lastVisitedAt: at(20),
-    ...overrides,
+  const shell = (
+    overrides: Partial<NonNullable<Parameters<typeof botAttention>[0]>["source"]> = {},
+  ) => ({
+    source: {
+      pendingRequests: [],
+      status: "idle" as const,
+      latestRunCompletedAt: at(15),
+      lastVisitedAt: at(20),
+      ...overrides,
+    },
   });
 
-  it("counts the requests a Bot or its coding threads wait on", () => {
-    expect(
-      botAttention(shell({ pendingRequests: [request("question", "user_input", true)] }), [
-        shell({ pendingRequests: [request("approval", "command", true)] }),
-        shell({ pendingRequests: [request("offer", "card", false)] }),
-        shell(),
+  it("counts a pending card, approval and secret, and drops them once answered or hidden", () => {
+    const live = { type: "live", providerSessionId: ProviderSessionId.make("session") } as const;
+    const own = [record("card"), record("secret")];
+    const coding = [record("command", live)];
+    const attentionFor = (
+      ownRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
+      codingRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
+    ) =>
+      botAttention(shell({ pendingRequests: pendingRequestSummaries(ownRequests) }), [
+        shell({ pendingRequests: pendingRequestSummaries(codingRequests) }),
         null,
-      ]),
-    ).toEqual({ kind: "waiting", count: 2 });
+      ]);
+    const answered = (requests: ReadonlyArray<OrchestrationV2RuntimeRequest>) =>
+      requests.map((request) => ({
+        ...request,
+        status: request.kind === "card" ? ("dismissed" as const) : ("resolved" as const),
+      }));
+
+    expect(attentionFor(own, coding)).toEqual({ kind: "waiting", count: 3, waitingFor: "secret" });
+    expect(attentionFor(answered(own), answered(coding))).toEqual({ kind: "none" });
   });
 
   it("keeps the dot for a card nobody waits on, after visits, until it is answered", () => {
     const visited = { latestRunCompletedAt: at(15), lastVisitedAt: at(40) };
-    const offer = shell({ ...visited, pendingRequests: [request("offer", "card", false)] });
+    const offer = shell({
+      ...visited,
+      pendingRequests: pendingRequestSummaries([record("card", { type: "message" })]),
+    });
     expect(botAttention(offer, [])).toEqual({ kind: "unread" });
     expect(botAttention(shell(visited), [offer])).toEqual({ kind: "unread" });
     expect(botAttention(shell(visited), [shell(visited)])).toEqual({ kind: "none" });
