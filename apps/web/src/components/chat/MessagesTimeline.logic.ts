@@ -1526,9 +1526,7 @@ export function liveAnswerPreview(entries: ReadonlyArray<TimelineEntry>): string
   for (let index = entries.length - 1; index > boundary; index -= 1) {
     const entry = entries[index]!;
     const text =
-      entry.kind === "message" &&
-      entry.message.role === "assistant" &&
-      !isBotNoReplyAnswer(entry.message)
+      entry.kind === "message" && entry.message.role === "assistant"
         ? entry.message.text
         : entry.kind === "work" && entry.entry.itemType === "reasoning"
           ? (entry.entry.detail ?? "")
@@ -1589,6 +1587,14 @@ function entryStaysFromBackgroundRun(entry: TimelineEntry): boolean {
   );
 }
 
+export function withoutBotQuietReplies(
+  entries: ReadonlyArray<TimelineEntry>,
+): ReadonlyArray<TimelineEntry> {
+  return entries.filter(
+    (entry) => !(entry.kind === "message" && isBotNoReplyAnswer(entry.message)),
+  );
+}
+
 /** Of a Bot's background runs, only errors, pending approvals, action cards and a check-in's answer show. */
 function withoutBotBackgroundRuns(
   entries: ReadonlyArray<TimelineEntry>,
@@ -1637,11 +1643,7 @@ function timelineRowEntries(
       : null,
   );
   const entries =
-    input.botThread === true
-      ? foregroundEntries.filter(
-          (entry) => !(entry.kind === "message" && isBotNoReplyAnswer(entry.message)),
-        )
-      : foregroundEntries;
+    input.botThread === true ? withoutBotQuietReplies(foregroundEntries) : foregroundEntries;
   let shown = entries;
   const unsettledRunId = deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null);
   const answering =
