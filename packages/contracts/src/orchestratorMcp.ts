@@ -922,10 +922,6 @@ export const OrchestratorMcpAskUserInput = Schema.Struct({
     description:
       "true: wait for the answer. Default false: keep working; the answer arrives as a message.",
   }),
-  /** Default 10 minutes. */
-  timeoutMs: Schema.optional(
-    Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 60 * 60 * 1_000 })),
-  ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId).annotate({
     description: "Retry key.",
   }),

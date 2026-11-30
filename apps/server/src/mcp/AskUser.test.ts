@@ -337,10 +337,8 @@ it.effect("a card outlives its hold, and its later answer wakes the agent once",
     yield* seedRunningThread;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const service = yield* mcpService;
-    const call = yield* service
-      .askUser(scope, { ...form, blocking: true, timeoutMs: 1_000 })
-      .pipe(Effect.forkChild);
-    yield* TestClock.adjust(Duration.seconds(1));
+    const call = yield* service.askUser(scope, { ...form, blocking: true }).pipe(Effect.forkChild);
+    yield* TestClock.adjust(Duration.minutes(10));
     assert.deepEqual(yield* Fiber.join(call), { status: "pending" });
     const request = (yield* cardRequest)!;
     assert.equal(request.status, "pending");
