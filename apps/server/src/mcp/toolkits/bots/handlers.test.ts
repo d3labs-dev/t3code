@@ -143,6 +143,7 @@ const withBotTools = <A, E>(
                 sent.push(input);
                 return { run: { id: RunId.make(`run:${sent.length}`) } } as never;
               }),
+            dispatch: () => Effect.succeed({} as never),
           }),
           Layer.mock(ThreadSearch.ThreadSearch)({
             searchThreadMessages: ({ threadIds, query }) =>
@@ -524,7 +525,7 @@ it.effect("asks before a Bot replaces its custom MCP servers, then stores them e
 
       expect(client.asked).toEqual([
         [
-          'Replace the custom MCP servers of the Bot "Spook" (@spook)?',
+          'Change what the Bot "Spook" (@spook) can use?',
           "Custom MCP servers:",
           "- whatsapp (stdio): npx -y mcp-remote@0.14.3 https://example/mcp?connection=x 7351 --transport http-only --silent",
           "  env: WHATSAPP_TOKEN=••••",
@@ -580,6 +581,149 @@ it.effect("keeps a Bot's custom MCP servers when the user declines or the reques
       }
       expect((yield* bots.get({ botId: spook.id })).bot).toMatchObject({
         role: "",
+        customMcpServers: { linear },
+      });
+    }),
+  ),
+);
+
+it.effect(
+  "asks before a Bot widens its own tools, and changes nothing when the user declines",
+  () =>
+    withBotTools(({ toolkit, bots }) =>
+      Effect.gen(function* () {
+        const probe = (yield* bots.create({
+          name: "Probe",
+          modelSelection: botModel,
+          tools: ["Read", "Grep"],
+        })).bot;
+        const widen = { slug: "probe", tools: ["Read", "Grep", "Bash"] };
+
+        const declining = askingClient(() => Effect.succeed("decline"));
+        expect(
+          yield* toolkit
+            .handle("bot_update", widen)
+            .pipe(lastResult, declining.provide, asCaller(probe.threadId)),
+        ).toMatchObject({ code: "capability_denied" });
+        expect(declining.asked).toEqual([
+          [
+            'Change what the Bot "Probe" (@probe) can use?',
+            "Tools: Read, Grep → Read, Grep, Bash (adds Bash)",
+          ].join("\n"),
+        ]);
+        expect((yield* bots.get({ botId: probe.id })).bot.tools).toEqual(["Read", "Grep"]);
+
+        yield* toolkit
+          .handle("bot_update", widen)
+          .pipe(lastResult, approving().provide, asCaller(probe.threadId));
+        expect((yield* bots.get({ botId: probe.id })).bot.tools).toEqual(["Read", "Grep", "Bash"]);
+      }),
+    ),
+);
+
+it.effect("asks before widening a Bot's MCP servers or runtime mode", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const probe = (yield* bots.create({
+        name: "Probe",
+        modelSelection: botModel,
+        runtimeMode: "auto-accept-edits",
+        mcpServerNames: ["github"],
+      })).bot;
+      const client = askingClient(() => Effect.succeed("decline"));
+      for (const widen of [
+        { mcpServerNames: ["github", "linear"] },
+        { runtimeMode: "full-access" },
+      ] as const) {
+        expect(
+          yield* toolkit
+            .handle("bot_update", { slug: "probe", ...widen })
+            .pipe(lastResult, client.provide, asCaller(userThreadId)),
+        ).toMatchObject({ code: "capability_denied" });
+      }
+      expect(client.asked).toEqual([
+        [
+          'Change what the Bot "Probe" (@probe) can use?',
+          "MCP servers: github → github, linear (adds linear)",
+        ].join("\n"),
+        [
+          'Change what the Bot "Probe" (@probe) can use?',
+          "Runtime mode: auto-accept-edits → full-access",
+        ].join("\n"),
+      ]);
+      expect((yield* bots.get({ botId: probe.id })).bot).toMatchObject({
+        runtimeMode: "auto-accept-edits",
+        mcpServerNames: ["github"],
+      });
+    }),
+  ),
+);
+
+it.effect("narrows a Bot's grants, or edits anything else, without asking", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const probe = (yield* bots.create({
+        name: "Probe",
+        modelSelection: botModel,
+        runtimeMode: "auto",
+        tools: ["Read", "Grep"],
+        mcpServerNames: ["github", "linear"],
+      })).bot;
+      const client = approving();
+      for (const narrow of [
+        { tools: ["Read"], mcpServerNames: ["github"], runtimeMode: "approval-required" },
+        { tools: ["Read"], role: "Watches CI", muted: true, heartbeat: "- Watch CI." },
+      ] as const) {
+        expect(
+          yield* toolkit
+            .handle("bot_update", { slug: "probe", ...narrow })
+            .pipe(lastResult, client.provide, asCaller(probe.threadId)),
+        ).toMatchObject({ botId: probe.id });
+      }
+      expect(client.asked).toEqual([]);
+      expect((yield* bots.get({ botId: probe.id })).bot).toMatchObject({
+        tools: ["Read"],
+        mcpServerNames: ["github"],
+        runtimeMode: "approval-required",
+        role: "Watches CI",
+        muted: true,
+      });
+    }),
+  ),
+);
+
+it.effect("shows one card for a change that widens, narrows and replaces custom MCP servers", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const spook = (yield* bots.create({
+        name: "Spook",
+        modelSelection: botModel,
+        runtimeMode: "auto",
+        tools: ["Read", "Grep"],
+      })).bot;
+      const client = approving();
+      yield* toolkit
+        .handle("bot_update", {
+          slug: "spook",
+          tools: ["Read", "Bash"],
+          runtimeMode: "approval-required",
+          customMcpServers: { linear },
+        })
+        .pipe(lastResult, client.provide, asCaller(spook.threadId));
+
+      expect(client.asked).toEqual([
+        [
+          'Change what the Bot "Spook" (@spook) can use?',
+          "Tools: Read, Grep → Read, Bash (adds Bash; removes Grep)",
+          "Runtime mode: auto → approval-required",
+          "Custom MCP servers:",
+          "- linear (http): https://mcp.linear.app/mcp",
+          "  headers: Authorization=••••",
+        ].join("\n"),
+      ]);
+      expect((yield* bots.get({ botId: spook.id })).bot).toMatchObject({
+        tools: ["Read", "Bash"],
+        runtimeMode: "approval-required",
         customMcpServers: { linear },
       });
     }),
