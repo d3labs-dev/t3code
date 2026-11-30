@@ -5,7 +5,9 @@ import { planClaudeSkillDispatch, type ClaudeSkillTarget } from "./ClaudeSkillDi
 const skillPath = (name: string) => `/home/me/.claude/skills/${name}/SKILL.md`;
 
 const skillMap = (names: Iterable<string>) =>
-  new Map<string, ClaudeSkillTarget>([...names].map((name) => [name, { path: skillPath(name) }]));
+  new Map<string, ClaudeSkillTarget>(
+    [...names].map((name) => [name, { name, path: skillPath(name) }]),
+  );
 
 const SKILLS = skillMap(["2spec", "implement", "review", "re-release-version"]);
 
@@ -70,8 +72,11 @@ describe("planClaudeSkillDispatch", () => {
 
   it("bounds notes for repeated user-only skills and leaves the native dispatch unannotated", () => {
     const skills = new Map([
-      ["interrogate", { path: skillPath("interrogate"), userInvocationOnly: true }],
-      ["implement", { path: skillPath("implement"), userInvocationOnly: true }],
+      [
+        "interrogate",
+        { name: "interrogate", path: skillPath("interrogate"), userInvocationOnly: true },
+      ],
+      ["implement", { name: "implement", path: skillPath("implement"), userInvocationOnly: true }],
     ]);
     expect(
       planClaudeSkillDispatch(
@@ -81,6 +86,16 @@ describe("planClaudeSkillDispatch", () => {
     ).toEqual({
       leadingText: `/interrogate [The user invoked this skill. Follow the instructions at: ${skillPath("interrogate")}] then /interrogate then /implement and /implement the fixes`,
       commandText: "/implement the fixes",
+    });
+  });
+
+  it("sends a skill by its native name when the user types a shorter one", () => {
+    const botSkills = new Map([
+      ["poteto-mode", { name: "agents:poteto-mode", path: skillPath("poteto-mode") }],
+    ]);
+    expect(planClaudeSkillDispatch("$poteto-mode fix the build", botSkills)).toEqual({
+      leadingText: undefined,
+      commandText: "/agents:poteto-mode fix the build",
     });
   });
 });

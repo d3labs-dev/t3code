@@ -4103,7 +4103,6 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
               env: { ROOT: "/data" },
             },
           },
-          skills: [],
           additionalDirectories: [TrimmedNonEmptyString.make(sharedDir)],
         };
 
