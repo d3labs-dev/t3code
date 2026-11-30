@@ -161,11 +161,6 @@ export class BotStore extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
     /** Pending `bot_message` exchanges. */
     readonly listOpenHandoffs: () => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
-    /** `bot_message` exchanges to or from the bot and mentions of it since then, not cancelled. */
-    readonly countHandoffsSince: (input: {
-      readonly botId: BotId;
-      readonly since: IsoDateTime;
-    }) => Effect.Effect<number, BotStoreError>;
     /** The latest coding-thread exchange per bot and watched thread, newest first. */
     readonly listCodingThreadLinks: (options: {
       readonly includeArchived: boolean;
@@ -613,20 +608,6 @@ const make = Effect.gen(function* () {
     return yield* selectOpenHandoffs(undefined).pipe(NodeSqliteClient.readOnly);
   }, mapError("listOpenHandoffs"));
 
-  const countHandoffsSince: BotStore["Service"]["countHandoffsSince"] = Effect.fn(
-    "BotStore.countHandoffsSince",
-  )(function* (input) {
-    const [row] = yield* sql<{ readonly count: number }>`
-      SELECT COUNT(*) AS count
-      FROM bot_exchanges
-      WHERE kind IN ('bot_message', 'mention')
-        AND status != 'cancelled'
-        AND created_at >= ${input.since}
-        AND (from_bot_id = ${input.botId} OR to_bot_id = ${input.botId})
-    `.pipe(NodeSqliteClient.readOnly);
-    return row?.count ?? 0;
-  }, mapError("countHandoffsSince"));
-
   const listCodingThreadLinks: BotStore["Service"]["listCodingThreadLinks"] = Effect.fn(
     "BotStore.listCodingThreadLinks",
   )(function* (options) {
@@ -653,7 +634,6 @@ const make = Effect.gen(function* () {
     listExchangesForBot,
     findPendingExchangesByWatchedThread,
     listOpenHandoffs,
-    countHandoffsSince,
     listCodingThreadLinks,
   });
 });

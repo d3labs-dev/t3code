@@ -54,7 +54,6 @@ import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as BotFolders from "./BotFolders.ts";
 import { resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
-import { MAX_HANDOFFS_PER_HOUR } from "./BotHandoff.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
@@ -1124,41 +1123,17 @@ it.effect.each(Object.entries(humanInputs))(
     ),
 );
 
-it.effect("caps a Bot at 60 handoffs an hour, never a reply, even after a person speaks", () =>
-  withBots((harness, bots, store) =>
+it.effect("lets a Bot keep handing off after 60 handoffs in an hour, sent or received", () =>
+  withBots((harness, bots) =>
     Effect.gen(function* () {
-      yield* bots.startReactor();
       const [alpha, beta, gamma] = yield* createBots(bots, ["Alpha", "Beta", "Gamma"]);
-      const send = (from: BotRecord, to: BotRecord, message: string) =>
-        bots.sendMessage({ fromBotId: from.id, to: to.slug, message });
-      for (let index = 0; index < 60; index++) {
-        yield* send(alpha!, beta!, `Task ${index}.`);
-      }
-      const capped = (from: BotRecord, to: BotRecord) =>
-        send(from, to, "One more.").pipe(
-          Effect.flip,
-          Effect.map(({ code }) => code),
-        );
-      assert.strictEqual(yield* capped(alpha!, gamma!), "handoff_refused");
-      assert.strictEqual(yield* capped(beta!, gamma!), "handoff_refused");
+      const send = (from: BotRecord, to: BotRecord) =>
+        bots.sendMessage({ fromBotId: from.id, to: to.slug, message: "Next task." });
+      for (let index = 0; index < 60; index++) yield* send(alpha!, beta!);
 
-      yield* Queue.offer(
-        harness.events,
-        humanInputs["a typed message"](alpha!.threadId, yield* DateTime.now),
-      );
-      assert.lengthOf(yield* Queue.takeAll(harness.sent), 60);
-      yield* harness.flushReactor(alpha!);
-      assert.strictEqual(yield* capped(alpha!, gamma!), "handoff_refused");
-
-      const reply = yield* send(beta!, alpha!, "All 60 done.");
-      assert.strictEqual(reply.exchange.status, "replied");
-      assert.deepStrictEqual(yield* store.findPendingExchangesByWatchedThread(beta!.threadId), []);
-      const betaExchanges = yield* store.listExchangesForBot(beta!.id);
-      assert.isTrue(betaExchanges.every(({ status }) => status === "replied"));
-
-      yield* TestClock.adjust(61 * 60_000);
-      assert.strictEqual((yield* send(alpha!, gamma!, "One more.")).exchange.status, "pending");
-      assert.lengthOf(yield* Queue.takeAll(harness.sent), 2);
+      assert.strictEqual((yield* send(alpha!, gamma!)).exchange.status, "pending");
+      assert.strictEqual((yield* send(beta!, gamma!)).exchange.status, "pending");
+      assert.lengthOf(yield* Queue.takeAll(harness.sent), 62);
     }),
   ),
 );
@@ -1635,55 +1610,6 @@ it.effect("ignores mentions of an archived Bot, of a Bot in its own thread, and 
 
       assert.deepStrictEqual(yield* store.listExchangesForBot(reviewer.id), []);
       assert.deepStrictEqual(yield* store.listExchangesForBot(retired.id), []);
-    }),
-  ),
-);
-
-it.effect("counts mentions toward a Bot's hourly cap and records one over it as cancelled", () =>
-  withBots((harness, bots, store) =>
-    Effect.gen(function* () {
-      yield* bots.startReactor();
-      const [alpha, reviewer, scribe] = yield* createBots(bots, ["Alpha", "Reviewer", "Scribe"]);
-      for (let index = 0; index < MAX_HANDOFFS_PER_HOUR - 1; index++) {
-        yield* bots.sendMessage({
-          fromBotId: alpha!.id,
-          to: reviewer!.slug,
-          message: `Task ${index}.`,
-        });
-      }
-      yield* Queue.takeN(harness.sent, MAX_HANDOFFS_PER_HOUR - 1);
-      const sourceThreadId = harness.addThread("Fix login");
-      const mention = () =>
-        Queue.offer(
-          harness.events,
-          messageUpdated(
-            mentioning(
-              {
-                id: harness.nextId("message"),
-                threadId: sourceThreadId,
-                runId: RunId.make(harness.nextId("run")),
-                role: "user",
-                text: "Ask @ to review this later.",
-                createdBy: "user",
-              },
-              reviewer!,
-            ),
-          ),
-        );
-
-      yield* mention();
-      assert.strictEqual((yield* Queue.take(harness.sent)).threadId, reviewer!.threadId);
-      yield* mention();
-      yield* harness.flushReactor(scribe!);
-
-      const [capped] = yield* store.listExchangesForBot(reviewer!.id);
-      assert.strictEqual(capped?.kind, "mention");
-      assert.strictEqual(capped?.status, "cancelled");
-      assert.include(capped?.summary, "Not delivered");
-      const refused = yield* bots
-        .sendMessage({ fromBotId: reviewer!.id, to: scribe!.slug, message: "Can you help?" })
-        .pipe(Effect.flip);
-      assert.strictEqual(refused.code, "handoff_refused");
     }),
   ),
 );
