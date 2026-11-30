@@ -39,10 +39,8 @@ export class BotStoreError extends Schema.TaggedError<BotStoreError>()("BotStore
 
 const BotNamesJson = Schema.fromJsonString(Schema.Array(TrimmedNonEmptyString));
 
-/** A hash of each section of a Bot's setup, by section. */
-const BotSetupDigests = Schema.Record(Schema.String, Schema.String);
-export type BotSetupDigests = typeof BotSetupDigests.Type;
-const BotSetupDigestsJson = Schema.fromJsonString(BotSetupDigests);
+const BotSetupDigestsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number));
+export type BotSetupDigests = typeof BotSetupDigestsJson.Type;
 const decodeSetupDigests = Schema.decodeEffect(BotSetupDigestsJson);
 const encodeSetupDigests = Schema.encodeEffect(BotSetupDigestsJson);
 

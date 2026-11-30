@@ -679,7 +679,7 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
   Layer.provide(BotMcpEventPublisher.layer.pipe(Layer.provide(layerBotStorage))),
-  // Turn starts read what changed in a Bot's setup since its session last saw it.
+  // Turn starts read Bot setup changes; without this they get the resolver's no-op default.
   Layer.provide(layerBotHarness),
   Layer.provide(ProviderUsageAnalytics.layer),
   Layer.provide(layerCheckpointStore),

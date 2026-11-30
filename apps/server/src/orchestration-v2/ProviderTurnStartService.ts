@@ -2248,17 +2248,13 @@ export const layer: Layer.Layer<
         budget,
       } = handoffContext;
       const retryHandoff = resumedRetryHandoff ?? (yield* prepareRetryHandoff(handoffContext));
-      const loadedNativeThreadId = loadedProviderThread.nativeThreadRef?.nativeId;
-      const botUpdate =
-        loadedNativeThreadId == null
-          ? undefined
-          : Option.getOrUndefined(
-              yield* botHarness.pendingUpdate({
-                threadId: projection.thread.id,
-                cwd: resolvedRuntimePolicy.cwd,
-                nativeThreadId: loadedNativeThreadId,
-              }),
-            );
+      const botUpdate = Option.getOrUndefined(
+        yield* botHarness.pendingUpdate({
+          threadId: projection.thread.id,
+          cwd: resolvedRuntimePolicy.cwd,
+          nativeThreadId: loadedProviderThread.nativeThreadRef?.nativeId ?? null,
+        }),
+      );
       const carriesPendingContext =
         effectiveHandoffs.length > 0 ||
         retryHandoff.handoffs.length > 0 ||
@@ -2266,7 +2262,7 @@ export const layer: Layer.Layer<
         sideChatHandoff !== undefined ||
         restartNote !== "" ||
         noteContinuation ||
-        (botUpdate !== undefined && botUpdate.text !== "");
+        (botUpdate?.text ?? "") !== "";
       // Pending context turns the resume into a prompted turn, which needs no native resume.
       if (
         manualResume &&
@@ -2459,7 +2455,7 @@ export const layer: Layer.Layer<
       });
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
       let promptDroppedOnTerminal = false;
-      // The native session whose prompt the provider accepted with this Bot turn's setup.
+      // The native session that accepted a prompt carrying this Bot turn's pending update.
       let botUpdateSession: string | undefined;
       const inlineDeliveryLock = yield* Semaphore.make(1);
       // A turn recovered in a fresh native session delivers to that session instead.
@@ -2507,8 +2503,7 @@ export const layer: Layer.Layer<
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
           // Like the side chat context, a Bot update waits for a turn that sends a prompt.
-          const deliversBotUpdate = botUpdate !== undefined && !compact && !slashCommand;
-          const botUpdateText = deliversBotUpdate ? botUpdate.text : "";
+          const botUpdateText = compact || slashCommand ? "" : (botUpdate?.text ?? "");
           const context = [delivery.context, sideChatContext, restartNote, botUpdateText]
             .filter((part) => part !== "")
             .join("\n\n");
@@ -2571,7 +2566,8 @@ export const layer: Layer.Layer<
               if (promptDroppedOnTerminal) return;
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = targetThread.nativeThreadRef?.nativeId;
-              if (deliversBotUpdate && nativeThreadId != null) botUpdateSession = nativeThreadId;
+              if (botUpdate?.text === botUpdateText && nativeThreadId != null)
+                botUpdateSession = nativeThreadId;
               yield* Effect.forEach(
                 [
                   delivery.delivered,
@@ -2767,24 +2763,11 @@ export const layer: Layer.Layer<
         hasUnpairedRunInterruptRequest: runControls.hasUnpairedRunInterruptRequest,
         loadRunInterruptReason: runControls.loadRunInterruptReason,
         hasWorkspaceMoved: runControls.hasWorkspaceMoved,
-        // Recorded at turn end, so the Bot's own NOW.md and MEMORY.md edits are no news to it, and
-        // a prompt the provider dropped leaves its update pending.
+        // Recorded at turn end, so the Bot's own NOW.md and MEMORY.md edits are no news to it.
         afterProviderTurn: (terminal) =>
-          Effect.suspend(() =>
-            botUpdate === undefined ||
-            botUpdateSession === undefined ||
-            terminal.promptDropped === true
-              ? Effect.void
-              : botUpdate.record(botUpdateSession),
-          ).pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning(
-                "Failed to record the Bot setup a session saw",
-                { runId: run.id },
-                cause,
-              ),
-            ),
-          ),
+          botUpdate === undefined || botUpdateSession === undefined || terminal.promptDropped
+            ? Effect.void
+            : botUpdate.record(botUpdateSession),
         loadDroppedInlineHandoffs: () =>
           inlineDeliveryLock.withPermits(1)(
             Effect.sync(() => {

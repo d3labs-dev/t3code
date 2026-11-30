@@ -9,9 +9,8 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { BOT_NO_REPLY_TOKEN } from "@t3tools/shared/botProactive";
-import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
+import * as Hash from "effect/Hash";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -128,30 +127,19 @@ const rosterSection = (bot: BotRecord, roster: ReadonlyArray<BotRosterLine>) =>
     }),
   ].join("\n");
 
-const nameList = (names: ReadonlyArray<string>) =>
-  names.length === 0 ? "(none)" : names.join(", ");
-
 type BotSetup = Effect.Success<ReturnType<typeof readBotSetup>>;
 
-/** The setup a Bot doesn't write itself. It keeps NOW.md and MEMORY.md current on its own. */
-const setupSections = ({ bot, documents, roster, mcpServers, sharedDir }: BotSetup) => ({
+/** The sections a changed setup sends in full. */
+const setupSections = ({ bot, documents, roster, sharedDir }: BotSetup) => ({
   identity: identitySection(bot, [`- Shared folder: ${sharedDir}`]),
   soul: documentSection("SOUL.md", documents.soul),
   ...(bot.isPrimary ? { heartbeat: documentSection("HEARTBEAT.md", documents.heartbeat) } : {}),
   roster: rosterSection(bot, roster),
-  tools: [
-    "## Tools",
-    "",
-    `- Tools: ${nameList(bot.tools)}`,
-    `- MCP servers: ${nameList(Object.keys(mcpServers))}`,
-    `- Skills: ${nameList(bot.skills)}`,
-  ].join("\n"),
 });
 
 const buildBotHarnessProfile = (input: BotSetup): BotHarnessProfile => {
   const { bot } = input;
-  const identity = identitySection(bot, [`- Shared folder: ${input.sharedDir}`]);
-  const roster = rosterSection(bot, input.roster);
+  const { identity, soul, roster } = setupSections(input);
   return {
     botId: bot.id,
     slug: bot.slug,
@@ -160,7 +148,7 @@ const buildBotHarnessProfile = (input: BotSetup): BotHarnessProfile => {
     staticInstructions: STATIC_INSTRUCTIONS,
     dynamicContext: [
       identity,
-      documentSection("SOUL.md", input.documents.soul),
+      soul,
       documentSection("NOW.md", input.documents.now),
       documentSection("MEMORY.md", input.documents.memory),
       ...(bot.isPrimary && input.documents.heartbeat.trim() !== ""
@@ -255,33 +243,29 @@ const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: Bo
   return { bot, documents, roster, mcpServers, sharedDir: folders.sharedDir, authSettings };
 });
 
+const CHANGED_NOTICE = " changed since your session started; re-read it before relying on it.";
+
+/** The Bot writes these itself, so others' edits get a notice and its own get none. */
+const ownDocuments = ({ now, memory }: BotDocuments) => ({ "NOW.md": now, "MEMORY.md": memory });
+
 /** None for any thread but a Bot's own; its check-in thread starts a fresh session every time. */
 const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* (
   threadId: ThreadId,
-  nativeThreadId: string,
+  nativeThreadId: string | null,
 ) {
   const store = yield* BotStore.BotStore;
   const folders = yield* BotFolders.BotFolders;
-  const digest = yield* Digest.Digest;
-  const found = yield* store
-    .findByThreadId(threadId)
-    .pipe(Effect.mapError(failed("Couldn't read the Bot.")));
-  if (Option.isNone(found)) return Option.none<BotHarnessResolver.BotUpdate>();
+  const found = yield* store.findByThreadId(threadId);
+  if (nativeThreadId === null || Option.isNone(found))
+    return Option.none<BotHarnessResolver.BotUpdate>();
   const bot = found.value;
   const setup = yield* readBotSetup(bot);
   const sections: Record<string, string> = setupSections(setup);
-  const digestAll = (texts: Record<string, string>) =>
-    Effect.all(
-      Record.map(texts, (text) =>
-        digest.digest(Digest.sha256, new TextEncoder().encode(text)).pipe(Effect.map(Hex.encode)),
-      ),
-    );
-  // The Bot writes these itself, so others' edits get a notice and its own get none.
-  const ownDocuments = ({ now, memory }: BotDocuments) => ({ "NOW.md": now, "MEMORY.md": memory });
-  const digests = yield* digestAll({ ...sections, ...ownDocuments(setup.documents) });
-  const seen = yield* store
-    .getSeenSetup(nativeThreadId)
-    .pipe(Effect.mapError(failed("Couldn't read the setup this session saw.")));
+  const digests: Record<string, number> = Record.map(
+    { ...sections, ...ownDocuments(setup.documents) },
+    Hash.string,
+  );
+  const seen = yield* store.getSeenSetup(nativeThreadId);
   // The session's first prompt carries the whole setup in its system prompt.
   const changed = Option.match(seen, {
     onNone: () => [],
@@ -294,30 +278,30 @@ const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* 
         : [
             "<bot-update>",
             "Your Bot setup changed. Any section below replaces the one in your instructions.",
-            ...changed.map(
-              (key) =>
-                `\n${key in sections ? sections[key] : `${key} changed since your session started; re-read it before relying on it.`}`,
-            ),
+            ...changed.map((key) => `\n${sections[key] ?? `${key}${CHANGED_NOTICE}`}`),
             "</bot-update>",
           ].join("\n"),
-    record: Effect.fn("BotHarnessProfile.record")(function* (sessionId: string) {
-      const own = yield* digestAll(ownDocuments(yield* folders.readDocuments(bot.folderPath)));
-      const seenAfterTurn = { ...digests, ...own };
-      yield* store.recordSeenSetup({
-        botId: bot.id,
-        nativeThreadId: sessionId,
-        digests: seenAfterTurn,
-      });
-    }, Effect.orDie),
+    record: Effect.fn("BotHarnessProfile.record")(
+      function* (sessionId: string) {
+        const own = ownDocuments(yield* folders.readDocuments(bot.folderPath));
+        const seenAfterTurn = { ...digests, ...Record.map(own, Hash.string) };
+        yield* store.recordSeenSetup({
+          botId: bot.id,
+          nativeThreadId: sessionId,
+          digests: seenAfterTurn,
+        });
+      },
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Couldn't record the Bot setup a session saw.", { cause }),
+      ),
+    ),
   });
 });
 
 export const layerBotHarnessResolver = Layer.effect(
   BotHarnessResolver.BotHarnessResolver,
   Effect.gen(function* () {
-    const storage = yield* Effect.context<
-      BotStore.BotStore | BotFolders.BotFolders | Digest.Digest
-    >();
+    const storage = yield* Effect.context<BotStore.BotStore | BotFolders.BotFolders>();
     const { root } = yield* BotFolders.BotFolders;
     const path = yield* Path.Path;
     // Every Bot thread works in its folder under the Bots root. One there must not run
@@ -353,7 +337,7 @@ export const layerBotHarnessResolver = Layer.effect(
       pendingUpdate: Effect.fnUntraced(function* ({
         threadId,
         nativeThreadId,
-      }: BotHarnessResolver.BotHarnessThread & { readonly nativeThreadId: string }) {
+      }: BotHarnessResolver.BotHarnessThread & { readonly nativeThreadId: string | null }) {
         return yield* pendingBotUpdate(threadId, nativeThreadId).pipe(
           Effect.provideContext(storage),
         );
