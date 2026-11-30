@@ -36,6 +36,8 @@ export function CardRequestCard(props: {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fieldId = useId();
+  const setText = (name: string, value: string) =>
+    setDraft((current) => ({ ...current, [name]: value }));
   const answer = useAtomCommand(threadEnvironment.answerCard, { reportFailure: false });
   const dismiss = useAtomCommand(threadEnvironment.dismissRequest, { reportFailure: false });
 
@@ -103,7 +105,7 @@ export function CardRequestCard(props: {
                       key={option}
                       type="button"
                       size="sm-pill"
-                      variant={picked ? "secondary" : "outline"}
+                      variant={picked ? "default" : "outline"}
                       aria-pressed={picked}
                       disabled={sending}
                       onClick={() =>
@@ -121,9 +123,7 @@ export function CardRequestCard(props: {
                 placeholder={field.placeholder}
                 value={typeof value === "string" ? value : ""}
                 disabled={sending}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, [field.name]: event.currentTarget.value }))
-                }
+                onChange={(event) => setText(field.name, event.currentTarget.value)}
               />
             ) : (
               <Input
@@ -131,9 +131,7 @@ export function CardRequestCard(props: {
                 placeholder={field.placeholder}
                 value={typeof value === "string" ? value : ""}
                 disabled={sending}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, [field.name]: event.currentTarget.value }))
-                }
+                onChange={(event) => setText(field.name, event.currentTarget.value)}
               />
             )}
           </div>
