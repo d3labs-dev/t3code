@@ -1,4 +1,5 @@
 import {
+  BOT_DEFAULT_COLOR,
   BOT_DEFAULT_TOOLS,
   botAccessWarnings,
   botAccessWarningText,
@@ -12,6 +13,7 @@ import {
   type ModelSelection,
   BotUpdateInput,
   OrchestratorMcpFailure,
+  ProviderDriverKind,
 } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -21,6 +23,7 @@ import * as Schema from "effect/Schema";
 import type { Tool } from "effect/ai";
 
 import * as BotService from "../../../bots/BotService.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { resolveRuntimeMode, runtimeModeRank } from "../../delegatedTaskModes.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -194,18 +197,32 @@ const customMcpServerLines = (servers: Readonly<Record<string, BotMcpServerConfi
     ];
   });
 
-const approvalCard = (design: BotDesign): BotDesignApproval => ({
-  name: design.name,
-  role: design.role?.trim() ?? "",
-  model: design.modelSelection.model,
-  runtimeMode: design.runtimeMode,
-  tools: design.tools,
-  mcpServers: [...design.mcpServerNames, ...Object.keys(design.customMcpServers ?? {})],
-  ...(design.documents.soul === undefined ? {} : { soul: design.documents.soul }),
-  ...(design.isPrimary === true ? { isPrimary: true } : {}),
+/** Only the Claude adapter applies a Bot's tool list; every other provider gives it a shell. */
+const TOOL_ENFORCING_DRIVER = ProviderDriverKind.make("claudeAgent");
+
+const approvalCard = Effect.fn("mcp.approvalCard")(function* (design: BotDesign) {
+  const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+  const driver = providers.find(
+    (provider) => provider.instanceId === design.modelSelection.instanceId,
+  )?.driver;
+  const grants = {
+    runtimeMode: design.runtimeMode,
+    tools: design.tools,
+    mcpServers: [...design.mcpServerNames, ...Object.keys(design.customMcpServers ?? {})],
+  };
+  return {
+    ...grants,
+    name: design.name,
+    role: design.role?.trim() ?? "",
+    color: design.color ?? BOT_DEFAULT_COLOR,
+    model: design.modelSelection.model,
+    warnings: botAccessWarnings({ ...grants, enforcesTools: driver === TOOL_ENFORCING_DRIVER }),
+    ...(design.documents.soul === undefined ? {} : { soul: design.documents.soul }),
+    ...(design.isPrimary === true ? { isPrimary: true } : {}),
+  } satisfies BotDesignApproval;
 });
 
-const approvalQuestion = (design: BotDesign) =>
+const approvalQuestion = (design: BotDesign, card: BotDesignApproval) =>
   [
     `Create the Bot "${design.name}"${design.slug === undefined ? "" : ` (@${design.slug})`}?`,
     `Role: ${design.role?.trim() || "none"}`,
@@ -217,9 +234,7 @@ const approvalQuestion = (design: BotDesign) =>
       ? []
       : ["Custom MCP servers:", ...customMcpServerLines(design.customMcpServers)]),
     ...(design.isPrimary === true ? ["Primary Bot: yes, replacing the current one"] : []),
-    ...botAccessWarnings(approvalCard(design)).map(
-      (warning) => `Warning: ${botAccessWarningText(warning)}`,
-    ),
+    ...card.warnings.map((warning) => `Warning: ${botAccessWarningText(warning)}`),
     `SOUL: ${design.documents.soul === undefined ? "default, written from the name and role" : excerpt(design.documents.soul)}`,
   ].join("\n");
 
@@ -397,11 +412,12 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
         yield* bots.assertCanCreateFrom(asked.caller.id).pipe(Effect.mapError(toMcpFailure));
       }
       // Whatever the caller's runtime mode, a new Bot is the user's call.
+      const card = yield* approvalCard(design);
       const answer = yield* approval(
         BOT_CREATE_APPROVAL,
         yield* approvalState(encodeDesign(design)),
-        approvalQuestion(design),
-        approvalCard(design),
+        approvalQuestion(design, card),
+        card,
       );
       if (answer !== "accepted") return yield* approvalRefused(answer, BOT_CREATE_REFUSAL);
 

@@ -2729,46 +2729,58 @@ it("shows a character a screen would not draw at the very end of an approval", a
   }
 });
 
-it("shows a Bot to create as its design, warning about its shell and the servers it reaches", async () => {
+it("shows a Bot to create as its design and the server's warnings, answered from the card", async () => {
   setup();
   const fixture = makeStreamingTimelineFixture();
   const design = {
     name: "Spook",
     role: "Intake Scout",
+    color: "#6b4f9e",
     model: "claude-opus-5-5",
     runtimeMode: "approval-required",
     tools: ["Read", "Grep", "Bash"],
-    mcpServers: [],
-    soul: "# Spook, Intake Scout\n\nYou read Diego's message channels.",
+    mcpServers: ["gmail"],
+    warnings: [
+      { kind: "shell", withoutAsking: false },
+      { kind: "reaches", server: "gmail" },
+    ],
+    soul: "# Spook, Intake Scout\n\nYou read Diego's message channels. Each morning you sort them.",
   } as const;
-  const approval = (requestId: string, botDesign: PendingApproval["botDesign"]) => ({
+  const approval = (requestId: string, botDesign: NonNullable<PendingApproval["botDesign"]>) => ({
     requestId: RuntimeRequestId.make(requestId),
     requestKind: "mcp-elicitation" as const,
     createdAt: fixture.time(6),
     detail: 'Create the Bot "Spook"?\nTools: Read, Grep, Bash',
-    ...(botDesign === undefined ? {} : { botDesign }),
+    botDesign,
+    options: [
+      { decision: "cancel" as const, label: "Cancel" },
+      { decision: "decline" as const, label: "Decline" },
+      { decision: "accept" as const, label: "Approve" },
+    ],
     responseCapability: "live" as const,
   });
+  const onRespondToApproval = vi.fn(async () => {});
   await using screen = await renderElement(
     <MessagesTimeline
       {...baseProps()}
       timelineEntries={[]}
       pendingApprovals={[
-        approval("risky", { ...design, mcpServers: ["gmail"] }),
-        approval("quiet", { ...design, tools: ["Read", "Grep"] }),
+        approval("risky", design),
+        approval("quiet", { ...design, tools: ["Read", "Grep"], mcpServers: [], warnings: [] }),
       ]}
       canOperateThread
-      onRespondToApproval={vi.fn(async () => {})}
+      onRespondToApproval={onRespondToApproval}
     />,
   );
 
-  const [risky, quiet] = screen.getByRole("group", { name: "Create a Bot" }).elements();
+  const [risky, quiet] = screen.getByRole("region", { name: "Create a Bot" }).elements();
   const warnings = (card: Element | undefined) =>
     [...card!.querySelectorAll("[data-bot-access-warning]")].map((line) => line.textContent);
   expect(warnings(risky)).toEqual(["Can run any shell command after asking", "Reaches gmail"]);
   expect(warnings(quiet)).toEqual([]);
+  expect(risky!.textContent).toContain("Waiting for approval");
   expect(risky!.textContent).toContain("You read Diego's message channels.");
-  expect(risky!.textContent).toContain("Supervised.");
+  expect(risky!.textContent).not.toContain("Each morning");
   // The plain-text design another client would show is not on the card.
   expect(risky!.textContent).not.toContain("Tools: Read");
   expect(
@@ -2776,6 +2788,15 @@ it("shows a Bot to create as its design, warning about its shell and the servers
       (term) => term.textContent,
     ),
   ).toEqual(["Reads", "Runs"]);
+  expect([...risky!.querySelectorAll("button")].map((button) => button.textContent)).toEqual(
+    expect.arrayContaining(["Decline", "Approve"]),
+  );
+  expect(risky!.textContent).not.toContain("Cancel");
+
+  [...risky!.querySelectorAll("button")]
+    .find((button) => button.textContent === "Approve")!
+    .click();
+  expect(onRespondToApproval).toHaveBeenCalledWith(RuntimeRequestId.make("risky"), "accept");
 });
 
 it("shows T3 Code's push hooks approval as its own question and another server's as before", async () => {

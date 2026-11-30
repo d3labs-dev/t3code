@@ -99,6 +99,7 @@ describe("botAccessWarnings", () => {
     tools: ["Read", "Glob", "Grep", "Write", "Edit", "WebSearch", "WebFetch"],
     runtimeMode: "full-access",
     mcpServers: [],
+    enforcesTools: true,
   } as const;
 
   it("warns that a full-access Bot runs shell commands without asking", () => {
@@ -107,18 +108,29 @@ describe("botAccessWarnings", () => {
     ]);
   });
 
-  it("warns that a supervised Bot runs shell commands after asking, unless turned off", () => {
-    const engineer = { ...sazed, tools: ["Bash"], runtimeMode: "approval-required" } as const;
-    expect(botAccessWarnings(engineer, true)).toEqual([{ kind: "shell", withoutAsking: false }]);
-    expect(botAccessWarnings(engineer, false)).toEqual([]);
-    expect(botAccessWarnings({ ...engineer, runtimeMode: "full-access" }, false)).toEqual([
+  it("warns that an auto Bot runs shell commands without asking, since a reviewer approves them", () => {
+    expect(botAccessWarnings({ ...sazed, tools: ["Bash"], runtimeMode: "auto" })).toEqual([
       { kind: "shell", withoutAsking: true },
     ]);
   });
 
-  it("names each MCP server the Bot reaches", () => {
+  it("warns that a Bot asking before commands still runs them after asking", () => {
+    for (const runtimeMode of ["approval-required", "auto-accept-edits"] as const) {
+      expect(botAccessWarnings({ ...sazed, tools: ["Bash"], runtimeMode })).toEqual([
+        { kind: "shell", withoutAsking: false },
+      ]);
+    }
+  });
+
+  it("warns about a shell when the Bot's provider ignores its tool list", () => {
+    expect(botAccessWarnings({ ...sazed, enforcesTools: false })).toEqual([
+      { kind: "shell", withoutAsking: true },
+    ]);
+  });
+
+  it("names each MCP server the Bot reaches once", () => {
     expect(
-      botAccessWarnings({ ...sazed, mcpServers: ["gmail", "deploy-hook"] }).map(
+      botAccessWarnings({ ...sazed, mcpServers: ["gmail", "deploy-hook", "gmail"] }).map(
         botAccessWarningText,
       ),
     ).toEqual(["Reaches gmail", "Reaches deploy-hook"]);

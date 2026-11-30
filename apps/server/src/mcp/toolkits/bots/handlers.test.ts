@@ -32,6 +32,7 @@ import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
@@ -114,6 +115,7 @@ const withBotTools = <A, E>(
     | BotStore.BotStore
     | BotFolders.BotFolders
     | ThreadManagement.ThreadManagementService
+    | ProviderRegistry.ProviderRegistry
   >,
 ) =>
   Effect.gen(function* () {
@@ -169,6 +171,12 @@ const withBotTools = <A, E>(
                   resumed: false,
                 };
               }),
+          }),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed([
+              { instanceId: ProviderInstanceId.make("codex"), driver: "codex" },
+              { instanceId: ProviderInstanceId.make("claudeAgent"), driver: "claudeAgent" },
+            ] as never),
           }),
           Layer.mock(ProjectService.ProjectService)({
             bootstrap: (input) =>
@@ -392,6 +400,7 @@ it.effect("asks the user to approve the design, and makes nothing until they do"
           "Runtime mode: full-access",
           "Tools: Read, WebSearch",
           "MCP servers: none",
+          "Warning: Can run any shell command without asking",
           "SOUL: I cite primary sources.",
         ].join("\n"),
       ]);
@@ -430,6 +439,27 @@ it.effect("warns in the asked text about a shell and each MCP server the Bot wou
           "Warning: Reaches deploy-hook",
         ]),
       );
+    }),
+  ),
+);
+
+it.effect("warns about a shell only where the Bot's provider ignores its tool list", () =>
+  withBotTools(({ toolkit }) =>
+    Effect.gen(function* () {
+      const client = approving();
+      for (const [name, modelSelection] of [
+        ["Codex Scout", { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" }],
+        ["Claude Scout", botModel],
+      ] as const) {
+        yield* toolkit
+          .handle("bot_create", { name, tools: ["Read"], modelSelection })
+          .pipe(lastResult, client.provide, asCaller(userThreadId));
+      }
+
+      const shellWarnings = client.asked.map((asked) =>
+        asked.split("\n").filter((line) => line.startsWith("Warning: Can run")),
+      );
+      expect(shellWarnings).toEqual([["Warning: Can run any shell command without asking"], []]);
     }),
   ),
 );

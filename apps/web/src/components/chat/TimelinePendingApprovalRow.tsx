@@ -56,12 +56,46 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
   const { pushHooks, botDesign } = approval;
-  const label = pushHooks
-    ? PUSH_HOOKS_APPROVAL_LABEL
-    : botDesign
-      ? BOT_CREATE_APPROVAL_LABEL
-      : presentation.label;
+  const label = pushHooks ? PUSH_HOOKS_APPROVAL_LABEL : presentation.label;
   const canRespond = approval.responseCapability === "live";
+  if (botDesign) {
+    return (
+      <section
+        aria-label={m(BOT_CREATE_APPROVAL_LABEL)}
+        data-v2-item-type="approval_request"
+        className="my-1 flex min-w-0 flex-col gap-3 rounded-xl border border-warning/60 bg-card p-4"
+      >
+        <p className="flex items-center gap-1.5 text-xs text-warning">
+          <ShieldIcon aria-hidden className="size-3.5 shrink-0" />
+          <T>Waiting for approval</T>
+          <span aria-hidden>·</span>
+          {m(BOT_CREATE_APPROVAL_LABEL)}
+        </p>
+        <BotDesignApprovalDetails design={botDesign} />
+        {canRespond ? (
+          onRespondToApproval ? (
+            <div className="flex justify-end gap-2">
+              <ComposerPendingApprovalActions
+                presentation="card"
+                requestId={approval.requestId}
+                disabled={!canOperateThread}
+                isResponding={respondingRequestIds.includes(approval.requestId)}
+                canRespond={canRespond}
+                options={approval.options?.filter(
+                  (option) => option.decision === "decline" || option.decision === "accept",
+                )}
+                onRespondToApproval={onRespondToApproval}
+              />
+            </div>
+          ) : null
+        ) : (
+          <p className="text-xs text-warning">
+            <T>Provider process is gone. Interrupt or restart the run to respond.</T>
+          </p>
+        )}
+      </section>
+    );
+  }
   return (
     <WorkLogRow
       role="group"
@@ -81,8 +115,6 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
           <span className="block min-w-0 text-foreground select-text! wrap-anywhere">
             {m(PUSH_HOOKS_APPROVAL_QUESTION)}
           </span>
-        ) : botDesign ? (
-          <span className="block min-w-0 text-foreground">{m(BOT_CREATE_APPROVAL_LABEL)}</span>
         ) : (
           <ApprovalText
             text={approval.detail || m(presentation.label)}
@@ -93,7 +125,6 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
     >
       <div className="ms-7.5 flex min-w-0 flex-col gap-1 pb-1 text-xs">
         {pushHooks ? <PushHooksApprovalDetails pushHooks={pushHooks} /> : null}
-        {botDesign ? <BotDesignApprovalDetails design={botDesign} /> : null}
         {approval.appName ? (
           <span className="text-muted-foreground wrap-anywhere">{approval.appName}</span>
         ) : null}

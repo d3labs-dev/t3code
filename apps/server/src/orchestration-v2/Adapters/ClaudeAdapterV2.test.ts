@@ -8580,9 +8580,11 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           name: "Sazed",
           role: "Researcher",
           model: "claude-opus-5-5",
+          color: "#8b5e3c",
           runtimeMode: "full-access",
           tools: ["Read", "Bash"],
           mcpServers: ["gmail"],
+          warnings: [{ kind: "reaches", server: "gmail" }],
           soul: "# Sazed",
         } as const;
         yield* sessions.recordApprovalRequest(harness.threadId, {

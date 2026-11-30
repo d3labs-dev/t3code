@@ -27,8 +27,7 @@ import {
   declinePendingApprovals,
   sendApprovalFeedback,
   pushHooksApprovalRows,
-  botDesignJob,
-  botDesignToolGroups,
+  botDesignCard,
   makeThreadRequestsResolvedAnnouncer,
   onThreadRequestsResolved,
   pruneResolvedUserInputDrafts,
@@ -143,8 +142,10 @@ const botDesign = {
   role: "Researcher",
   model: "claude-opus-5-5",
   runtimeMode: "full-access",
+  color: "#8b5e3c",
   tools: ["Read", "Grep", "Write", "WebFetch", "Bash", "AskUserQuestion"],
   mcpServers: [],
+  warnings: [{ kind: "shell", withoutAsking: true }],
   soul: "# Sazed, Researcher\n\nYou research questions\nfor the crew.\n\n## Your job\n\nRead first.",
 } as const;
 
@@ -212,19 +213,35 @@ describe("a push hooks approval", () => {
 });
 
 describe("a Bot design approval", () => {
-  it("groups the Bot's tools by what they do, unknown ones last", () => {
-    expect(botDesignToolGroups(botDesign.tools)).toEqual([
-      { label: "Reads", tools: ["Read", "Grep"] },
-      { label: "Writes", tools: ["Write"] },
-      { label: "Web", tools: ["WebFetch"] },
-      { label: "Runs", tools: ["Bash"] },
-      { label: "Other", tools: ["AskUserQuestion"] },
-    ]);
+  it("shows the job, the grants by kind, and the server's warnings", () => {
+    expect(botDesignCard(botDesign)).toMatchObject({
+      subtitle: "Researcher · new Bot",
+      job: "You research questions for the crew.",
+      alarming: true,
+      warnings: [{ key: "shell", text: "Can run any shell command without asking" }],
+      toolGroups: [
+        { label: "Reads", tools: ["Read", "Grep"] },
+        { label: "Writes", tools: ["Write"] },
+        { label: "Web", tools: ["WebFetch"] },
+        { label: "Runs", tools: ["Bash"] },
+        { label: "Other", tools: ["AskUserQuestion"] },
+      ],
+      footer: "Claude Opus 5.5 · no MCP servers · avatar not set yet",
+    });
   });
 
-  it("takes the job from the SOUL's first paragraph under its heading", () => {
-    expect(botDesignJob(botDesign.soul)).toBe("You research questions for the crew.");
-    expect(botDesignJob(undefined)).toBeUndefined();
+  it("stays quiet for a supervised Bot with no warnings, and says where a default SOUL comes from", () => {
+    const quiet = botDesignCard({
+      ...botDesign,
+      runtimeMode: "approval-required",
+      warnings: [],
+      soul: undefined,
+    });
+    expect(quiet).toMatchObject({
+      alarming: false,
+      warnings: [],
+      job: "Its SOUL will be written from its name and role.",
+    });
   });
 });
 

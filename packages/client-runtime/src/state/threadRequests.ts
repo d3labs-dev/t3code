@@ -16,6 +16,7 @@ import type {
   RuntimeRequestId,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { formatModelSlugName } from "@t3tools/shared/model";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import { getProjectionArrayReplacementIndex } from "./orchestrationV2Projection.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -335,7 +336,7 @@ const BOT_TOOL_GROUPS = [
 ];
 
 /** A Bot's tools grouped by what they do; tools outside every group come last as "Other". */
-export function botDesignToolGroups(
+function botDesignToolGroups(
   tools: ReadonlyArray<string>,
   resolve: MFunctionType = mFallback,
 ): ReadonlyArray<{ readonly label: string; readonly tools: ReadonlyArray<string> }> {
@@ -352,15 +353,16 @@ export function botDesignToolGroups(
   ].filter((group) => group.tools.length > 0);
 }
 
-/** The SOUL's first paragraph that is not a heading: the Bot's job in its own words. */
-export function botDesignJob(soul: string | undefined): string | undefined {
-  return soul
-    ?.split(/\n\s*\n/)
-    .map((paragraph) => paragraph.replace(/\s+/g, " ").trim())
-    .find((paragraph) => paragraph !== "" && !paragraph.startsWith("#"));
+/** The first sentence of the SOUL's first paragraph that is not a heading: the Bot's job. */
+function botDesignJob(soul: string): string | undefined {
+  const paragraph = soul
+    .split(/\n\s*\n/)
+    .map((text) => text.replace(/\s+/g, " ").trim())
+    .find((text) => text !== "" && !text.startsWith("#"));
+  return paragraph?.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? paragraph;
 }
 
-export function botDesignAccess(
+function botDesignAccess(
   runtimeMode: RuntimeMode,
   resolve: MFunctionType = mFallback,
 ): { readonly label: string; readonly description: string } {
@@ -388,7 +390,7 @@ export function botDesignAccess(
   }
 }
 
-export function botAccessWarningMessage(
+function botAccessWarningMessage(
   warning: BotAccessWarning,
   resolve: MFunctionType = mFallback,
 ): string {
@@ -397,6 +399,37 @@ export function botAccessWarningMessage(
     : warning.withoutAsking
       ? resolve(msg("Can run any shell command without asking"))
       : resolve(msg("Can run any shell command after asking"));
+}
+
+/** Everything a `bot_create` approval card shows, so web and mobile render the same card. */
+export function botDesignCard(design: BotDesignApproval, resolve: MFunctionType = mFallback) {
+  return {
+    initial: design.name.charAt(0).toUpperCase(),
+    subtitle:
+      design.role === ""
+        ? resolve(msg("new Bot"))
+        : resolve(msg("{role} · new Bot", { role: design.role })),
+    job:
+      design.soul === undefined
+        ? resolve(msg("Its SOUL will be written from its name and role."))
+        : botDesignJob(design.soul),
+    access: botDesignAccess(design.runtimeMode, resolve),
+    /** Amber whenever the Bot acts unasked or holds a grant worth a second look. */
+    alarming: design.runtimeMode === "full-access" || design.warnings.length > 0,
+    warnings: design.warnings.map((warning) => ({
+      key: warning.kind === "reaches" ? `reaches:${warning.server}` : warning.kind,
+      text: botAccessWarningMessage(warning, resolve),
+    })),
+    toolGroups: botDesignToolGroups(design.tools, resolve),
+    footer: [
+      formatModelSlugName(design.model),
+      design.mcpServers.length === 0
+        ? resolve(msg("no MCP servers"))
+        : design.mcpServers.join(", "),
+      resolve(msg("avatar not set yet")),
+      ...(design.isPrimary ? [resolve(msg("replaces your primary Bot"))] : []),
+    ].join(" · "),
+  };
 }
 
 export const FULL_ACCESS_OVERRIDE_QUESTION = msg("Why am I being asked this?");
