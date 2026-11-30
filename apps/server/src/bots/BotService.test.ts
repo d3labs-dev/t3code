@@ -776,7 +776,16 @@ it.effect(
         ]);
         assert.include(profile.staticInstructions, "bot_message");
         assert.include(profile.staticInstructions, "[From Bot: ...]");
-        assert.include(profile.staticInstructions, "t3_thread_launch");
+        const codingWorkLines = (
+          profile.staticInstructions.split("## Coding work").at(1) ?? ""
+        ).split("\n");
+        const codingRoute = codingWorkLines.find((line) => line.includes("coding work")) ?? "";
+        assert.include(codingRoute, "`delegate_task`");
+        assert.notInclude(codingRoute, "t3_thread_launch");
+        assert.match(
+          codingWorkLines.find((line) => line.includes("t3_thread_launch")) ?? "",
+          /only when the user asks/,
+        );
         assert.include(profile.staticInstructions, "notes/<topic>.md");
         assert.include(profile.staticInstructions, "bot_search_history");
         assert.include(profile.dynamicContext, `- Folder: ${engineer.folderPath}`);
