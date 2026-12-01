@@ -852,21 +852,18 @@ it.effect(
         assert.include(repositoryRoute, "`t3_thread_launch`");
         assert.include(repositoryRoute, "`projectId`");
         assert.include(repositoryRoute, '`workspaceStrategy` of type `"worktree"`');
+        assert.notInclude(repositoryRoute, "git worktree");
         assert.include(codingWorkLine("doesn't edit a repository"), "`delegate_task`");
         const remoteRoute = codingWorkLine("another machine");
         assert.include(remoteRoute, "`delegate_task`");
         assert.include(remoteRoute, "`target.environmentId`");
         assert.include(remoteRoute, "`target.projectId`");
+        assert.include(remoteRoute, "`git worktree`");
         assert.include(
           codingWork,
           "end your turn; keep this chat for decisions and short results.",
         );
-        for (const removed of [
-          "git worktree",
-          'isolation: "shared"',
-          'isolation: "worktree"',
-          "t3_thread_read",
-        ]) {
+        for (const removed of ['isolation: "shared"', "would copy your folder", "t3_thread_read"]) {
           assert.notInclude(codingWork, removed);
         }
         assert.include(profile.staticInstructions, "notes/<topic>.md");
