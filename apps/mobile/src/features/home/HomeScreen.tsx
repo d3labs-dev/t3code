@@ -403,6 +403,8 @@ export function HomeScreen(props: HomeScreenProps) {
   const {
     loaded: shelfPreferencesLoaded,
     botsShelfExpanded,
+    collapsedBotKeys,
+    toggleBotCollapsed,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
@@ -458,6 +460,7 @@ export function HomeScreen(props: HomeScreenProps) {
     snoozedShelfExpanded,
     settledShelfExpanded,
     botsShelfExpanded,
+    collapsedBotKeys,
     supervisorByCodingThreadKey: props.supervisorByThreadKey,
     selectedThreadKey,
   });
@@ -540,7 +543,14 @@ export function HomeScreen(props: HomeScreenProps) {
       );
     }
     if (item.type === "v2-bot-group") {
-      return <ThreadListV2BotGroupHeader botEntry={item.botEntry} count={item.count} />;
+      return (
+        <ThreadListV2BotGroupHeader
+          botEntry={item.botEntry}
+          count={item.count}
+          collapsed={item.collapsed}
+          onToggle={() => toggleBotCollapsed(item.botKey)}
+        />
+      );
     }
     if (item.type === "v2-bot-group-more") {
       return (

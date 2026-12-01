@@ -270,6 +270,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const {
     loaded: shelfPreferencesLoaded,
     botsShelfExpanded,
+    collapsedBotKeys,
+    toggleBotCollapsed,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
@@ -325,6 +327,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     snoozedShelfExpanded,
     settledShelfExpanded,
     botsShelfExpanded,
+    collapsedBotKeys,
     supervisorByCodingThreadKey: botsIndex.supervisorByCodingThreadKey,
     selectedThreadKey,
   });
@@ -566,7 +569,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         );
       case "v2-bot-group":
         return (
-          <ThreadListV2BotGroupHeader botEntry={item.botEntry} count={item.count} pane="sidebar" />
+          <ThreadListV2BotGroupHeader
+            botEntry={item.botEntry}
+            count={item.count}
+            collapsed={item.collapsed}
+            onToggle={() => toggleBotCollapsed(item.botKey)}
+            pane="sidebar"
+          />
         );
       case "v2-bot-group-more":
         return (

@@ -6102,5 +6102,6 @@
   "4e476c5bb205957c": "{count, plural, one {{count} тред, запущенный ботом} few {{count} треда, запущенных ботами} many {{count} тредов, запущенных ботами} other {{count} треда, запущенных ботами}}",
   "4af0606b7c0e8e3c": "Сворачивает треды, запущенные ботами.",
   "39ee21d9beae8e32": "Разворачивает треды, запущенные ботами.",
-  "43acfc82011a8fc2": "{count, plural, one {Показать ещё {count}} few {Показать ещё {count}} many {Показать ещё {count}} other {Показать ещё {count}}}"
+  "43acfc82011a8fc2": "{count, plural, one {Показать ещё {count}} few {Показать ещё {count}} many {Показать ещё {count}} other {Показать ещё {count}}}",
+  "dbd0196aa02da67a": "{count, plural, one {{name}, {count} тред} few {{name}, {count} треда} many {{name}, {count} тредов} other {{name}, {count} треда}}"
 }

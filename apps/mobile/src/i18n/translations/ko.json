@@ -6053,5 +6053,6 @@
   "4e476c5bb205957c": "{count, plural, other {봇이 시작한 스레드 {count}개}}",
   "4af0606b7c0e8e3c": "봇이 시작한 스레드를 접습니다.",
   "39ee21d9beae8e32": "봇이 시작한 스레드를 펼칩니다.",
-  "43acfc82011a8fc2": "{count, plural, other {{count}개 더 보기}}"
+  "43acfc82011a8fc2": "{count, plural, other {{count}개 더 보기}}",
+  "dbd0196aa02da67a": "{count, plural, other {{name}, 스레드 {count}개}}"
 }

@@ -6069,5 +6069,6 @@
   "4e476c5bb205957c": "{count, plural, one {{count} hilo que inició un bot} other {{count} hilos que iniciaron bots}}",
   "4af0606b7c0e8e3c": "Contrae los hilos que iniciaron los bots.",
   "39ee21d9beae8e32": "Expande los hilos que iniciaron los bots.",
-  "43acfc82011a8fc2": "{count, plural, one {Mostrar {count} más} other {Mostrar {count} más}}"
+  "43acfc82011a8fc2": "{count, plural, one {Mostrar {count} más} other {Mostrar {count} más}}",
+  "dbd0196aa02da67a": "{count, plural, one {{name}, {count} hilo} other {{name}, {count} hilos}}"
 }

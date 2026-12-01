@@ -6046,5 +6046,6 @@
   "4e476c5bb205957c": "{count, plural, other {ボットが開始したスレッド {count} 件}}",
   "4af0606b7c0e8e3c": "ボットが開始したスレッドを折りたたみます。",
   "39ee21d9beae8e32": "ボットが開始したスレッドを展開します。",
-  "43acfc82011a8fc2": "{count, plural, other {さらに {count} 件表示}}"
+  "43acfc82011a8fc2": "{count, plural, other {さらに {count} 件表示}}",
+  "dbd0196aa02da67a": "{count, plural, other {{name}、スレッド {count} 件}}"
 }

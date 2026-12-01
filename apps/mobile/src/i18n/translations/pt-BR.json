@@ -6069,5 +6069,6 @@
   "4e476c5bb205957c": "{count, plural, one {{count} conversa iniciada por um bot} other {{count} conversas iniciadas por bots}}",
   "4af0606b7c0e8e3c": "Recolhe as conversas iniciadas por bots.",
   "39ee21d9beae8e32": "Expande as conversas iniciadas por bots.",
-  "43acfc82011a8fc2": "{count, plural, one {Mostrar mais {count}} other {Mostrar mais {count}}}"
+  "43acfc82011a8fc2": "{count, plural, one {Mostrar mais {count}} other {Mostrar mais {count}}}",
+  "dbd0196aa02da67a": "{count, plural, one {{name}, {count} conversa} other {{name}, {count} conversas}}"
 }

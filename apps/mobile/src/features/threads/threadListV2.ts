@@ -155,7 +155,7 @@ export function resolveThreadListV2SnoozeMenuSelection(input: {
 }
 
 export function resolveThreadListV2SwipeActions(input: {
-  readonly variant: "card" | "slim";
+  readonly variant: ThreadListV2Item["variant"];
   readonly settlementSupported: boolean;
   readonly snoozeSupported: boolean;
   readonly snoozable: boolean;
@@ -364,7 +364,7 @@ export function threadListV2ShowMoreAccessibilityLabel(
 export function threadListV2RowAccessibilityLabel(
   input: {
     readonly title: string;
-    readonly variant: "card" | "slim";
+    readonly variant: ThreadListV2Item["variant"];
     readonly woke: boolean;
     readonly statusLabel: string | undefined;
     readonly timeLabel: string;
@@ -494,7 +494,8 @@ export function getThreadListV2OrderedSection(input: {
 
 export interface ThreadListV2Item {
   readonly thread: EnvironmentThreadShell;
-  readonly variant: "card" | "slim";
+  /** "shelf" is a one-line row in the Bots shelf whose status takes the time slot. */
+  readonly variant: "card" | "slim" | "shelf";
   readonly snoozed: boolean;
   readonly pinned: boolean;
   /** Listed under its Bot in the Bots shelf, which names the Bot already. */
@@ -527,9 +528,12 @@ export interface ThreadListV2Layout {
 
 export interface ThreadListV2BotGroupStart {
   readonly index: number;
+  /** Rows listed under the Bot; a collapsed block lists only the open thread. */
+  readonly rowCount: number;
   readonly key: string;
   readonly botEntry: ScopedBotEntry;
   readonly count: number;
+  readonly collapsed: boolean;
   readonly hiddenCount: number;
   readonly canShowLess: boolean;
 }
@@ -584,8 +588,10 @@ export interface ThreadListV2BotGroupMoreListItem {
 export interface ThreadListV2BotGroupListItem {
   readonly type: "v2-bot-group";
   readonly key: string;
+  readonly botKey: string;
   readonly botEntry: ScopedBotEntry;
   readonly count: number;
+  readonly collapsed: boolean;
 }
 
 export interface ThreadListV2SnoozedShelfListItem {
@@ -682,7 +688,8 @@ export function threadListV2ListItemsAreEqual(
         previous.type === "v2-bot-group" &&
         previous.key === item.key &&
         previous.botEntry === item.botEntry &&
-        previous.count === item.count
+        previous.count === item.count &&
+        previous.collapsed === item.collapsed
       );
     case "v2-bot-group-more":
       return (
@@ -716,7 +723,7 @@ function resolveThreadListV2ItemTimeLabel(
   const { thread, variant, snoozed } = item;
   if (showSnoozeWakeLabel) return "";
   if (
-    variant === "card" &&
+    variant !== "slim" &&
     (resolveThreadListV2RowStatus(thread) !== "ready" ||
       item.wokeAt !== null ||
       threadHasUnseenCompletion(thread))
@@ -828,35 +835,31 @@ export function buildThreadListV2ListItems(input: {
       expanded: input.botsShelfExpanded === true,
       disabled: shelfDisabled,
     });
-    const groupStartByIndex = new Map(
-      (input.botGroupStarts ?? []).map((start) => [start.index, start] as const),
-    );
-    let open: ThreadListV2BotGroupStart | undefined;
-    const closeGroup = () => {
-      if (open === undefined || (open.hiddenCount === 0 && !open.canShowLess)) return;
+    const botGroupStarts = input.botGroupStarts ?? [];
+    // A closed shelf has no blocks; it lists only the open thread.
+    if (botGroupStarts.length === 0) {
+      result.push(...threadItems.slice(botsShelfHeaderIndex, botsEnd));
+    }
+    for (const start of botGroupStarts) {
       result.push({
-        type: "v2-bot-group-more",
-        key: `v2-bot-group-more:${open.key}`,
-        botKey: open.key,
-        hiddenCount: open.hiddenCount,
-        canShowLess: open.canShowLess,
+        type: "v2-bot-group",
+        key: `v2-bot-group:${start.key}`,
+        botKey: start.key,
+        botEntry: start.botEntry,
+        count: start.count,
+        collapsed: start.collapsed,
       });
-    };
-    for (let index = botsShelfHeaderIndex; index < botsEnd; index += 1) {
-      const start = groupStartByIndex.get(index);
-      if (start !== undefined) {
-        closeGroup();
-        open = start;
+      result.push(...threadItems.slice(start.index, start.index + start.rowCount));
+      if (start.hiddenCount > 0 || start.canShowLess) {
         result.push({
-          type: "v2-bot-group",
-          key: `v2-bot-group:${start.key}`,
-          botEntry: start.botEntry,
-          count: start.count,
+          type: "v2-bot-group-more",
+          key: `v2-bot-group-more:${start.key}`,
+          botKey: start.key,
+          hiddenCount: start.hiddenCount,
+          canShowLess: start.canShowLess,
         });
       }
-      result.push(threadItems[index]!);
     }
-    closeGroup();
   }
   if (snoozedShelfHeaderIndex !== null && snoozedCount > 0) {
     result.push({
@@ -934,6 +937,8 @@ export function buildThreadListV2Items(input: {
   readonly botsShelfExpanded?: boolean;
   /** Bots, by `botKey`, whose blocks list every thread instead of the newest few. */
   readonly expandedBotKeys?: ReadonlySet<string>;
+  /** Bots, by `botKey`, whose blocks are folded to their header. */
+  readonly collapsedBotKeys?: ReadonlySet<string>;
   readonly snoozedShelfExpanded?: boolean;
   readonly settledShelfExpanded?: boolean;
   readonly selectedThreadKey?: string | null;
@@ -1165,8 +1170,10 @@ export function buildThreadListV2Items(input: {
   const isSelected = (thread: EnvironmentThreadShell) =>
     `${thread.environmentId}:${thread.id}` === selectedThreadKey;
   for (const group of botGroups) {
-    const showAll = input.expandedBotKeys?.has(group.key) === true;
-    const tail = group.threads.slice(BOT_SHELF_PREVIEW_COUNT);
+    const collapsed = input.collapsedBotKeys?.has(group.key) === true;
+    const showAll = !collapsed && input.expandedBotKeys?.has(group.key) === true;
+    const previewCount = collapsed ? 0 : BOT_SHELF_PREVIEW_COUNT;
+    const tail = group.threads.slice(previewCount);
     const hidden = tail.filter((thread) => !isSelected(thread));
     const listsAll = showAll || hidden.length === 0;
     const listed =
@@ -1174,21 +1181,23 @@ export function buildThreadListV2Items(input: {
         ? group.threads.filter(isSelected)
         : listsAll
           ? group.threads
-          : [...group.threads.slice(0, BOT_SHELF_PREVIEW_COUNT), ...tail.filter(isSelected)];
+          : [...group.threads.slice(0, previewCount), ...tail.filter(isSelected)];
     if (input.botsShelfExpanded === true) {
       botGroupStarts.push({
         index: items.length,
+        rowCount: listed.length,
         key: group.key,
         botEntry: group.botEntry,
         count: group.threads.length,
-        hiddenCount: listsAll ? 0 : hidden.length,
+        collapsed,
+        hiddenCount: collapsed || listsAll ? 0 : hidden.length,
         canShowLess: showAll && hidden.length > 0,
       });
     }
     for (const thread of listed) {
       items.push({
         thread,
-        variant: "card",
+        variant: "shelf",
         snoozed: false,
         pinned: false,
         inBotsShelf: true,

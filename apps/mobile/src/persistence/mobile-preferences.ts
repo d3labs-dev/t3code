@@ -203,6 +203,8 @@ export interface Preferences {
   readonly threadListSnoozedShelfExpanded?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
   readonly threadListBotsShelfExpanded?: boolean;
+  /** Bots, by `botKey`, whose blocks in the Bots shelf are folded. */
+  readonly threadListCollapsedBotKeys?: ReadonlyArray<string>;
   /** The phone's own wallpaper for home and threads; its pictures live in app storage. */
   readonly phoneBackground?: PhoneBackground | null;
   /** Hides the phone background without discarding it. */
@@ -321,6 +323,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListSnoozedShelfExpanded?: boolean;
     threadListWorkingShelfExpanded?: boolean;
     threadListBotsShelfExpanded?: boolean;
+    threadListCollapsedBotKeys?: ReadonlyArray<string>;
     phoneBackground?: PhoneBackground;
     phoneBackgroundEnabled?: boolean;
     phoneBackgroundQuickAdjust?: boolean;
@@ -519,6 +522,11 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.threadListBotsShelfExpanded === "boolean") {
     preferences.threadListBotsShelfExpanded = parsed.threadListBotsShelfExpanded;
+  }
+  if (Array.isArray(parsed.threadListCollapsedBotKeys)) {
+    preferences.threadListCollapsedBotKeys = parsed.threadListCollapsedBotKeys.filter(
+      (key): key is string => typeof key === "string",
+    );
   }
   const phoneBackground = decodePhoneBackground(parsed.phoneBackground);
   if (Option.isSome(phoneBackground)) {

@@ -6075,5 +6075,6 @@
   "4e476c5bb205957c": "{count, plural, one {{count} Thread, den ein Bot gestartet hat} other {{count} Threads, die Bots gestartet haben}}",
   "4af0606b7c0e8e3c": "Klappt die Threads ein, die Bots gestartet haben.",
   "39ee21d9beae8e32": "Klappt die Threads aus, die Bots gestartet haben.",
-  "43acfc82011a8fc2": "{count, plural, one {{count} weiteren anzeigen} other {{count} weitere anzeigen}}"
+  "43acfc82011a8fc2": "{count, plural, one {{count} weiteren anzeigen} other {{count} weitere anzeigen}}",
+  "dbd0196aa02da67a": "{count, plural, one {{name}, {count} Thread} other {{name}, {count} Threads}}"
 }

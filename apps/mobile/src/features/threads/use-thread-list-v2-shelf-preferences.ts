@@ -1,8 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
+import { useMemo } from "react";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
+
+const NO_COLLAPSED_BOTS: ReadonlyArray<string> = [];
 
 export function useThreadListV2ShelfPreferences() {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
@@ -16,6 +19,10 @@ export function useThreadListV2ShelfPreferences() {
   const workingShelfExpanded =
     loaded && preferencesResult.value.threadListWorkingShelfExpanded === true;
   const botsShelfExpanded = loaded && preferencesResult.value.threadListBotsShelfExpanded === true;
+  const collapsedBotKeyList = loaded
+    ? (preferencesResult.value.threadListCollapsedBotKeys ?? NO_COLLAPSED_BOTS)
+    : NO_COLLAPSED_BOTS;
+  const collapsedBotKeys = useMemo(() => new Set(collapsedBotKeyList), [collapsedBotKeyList]);
 
   // Transforms read optimistic state so same-frame presses toggle twice.
   const toggleSnoozedShelf = () => {
@@ -51,9 +58,25 @@ export function useThreadListV2ShelfPreferences() {
     });
   };
 
+  const toggleBotCollapsed = (botKey: string) => {
+    if (!loaded) return;
+    void savePreferences({
+      transform: (current) => {
+        const keys = current.threadListCollapsedBotKeys ?? NO_COLLAPSED_BOTS;
+        return {
+          threadListCollapsedBotKeys: keys.includes(botKey)
+            ? keys.filter((key) => key !== botKey)
+            : [...keys, botKey],
+        };
+      },
+    });
+  };
+
   return {
     loaded,
     botsShelfExpanded,
+    collapsedBotKeys,
+    toggleBotCollapsed,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,

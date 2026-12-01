@@ -6057,5 +6057,6 @@
   "4e476c5bb205957c": "{count, plural, other {{count} 个由机器人启动的线程}}",
   "4af0606b7c0e8e3c": "折叠由机器人启动的线程。",
   "39ee21d9beae8e32": "展开由机器人启动的线程。",
-  "43acfc82011a8fc2": "{count, plural, other {再显示 {count} 个}}"
+  "43acfc82011a8fc2": "{count, plural, other {再显示 {count} 个}}",
+  "dbd0196aa02da67a": "{count, plural, other {{name}，{count} 个线程}}"
 }

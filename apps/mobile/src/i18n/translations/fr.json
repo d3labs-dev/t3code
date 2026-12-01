@@ -6069,5 +6069,6 @@
   "4e476c5bb205957c": "{count, plural, one {{count} fil lancé par un bot} other {{count} fils lancés par des bots}}",
   "4af0606b7c0e8e3c": "Replie les fils lancés par les bots.",
   "39ee21d9beae8e32": "Déplie les fils lancés par les bots.",
-  "43acfc82011a8fc2": "{count, plural, one {Afficher {count} de plus} other {Afficher {count} de plus}}"
+  "43acfc82011a8fc2": "{count, plural, one {Afficher {count} de plus} other {Afficher {count} de plus}}",
+  "dbd0196aa02da67a": "{count, plural, one {{name}, {count} fil} other {{name}, {count} fils}}"
 }

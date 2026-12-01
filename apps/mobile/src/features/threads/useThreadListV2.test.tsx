@@ -60,6 +60,7 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
     snoozedShelfExpanded: false,
     settledShelfExpanded: true,
     botsShelfExpanded: false,
+    collapsedBotKeys: new Set(),
     supervisorByCodingThreadKey: new Map(),
     selectedThreadKey: null,
   };
