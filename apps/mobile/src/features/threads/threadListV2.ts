@@ -835,12 +835,10 @@ export function buildThreadListV2ListItems(input: {
       expanded: input.botsShelfExpanded === true,
       disabled: shelfDisabled,
     });
-    const botGroupStarts = input.botGroupStarts ?? [];
-    // A closed shelf has no blocks; it lists only the open thread.
-    if (botGroupStarts.length === 0) {
+    if (input.botsShelfExpanded !== true) {
       result.push(...threadItems.slice(botsShelfHeaderIndex, botsEnd));
     }
-    for (const start of botGroupStarts) {
+    for (const start of input.botGroupStarts ?? []) {
       result.push({
         type: "v2-bot-group",
         key: `v2-bot-group:${start.key}`,

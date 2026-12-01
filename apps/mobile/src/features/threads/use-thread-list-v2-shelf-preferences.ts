@@ -22,7 +22,12 @@ export function useThreadListV2ShelfPreferences() {
   const collapsedBotKeyList = loaded
     ? (preferencesResult.value.threadListCollapsedBotKeys ?? NO_COLLAPSED_BOTS)
     : NO_COLLAPSED_BOTS;
-  const collapsedBotKeys = useMemo(() => new Set(collapsedBotKeyList), [collapsedBotKeyList]);
+  // Every save re-reads preferences into new arrays, so the set is keyed by its contents.
+  const collapsedBotKeysId = collapsedBotKeyList.join("\n");
+  const collapsedBotKeys = useMemo(
+    () => new Set(collapsedBotKeysId.length === 0 ? [] : collapsedBotKeysId.split("\n")),
+    [collapsedBotKeysId],
+  );
 
   // Transforms read optimistic state so same-frame presses toggle twice.
   const toggleSnoozedShelf = () => {
