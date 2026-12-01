@@ -73,6 +73,11 @@ vi.mock("../../state/session", () => ({
   readEnvironmentScopeDenied: (environmentId: string, scope: string) =>
     state.scopes.get(environmentId)?.has(scope) !== true,
 }));
+vi.mock("../../state/bots", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const { indexBotsAcrossEnvironments } = await import("@t3tools/client-runtime/state/bots");
+  return { botsIndexAtom: Atom.make(indexBotsAcrossEnvironments([])) };
+});
 vi.mock("../../state/presentation", () => ({
   connectedEnvironmentIdsAtom: "connected-environments",
 }));
