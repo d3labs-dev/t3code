@@ -26,12 +26,15 @@ import {
   type BotUpdateInput,
   CommandId,
   DEFAULT_BOT_PROACTIVE_CONFIG,
+  type EnvironmentId,
   isCompactionCommandMessage,
   MessageId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2LinkedSender,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadShell,
+  type OrchestratorMcpFailure,
   ProjectId,
   type RunId,
   type ThreadId,
@@ -59,15 +62,19 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Result from "effect/Result";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import type * as Scope from "effect/Scope";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { parseBase64DataUrl } from "../imageMime.ts";
+import { McpInvocationContext, type McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
+import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as BotFolders from "./BotFolders.ts";
@@ -122,8 +129,22 @@ export class BotService extends Context.Service<
      * person mentions, and wakes bots when the work they wait on ends.
      */
     readonly startReactor: () => Effect.Effect<void, never, Scope.Scope>;
+    /**
+     * A Bot's `t3_thread_launch` or `t3_thread_send` that ran in a linked environment, which no
+     * event here reports: the Bot supervises that run through the link as it does one here.
+     */
+    readonly superviseLinkedRun: (input: {
+      readonly botThreadId: ThreadId;
+      readonly environmentId: EnvironmentId;
+      readonly threadId: ThreadId;
+      readonly runId: RunId;
+    }) => Effect.Effect<void, never, LinkServices>;
+    /** Follows every linked run a Bot still waits on, as after a restart. */
+    readonly resumeLinkedRuns: () => Effect.Effect<void, never, LinkServices | Scope.Scope>;
   }
 >()("t3/bots/BotService") {}
+
+type LinkServices = PeerForwarding.PeerForwarding | ServerEnvironment.ServerEnvironment;
 
 const WORKING_RUN_STATUSES: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new Set([
   "preparing",
@@ -138,6 +159,14 @@ const WAKING_RUN_STATUSES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
   "cancelled",
 ]);
 const MAX_WAKE_TEXT_LENGTH = 4000;
+/** Under PeerForwarding's own cap, so each wait returns before a route drops it. */
+const LINKED_WAIT_MS = 45_000;
+/** Refusals that following again cannot change: the link, the thread or the run is gone. */
+const LINK_GONE_CODES: ReadonlySet<OrchestratorMcpFailure["code"]> = new Set([
+  "capability_denied",
+  "thread_not_found",
+  "run_not_found",
+]);
 /**
  * How many Bots one thread may make. Each needs the user's approval, so this only stops an agent
  * that loops from burying the user in approval cards. More come from the Bots screen.
@@ -215,6 +244,8 @@ const make = Effect.gen(function* () {
   const handoffLock = yield* Semaphore.make(1);
 
   const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+  // Followers of linked runs live as long as this service, so shutting down stops them.
+  const followers = yield* Scope.Scope;
 
   // Clients upload an avatar as a data URL; the record keeps only the stored file's reference.
   const storeIcon = Effect.fn("BotService.storeIcon")(function* (folderPath: string, icon: string) {
@@ -311,9 +342,13 @@ const make = Effect.gen(function* () {
   const listLiveCodingThreadLinks = Effect.fn("BotService.listLiveCodingThreadLinks")(
     function* (includeArchived: boolean) {
       const links = yield* store.listCodingThreadLinks({ includeArchived });
-      if (links.length === 0) return links;
-      const titles = yield* threads.getThreadTitles(links.map((link) => link.threadId));
-      return links.filter((link) => Object.hasOwn(titles, link.threadId));
+      const here = links.filter((link) => link.environmentId === null);
+      if (here.length === 0) return links;
+      const titles = yield* threads.getThreadTitles(here.map((link) => link.threadId));
+      // A thread in a linked environment cannot be looked up here, so its link stays.
+      return links.filter(
+        (link) => link.environmentId !== null || Object.hasOwn(titles, link.threadId),
+      );
     },
     Effect.mapError(failed("Couldn't list the Bots' coding threads.")),
   );
@@ -605,7 +640,9 @@ const make = Effect.gen(function* () {
     readonly bot: BotRecord;
     readonly commandId: CommandId;
     readonly messageId: MessageId;
-    readonly senderThreadId: ThreadId;
+    readonly from:
+      | { readonly senderThreadId: ThreadId }
+      | { readonly linkedSender: OrchestrationV2LinkedSender };
     readonly text: string;
     readonly creationSource: "mcp" | "server";
   }) {
@@ -624,7 +661,7 @@ const make = Effect.gen(function* () {
         commandId: input.commandId,
         threadId: input.bot.threadId,
         messageId: input.messageId,
-        senderThreadId: input.senderThreadId,
+        ...input.from,
         text: input.text,
         attachments: [],
         mode: "queue",
@@ -690,6 +727,7 @@ const make = Effect.gen(function* () {
               fromBotId: sender.id,
               toBotId: target.id,
               watchedThreadId: target.threadId,
+              watchedEnvironmentId: null,
               sourceThreadId: null,
               targetRunId: null,
               depth: verdict.success,
@@ -716,7 +754,7 @@ const make = Effect.gen(function* () {
         bot: target,
         commandId: CommandId.make(`bot-message:${exchangeId}`),
         messageId: botMessageId(exchangeId),
-        senderThreadId: sender.threadId,
+        from: { senderThreadId: sender.threadId },
         text:
           claim.kind === "reply"
             ? `[Bot reply from ${sender.name} (${sender.slug}), status: replied]\n\n${input.message}`
@@ -784,7 +822,7 @@ const make = Effect.gen(function* () {
         : (yield* store
             .listCodingThreadLinks({ includeArchived: true })
             .pipe(Effect.mapError(failed("Couldn't list the Bot's coding threads."))))
-            .filter((link) => link.botId === bot.id)
+            .filter((link) => link.botId === bot.id && link.environmentId === null)
             .map((link) => link.threadId);
     const { matches } = yield* threadSearch
       .searchThreadMessages({
@@ -834,7 +872,10 @@ const make = Effect.gen(function* () {
     };
   });
 
-  type Outcome = Effect.Success<ReturnType<typeof readOutcome>>;
+  /** A linked thread's waiting run names no request kind, so `pendingRequest` is free text. */
+  type Outcome = Omit<Effect.Success<ReturnType<typeof readOutcome>>, "pendingRequest"> & {
+    readonly pendingRequest: string | null;
+  };
 
   const outcomeBody = (outcome: Outcome, emptyText: string) =>
     [
@@ -869,19 +910,18 @@ const make = Effect.gen(function* () {
       bot: sender.value,
       commandId: CommandId.make(`bot-wake:${exchange.id}`),
       messageId: MessageId.make(`bot-wake:${exchange.id}`),
-      senderThreadId: exchange.watchedThreadId,
+      from: { senderThreadId: exchange.watchedThreadId },
       text: `[Bot reply from ${target.value.name} (${target.value.slug}), status: ${status}]\n\n${outcomeBody(outcome, "(No reply text.)")}`,
       creationSource: "server",
     });
   });
 
+  /** Claims the exchange first, so however many ends report its run, the Bot wakes once. */
   const wakeForCodingThread = Effect.fn("BotService.wakeForCodingThread")(function* (
     exchange: BotExchange,
-    runId: RunId,
     status: string,
-    run: OrchestrationV2Run | null,
+    outcome: Outcome,
   ) {
-    const outcome = yield* readOutcome(exchange.watchedThreadId, runId, run);
     const claimed = yield* store.resolveExchange({
       exchangeId: exchange.id,
       status: "woken",
@@ -892,12 +932,22 @@ const make = Effect.gen(function* () {
     yield* notifyChanged;
     const bot = yield* store.get(exchange.fromBotId);
     if (Option.isNone(bot)) return;
+    const environmentId = exchange.watchedEnvironmentId;
     yield* sendToBotThread({
       bot: bot.value,
       commandId: CommandId.make(`bot-wake:${exchange.id}`),
       messageId: MessageId.make(`bot-wake:${exchange.id}`),
-      senderThreadId: exchange.watchedThreadId,
-      text: `[Coding thread update: ${outcome.title} (${exchange.watchedThreadId}), status: ${status}]\n\n${outcomeBody(outcome, "(No final message.)")}`,
+      from:
+        environmentId === null
+          ? { senderThreadId: exchange.watchedThreadId }
+          : {
+              linkedSender: {
+                environmentId,
+                threadId: exchange.watchedThreadId,
+                title: outcome.title,
+              },
+            },
+      text: `[Coding thread update: ${outcome.title} (${exchange.watchedThreadId}${environmentId === null ? "" : ` in environment ${environmentId}`}), status: ${status}]\n\n${outcomeBody(outcome, "(No final message.)")}`,
       creationSource: "server",
     });
   });
@@ -917,6 +967,7 @@ const make = Effect.gen(function* () {
       fromBotId: bot.id,
       toBotId: null,
       watchedThreadId: bot.threadId,
+      watchedEnvironmentId: null,
       sourceThreadId: message.threadId,
       targetRunId: null,
       depth: 0,
@@ -935,7 +986,7 @@ const make = Effect.gen(function* () {
       bot,
       commandId: CommandId.make(`bot-mention:${exchangeId}`),
       messageId: botMessageId(exchangeId),
-      senderThreadId: message.threadId,
+      from: { senderThreadId: message.threadId },
       text: `${BOT_MENTION_NOTICE_PREFIX} ${source?.title ?? "Untitled thread"} (${message.threadId}). This is a notice, not a task. If you need its latest messages, read them with t3_thread_read({"threadId":"${message.threadId}","limit":3}), never its whole history. Start work only when the user asks you directly in this thread or your own rules call for it. If this needs nothing from the user, make your final message exactly ${BOT_NO_REPLY_TOKEN}. Otherwise acknowledge it briefly.]\n\n${mentionText}`,
       creationSource: "server",
     }).pipe(
@@ -1002,6 +1053,7 @@ const make = Effect.gen(function* () {
       fromBotId: sender.value.id,
       toBotId: null,
       watchedThreadId: message.threadId,
+      watchedEnvironmentId: null,
       sourceThreadId: null,
       targetRunId: message.runId,
       depth: 0,
@@ -1038,7 +1090,11 @@ const make = Effect.gen(function* () {
     for (const exchange of pending) {
       if (exchange.kind === "coding_thread") {
         if (exchange.targetRunId === run.id) {
-          yield* wakeForCodingThread(exchange, run.id, run.status, run);
+          yield* wakeForCodingThread(
+            exchange,
+            run.status,
+            yield* readOutcome(run.threadId, run.id, run),
+          );
         }
         continue;
       }
@@ -1071,11 +1127,185 @@ const make = Effect.gen(function* () {
     for (const exchange of pending) {
       if (exchange.targetRunId !== runId) continue;
       if (exchange.kind === "coding_thread") {
-        yield* wakeForCodingThread(exchange, runId, "waiting", null);
+        yield* wakeForCodingThread(exchange, "waiting", yield* readOutcome(threadId, runId, null));
       } else if (exchange.expectReply) {
         yield* wakeForBotReply(exchange, "waiting", yield* readOutcome(threadId, runId, null));
       }
     }
+  });
+
+  const hereEnvironmentId = ServerEnvironment.ServerEnvironment.pipe(
+    Effect.flatMap((environment) => environment.getEnvironmentId),
+  );
+
+  /** How this environment reaches a linked thread for a Bot: as the Bot's own thread. */
+  const linkScope = (hereId: EnvironmentId, bot: BotRecord): McpInvocationScope => ({
+    environmentId: hereId,
+    requestNamespace: `bot-link:${bot.threadId}`,
+    thread: {
+      threadId: bot.threadId,
+      providerSessionId: `bot-link:${bot.id}`,
+      providerInstanceId: bot.modelSelection.instanceId,
+    },
+    client: undefined,
+    capabilities: new Set(["orchestration"]),
+    issuedAt: 0,
+  });
+
+  type LinkedExchange = BotExchange & { readonly watchedEnvironmentId: EnvironmentId };
+
+  const readLinkedOutcome = Effect.fn("BotService.readLinkedOutcome")(function* (
+    forwarding: PeerForwarding.PeerForwarding["Service"],
+    scope: McpInvocationScope,
+    exchange: LinkedExchange,
+    runId: RunId,
+    status: string,
+  ) {
+    const read = yield* forwarding.readThread(scope, exchange.watchedEnvironmentId, {
+      threadId: exchange.watchedThreadId,
+      view: "activity",
+      limit: 50,
+      // One character over, so `truncate` marks a reply that was cut there.
+      maxCharsPerItem: MAX_WAKE_TEXT_LENGTH + 1,
+    });
+    const ofRun = read.items.filter((item) => item.runId === runId);
+    const reply = ofRun.findLast(
+      (item) => item.type === "assistant_message" && (item.text ?? "").trim() !== "",
+    );
+    return {
+      title: read.thread.title,
+      finalMessage: reply?.text == null ? null : truncate(reply.text.trim()),
+      error: ofRun.findLast((item) => item.type === "error")?.text ?? null,
+      pendingRequest: status === "waiting" ? "question or approval" : null,
+      pullRequest:
+        read.thread.linkedPullRequest?.url ?? read.thread.pullRequests?.at(-1)?.url ?? null,
+    } satisfies Outcome;
+  });
+
+  /**
+   * Waits for the linked run to end, or to wait on a question there, and wakes its Bot. A link,
+   * thread or run gone there cancels the watch; anything else (the other machine asleep, a
+   * dropped route) is retried.
+   */
+  const followLinkedRun = (
+    forwarding: PeerForwarding.PeerForwarding["Service"],
+    hereId: EnvironmentId,
+    exchange: LinkedExchange,
+  ) => {
+    const lookOnce = Effect.gen(function* () {
+      const bot = Option.getOrUndefined(yield* store.get(exchange.fromBotId));
+      const runId = exchange.targetRunId;
+      if (bot === undefined || runId === null) return true;
+      const scope = linkScope(hereId, bot);
+      const waited = yield* forwarding.waitForThread(scope, exchange.watchedEnvironmentId, {
+        threadId: exchange.watchedThreadId,
+        runId,
+        timeoutMs: LINKED_WAIT_MS,
+      });
+      // A run waiting on a question never ends the wait; it shows once the wait runs out.
+      if (waited.timedOut && waited.status !== "waiting") return false;
+      const outcome = yield* readLinkedOutcome(forwarding, scope, exchange, runId, waited.status);
+      yield* wakeForCodingThread(exchange, waited.status, outcome);
+      return true;
+    });
+    return lookOnce.pipe(
+      Effect.repeat({ while: (done) => !done }),
+      Effect.catchTags({
+        OrchestratorMcpFailure: (error) =>
+          LINK_GONE_CODES.has(error.code)
+            ? nowIso.pipe(
+                Effect.flatMap((resolvedAt) =>
+                  store.resolveExchange({
+                    exchangeId: exchange.id,
+                    status: "cancelled",
+                    summary: error.message,
+                    resolvedAt,
+                  }),
+                ),
+                Effect.andThen(notifyChanged),
+              )
+            : Effect.fail(error),
+      }),
+      Effect.retry(Schedule.spaced("30 seconds")),
+      Effect.ignoreCause({ log: true }),
+    );
+  };
+
+  const following = new Set<BotExchangeId>();
+
+  /** `followLinkedRun` at most once per exchange, whether a launch or a restart asked. */
+  const followLinkedRunOnce = (
+    forwarding: PeerForwarding.PeerForwarding["Service"],
+    hereId: EnvironmentId,
+    exchange: LinkedExchange,
+  ) =>
+    Effect.suspend(() => {
+      if (following.has(exchange.id)) return Effect.void;
+      following.add(exchange.id);
+      return followLinkedRun(forwarding, hereId, exchange).pipe(
+        Effect.ensuring(Effect.sync(() => following.delete(exchange.id))),
+        Effect.forkIn(followers),
+        Effect.asVoid,
+      );
+    });
+
+  const superviseLinkedRun: BotService["Service"]["superviseLinkedRun"] = Effect.fn(
+    "BotService.superviseLinkedRun",
+  )(
+    function* (input) {
+      const bot = yield* store.findByThreadId(input.botThreadId);
+      if (Option.isNone(bot)) return;
+      // A task delegated there wakes its parent when it ends, so a watch here would wake it twice.
+      const { subagents } = yield* threads.getThreadRecords(input.botThreadId, ["subagents"]);
+      if (
+        subagents.some(
+          ({ remoteChild }) =>
+            remoteChild?.environmentId === input.environmentId &&
+            remoteChild.threadId === input.threadId,
+        )
+      )
+        return;
+      const exchange: LinkedExchange = {
+        id: BotExchangeId.make(yield* randomUuidV4),
+        kind: "coding_thread",
+        fromBotId: bot.value.id,
+        toBotId: null,
+        watchedThreadId: input.threadId,
+        watchedEnvironmentId: input.environmentId,
+        sourceThreadId: null,
+        targetRunId: input.runId,
+        depth: 0,
+        expectReply: true,
+        status: "pending",
+        summary: null,
+        createdAt: yield* nowIso,
+        resolvedAt: null,
+      };
+      // A retried call returns the same run, which is already watched.
+      if (!(yield* store.insertExchange(exchange))) return;
+      yield* notifyChanged;
+      yield* followLinkedRunOnce(
+        yield* PeerForwarding.PeerForwarding,
+        yield* hereEnvironmentId,
+        exchange,
+      );
+    },
+    Effect.catch((cause) => Effect.logWarning("Couldn't supervise a Bot's linked run.", { cause })),
+  );
+
+  const resumeLinkedRuns: BotService["Service"]["resumeLinkedRuns"] = Effect.fn(
+    "BotService.resumeLinkedRuns",
+  )(function* () {
+    const forwarding = yield* PeerForwarding.PeerForwarding;
+    const hereId = yield* hereEnvironmentId;
+    yield* forkParked(
+      store.listPendingLinkedCodingThreads().pipe(
+        Effect.flatMap((pending) =>
+          Effect.forEach(pending, (exchange) => followLinkedRunOnce(forwarding, hereId, exchange)),
+        ),
+        Effect.catch((cause) => Effect.logWarning("Couldn't resume Bots' linked runs.", { cause })),
+      ),
+    );
   });
 
   const handleEvent = Effect.fnUntraced(
@@ -1140,7 +1370,43 @@ const make = Effect.gen(function* () {
     listExchanges,
     searchHistory,
     startReactor,
+    superviseLinkedRun,
+    resumeLinkedRuns,
   });
 });
 
 export const layer = Layer.effect(BotService, make);
+
+/**
+ * After a `t3_thread_launch` or `t3_thread_send` answered in a linked environment: the calling
+ * thread, when it is a Bot's, supervises the run it started there.
+ */
+export const superviseForwardedRun = Effect.fn("BotService.superviseForwardedRun")(function* (
+  environmentId: EnvironmentId,
+  result: { readonly threadId: ThreadId; readonly runId: RunId | null },
+) {
+  const caller = (yield* McpInvocationContext).thread;
+  // Optional, as McpToolAccess reads them: a toolkit that never reaches a Bot builds without them.
+  const bots = yield* Effect.serviceOption(BotService);
+  const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+  const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+  if (
+    caller === undefined ||
+    result.runId === null ||
+    Option.isNone(bots) ||
+    Option.isNone(forwarding) ||
+    Option.isNone(environment)
+  )
+    return;
+  yield* bots.value
+    .superviseLinkedRun({
+      botThreadId: caller.threadId,
+      environmentId,
+      threadId: result.threadId,
+      runId: result.runId,
+    })
+    .pipe(
+      Effect.provideService(PeerForwarding.PeerForwarding, forwarding.value),
+      Effect.provideService(ServerEnvironment.ServerEnvironment, environment.value),
+    );
+});

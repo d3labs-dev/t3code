@@ -76,6 +76,7 @@ it.effect(
         yield* sql`ALTER TABLE bots DROP COLUMN chain_started_at`;
         yield* sql`ALTER TABLE bot_exchanges RENAME COLUMN depth TO hop_count`;
         yield* sql`ALTER TABLE bot_exchanges DROP COLUMN source_thread_id`;
+        yield* sql`ALTER TABLE bot_exchanges DROP COLUMN watched_environment_id`;
         yield* sql`
         INSERT INTO bot_exchanges VALUES (
           'legacy', 'bot_message', ${engineer.id}, ${reviewer.id}, ${reviewer.threadId}, 'run-1',
@@ -92,6 +93,7 @@ it.effect(
         fromBotId: reviewer.id,
         toBotId: engineer.id,
         watchedThreadId: engineer.threadId,
+        watchedEnvironmentId: null,
         sourceThreadId: null,
         targetRunId: null,
         depth: 3,
@@ -124,8 +126,8 @@ it.effect(
       assert.deepStrictEqual(bots, [engineer, reviewer]);
       assert.strictEqual(chainStartedAt, at);
       assert.deepStrictEqual(
-        kept.map(({ id, depth }) => ({ id, depth })),
-        [{ id: BotExchangeId.make("legacy"), depth: 0 }],
+        kept.map(({ id, depth, watchedEnvironmentId }) => ({ id, depth, watchedEnvironmentId })),
+        [{ id: BotExchangeId.make("legacy"), depth: 0, watchedEnvironmentId: null }],
       );
       assert.isTrue(inserted);
       const nextFromReviewer = checkHandoff({

@@ -328,6 +328,7 @@ it.effect("searches a Bot's own thread and the coding threads it messaged, only 
         fromBotId: scout.id,
         toBotId: null,
         watchedThreadId: codingThreadId,
+        watchedEnvironmentId: null,
         sourceThreadId: null,
         targetRunId: RunId.make("run:coding"),
         depth: 0,

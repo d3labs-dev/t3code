@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - a directory junction needs no privilege on Windows.
 import * as NodeFSP from "node:fs/promises";
+import * as BotService from "../../../bots/BotService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
@@ -14,6 +15,7 @@ import {
   type ProjectScript,
   type RuntimeMode,
   type OrchestrationV2ThreadShell,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -37,6 +39,7 @@ import * as ThreadImportService from "../../../orchestration-v2/ThreadImportServ
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerConfig from "../../../config.ts";
+import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
@@ -449,6 +452,60 @@ it.effect("a worker launched by a thread starts with that thread's tool override
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
 
     expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
+  }),
+);
+
+it.effect("a thread's launch in a linked environment is supervised as its own launch here", () =>
+  Effect.gen(function* () {
+    const mac = EnvironmentId.make("environment:mac");
+    const botThreadId = ThreadId.make("thread:bot");
+    const supervised: Array<Parameters<BotService.BotService["Service"]["superviseLinkedRun"]>[0]> =
+      [];
+    const { dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched: [],
+      callerThread: McpToolAccessTestkit.liveThreadShell(botThreadId),
+    });
+    const linked = Layer.mergeAll(
+      dependencies,
+      Layer.mock(PeerForwarding.PeerForwarding)({
+        call: () =>
+          Effect.succeed({
+            threadId: ThreadId.make("thread:on-mac"),
+            projectId: ProjectId.make("project:on-mac"),
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: "claude-haiku",
+            },
+            runId: RunId.make("run:on-mac"),
+            status: "running",
+          } as never),
+      }),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({
+        getEnvironmentId: Effect.succeed(EnvironmentId.make("environment")),
+      }),
+      Layer.mock(BotService.BotService)({
+        getByThreadId: () => Effect.succeedNone,
+        superviseLinkedRun: (input) => Effect.sync(() => void supervised.push(input)),
+      }),
+    );
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(linked)),
+      ),
+    );
+    yield* toolkit
+      .handle("t3_thread_launch", { environmentId: mac, title: "Fix login", message: "Fix it" })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(linked));
+
+    expect(supervised).toEqual([
+      {
+        botThreadId,
+        environmentId: mac,
+        threadId: ThreadId.make("thread:on-mac"),
+        runId: RunId.make("run:on-mac"),
+      },
+    ]);
   }),
 );
 

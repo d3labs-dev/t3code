@@ -985,6 +985,10 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
+  // Wakes Bots when runs they started in linked environments end, including after a restart.
+  Layer.effectDiscard(
+    BotService.BotService.pipe(Effect.flatMap((bots) => bots.resumeLinkedRuns())),
+  ),
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),

@@ -8,6 +8,7 @@ import {
   BotProactiveConfig,
   BotRecord,
   BotSlug,
+  type EnvironmentId,
   IsoDateTime,
   ModelSelection,
   RunId,
@@ -92,6 +93,7 @@ const EXCHANGE_COLUMNS = `
   from_bot_id AS "fromBotId",
   to_bot_id AS "toBotId",
   watched_thread_id AS "watchedThreadId",
+  watched_environment_id AS "watchedEnvironmentId",
   source_thread_id AS "sourceThreadId",
   target_run_id AS "targetRunId",
   depth,
@@ -161,6 +163,12 @@ export class BotStore extends Context.Service<
     readonly listExchangesForBot: (
       botId: BotId,
     ) => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
+    /** Coding threads Bots watch in linked environments, which no run here ends. */
+    readonly listPendingLinkedCodingThreads: () => Effect.Effect<
+      ReadonlyArray<BotExchange & { readonly watchedEnvironmentId: EnvironmentId }>,
+      BotStoreError
+    >;
+    /** Pending exchanges on a thread here. */
     readonly findPendingExchangesByWatchedThread: (
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
@@ -201,6 +209,9 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
       }
       if (!(yield* hasColumn("bot_exchanges", "source_thread_id"))) {
         yield* sql`ALTER TABLE bot_exchanges ADD COLUMN source_thread_id TEXT`;
+      }
+      if (!(yield* hasColumn("bot_exchanges", "watched_environment_id"))) {
+        yield* sql`ALTER TABLE bot_exchanges ADD COLUMN watched_environment_id TEXT`;
       }
     }),
   );
@@ -254,6 +265,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       from_bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
       to_bot_id TEXT REFERENCES bots (bot_id) ON DELETE SET NULL,
       watched_thread_id TEXT NOT NULL,
+      watched_environment_id TEXT,
       source_thread_id TEXT,
       target_run_id TEXT,
       depth INTEGER NOT NULL,
@@ -347,6 +359,7 @@ const make = Effect.gen(function* () {
     Request: Schema.Struct({
       botId: Schema.optional(BotId),
       pendingWatchedThreadId: Schema.optional(ThreadId),
+      pendingLinkedCodingThreads: Schema.optional(Schema.Literal(true)),
     }),
     Result: ExchangeDbRow,
     execute: (request) => sql`
@@ -358,7 +371,18 @@ const make = Effect.gen(function* () {
           : [sql`(from_bot_id = ${request.botId} OR to_bot_id = ${request.botId})`]),
         ...(request.pendingWatchedThreadId === undefined
           ? []
-          : [sql`watched_thread_id = ${request.pendingWatchedThreadId}`, sql`status = 'pending'`]),
+          : [
+              sql`watched_thread_id = ${request.pendingWatchedThreadId}`,
+              sql`watched_environment_id IS NULL`,
+              sql`status = 'pending'`,
+            ]),
+        ...(request.pendingLinkedCodingThreads === undefined
+          ? []
+          : [
+              sql`kind = 'coding_thread'`,
+              sql`watched_environment_id IS NOT NULL`,
+              sql`status = 'pending'`,
+            ]),
       ])}
       ORDER BY created_at DESC, rowid DESC
       ${request.botId === undefined ? sql.literal("") : sql`LIMIT ${RECENT_EXCHANGE_LIMIT}`}
@@ -382,6 +406,7 @@ const make = Effect.gen(function* () {
       SELECT
         latest.from_bot_id AS "botId",
         latest.watched_thread_id AS "threadId",
+        latest.watched_environment_id AS "environmentId",
         latest.status,
         latest.created_at AS "createdAt",
         latest.resolved_at AS "resolvedAt"
@@ -516,6 +541,7 @@ const make = Effect.gen(function* () {
         from_bot_id: encoded.fromBotId,
         to_bot_id: encoded.toBotId,
         watched_thread_id: encoded.watchedThreadId,
+        watched_environment_id: exchange.watchedEnvironmentId,
         source_thread_id: encoded.sourceThreadId,
         target_run_id: encoded.targetRunId,
         depth: encoded.depth,
@@ -623,6 +649,16 @@ const make = Effect.gen(function* () {
       );
     }, mapError("findPendingExchangesByWatchedThread"));
 
+  const listPendingLinkedCodingThreads: BotStore["Service"]["listPendingLinkedCodingThreads"] =
+    Effect.fn("BotStore.listPendingLinkedCodingThreads")(function* () {
+      const exchanges = yield* selectExchanges({ pendingLinkedCodingThreads: true }).pipe(
+        NodeSqliteClient.readOnly,
+      );
+      return exchanges.flatMap(({ watchedEnvironmentId, ...exchange }) =>
+        watchedEnvironmentId === null ? [] : [{ ...exchange, watchedEnvironmentId }],
+      );
+    }, mapError("listPendingLinkedCodingThreads"));
+
   const listOpenHandoffs: BotStore["Service"]["listOpenHandoffs"] = Effect.fn(
     "BotStore.listOpenHandoffs",
   )(function* () {
@@ -678,6 +714,7 @@ const make = Effect.gen(function* () {
     retargetExchange,
     listExchangesForBot,
     findPendingExchangesByWatchedThread,
+    listPendingLinkedCodingThreads,
     listOpenHandoffs,
     listCodingThreadLinks,
     getSeenSetup,
