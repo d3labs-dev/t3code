@@ -3,8 +3,7 @@ import type {
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
-import { botHandoffSource } from "@t3tools/client-runtime/bot-handoff-message";
-import { isBotNoReplyMessage } from "@t3tools/shared/botProactive";
+import { isBotNoReplyAnswer } from "@t3tools/shared/botProactive";
 import { linkRequestTargetName } from "@t3tools/client-runtime/link-request";
 import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
@@ -82,8 +81,9 @@ import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
   compactDynamicToolOutput,
   htmlRenderFromToolItem,
-  sentMessageFromToolItem,
+  messageSentByToolItem,
   mcpAppFromToolItem,
+  toolCallShowsAsCard,
 } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react-native";
@@ -200,6 +200,7 @@ type RawThreadFeedEntry =
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly text: string;
+      readonly toBotSlug: string | null;
     }
   | {
       readonly type: "mcp-app";
@@ -1220,7 +1221,6 @@ function deriveThreadFeedRunFolds(
   runlessWorkActive: boolean,
   feedFailedRunIds: ReadonlySet<RunId>,
   resolve: MessageResolver,
-  botName: string | undefined,
 ): ReadonlyMap<string, ThreadFeedRunFold> {
   const terminalAssistantMessageIdByRun = new Map<RunId, string>();
   const retainedAnswerIds = finalAnswerIds(feed);
@@ -1248,12 +1248,10 @@ function deriveThreadFeedRunFolds(
       steerSegments: Array<{ startIndex: number; steer: ThreadFeedEntry }>;
     }
   >();
-  const handoffLabelByRunId = new Map<RunId, string>();
   let runlessKey: RunId | null = null;
   let responseKey: RunId | null = null;
   let pendingUserBoundary: string | null = null;
   for (const [index, entry] of feed.entries()) {
-    let handoffSource: string | null = null;
     if (entry.type === "message" && entry.message.role === "user") {
       const steerGroup =
         isSteerMessage(entry.message) && entry.message.runId != null
@@ -1269,18 +1267,9 @@ function deriveThreadFeedRunFolds(
       pendingUserBoundary = entry.message.createdAt;
       runlessKey = entry.message.runId == null ? RunId.make(`runless:${entry.id}`) : null;
       responseKey = entry.message.runId ?? runlessKey;
-      handoffSource =
-        botName === undefined || isSteerMessage(entry.message)
-          ? null
-          : botHandoffSource(entry.message);
-      if (handoffSource === null || responseKey === null) continue;
-      // A peer's wake-up folds with the turn it started, so the turn reads as one row.
-      handoffLabelByRunId.set(
-        responseKey,
-        resolve(msg("{source} → {bot}", { source: handoffSource, bot: botName })),
-      );
+      continue;
     }
-    const ownRunId = handoffSource === null ? feedEntryFoldRunId(entry, runlessKey) : responseKey;
+    const ownRunId = feedEntryFoldRunId(entry, runlessKey);
     if (!ownRunId) continue;
     // Resumed subagents keep their original turn position and fold, leaving later run folds under their own prompts.
     const runId =
@@ -1294,7 +1283,7 @@ function deriveThreadFeedRunFolds(
       groupsByRunId.set(runId, group);
     }
     group.entries.push(entry);
-    if (entry.type === "message" && entry.message.role === "assistant") {
+    if (entry.type === "message") {
       terminalAssistantMessageIdByRun.set(runId, entry.id);
     }
     if (entry.type !== "activity-group") continue;
@@ -1333,13 +1322,10 @@ function deriveThreadFeedRunFolds(
       group.entries
         .filter(
           (entry) =>
-            (botName !== undefined &&
-              entry.type === "message" &&
-              isBotNoReplyMessage(entry.message.text)) ||
-            (entry.id !== terminalAssistantId &&
-              !(entry.type === "message" && retainedAnswerIds.has(entry.message.id)) &&
-              entry.id !== visibleCompactionId &&
-              !staysOutOfFold(entry)),
+            entry.id !== terminalAssistantId &&
+            !(entry.type === "message" && retainedAnswerIds.has(entry.message.id)) &&
+            entry.id !== visibleCompactionId &&
+            !staysOutOfFold(entry),
         )
         .map((entry) => entry.id),
     );
@@ -1385,7 +1371,7 @@ function deriveThreadFeedRunFolds(
       {
         runId,
         entries: group.entries.slice(0, group.steerSegments[0]?.startIndex),
-        label: handoffLabelByRunId.get(runId) ?? label,
+        label,
       },
       ...group.steerSegments.map(({ startIndex, steer }, index) => {
         const entries = group.entries.slice(startIndex, group.steerSegments[index + 1]?.startIndex);
@@ -1587,7 +1573,7 @@ function presentationRestart(
     previous.runlessWorkActive !== runlessWorkActive ||
     previous.display.toolCallVisibility !== display.toolCallVisibility ||
     previous.display.revealedMessageId !== display.revealedMessageId ||
-    previous.display.botName !== display.botName ||
+    previous.display.botThread !== display.botThread ||
     !setsEqual(previous.expandedRunIds, expandedRunIds) ||
     !setsEqual(previous.expandedWorkGroupIds, expandedWorkGroupIds)
   ) {
@@ -1721,7 +1707,7 @@ function liveAnswerPreview(feed: ReadonlyArray<ThreadFeedEntry>): string | null 
     if (startsResponse(entry)) return null;
     const texts =
       entry.type === "message"
-        ? entry.message.role === "assistant"
+        ? entry.message.role === "assistant" && !isBotNoReplyAnswer(entry.message)
           ? [entry.message.text]
           : []
         : entry.type === "activity-group"
@@ -1740,7 +1726,7 @@ function liveAnswerPreview(feed: ReadonlyArray<ThreadFeedEntry>): string | null 
 export interface ThreadFeedDisplay {
   readonly toolCallVisibility: ToolCallVisibility;
   readonly revealedMessageId: MessageId | null;
-  readonly botName?: string | undefined;
+  readonly botThread?: boolean;
 }
 
 const DEFAULT_THREAD_FEED_DISPLAY: ThreadFeedDisplay = {
@@ -1792,7 +1778,7 @@ export function deriveThreadFeedPresentation(
     >
   > = [];
   const retainedFeedIndices: number[] = [];
-  const { toolCallVisibility, revealedMessageId, botName } = display;
+  const { toolCallVisibility, revealedMessageId, botThread = false } = display;
   const isWorking = activeWorkStartedAt !== null && latestRun?.status !== "preparing";
   const activeRunId = unsettledRunId(latestRun);
   const zen = toolCallVisibility === "zen";
@@ -1807,13 +1793,10 @@ export function deriveThreadFeedPresentation(
   // A Bot's settled turns fold, so only its live turn stays quiet the way zen does.
   const zenFrom = zen
     ? 0
-    : botName !== undefined && answering
+    : botThread && answering
       ? feed.findLastIndex(startsResponse)
       : feed.length;
   const liveZen = zenFrom < feed.length;
-  const liveWake = botName === undefined ? undefined : feed[zenFrom];
-  const liveWakeId =
-    liveWake?.type === "message" && botHandoffSource(liveWake.message) ? liveWake.id : null;
   const zenAnswerIds = liveZen
     ? zenAnswerMessageIds(feed, start, answering, answering ? activeRunId : null)
     : null;
@@ -1832,7 +1815,7 @@ export function deriveThreadFeedPresentation(
       lastEntryByRun.set(runId, index);
     }
     const zenHere = index >= zenFrom;
-    if (entry.id === liveWakeId) continue;
+    if (botThread && entry.type === "message" && isBotNoReplyAnswer(entry.message)) continue;
     if (entry.type === "activity-group" && (zenHere || toolCallVisibility !== "showAll")) {
       const shown = activityGroupForVisibility(entry, zenHere ? "zen" : toolCallVisibility);
       if (shown === null) continue;
@@ -1883,7 +1866,6 @@ export function deriveThreadFeedPresentation(
         isWorking && runlessWorkActive,
         failedRunIds,
         resolve,
-        botName,
       );
   const collapsedEntryIds = new Set<string>();
   for (const fold of foldsByAnchorId.values()) {
@@ -2761,23 +2743,21 @@ export function buildThreadFeed(
       entryRows.push(index);
       continue;
     }
-    const sentMessage =
-      item.type === "dynamic_tool" && item.status === "completed"
-        ? sentMessageFromToolItem(item)
-        : undefined;
+    const sentMessage = item.type === "dynamic_tool" ? messageSentByToolItem(item) : undefined;
     if (sentMessage !== undefined) {
       const entry: RawThreadFeedEntry = {
         type: "sent-message",
         id: `sent-message:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
         createdAt,
         runId: item.runId,
-        text: sentMessage,
+        ...sentMessage,
       };
       projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
       entries.push(entry);
       entryRows.push(index);
       continue;
     }
+    if (item.type === "dynamic_tool" && toolCallShowsAsCard(item)) continue;
     if (item.type === "user_message" || item.type === "assistant_message") {
       const updatedAt = DateTime.formatIso(item.updatedAt);
       const entry: RawThreadFeedEntry = {
