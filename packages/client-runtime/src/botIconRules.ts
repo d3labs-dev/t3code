@@ -1,11 +1,13 @@
-import type {
-  BotAvatarReference,
-  BotAvatarShapeId,
-  BotIconRule,
-  BotIconRules,
-  BotIconTimelineEntry,
-  BotRosterEntry,
-  OrchestrationV2ThreadShell,
+import {
+  type BotAvatarReference,
+  type BotAvatarShapeId,
+  type BotIconImageInput,
+  type BotIconRule,
+  type BotIconRulesInput,
+  type BotIconTimelineEntryInput,
+  type BotRosterEntry,
+  isBotAvatarReference,
+  type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -14,13 +16,14 @@ import { findBotAvatarShape, isBotImageIcon } from "./botAvatar.ts";
 
 export type BotIconGlyph =
   | "default"
-  | { readonly kind: "image"; readonly reference: BotAvatarReference }
+  | { readonly kind: "image"; readonly reference: BotIconImageInput }
   | { readonly kind: "shape"; readonly shapeId: BotAvatarShapeId };
 
 export interface BotIconInput {
   /** The Default Icon, `BotRecord.icon`. */
   readonly icon: string;
-  readonly iconRules: BotIconRules;
+  /** The saved rules, or an editor's draft of them. */
+  readonly iconRules: BotIconRulesInput;
   readonly muted: boolean;
   readonly nowMs: number;
   /** Minute 0 of each rule, or null while the rule does not apply. */
@@ -31,6 +34,8 @@ export interface BotIconInput {
 
 export interface BotIconResolution {
   readonly glyph: BotIconGlyph;
+  /** The rule holding the slot, or null while the Default Icon shows. */
+  readonly rule: BotIconRule | null;
   /** The earliest future moment the glyph could change without new input. */
   readonly nextChangeAtMs: number | null;
 }
@@ -97,7 +102,7 @@ export function botIconInputs(
   };
 }
 
-const DEFAULT_ICON: BotIconResolution = { glyph: "default", nextChangeAtMs: null };
+const DEFAULT_ICON: BotIconResolution = { glyph: "default", rule: null, nextChangeAtMs: null };
 
 function ruleStartMs(input: BotIconInput, rule: BotIconRule): number | null {
   switch (rule) {
@@ -120,7 +125,7 @@ function resolveTimelines(input: BotIconInput): BotIconResolution {
     const startMs = ruleStartMs(input, rule);
     if (startMs === null) continue;
     const elapsedMinutes = Math.floor((input.nowMs - startMs) / MINUTE_MS);
-    let current: BotIconTimelineEntry | null = null;
+    let current: BotIconTimelineEntryInput | null = null;
     let nextStartMinutes: number | null = null;
     for (const entry of input.iconRules.timelines[rule]) {
       if (entry.startMinutes <= elapsedMinutes) {
@@ -133,10 +138,10 @@ function resolveTimelines(input: BotIconInput): BotIconResolution {
       nextChangeAtMs = earliest(nextChangeAtMs, startMs + nextStartMinutes * MINUTE_MS);
     }
     if (current !== null) {
-      return { glyph: { kind: "image", reference: current.image }, nextChangeAtMs };
+      return { glyph: { kind: "image", reference: current.image }, rule, nextChangeAtMs };
     }
   }
-  return { glyph: "default", nextChangeAtMs };
+  return { glyph: "default", rule: null, nextChangeAtMs };
 }
 
 function resolveRuleShapes(input: BotIconInput, defaultShapeId: string): BotIconResolution {
@@ -153,9 +158,9 @@ function resolveRuleShapes(input: BotIconInput, defaultShapeId: string): BotIcon
         continue;
       }
     }
-    return { glyph: { kind: "shape", shapeId: shape.id }, nextChangeAtMs };
+    return { glyph: { kind: "shape", shapeId: shape.id }, rule, nextChangeAtMs };
   }
-  return { glyph: "default", nextChangeAtMs };
+  return { glyph: "default", rule: null, nextChangeAtMs };
 }
 
 /**
@@ -170,12 +175,13 @@ export function resolveBotIcon(input: BotIconInput): BotIconResolution {
   return DEFAULT_ICON;
 }
 
-/** The timeline image due at `nextChangeAtMs`, to load before it shows. */
+/** The stored timeline image due at `nextChangeAtMs`, to load before it shows. */
 export function upcomingBotIconImage(
   input: BotIconInput,
   resolution: BotIconResolution,
 ): BotAvatarReference | null {
   if (resolution.nextChangeAtMs === null) return null;
   const upcoming = resolveBotIcon({ ...input, nowMs: resolution.nextChangeAtMs }).glyph;
-  return upcoming !== "default" && upcoming.kind === "image" ? upcoming.reference : null;
+  if (upcoming === "default" || upcoming.kind !== "image") return null;
+  return isBotAvatarReference(upcoming.reference) ? upcoming.reference : null;
 }

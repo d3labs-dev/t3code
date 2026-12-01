@@ -3,6 +3,7 @@ import {
   type BotDocumentDrafts,
   type BotDocumentName,
   type BotSettingsPatch,
+  type BotSettingsShown,
   botDocumentFields,
   botSettingsForm,
 } from "@t3tools/client-runtime/bot-form";
@@ -125,8 +126,15 @@ function BotSettingsDialogBody(props: {
   const [busy, setBusy] = useState(false);
 
   const savedDocuments = detail.data?.documents ?? null;
-  const { shown, nameMissing, changeCount, dirtyDocuments, pendingDrafts, saveInput } =
-    botSettingsForm(bot, patch, savedDocuments, documentDrafts);
+  const {
+    shown,
+    nameMissing,
+    iconRulesProblem,
+    changeCount,
+    dirtyDocuments,
+    pendingDrafts,
+    saveInput,
+  } = botSettingsForm(bot, patch, savedDocuments, documentDrafts);
   if (pendingDrafts !== documentDrafts) setDocumentDrafts(pendingDrafts);
 
   const requestClose = async () => {
@@ -178,6 +186,7 @@ function BotSettingsDialogBody(props: {
                 size="lg"
                 status={props.entry.status}
                 muted={shown.muted}
+                iconRules={shown.iconRules}
               />
               <div className="flex min-w-0 flex-col">
                 <span className="truncate text-base font-semibold text-foreground">
@@ -238,15 +247,24 @@ function BotSettingsDialogBody(props: {
         </WizardPanel>
         <WizardFooter
           leading={
-            <span className="self-center text-xs text-muted-foreground">
+            <span
+              className={cn(
+                "self-center text-xs text-muted-foreground",
+                !nameMissing && iconRulesProblem !== null && "text-destructive",
+              )}
+            >
               {nameMissing
                 ? gt("A Bot needs a name.")
-                : changeCount === 0
-                  ? gt("All changes saved")
-                  : gt(
-                      "{count, plural, one {{count} unsaved change} other {{count} unsaved changes}}",
-                      { count: changeCount },
-                    )}
+                : iconRulesProblem === "timeline"
+                  ? gt("Fix the icon timeline to save.")
+                  : iconRulesProblem === "shapes"
+                    ? gt("Fix the shapes by rule to save.")
+                    : changeCount === 0
+                      ? gt("All changes saved")
+                      : gt(
+                          "{count, plural, one {{count} unsaved change} other {{count} unsaved changes}}",
+                          { count: changeCount },
+                        )}
             </span>
           }
         >
@@ -258,10 +276,7 @@ function BotSettingsDialogBody(props: {
           <Button variant="outline" onClick={() => void requestClose()}>
             <T>Close</T>
           </Button>
-          <Button
-            disabled={!canUpdate || changeCount === 0 || nameMissing || busy}
-            onClick={() => void save()}
-          >
+          <Button disabled={saveInput === null || !canUpdate || busy} onClick={() => void save()}>
             {busy ? gt("Saving…") : gt("Save")}
           </Button>
         </WizardFooter>
@@ -272,7 +287,7 @@ function BotSettingsDialogBody(props: {
 
 function ProfileSection(props: {
   readonly entry: ScopedBotEntry;
-  readonly shown: BotRecord;
+  readonly shown: BotSettingsShown;
   readonly editable: boolean;
   readonly set: (patch: BotSettingsPatch) => void;
 }) {
@@ -336,6 +351,11 @@ function ProfileSection(props: {
         onColorChange={(color) => set({ color })}
         visualStyle={visualStyle}
         onVisualStyleChange={setVisualStyle}
+        iconRules={{
+          value: shown.iconRules,
+          onChange: (iconRules) => set({ iconRules }),
+          muted: shown.muted,
+        }}
       />
       <SettingsGroup>
         <SettingsRow
@@ -359,7 +379,7 @@ function ProfileSection(props: {
         ) : null}
         <SettingsRow
           title={gt("Muted", { $context: "Bot notifications are off" })}
-          description={gt("Shown asleep and dimmed in the sidebar.")}
+          description={gt("Shown asleep and grayed out, with only its Default Icon.")}
           control={
             <Switch
               aria-label={gt("Muted", { $context: "Bot notifications are off" })}
@@ -962,7 +982,7 @@ function CustomMcpServersEditor(props: {
 
 function CapabilitiesSection(props: {
   readonly entry: ScopedBotEntry;
-  readonly shown: BotRecord;
+  readonly shown: BotSettingsShown;
   readonly editable: boolean;
   readonly set: (patch: BotSettingsPatch) => void;
 }) {

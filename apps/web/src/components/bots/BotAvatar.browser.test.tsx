@@ -94,6 +94,23 @@ it("shows a rule's shape in place of a shape Default Icon", async () => {
   expect(screen.container.querySelector("path")?.getAttribute("d")).toBe(star.path);
 });
 
+it("shows an editor's draft rules against the Bot's live times, new uploads included", async () => {
+  state.icon = iconState(LAST_CALLED_TIMELINE, { lastActionMs: NOW });
+  const upload = "data:image/png;base64,iVBORw0KGgo=";
+  const draft = {
+    ...LAST_CALLED_TIMELINE,
+    timelines: {
+      ...LAST_CALLED_TIMELINE.timelines,
+      lastCalled: [{ startMinutes: 0, image: upload }],
+    },
+  };
+
+  await using screen = await render(
+    <BotAvatar icon={DEFAULT_IMAGE} color="blue" owner={owner} iconRules={draft} />,
+  );
+  expect(shownImage(screen.container)).toBe(upload);
+});
+
 it("keeps the Default Icon for a muted Bot, grayed out, and where it is being edited", async () => {
   state.icon = iconState(LAST_CALLED_TIMELINE, { lastActionMs: NOW });
 

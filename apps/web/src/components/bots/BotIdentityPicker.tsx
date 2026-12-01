@@ -10,9 +10,10 @@ import {
   isBotImageIcon,
   isCustomBotEmoji,
 } from "@t3tools/client-runtime/bot-avatar";
+import type { BotIconRulesDraft } from "@t3tools/client-runtime/bot-form";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { ImageUpIcon, PlusIcon, WallpaperIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { m } from "../../i18n/messages";
 import { hexToHsv, hsvToHex } from "../../lib/color";
@@ -25,6 +26,9 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BotAvatar, BotShapeSilhouette } from "./BotAvatar";
+import { type BotIconRuleSectionProps, useDraftBotIconResolution } from "./BotIconRuleParts";
+import { BotIconTimelineSection } from "./BotIconTimelineSection";
+import { BotRuleShapesSection } from "./BotRuleShapesSection";
 import { BOT_VISUAL_STYLES } from "./botAvatarPaint";
 
 const SOURCES = [
@@ -289,6 +293,8 @@ function ImageUploader(props: {
   readonly owner: BotAvatarOwner | null;
   readonly disabled: boolean;
   readonly onIconChange: (icon: string) => void;
+  /** Under the uploader and its Remove button. */
+  readonly footer: ReactNode;
 }) {
   const gt = useGT();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -391,8 +397,16 @@ function ImageUploader(props: {
           </Button>
         </div>
       ) : null}
+      {props.footer}
     </div>
   );
+}
+
+/** The draft icon rules, edited only from a Bot's settings. */
+export interface BotIdentityPickerIconRules {
+  readonly value: BotIconRulesDraft;
+  readonly onChange: (next: BotIconRulesDraft) => void;
+  readonly muted: boolean;
 }
 
 export function BotIdentityPicker({
@@ -403,6 +417,7 @@ export function BotIdentityPicker({
   onColorChange,
   visualStyle,
   onVisualStyleChange,
+  iconRules,
   disabled = false,
 }: {
   readonly icon: string;
@@ -413,11 +428,32 @@ export function BotIdentityPicker({
   readonly visualStyle?: BotVisualStyle;
   /** Shows the finish toggle when set. */
   readonly onVisualStyleChange?: (style: BotVisualStyle) => void;
+  /** Shows the icon timeline or shapes by rule for the draft icon's kind when set. */
+  readonly iconRules?: BotIdentityPickerIconRules;
   readonly disabled?: boolean;
 }) {
   const gt = useGT();
   const resolve = useMessages();
   const [source, setSource] = useState<AvatarSource>(() => sourceOf(icon));
+  const resolution = useDraftBotIconResolution(
+    iconRules ? owner : null,
+    icon,
+    iconRules?.value,
+    iconRules?.muted ?? false,
+  );
+  const ruleSection: BotIconRuleSectionProps | null = iconRules
+    ? {
+        icon,
+        color,
+        visualStyle,
+        owner,
+        rules: iconRules.value,
+        onRulesChange: iconRules.onChange,
+        muted: iconRules.muted,
+        disabled,
+        resolution,
+      }
+    : null;
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <ToggleGroup
@@ -452,6 +488,17 @@ export function BotIdentityPicker({
           owner={owner}
           disabled={disabled}
           onIconChange={onIconChange}
+          footer={
+            ruleSection === null ? null : isBotImageIcon(icon) ? (
+              <div className="mt-2">
+                <BotIconTimelineSection {...ruleSection} />
+              </div>
+            ) : (
+              <p className="text-2xs text-muted-foreground">
+                <T>Choose an image to add an icon timeline.</T>
+              </p>
+            )
+          }
         />
       )}
       {source === "upload" ? null : (
@@ -488,6 +535,11 @@ export function BotIdentityPicker({
           <p className="text-2xs text-muted-foreground">
             <T>Applies to every Bot on this device.</T>
           </p>
+        </div>
+      ) : null}
+      {source === "shape" && ruleSection !== null && findBotAvatarShape(icon) !== null ? (
+        <div className="mt-1">
+          <BotRuleShapesSection {...ruleSection} />
         </div>
       ) : null}
     </div>
