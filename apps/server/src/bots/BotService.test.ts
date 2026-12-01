@@ -20,13 +20,16 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
+  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2TurnItem,
   ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
   RunId,
   RuntimeRequestId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
@@ -69,10 +72,12 @@ interface FakeThread {
   readonly projectId: ProjectId;
   readonly title: string;
   readonly relationshipToParent: OrchestrationV2ThreadShell["lineage"]["relationshipToParent"];
+  parentThreadId: ThreadId | null;
   status: OrchestrationV2ThreadShell["status"];
   modelSelection: ModelSelection;
   runtimeMode: OrchestrationV2ThreadShell["runtimeMode"];
   readonly messages: Array<OrchestrationV2ConversationMessage>;
+  readonly turnItems: Array<OrchestrationV2TurnItem>;
   pullRequestUrl: string | null;
 }
 
@@ -138,6 +143,62 @@ const runUpdated = (
     contextHandoffId: null,
   },
 });
+
+type RequestDetail =
+  | Pick<
+      Extract<OrchestrationV2TurnItem, { type: "approval_request" }>,
+      "type" | "requestKind" | "prompt" | "reason"
+    >
+  | Pick<Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>, "type" | "questions">;
+
+/** A provider asks in `threadId`: the request goes pending, with the card the user would see. */
+const askInThread = (
+  thread: FakeThread,
+  threadId: ThreadId,
+  runId: RunId,
+  requestId: string,
+  detail: RequestDetail,
+): OrchestrationV2DomainEvent => {
+  const id = RuntimeRequestId.make(requestId);
+  const kind: OrchestrationV2RuntimeRequest["kind"] =
+    detail.type === "approval_request" ? detail.requestKind : "user_input";
+  thread.turnItems.push({
+    ...detail,
+    id: TurnItemId.make(`item:${requestId}`),
+    threadId,
+    runId,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: thread.turnItems.length,
+    status: "waiting",
+    title: null,
+    startedAt: at,
+    completedAt: null,
+    updatedAt: at,
+    requestId: id,
+  });
+  return {
+    id: EventId.make("event"),
+    threadId,
+    runId,
+    occurredAt: at,
+    type: "runtime-request.updated",
+    payload: {
+      id,
+      nodeId: NodeId.make(`node:${requestId}`),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind,
+      status: "pending",
+      responseCapability: { type: "live", providerSessionId: ProviderSessionId.make("session") },
+      createdAt: at,
+      resolvedAt: null,
+    },
+  };
+};
 
 /** The ways a person answers in a Bot's thread, as the reactor sees them. */
 const humanInputs = {
@@ -212,10 +273,12 @@ const makeHarness = Effect.gen(function* () {
       projectId: backingProjectId ?? ProjectId.make("project:repo"),
       title,
       relationshipToParent,
+      parentThreadId: null,
       status: "idle",
       modelSelection: threadModelSelection,
       runtimeMode,
       messages: [],
+      turnItems: [],
       pullRequestUrl: null,
     });
     return threadId;
@@ -235,7 +298,10 @@ const makeHarness = Effect.gen(function* () {
               modelSelection: thread.modelSelection,
               runtimeMode: thread.runtimeMode,
               pendingRequests: [],
-              lineage: { relationshipToParent: thread.relationshipToParent },
+              lineage: {
+                relationshipToParent: thread.relationshipToParent,
+                parentThreadId: thread.parentThreadId,
+              },
             } as never);
       }),
     getThreadTitles: (threadIds) =>
@@ -252,6 +318,7 @@ const makeHarness = Effect.gen(function* () {
         if (heldThreadReads !== null) yield* Deferred.await(heldThreadReads);
         const thread = threads.get(threadId)!;
         const messageIds = filter?.messageIds;
+        const requestIds = filter?.turnItemRequestIds;
         return {
           thread: {
             title: thread.title,
@@ -262,7 +329,12 @@ const makeHarness = Effect.gen(function* () {
             messageIds === undefined
               ? thread.messages
               : thread.messages.filter((candidate) => messageIds.includes(candidate.id)),
-          turnItems: [],
+          turnItems:
+            requestIds === undefined
+              ? []
+              : thread.turnItems.filter(
+                  (item) => "requestId" in item && requestIds.includes(item.requestId),
+                ),
           runtimeRequests: [],
         } as never;
       }),
@@ -341,8 +413,11 @@ const makeHarness = Effect.gen(function* () {
     Layer.provide(NodeServices.layer),
   );
 
-  /** Events are handled in order, so once this sentinel's wake arrives every earlier event is done. */
-  const flushReactor = (bot: BotRecord) =>
+  /**
+   * Events are handled in order, so once this sentinel's wake arrives every earlier event is done.
+   * Returns what reached Bots before it.
+   */
+  const sentUntilFlushed = (bot: BotRecord) =>
     Effect.gen(function* () {
       const codingThreadId = addThread("Sentinel");
       const runId = RunId.make(nextId("run"));
@@ -361,10 +436,17 @@ const makeHarness = Effect.gen(function* () {
         ),
       );
       yield* Queue.offer(events, runUpdated(codingThreadId, runId, "completed"));
-      const wake = yield* Queue.take(sent);
-      assert.strictEqual(wake.threadId, bot.threadId);
-      assert.include(wake.text, `(${codingThreadId})`);
+      const earlier: Array<ThreadManagement.ThreadManagementSendInput> = [];
+      for (;;) {
+        const wake = yield* Queue.take(sent);
+        if (wake.threadId === bot.threadId && wake.text.includes(`(${codingThreadId})`)) {
+          return earlier;
+        }
+        earlier.push(wake);
+      }
     });
+  const flushReactor = (bot: BotRecord) =>
+    sentUntilFlushed(bot).pipe(Effect.map((earlier) => assert.deepStrictEqual(earlier, [])));
 
   return {
     baseDir,
@@ -377,6 +459,7 @@ const makeHarness = Effect.gen(function* () {
     dispatched,
     addThread,
     nextId,
+    sentUntilFlushed,
     flushReactor,
     holdThreadReads: Effect.fn(function* () {
       const gate = yield* Deferred.make<void>();
@@ -1549,6 +1632,122 @@ it.effect("leaves a delegate_task child to wake its parent itself", () =>
         exchanges.map(({ watchedThreadId }) => watchedThreadId),
         childThreadId,
       );
+    }),
+  ),
+);
+
+it.effect(
+  "wakes the parent Bot with what a delegate_task child asks approval for, and leaves its questions to delegate_task",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const childThreadId = harness.addThread("Delegated fix", "subagent");
+        const child = harness.threads.get(childThreadId)!;
+        child.parentThreadId = engineer.threadId;
+        const runId = RunId.make(harness.nextId("run"));
+
+        yield* Queue.offer(
+          harness.events,
+          askInThread(child, childThreadId, runId, "request:pick", {
+            type: "user_input_request",
+            questions: [
+              {
+                id: "pick",
+                header: "Pick",
+                question: "Pick A or B?",
+                options: [
+                  { label: "A", description: "Option A" },
+                  { label: "B", description: "Option B" },
+                ],
+              },
+            ],
+          }),
+        );
+        yield* Queue.offer(
+          harness.events,
+          askInThread(child, childThreadId, runId, "request:write", {
+            type: "approval_request",
+            requestKind: "file-change",
+            prompt: "Write /tmp/outside.txt",
+            reason: "Path is outside allowed working directories",
+          }),
+        );
+
+        const wakes = yield* harness.sentUntilFlushed(engineer);
+        assert.deepStrictEqual(
+          wakes.map(({ threadId }) => threadId),
+          [engineer.threadId],
+        );
+        assert.include(wakes[0]!.text, `Delegated fix (${childThreadId})`);
+        assert.include(wakes[0]!.text, "Write /tmp/outside.txt");
+        assert.include(wakes[0]!.text, "Path is outside allowed working directories");
+        assert.notInclude(wakes[0]!.text, "Pick A or B?");
+      }),
+    ),
+);
+
+it.effect("wakes the Bot on every request a coding thread's run raises, with what it asks", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+      const codingThreadId = harness.addThread("Fix login");
+      const coding = harness.threads.get(codingThreadId)!;
+      const runId = RunId.make(harness.nextId("run"));
+      yield* Queue.offer(
+        harness.events,
+        messageUpdated(
+          message({
+            id: harness.nextId("message"),
+            threadId: codingThreadId,
+            runId,
+            role: "user",
+            text: "Fix the login redirect.",
+            createdBy: "agent",
+            senderThreadId: engineer.threadId,
+          }),
+        ),
+      );
+
+      yield* Queue.offer(
+        harness.events,
+        askInThread(coding, codingThreadId, runId, "request:test", {
+          type: "approval_request",
+          requestKind: "command",
+          prompt: "pnpm test",
+        }),
+      );
+      yield* Queue.offer(
+        harness.events,
+        askInThread(coding, codingThreadId, runId, "request:db", {
+          type: "user_input_request",
+          questions: [
+            {
+              id: "db",
+              header: "Database",
+              question: "Which database should the session store use?",
+              options: [
+                { label: "Postgres", description: "The app database" },
+                { label: "Redis", description: "A cache" },
+              ],
+            },
+          ],
+        }),
+      );
+
+      const wakes = yield* harness.sentUntilFlushed(engineer);
+      assert.deepStrictEqual(
+        wakes.map(({ threadId }) => threadId),
+        [engineer.threadId, engineer.threadId],
+      );
+      assert.include(wakes[0]!.text, "pnpm test");
+      assert.include(wakes[1]!.text, `Fix login (${codingThreadId}), status: waiting`);
+      assert.include(wakes[1]!.text, "Which database should the session store use?");
+      assert.include(wakes[1]!.text, "Postgres");
+      assert.include(wakes[1]!.text, "Redis");
+      assert.include(wakes[1]!.text, "request:db");
     }),
   ),
 );
