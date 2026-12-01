@@ -146,17 +146,14 @@ function StoredBotImage(props: {
     }),
   );
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
-  // Holds the last loaded image while the next one loads, so a timeline swap never flashes.
-  const [shownSrc, setShownSrc] = useState(src);
-  if (src !== null && src !== shownSrc) setShownSrc(src);
-  if (shownSrc === null || shownSrc === brokenSrc) return props.fallback;
+  if (src === null || src === brokenSrc) return props.fallback;
   return (
     <img
-      src={shownSrc}
+      src={src}
       alt=""
       draggable={false}
       className={AVATAR_IMAGE_CLASS}
-      onError={() => setBrokenSrc(shownSrc)}
+      onError={() => setBrokenSrc(src)}
     />
   );
 }

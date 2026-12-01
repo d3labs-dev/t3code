@@ -15,7 +15,6 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { ImageUpIcon, PlusIcon, WallpaperIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 
-import { m } from "../../i18n/messages";
 import { hexToHsv, hsvToHex } from "../../lib/color";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -30,6 +29,7 @@ import { type BotIconRuleSectionProps, useDraftBotIconResolution } from "./BotIc
 import { BotIconTimelineSection } from "./BotIconTimelineSection";
 import { BotRuleShapesSection } from "./BotRuleShapesSection";
 import { BOT_VISUAL_STYLES } from "./botAvatarPaint";
+import { readAvatarImage } from "./readAvatarImage";
 
 const SOURCES = [
   { id: "shape", label: msg("Shape") },
@@ -41,8 +41,6 @@ type AvatarSource = (typeof SOURCES)[number]["id"];
 const QUICK_EMOJI = ["🦊", "🐙", "🦉", "🐝", "🌱", "🍙", "🛰️", "🧠"] as const;
 const CUSTOM_COLOR_FALLBACK = "#4c8de0";
 const AVATAR_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-const AVATAR_IMAGE_SIZE = 128;
-const AVATAR_IMAGE_QUALITY = 0.85;
 
 const SWATCH_CLASS =
   "relative flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-foreground/70 disabled:pointer-events-none disabled:opacity-64";
@@ -50,36 +48,6 @@ const SWATCH_CLASS =
 function sourceOf(icon: string): AvatarSource {
   if (isBotImageIcon(icon)) return "upload";
   return isCustomBotEmoji(icon) ? "emoji" : "shape";
-}
-
-/** Center-crops to a small square so a portrait costs a few kilobytes on the wire. */
-async function readAvatarImage(file: Blob): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  try {
-    const side = Math.min(bitmap.width, bitmap.height);
-    const canvas = document.createElement("canvas");
-    canvas.width = AVATAR_IMAGE_SIZE;
-    canvas.height = AVATAR_IMAGE_SIZE;
-    const context = canvas.getContext("2d");
-    if (context === null) throw new Error(m(msg("This browser can't resize images.")));
-    context.imageSmoothingQuality = "high";
-    context.drawImage(
-      bitmap,
-      (bitmap.width - side) / 2,
-      (bitmap.height - side) / 2,
-      side,
-      side,
-      0,
-      0,
-      AVATAR_IMAGE_SIZE,
-      AVATAR_IMAGE_SIZE,
-    );
-    const webp = canvas.toDataURL("image/webp", AVATAR_IMAGE_QUALITY);
-    // Browsers without a WebP encoder silently return PNG data instead.
-    return webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/png");
-  } finally {
-    bitmap.close();
-  }
 }
 
 function CustomColorPanel(props: {

@@ -1,5 +1,5 @@
 import "~/index.css";
-import { BOT_AVATAR_SHAPES } from "@t3tools/client-runtime/bot-avatar";
+import { BOT_AVATAR_SHAPES, DEFAULT_BOT_AVATAR_SHAPE } from "@t3tools/client-runtime/bot-avatar";
 import {
   BotId,
   botAvatarReference,
@@ -11,7 +11,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import type { BotIconState } from "../../state/bots";
 
-const state = vi.hoisted(() => ({ icon: null as unknown }));
+const state = vi.hoisted(() => ({ icon: null as unknown, unresolved: new Set<string>() }));
 
 vi.mock(import("../../state/bots"), async (original) => ({
   ...(await original()),
@@ -20,7 +20,7 @@ vi.mock(import("../../state/bots"), async (original) => ({
 vi.mock(import("../../state/assets"), async (original) => ({
   ...(await original()),
   botAvatarUrlAtom: ((target: { reference: string }) => ({
-    url: imageUrl(target.reference),
+    url: state.unresolved.has(target.reference) ? null : imageUrl(target.reference),
   })) as never,
 }));
 vi.mock(import("@effect/atom-react"), async (original) => ({
@@ -124,4 +124,19 @@ it("keeps the Default Icon for a muted Bot, grayed out, and where it is being ed
     <BotAvatar icon={DEFAULT_IMAGE} color="blue" owner={owner} defaultIconOnly />,
   );
   expect(shownImage(editing.container)).toBe(imageUrl(DEFAULT_IMAGE));
+});
+
+it("falls back to the default shape when an image's URL resolves to nothing", async () => {
+  const gone = reference("c");
+  state.icon = iconState(DEFAULT_BOT_ICON_RULES, {});
+  state.unresolved = new Set([gone]);
+
+  await using screen = await render(<BotAvatar icon={QUIET} color="blue" owner={owner} />);
+  expect(shownImage(screen.container)).toBe(imageUrl(QUIET));
+
+  await screen.rerender(<BotAvatar icon={gone} color="blue" owner={owner} />);
+  expect(shownImage(screen.container)).toBeUndefined();
+  expect(screen.container.querySelector("path")?.getAttribute("d")).toBe(
+    DEFAULT_BOT_AVATAR_SHAPE.path,
+  );
 });
