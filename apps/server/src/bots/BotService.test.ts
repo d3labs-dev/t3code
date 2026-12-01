@@ -845,31 +845,22 @@ it.effect(
         ]);
         assert.include(profile.staticInstructions, "bot_message");
         assert.include(profile.staticInstructions, "[From Bot: ...]");
-        const codingWorkLines = (
-          profile.staticInstructions.split("## Coding work").at(1) ?? ""
-        ).split("\n");
-        const delegateLines = codingWorkLines.filter((line) => line.includes("`delegate_task`"));
-        assert.lengthOf(delegateLines, 1);
-        const [codingRoute = ""] = delegateLines;
+        const codingWork = profile.staticInstructions.split("## Coding work").at(1) ?? "";
+        const codingWorkLine = (needle: string) =>
+          codingWork.split("\n").find((line) => line.includes(needle)) ?? "";
+        const repositoryRoute = codingWorkLine("Repository work");
+        assert.include(repositoryRoute, "`t3_thread_launch`");
+        assert.include(repositoryRoute, "`projectId`");
+        assert.include(repositoryRoute, '`workspaceStrategy` of type `"worktree"`');
+        assert.include(codingWorkLine("doesn't edit a repository"), "`delegate_task`");
+        assert.include(codingWorkLine("another machine"), "`environmentId`");
         assert.include(
-          codingRoute,
-          "Hand work that takes more than a few tool calls (research, builds, reviews, fixes) to `delegate_task` with a complete brief; tell the user in one sentence what's running, end your turn; keep this chat for decisions and short results.",
+          codingWork,
+          "end your turn; keep this chat for decisions and short results.",
         );
-        assert.include(codingRoute, "coding work");
-        assert.include(codingRoute, '`isolation: "shared"`');
-        assert.include(codingRoute, "`git worktree`");
-        assert.include(
-          codingRoute,
-          'This is the one case where the child makes its own checkout, because `isolation: "worktree"` would copy your folder, not the repository.',
-        );
-        assert.notInclude(codingRoute, "t3_thread_launch");
-        const projectIdLines = codingWorkLines.filter((line) => line.includes("target.projectId"));
-        assert.lengthOf(projectIdLines, 1);
-        assert.include(projectIdLines[0], "`target.environmentId`");
-        assert.match(
-          codingWorkLines.find((line) => line.includes("t3_thread_launch")) ?? "",
-          /only when the user asks/,
-        );
+        for (const removed of ["git worktree", 'isolation: "shared"', 'isolation: "worktree"']) {
+          assert.notInclude(codingWork, removed);
+        }
         assert.include(profile.staticInstructions, "notes/<topic>.md");
         assert.include(profile.staticInstructions, "bot_search_history");
         assert.include(profile.dynamicContext, `- Folder: ${engineer.folderPath}`);
