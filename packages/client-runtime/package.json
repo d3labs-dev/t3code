@@ -115,6 +115,14 @@
       "types": "./src/botBackgroundRuns.ts",
       "default": "./src/botBackgroundRuns.ts"
     },
+    "./bot-icon-duration": {
+      "types": "./src/botIconDuration.ts",
+      "default": "./src/botIconDuration.ts"
+    },
+    "./bot-icon-rules": {
+      "types": "./src/botIconRules.ts",
+      "default": "./src/botIconRules.ts"
+    },
     "./bot-form": {
       "types": "./src/botForm.ts",
       "default": "./src/botForm.ts"
