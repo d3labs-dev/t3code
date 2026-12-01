@@ -793,6 +793,7 @@ const pollProtocolMethods = (events: Queue.Queue<EffectAcpProtocol.AcpProtocolLo
 const makeInstructionCompactionHarness = Effect.fnUntraced(function* (
   environment: Readonly<Record<string, string>>,
   prepareAttachments = false,
+  sessionAppendsSystemPrompt = false,
 ) {
   const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const selfInvocation = yield* resolveSelfInvocation();
@@ -827,6 +828,7 @@ const makeInstructionCompactionHarness = Effect.fnUntraced(function* (
       driver: ACP_TEST_DRIVER,
       capabilities: AcpProviderCapabilitiesV2,
       supportsCompaction: true,
+      ...(sessionAppendsSystemPrompt ? { sessionAppendsSystemPrompt: () => true } : {}),
       rewriteUserText: (text) =>
         prepareAttachments ? Effect.succeed(text) : prepare.pipe(Effect.as(text)),
       ...(prepareAttachments
@@ -3095,7 +3097,7 @@ describe("AcpAdapterV2", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
-  it.live("sends a Bot's thread its Bot profile once, beside T3's runtime notes", () =>
+  it.live("sends a Bot's thread its Bot profile once, and again after compaction", () =>
     Effect.gen(function* () {
       const { runTurn } = yield* makeInstructionCompactionHarness({});
       const first = yield* runTurn("Start work.");
@@ -3106,6 +3108,12 @@ describe("AcpAdapterV2", () => {
         text: "You are Scout.\n\nRoster: scout, builder.",
       });
       assert.deepEqual(yield* runTurn("Keep going."), [{ type: "text", text: "Keep going." }]);
+      yield* runTurn("/compact");
+      const afterCompaction = yield* runTurn("Continue work.");
+      assert.deepEqual(afterCompaction.at(-1), {
+        type: "text",
+        text: "You are Scout.\n\nRoster: scout, builder.",
+      });
     }).pipe(
       Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
         resolve: ({ threadId }) =>
@@ -3114,6 +3122,22 @@ describe("AcpAdapterV2", () => {
               ? Option.some(ACP_BOT_PROFILE)
               : Option.none(),
           ),
+        pendingUpdate: () => Effect.succeedNone,
+      }),
+      Effect.provide(layerTest),
+    ),
+  );
+
+  it.live("leaves the Bot profile to a session whose system prompt carries it", () =>
+    Effect.gen(function* () {
+      const { runTurn } = yield* makeInstructionCompactionHarness({}, false, true);
+      const first = yield* runTurn("Start work.");
+      assert.lengthOf(first, 2);
+      assert.notInclude(first[1]?.text ?? "", "You are Scout.");
+      assert.notInclude(first[1]?.text ?? "", "<pull_request_linking>");
+    }).pipe(
+      Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+        resolve: () => Effect.succeedSome(ACP_BOT_PROFILE),
         pendingUpdate: () => Effect.succeedNone,
       }),
       Effect.provide(layerTest),

@@ -2236,7 +2236,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   const readMcpSession = (threadId: ThreadId | null) =>
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
   const botHarness = yield* BotHarnessResolver.BotHarnessResolver;
-  // Codex keeps developer instructions with the thread, so start and every resume carry them.
+  // Codex keeps developer instructions only as a message in history and rebuilds context from
+  // the resume's value after compaction, so every resume resends them; an unchanged resend adds none.
   const readBotInstructions = (threadId: ThreadId | null, cwd: string | null | undefined) =>
     threadId === null
       ? Effect.succeed({})
@@ -8318,9 +8319,17 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const resumeNativeThread = Effect.fn("CodexAdapterV2.resumeNativeThread")(function* (
           threadId: string,
           stdioMcpServers: ReadonlyArray<string>,
+          appThread: {
+            readonly threadId: ThreadId | null;
+            readonly cwd: string | null | undefined;
+          },
           params: Record<string, unknown>,
         ) {
-          const resume = client.raw.request("thread/resume", { threadId, ...params });
+          const resume = client.raw.request("thread/resume", {
+            threadId,
+            ...params,
+            ...(yield* readBotInstructions(appThread.threadId, appThread.cwd)),
+          });
           return yield* resume.pipe(
             Effect.catchTags({
               CodexAppServerRequestError: (cause) => {
@@ -8400,15 +8409,19 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               // resume with the thread's saved model and cwd.
               yield* unsubscribeNativeThread(threadId);
               pinnedStdioMcpServers.delete(threadId);
-              yield* resumeNativeThread(threadId, stdioMcpServers, {
-                excludeTurns: true,
-                ...codexThreadRuntimeParams({
-                  threadId: turnInput.threadId,
-                  mcpSession,
-                  stdioMcpServers,
-                }),
-                ...(yield* readBotInstructions(turnInput.threadId, turnInput.runtimePolicy.cwd)),
-              }).pipe(withAppServerDeadline("thread/resume"));
+              yield* resumeNativeThread(
+                threadId,
+                stdioMcpServers,
+                { threadId: turnInput.threadId, cwd: turnInput.runtimePolicy.cwd },
+                {
+                  excludeTurns: true,
+                  ...codexThreadRuntimeParams({
+                    threadId: turnInput.threadId,
+                    mcpSession,
+                    stdioMcpServers,
+                  }),
+                },
+              ).pipe(withAppServerDeadline("thread/resume"));
             }
             const turnStartParams = yield* buildCodexTurnStartParams({
               cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
@@ -8661,18 +8674,21 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               Effect.all([
                 readMcpSession(providerThread.appThreadId),
                 readStdioMcpServers(undefined),
-                readBotInstructions(providerThread.appThreadId, null),
               ]).pipe(
-                Effect.flatMap(([mcpSession, stdioMcpServers, botInstructions]) =>
-                  resumeNativeThread(threadId, stdioMcpServers, {
-                    excludeTurns: true,
-                    ...codexThreadRuntimeParams({
-                      threadId: providerThread.appThreadId,
-                      mcpSession,
-                      stdioMcpServers,
-                    }),
-                    ...botInstructions,
-                  }),
+                Effect.flatMap(([mcpSession, stdioMcpServers]) =>
+                  resumeNativeThread(
+                    threadId,
+                    stdioMcpServers,
+                    { threadId: providerThread.appThreadId, cwd: null },
+                    {
+                      excludeTurns: true,
+                      ...codexThreadRuntimeParams({
+                        threadId: providerThread.appThreadId,
+                        mcpSession,
+                        stdioMcpServers,
+                      }),
+                    },
+                  ),
                 ),
                 Effect.andThen(request),
               ),
@@ -8901,21 +8917,25 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const appThreadId = threadInput.threadId ?? threadInput.providerThread.appThreadId;
               if (appThreadId != null) appThreadByNativeThread.set(nativeThreadId, appThreadId);
               const stdioMcpServers = yield* readStdioMcpServers(threadInput.runtimePolicy?.cwd);
-              const resume = resumeNativeThread(nativeThreadId, stdioMcpServers, {
-                excludeTurns: true,
-                ...codexThreadRuntimeParams({
-                  threadId: appThreadId,
-                  mcpSession: yield* readMcpSession(appThreadId),
-                  stdioMcpServers,
-                  ...(threadInput.modelSelection === undefined
-                    ? {}
-                    : { modelSelection: threadInput.modelSelection }),
-                  ...(threadInput.runtimePolicy === undefined
-                    ? {}
-                    : { runtimePolicy: threadInput.runtimePolicy }),
-                }),
-                ...(yield* readBotInstructions(appThreadId, threadInput.runtimePolicy?.cwd)),
-              });
+              const resume = resumeNativeThread(
+                nativeThreadId,
+                stdioMcpServers,
+                { threadId: appThreadId, cwd: threadInput.runtimePolicy?.cwd },
+                {
+                  excludeTurns: true,
+                  ...codexThreadRuntimeParams({
+                    threadId: appThreadId,
+                    mcpSession: yield* readMcpSession(appThreadId),
+                    stdioMcpServers,
+                    ...(threadInput.modelSelection === undefined
+                      ? {}
+                      : { modelSelection: threadInput.modelSelection }),
+                    ...(threadInput.runtimePolicy === undefined
+                      ? {}
+                      : { runtimePolicy: threadInput.runtimePolicy }),
+                  }),
+                },
+              );
               // Codex resumes an active goal's turns right after the response; own them before it.
               const previousRoot = rootProviderThreads.get(nativeThreadId);
               rootProviderThreads.set(nativeThreadId, threadInput.providerThread);
@@ -9942,15 +9962,19 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               // Like withLoadedThread, resume with the thread's saved model and cwd, not the session's.
               if (!loaded) {
                 const stdioMcpServers = yield* readStdioMcpServers(undefined);
-                yield* resumeNativeThread(threadId, stdioMcpServers, {
-                  excludeTurns: true,
-                  ...codexThreadRuntimeParams({
-                    threadId: threadInput.providerThread.appThreadId,
-                    mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
-                    stdioMcpServers,
-                  }),
-                  ...(yield* readBotInstructions(threadInput.providerThread.appThreadId, null)),
-                });
+                yield* resumeNativeThread(
+                  threadId,
+                  stdioMcpServers,
+                  { threadId: threadInput.providerThread.appThreadId, cwd: null },
+                  {
+                    excludeTurns: true,
+                    ...codexThreadRuntimeParams({
+                      threadId: threadInput.providerThread.appThreadId,
+                      mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
+                      stdioMcpServers,
+                    }),
+                  },
+                );
               }
               const response = yield* ensureInitialized.pipe(
                 Effect.andThen(

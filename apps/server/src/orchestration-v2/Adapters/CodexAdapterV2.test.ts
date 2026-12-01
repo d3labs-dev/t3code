@@ -3248,6 +3248,78 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
+  it.effect("resends a Bot's profile as developer instructions when it resumes the thread", () =>
+    Effect.gen(function* () {
+      const scenario = "bot-profile-resume";
+      const nativeThreadId = `native-${scenario}`;
+      const developerInstructions = "You are Scout.\n\nRoster: scout, builder.";
+      const resumes: Array<unknown> = [];
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario,
+          entries: [
+            ...codexReplayPreamble({
+              nativeThreadId,
+              nativeTurnId: "unused",
+              prompt: "unused",
+              developerInstructions,
+            }).slice(0, 5),
+            {
+              type: "expect_outbound",
+              label: "thread/resume",
+              frame: {
+                id: 3,
+                method: "thread/resume",
+                params: {
+                  threadId: nativeThreadId,
+                  excludeTurns: true,
+                  config: CodexAdapterV2.CODEX_THREAD_CONFIG,
+                  developerInstructions,
+                },
+              },
+            },
+            {
+              type: "emit_inbound",
+              label: "thread/resume",
+              frame: { id: 3, result: { thread: { id: nativeThreadId, updatedAt: 1782622450 } } },
+            },
+          ],
+        }),
+        () => Effect.void,
+        (method, params) =>
+          Effect.sync(() => {
+            if (method === "thread/resume") resumes.push(params);
+          }),
+      );
+      yield* harness.runtime.resumeThread({
+        providerThread: harness.providerThread,
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+      });
+      assert.lengthOf(resumes, 1);
+      assert.deepInclude(resumes[0], { developerInstructions });
+    }).pipe(
+      Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+        resolve: ({ threadId }) =>
+          Effect.succeed(
+            threadId === ThreadId.make("thread-bot-profile-resume")
+              ? Option.some(CODEX_BOT_PROFILE)
+              : Option.none(),
+          ),
+        pendingUpdate: () => Effect.succeedNone,
+      }),
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect("sends no developer instructions for a thread that isn't a Bot's", () =>
     threadStartParams("plain-thread").pipe(
       Effect.map((params) => assert.notProperty(params, "developerInstructions")),

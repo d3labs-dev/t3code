@@ -402,7 +402,7 @@ const make = Effect.gen(function* () {
         { soul: defaultSoul({ name: input.name, role }), memory: DEFAULT_MEMORY },
         "seed",
       ),
-      folders.writeAgentsFile({ folderPath, name: input.name }),
+      folders.writeAgentsFile({ folderPath }),
     ]).pipe(Effect.mapError(failed("Couldn't write the Bot's documents.")));
 
     const projectId = yield* ensureBackingProject();
@@ -502,12 +502,11 @@ const make = Effect.gen(function* () {
       updatedAt: now,
     };
 
-    yield* Effect.all([
-      documents === undefined
-        ? Effect.void
-        : folders.writeDocuments(bot.folderPath, documents, "replace"),
-      folders.writeAgentsFile(next),
-    ]).pipe(Effect.mapError(failed("Couldn't write the Bot's documents.")));
+    if (documents !== undefined) {
+      yield* folders
+        .writeDocuments(bot.folderPath, documents, "replace")
+        .pipe(Effect.mapError(failed("Couldn't write the Bot's documents.")));
+    }
 
     const commandPrefix = `bot-update:${yield* randomUuidV4}`;
     const threadCommands = [

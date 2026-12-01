@@ -73,9 +73,9 @@ export class BotFolders extends Context.Service<
       documents: Partial<BotDocuments>,
       mode: "replace" | "seed",
     ) => Effect.Effect<void, BotFolderError>;
-    /** Tells an agent started in the folder, such as a `delegate_task` worker, whose files these are. */
+    /** Tells an agent started in the folder whose files these are; a deleted folder stays deleted. */
     readonly writeAgentsFile: (
-      bot: Pick<BotRecord, "folderPath" | "name">,
+      bot: Pick<BotRecord, "folderPath">,
     ) => Effect.Effect<void, BotFolderError>;
     /** The file holding a stored avatar, or null when the folder doesn't hold it. */
     readonly findAvatar: (
@@ -108,8 +108,8 @@ export class BotFolders extends Context.Service<
   }
 >()("t3/bots/BotFolders") {}
 
-const agentsFileContents = (bot: Pick<BotRecord, "name">) =>
-  `This folder holds the Bot ${bot.name}'s files. Its own thread maintains \`SOUL.md\`, \`NOW.md\`, \`MEMORY.md\` and \`notes/\`.\n`;
+const AGENTS_FILE_CONTENTS =
+  "This is a T3 Code Bot's folder: `SOUL.md`, `NOW.md`, `MEMORY.md` and `notes/` belong to the Bot's own thread, so change them only on its behalf.\n";
 
 const decodeJsonObject = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
@@ -207,7 +207,13 @@ const make = Effect.gen(function* () {
   });
 
   const writeAgentsFile: BotFolders["Service"]["writeAgentsFile"] = (bot) =>
-    writeFile(path.join(bot.folderPath, "AGENTS.md"), agentsFileContents(bot)).pipe(
+    fileSystem.exists(bot.folderPath).pipe(
+      Effect.orElseSucceed(() => false),
+      Effect.flatMap((exists) =>
+        exists
+          ? writeFile(path.join(bot.folderPath, "AGENTS.md"), AGENTS_FILE_CONTENTS)
+          : Effect.void,
+      ),
       Effect.withSpan("BotFolders.writeAgentsFile"),
     );
 

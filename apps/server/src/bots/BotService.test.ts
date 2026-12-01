@@ -532,7 +532,7 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
   ),
 );
 
-it.effect("rewrites each Bot's AGENTS.md to the current template on start", () =>
+it.effect("rewrites each Bot's AGENTS.md on start, without recreating a deleted folder", () =>
   withBots((_harness, bots) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -544,8 +544,11 @@ it.effect("rewrites each Bot's AGENTS.md to the current template on start", () =
         agentsPath,
         "# Scout\n\nYou are Scout, a persistent T3 Code Bot.\n",
       );
+      const gone = (yield* bots.create({ name: "Gone", modelSelection })).bot;
+      yield* fileSystem.remove(gone.folderPath, { recursive: true });
       yield* bots.start();
       assert.strictEqual(yield* fileSystem.readFileString(agentsPath), current);
+      assert.isFalse(yield* fileSystem.exists(gone.folderPath));
     }),
   ),
 );
@@ -572,10 +575,6 @@ it.effect(
         assert.strictEqual(updated.bot.folderPath, scout.folderPath);
         assert.isTrue(updated.bot.muted);
         assert.include(updated.documents.memory, "Prefers primary sources.");
-        assert.include(
-          yield* fileSystem.readFileString(path.join(scout.folderPath, "AGENTS.md")),
-          "Researcher",
-        );
         assert.deepStrictEqual(
           harness.dispatched.map((command) => [
             command.type,
