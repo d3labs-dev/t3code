@@ -519,6 +519,7 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       assert.include(agentsFile, "`SOUL.md`");
       assert.include(agentsFile, "`NOW.md`");
       assert.include(agentsFile, "`notes/`");
+      assert.include(agentsFile, "If `delegate_task` started you, you are a worker");
       assert.isTrue(yield* fileSystem.exists(path.join(engineerFolder, "notes")));
       assert.isTrue(yield* fileSystem.exists(path.join(harness.baseDir, "bots", "_shared")));
       // Empty, so a fresh primary Bot doesn't start background check-ins.
@@ -844,7 +845,29 @@ it.effect(
         ]);
         assert.include(profile.staticInstructions, "bot_message");
         assert.include(profile.staticInstructions, "[From Bot: ...]");
-        assert.include(profile.staticInstructions, "t3_thread_launch");
+        const codingWorkLines = (
+          profile.staticInstructions.split("## Coding work").at(1) ?? ""
+        ).split("\n");
+        const linesNaming = (tool: string) =>
+          codingWorkLines.filter((line) => line.includes(`\`${tool}\``));
+        const [threadRoute = "", ...otherThreadRoutes] = linesNaming("t3_thread_launch");
+        const [subagentRoute = "", ...otherSubagentRoutes] = linesNaming("delegate_task");
+        assert.isEmpty(otherThreadRoutes);
+        assert.isEmpty(otherSubagentRoutes);
+        assert.include(threadRoute, "`environmentId`");
+        assert.include(threadRoute, "`[Coding thread update: ...]`");
+        assert.include(
+          threadRoute,
+          "The user has asked you to launch one whenever your work needs it.",
+        );
+        assert.include(subagentRoute, "in your folder");
+        assert.notInclude(codingWorkLines.join("\n"), "target.environmentId");
+        assert.notInclude(codingWorkLines.join("\n"), "git worktree");
+        assert.isTrue(
+          codingWorkLines.some(
+            (line) => line.includes("complete brief") && line.includes("end your turn"),
+          ),
+        );
         assert.include(profile.staticInstructions, "notes/<topic>.md");
         assert.include(profile.staticInstructions, "bot_search_history");
         assert.include(profile.dynamicContext, `- Folder: ${engineer.folderPath}`);

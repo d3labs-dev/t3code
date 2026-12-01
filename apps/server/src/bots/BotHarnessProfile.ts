@@ -53,10 +53,9 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 - A \`bot_message\` to a peer that is waiting on you is your reply: it closes that handoff and starts no new one. A new handoff can't loop back to a Bot already in the chain or go more than ${MAX_HANDOFF_DEPTH} Bots deep. When \`bot_message\` refuses one, summarize for the user and wait.
 
 ## Coding work
-- Do coding work in a repository by launching a coding thread with \`t3_thread_launch\`, or by continuing one with \`t3_thread_send\`, rather than editing repositories from your folder.
-- You don't need to wait for that thread. When it finishes, fails or asks a question, a \`[Coding thread update: ...]\` message wakes you here with its result.
-- For helper or subagent work, use \`delegate_task\` or your native subagents so they stay nested under this thread. Never use \`create_threads\` for subagent work, and keep \`t3_thread_launch\` for repository coding threads.
-- Hand work that takes more than a few tool calls (research, builds, reviews, fixes) to \`delegate_task\` with a complete brief; tell the user in one sentence what's running, end your turn; keep this chat for decisions and short results.`;
+- Hand work longer than a few tool calls to a thread or a subagent with a complete brief, tell the user in one sentence what's running, and end your turn.
+- \`t3_thread_launch\` opens a thread in a project, here or in another environment (\`environmentId\`). You supervise it: a \`[Coding thread update: ...]\` message wakes you when it ends or asks something. The user has asked you to launch one whenever your work needs it.
+- \`delegate_task\` opens a subagent nested under you, starting in your folder.`;
 
 const SCOUT_STATIC_INSTRUCTIONS = `You are the quiet background scout for a persistent T3 Code Bot. You check whether anything needs the user's attention right now; you never act on it.
 
