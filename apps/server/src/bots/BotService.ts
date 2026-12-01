@@ -62,7 +62,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Result from "effect/Result";
-import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -75,6 +74,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as BotFolders from "./BotFolders.ts";
@@ -246,6 +246,7 @@ const make = Effect.gen(function* () {
   const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
   // Followers of linked runs live as long as this service, so shutting down stops them.
   const followers = yield* Scope.Scope;
+  const followRetry = yield* RemoteDelegation.FollowRetrySchedule;
 
   // Clients upload an avatar as a data URL; the record keeps only the stored file's reference.
   const storeIcon = Effect.fn("BotService.storeIcon")(function* (folderPath: string, icon: string) {
@@ -1182,10 +1183,27 @@ const make = Effect.gen(function* () {
     } satisfies Outcome;
   });
 
+  /** Whether another of the Bot's watches on that thread started `runId`, so its answer is that watch's. */
+  const watchedByAnother = (exchange: LinkedExchange, runId: RunId) =>
+    store
+      .listExchangesForBot(exchange.fromBotId)
+      .pipe(
+        Effect.map((exchanges) =>
+          exchanges.some(
+            (other) =>
+              other.id !== exchange.id &&
+              other.kind === "coding_thread" &&
+              other.watchedEnvironmentId === exchange.watchedEnvironmentId &&
+              other.watchedThreadId === exchange.watchedThreadId &&
+              other.targetRunId === runId,
+          ),
+        ),
+      );
+
   /**
-   * Waits for the linked run to end, or to wait on a question there, and wakes its Bot. A link,
-   * thread or run gone there cancels the watch; anything else (the other machine asleep, a
-   * dropped route) is retried.
+   * Waits for the linked run to end, or to wait on a question there, and wakes its Bot once. A
+   * link, thread or run gone there wakes it as unavailable; anything else (the other machine
+   * asleep, a dropped route) is retried as RemoteDelegation retries its followers.
    */
   const followLinkedRun = (
     forwarding: PeerForwarding.PeerForwarding["Service"],
@@ -1201,11 +1219,24 @@ const make = Effect.gen(function* () {
         threadId: exchange.watchedThreadId,
         runId,
         timeoutMs: LINKED_WAIT_MS,
+        // A restarted run answers in its restart, which `resultRun` names. Older peers ignore it.
+        untilDelegatedWorkSettled: true,
       });
       // A run waiting on a question never ends the wait; it shows once the wait runs out.
       if (waited.timedOut && waited.status !== "waiting") return false;
-      const outcome = yield* readLinkedOutcome(forwarding, scope, exchange, runId, waited.status);
-      yield* wakeForCodingThread(exchange, waited.status, outcome);
+      const result =
+        waited.resultRun !== undefined &&
+        !(yield* watchedByAnother(exchange, waited.resultRun.runId))
+          ? waited.resultRun
+          : { runId, status: waited.status };
+      const outcome = yield* readLinkedOutcome(
+        forwarding,
+        scope,
+        exchange,
+        result.runId,
+        result.status,
+      );
+      yield* wakeForCodingThread(exchange, result.status, outcome);
       return true;
     });
     return lookOnce.pipe(
@@ -1213,20 +1244,16 @@ const make = Effect.gen(function* () {
       Effect.catchTags({
         OrchestratorMcpFailure: (error) =>
           LINK_GONE_CODES.has(error.code)
-            ? nowIso.pipe(
-                Effect.flatMap((resolvedAt) =>
-                  store.resolveExchange({
-                    exchangeId: exchange.id,
-                    status: "cancelled",
-                    summary: error.message,
-                    resolvedAt,
-                  }),
-                ),
-                Effect.andThen(notifyChanged),
-              )
+            ? wakeForCodingThread(exchange, "unavailable", {
+                title: "Unreadable thread",
+                finalMessage: null,
+                error: error.message,
+                pendingRequest: null,
+                pullRequest: null,
+              })
             : Effect.fail(error),
       }),
-      Effect.retry(Schedule.spaced("30 seconds")),
+      Effect.retry(followRetry),
       Effect.ignoreCause({ log: true }),
     );
   };

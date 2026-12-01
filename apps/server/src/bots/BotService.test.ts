@@ -23,6 +23,7 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
+  OrchestratorMcpFailure,
   type OrchestratorMcpThreadWaitResult,
   ProjectId,
   ProviderInstanceId,
@@ -1564,6 +1565,7 @@ const linkedThread = Effect.gen(function* () {
   const environmentId = EnvironmentId.make("environment:mac");
   const threadId = ThreadId.make("thread:on-mac");
   const runId = RunId.make("run:on-mac");
+  const restartedRunId = RunId.make("run:on-mac:restarted");
   const ended = yield* Deferred.make<void>();
   let waits = 0;
   const waited = (input: Partial<OrchestratorMcpThreadWaitResult>) =>
@@ -1578,7 +1580,12 @@ const linkedThread = Effect.gen(function* () {
         // The first wait runs out before the run ends there, as a long run's do.
         if (++waits === 1) return waited({});
         yield* Deferred.await(ended);
-        return waited({ status: "completed", timedOut: false });
+        // The run restarted there, and its restart holds the answer.
+        return waited({
+          status: "interrupted",
+          timedOut: false,
+          resultRun: { runId: restartedRunId, status: "completed" },
+        });
       }),
     readThread: () =>
       Effect.succeed({
@@ -1586,7 +1593,13 @@ const linkedThread = Effect.gen(function* () {
         recentRuns: [],
         items: [
           { type: "assistant_message", runId: RunId.make("run:earlier"), text: "Earlier." },
-          { type: "assistant_message", runId, text: "Fixed it.", textTruncated: false },
+          { type: "assistant_message", runId, text: "Starting.", textTruncated: false },
+          {
+            type: "assistant_message",
+            runId: restartedRunId,
+            text: "Fixed it.",
+            textTruncated: false,
+          },
         ],
         nextPosition: null,
         hasMore: false,
@@ -1663,6 +1676,51 @@ it.effect(
         );
       }),
     ),
+);
+
+it.effect("wakes a Bot once with its linked run unavailable when the thread there is gone", () =>
+  withBots((harness, bots, store) =>
+    Effect.gen(function* () {
+      const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+      const environmentId = EnvironmentId.make("environment:mac");
+      const threadId = ThreadId.make("thread:deleted-on-mac");
+      const gone = Layer.merge(
+        Layer.mock(PeerForwarding.PeerForwarding)({
+          waitForThread: () =>
+            Effect.fail(
+              new OrchestratorMcpFailure({
+                code: "thread_not_found",
+                message: "Thread thread:deleted-on-mac was not found.",
+              }),
+            ),
+        }),
+        Layer.mock(ServerEnvironment.ServerEnvironment)({
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:omarchy")),
+        }),
+      );
+      yield* bots
+        .superviseLinkedRun({
+          botThreadId: engineer.threadId,
+          environmentId,
+          threadId,
+          runId: RunId.make("run:deleted-on-mac"),
+        })
+        .pipe(Effect.provide(gone));
+
+      const wake = yield* Queue.take(harness.sent);
+      assert.strictEqual(
+        wake.text,
+        `[Coding thread update: Unreadable thread (${threadId} in environment ${environmentId}), status: unavailable]\n\n(No final message.)\n\nError: Thread thread:deleted-on-mac was not found.`,
+      );
+      assert.deepStrictEqual(
+        (yield* store.listExchangesForBot(engineer.id)).map(({ watchedThreadId, status }) => [
+          watchedThreadId,
+          status,
+        ]),
+        [[threadId, "woken"]],
+      );
+    }),
+  ),
 );
 
 it.effect("follows a Bot's linked run again after a restart", () =>
