@@ -37,7 +37,6 @@ import {
   ProjectId,
   ProviderRequestKind,
   type RunId,
-  type RuntimeRequestId,
   type ThreadId,
   isBotAvatarReference,
   slugifyBotName,
@@ -162,17 +161,14 @@ const truncate = (text: string) =>
     ? text
     : `${text.slice(0, MAX_WAKE_TEXT_LENGTH).trimEnd()}\n\n[Truncated. Read the rest with t3_thread_read.]`;
 
-interface AskedRequest {
-  readonly threadId: ThreadId;
-  readonly runId: RunId | null;
-  readonly requestId: RuntimeRequestId;
-  readonly text: string;
-}
-
 type RequestCard = Extract<
   OrchestrationV2TurnItem,
   { readonly type: "approval_request" | "user_input_request" }
 >;
+
+type AskedRequest = Pick<RequestCard, "threadId" | "runId" | "requestId"> & {
+  readonly text: string;
+};
 
 const isRequestCard = (item: OrchestrationV2TurnItem): item is RequestCard =>
   item.type === "approval_request" || item.type === "user_input_request";
@@ -190,7 +186,7 @@ const askedByCard = (card: RequestCard): AskedRequest => ({
   text: truncate(
     card.type === "approval_request"
       ? [
-          `Waiting on the user to approve a ${card.requestKind} request. Only the user can approve or decline it.`,
+          `Waiting on the user to approve a ${card.requestKind} request. Only the user can approve or decline it. If it is no longer pending, it was answered or declined.`,
           card.prompt,
           card.reason,
         ]
@@ -977,7 +973,7 @@ const make = Effect.gen(function* () {
     });
   });
 
-  // delegate_task tells the parent about its child's questions, but not about its approvals.
+  // DelegatedTaskQuestionReactor wakes the parent for a child's questions, not its approvals.
   const wakeParentBotForApproval = Effect.fn("BotService.wakeParentBotForApproval")(function* (
     asked: AskedRequest,
   ) {
