@@ -859,7 +859,9 @@ it.effect(
         assert.include(codingRoute, '`isolation: "shared"`');
         assert.include(codingRoute, "`git worktree`");
         assert.notInclude(codingRoute, "t3_thread_launch");
-        assert.notInclude(profile.staticInstructions, "target.projectId");
+        const projectIdLines = codingWorkLines.filter((line) => line.includes("target.projectId"));
+        assert.lengthOf(projectIdLines, 1);
+        assert.include(projectIdLines[0], "`target.environmentId`");
         assert.match(
           codingWorkLines.find((line) => line.includes("t3_thread_launch")) ?? "",
           /only when the user asks/,
