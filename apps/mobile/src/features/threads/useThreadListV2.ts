@@ -2,7 +2,7 @@ import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { useLocale, useMessages } from "gt-react-native";
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { keepMarked } from "../../i18n/messages";
 import { scopedProjectKey } from "../../lib/scopedEntities";
@@ -157,6 +157,13 @@ export function useThreadListV2(input: {
     visibleCount: input.searchQuery.trim().length === 0 ? input.settledLimit : 0,
   });
   const { isListed, unloadedCount } = olderSettledShelf;
+  const [expandedBotKeys, setExpandedBotKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleBotGroupShowAll = (botKey: string) =>
+    setExpandedBotKeys((current) => {
+      const next = new Set(current);
+      if (!next.delete(botKey)) next.add(botKey);
+      return next;
+    });
   const layout = useMemo(
     () =>
       buildThreadListV2Items({
@@ -177,6 +184,7 @@ export function useThreadListV2(input: {
         isWorking: inbox.isWorking,
         supervisorByCodingThreadKey: input.supervisorByCodingThreadKey,
         botsShelfExpanded: input.botsShelfExpanded,
+        expandedBotKeys,
         snoozedShelfExpanded: input.snoozedShelfExpanded,
         settledShelfExpanded: input.settledShelfExpanded,
         selectedThreadKey: input.selectedThreadKey,
@@ -211,6 +219,7 @@ export function useThreadListV2(input: {
       inbox.isWorking,
       input.supervisorByCodingThreadKey,
       input.botsShelfExpanded,
+      expandedBotKeys,
       input.snoozedShelfExpanded,
       input.settledShelfExpanded,
       input.selectedThreadKey,
@@ -248,6 +257,7 @@ export function useThreadListV2(input: {
         workingShelfExpanded: input.workingShelfExpanded,
         workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
         botsCount: layout.botsCount,
+        botsDot: layout.botsDot,
         botsShelfExpanded: input.botsShelfExpanded,
         botsShelfHeaderIndex: layout.botsShelfHeaderIndex,
         botGroupStarts: layout.botGroupStarts,
@@ -278,7 +288,7 @@ export function useThreadListV2(input: {
       input.shelfPreferencesLoaded,
     ],
   );
-  return { layout, items, contentOnlyThreadKeys, olderSettledShelf };
+  return { layout, items, contentOnlyThreadKeys, olderSettledShelf, toggleBotGroupShowAll };
 }
 
 /** The list's scope per environment: its projects there, or every project. */

@@ -78,6 +78,7 @@ import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { useThreadRowLayout } from "../threads/thread-row-layout";
 import {
   ThreadListV2BotGroupHeader,
+  ThreadListV2BotGroupMoreRow,
   ThreadListV2BotsShelfHeader,
   ThreadListV2PendingRow,
   ThreadListV2Row,
@@ -435,6 +436,7 @@ export function HomeScreen(props: HomeScreenProps) {
     items: threadListV2Items,
     contentOnlyThreadKeys,
     olderSettledShelf,
+    toggleBotGroupShowAll,
   } = useThreadListV2({
     threads: props.threads,
     pendingTasks: props.pendingTasks,
@@ -530,6 +532,7 @@ export function HomeScreen(props: HomeScreenProps) {
       return (
         <ThreadListV2BotsShelfHeader
           count={item.count}
+          dot={item.dot}
           disabled={item.disabled}
           expanded={item.expanded}
           onToggle={toggleBotsShelf}
@@ -538,6 +541,15 @@ export function HomeScreen(props: HomeScreenProps) {
     }
     if (item.type === "v2-bot-group") {
       return <ThreadListV2BotGroupHeader botEntry={item.botEntry} count={item.count} />;
+    }
+    if (item.type === "v2-bot-group-more") {
+      return (
+        <ThreadListV2BotGroupMoreRow
+          hiddenCount={item.hiddenCount}
+          canShowLess={item.canShowLess}
+          onPress={() => toggleBotGroupShowAll(item.botKey)}
+        />
+      );
     }
     if (item.type === "v2-snoozed-shelf") {
       return (

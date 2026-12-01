@@ -6049,8 +6049,9 @@
   "47d674b1232b75b5": "{count, plural, =1 {풀 리퀘스트를 검색했습니다} other {풀 리퀘스트를 {count}번 검색했습니다}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {풀 리퀘스트 검색을 시도했습니다} other {풀 리퀘스트 검색을 {count}번 시도했습니다}}",
   "f0dd2a6ab5be5bf0": "{status, select, inProgress {풀 리퀘스트 검색 중} completed {풀 리퀘스트를 검색했습니다} failed {풀 리퀘스트를 검색하지 못했습니다} declined {풀 리퀘스트 검색이 거부되었습니다} stopped {풀 리퀘스트 검색을 중지했습니다} other {풀 리퀘스트 검색 중}}",
-  "330964421d39305d": "Bots",
-  "4e476c5bb205957c": "{count, plural, one {{count} thread a Bot started} other {{count} threads Bots started}}",
-  "4af0606b7c0e8e3c": "Collapses the threads Bots started.",
-  "39ee21d9beae8e32": "Expands the threads Bots started."
+  "330964421d39305d": "봇",
+  "4e476c5bb205957c": "{count, plural, other {봇이 시작한 스레드 {count}개}}",
+  "4af0606b7c0e8e3c": "봇이 시작한 스레드를 접습니다.",
+  "39ee21d9beae8e32": "봇이 시작한 스레드를 펼칩니다.",
+  "43acfc82011a8fc2": "{count, plural, other {{count}개 더 보기}}"
 }

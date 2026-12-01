@@ -29,6 +29,7 @@ import {
 import { type EnvironmentId, type EnvironmentMachineKind } from "@t3tools/contracts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import type { ThreadListV2ShelfDot } from "./threadListV2";
 import { canSnooze, type SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
@@ -355,10 +356,18 @@ const LEGACY_MENU_ACTIONS: MenuAction[] = [
   },
 ];
 
+const SHELF_DOT_CLASS_NAME: Record<ThreadListV2ShelfDot, string> = {
+  attention: "bg-warning",
+  failed: "bg-danger",
+  unread: "bg-success",
+  working: "bg-primary",
+};
+
 function ThreadListV2Section(props: {
   readonly label: string;
   readonly pane?: "screen" | "sidebar";
   readonly tone?: "default" | "snoozed";
+  readonly dot?: ThreadListV2ShelfDot | null;
   readonly disclosure?: {
     readonly expanded: boolean;
     readonly disabled?: boolean;
@@ -387,6 +396,9 @@ function ThreadListV2Section(props: {
       >
         {props.label}
       </Text>
+      {props.dot ? (
+        <View className={cn("size-1.5 rounded-full", SHELF_DOT_CLASS_NAME[props.dot])} />
+      ) : null}
       <View
         className={cn(
           "h-px flex-1",
@@ -441,6 +453,7 @@ const ThreadListV2SectionDivider = memo(function ThreadListV2SectionDivider(prop
 
 type ThreadListV2ShelfHeaderProps = {
   readonly count: number;
+  readonly dot?: ThreadListV2ShelfDot | null;
   readonly disabled?: boolean;
   readonly expanded: boolean;
   readonly onToggle: () => void;
@@ -489,6 +502,7 @@ function ThreadListV2ShelfHeader(
     <ThreadListV2Section
       label={props.expanded ? label : gt("{label} ({count})", { label, count: props.count })}
       pane={props.pane}
+      dot={props.dot}
       tone={props.kind === "snoozed" ? "snoozed" : "default"}
       disclosure={{
         expanded: props.expanded,
@@ -533,6 +547,37 @@ export const ThreadListV2BotGroupHeader = memo(function ThreadListV2BotGroupHead
       </Text>
       <Text className={cn("text-xs tabular-nums", textClassName)}>{props.count}</Text>
     </View>
+  );
+});
+
+/** Lists a Bot's older threads, or folds them back to the newest few. */
+export const ThreadListV2BotGroupMoreRow = memo(function ThreadListV2BotGroupMoreRow(props: {
+  readonly hiddenCount: number;
+  readonly canShowLess: boolean;
+  readonly onPress: () => void;
+  readonly pane?: "screen" | "sidebar";
+}) {
+  const gt = useGT();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={props.onPress}
+      className={cn("py-2", props.pane === "sidebar" ? "px-3" : "px-5")}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+    >
+      <Text
+        className={cn(
+          "text-xs font-t3-medium",
+          props.pane === "sidebar" ? "text-drawer-foreground-muted" : "text-foreground-muted",
+        )}
+      >
+        {props.canShowLess
+          ? gt("Show less")
+          : gt("{count, plural, one {Show {count} more} other {Show {count} more}}", {
+              count: props.hiddenCount,
+            })}
+      </Text>
+    </Pressable>
   );
 });
 

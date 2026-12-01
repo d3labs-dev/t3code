@@ -9,6 +9,8 @@ import { buildHomeProjectScopes, findHomeProjectScope } from "./homeThreadList";
 import { makeThreadShellFixture } from "../../test-fixtures";
 import { buildThreadListV2Items } from "../threads/threadListV2";
 
+const NO_BOT_THREADS = new Map();
+
 function makeProject(
   input: Partial<EnvironmentProject> & Pick<EnvironmentProject, "environmentId" | "id" | "title">,
 ): EnvironmentProject {
@@ -85,6 +87,7 @@ describe("home project scopes", () => {
     expect(scopes).toHaveLength(2);
     const scratchScope = scopes.find((scope) => scope.representative.isScratch)!;
     const filtered = buildThreadListV2Items({
+      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads,
       environmentId: null,
       projectRefs: scratchScope.projectRefs,
@@ -109,6 +112,7 @@ describe("home project scopes", () => {
     ]);
     expect(
       buildThreadListV2Items({
+        supervisorByCodingThreadKey: NO_BOT_THREADS,
         threads,
         environmentId: remoteEnvironmentId,
         projectRefs: remoteScratch.projectRefs,

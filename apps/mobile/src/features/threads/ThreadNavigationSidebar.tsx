@@ -73,6 +73,7 @@ import {
   ThreadListV2Row,
   ThreadListV2SettledShelfHeader,
   ThreadListV2BotGroupHeader,
+  ThreadListV2BotGroupMoreRow,
   ThreadListV2BotsShelfHeader,
   ThreadListV2ShowMoreRow,
   ThreadListV2SnoozedShelfHeader,
@@ -302,6 +303,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     items: threadListV2Items,
     contentOnlyThreadKeys,
     olderSettledShelf,
+    toggleBotGroupShowAll,
   } = useThreadListV2({
     threads: launchingThreads,
     pendingTasks,
@@ -555,6 +557,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         return (
           <ThreadListV2BotsShelfHeader
             count={item.count}
+            dot={item.dot}
             disabled={item.disabled}
             expanded={item.expanded}
             onToggle={toggleBotsShelf}
@@ -564,6 +567,15 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       case "v2-bot-group":
         return (
           <ThreadListV2BotGroupHeader botEntry={item.botEntry} count={item.count} pane="sidebar" />
+        );
+      case "v2-bot-group-more":
+        return (
+          <ThreadListV2BotGroupMoreRow
+            hiddenCount={item.hiddenCount}
+            canShowLess={item.canShowLess}
+            onPress={() => toggleBotGroupShowAll(item.botKey)}
+            pane="sidebar"
+          />
         );
       case "v2-snoozed-shelf":
         return (

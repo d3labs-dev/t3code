@@ -6066,7 +6066,8 @@
   "bd9130b2a7ca2500": "{count, plural, =1 {Tentative de recherche de pull requests} other {{count} tentatives de recherche de pull requests}}",
   "f0dd2a6ab5be5bf0": "{status, select, inProgress {Recherche de pull requests} completed {Pull requests recherchées} failed {Échec de la recherche de pull requests} declined {Recherche de pull requests refusée} stopped {Recherche de pull requests arrêtée} other {Recherche de pull requests}}",
   "330964421d39305d": "Bots",
-  "4e476c5bb205957c": "{count, plural, one {{count} thread a Bot started} other {{count} threads Bots started}}",
-  "4af0606b7c0e8e3c": "Collapses the threads Bots started.",
-  "39ee21d9beae8e32": "Expands the threads Bots started."
+  "4e476c5bb205957c": "{count, plural, one {{count} fil lancé par un bot} other {{count} fils lancés par des bots}}",
+  "4af0606b7c0e8e3c": "Replie les fils lancés par les bots.",
+  "39ee21d9beae8e32": "Déplie les fils lancés par les bots.",
+  "43acfc82011a8fc2": "{count, plural, one {Afficher {count} de plus} other {Afficher {count} de plus}}"
 }
