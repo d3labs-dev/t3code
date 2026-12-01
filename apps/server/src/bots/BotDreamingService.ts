@@ -1,12 +1,11 @@
 import {
   CommandId,
-  IDLE_COMPACTION_TEXT,
   MessageId,
   resolveProjectProviderInstanceEnabled,
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
+import { BOT_DREAMING_PROMPT, buildBotSessionHandoffPrompt } from "@t3tools/shared/botDreaming";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -19,12 +18,18 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BOT_DREAMING_FALLBACK_TURNS, botDreamingAction } from "./BotDreaming.ts";
+import {
+  BOT_SESSION_HANDOFF_RECENT_ROUNDS,
+  BOT_SESSION_HANDOFF_ROUND_MAX_CHARS,
+  recentBotRounds,
+} from "./BotSessionHandoff.ts";
 import * as BotStore from "./BotStore.ts";
 
 /**
- * When a Bot's run completes, waits until the Bot is idle and asks it to consolidate NOW.md and
- * MEMORY.md, then sends a native `/compact` on providers that have one. Timers live in memory, so
- * a server restart skips consolidations that were still waiting.
+ * When a Bot's run completes, asks it to consolidate NOW.md and MEMORY.md: right away once its
+ * context passes the handoff threshold, otherwise after it has been idle. A consolidation past the
+ * threshold is followed by a fresh provider session that carries the last few exchanges. Timers
+ * live in memory, so a server restart skips consolidations that were still waiting.
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -91,44 +96,52 @@ export const make = Effect.gen(function* () {
         });
         const exchanges = yield* bots.listExchangesForBot(bot.value.id);
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-        const action = botDreamingAction(
-          { ...records, messages },
-          bot.value,
-          { hasPendingBotExchanges: exchanges.some((exchange) => exchange.status === "pending") },
-          nowMs,
-        );
+        const action = botDreamingAction({ ...records, messages }, bot.value, {
+          hasPendingBotExchanges: exchanges.some((exchange) => exchange.status === "pending"),
+        });
         if (action?.runId !== runId) return;
         if (action.kind === "dream" && nowMs < action.startMs) {
           yield* Effect.sleep(Duration.millis(action.startMs - nowMs));
           continue;
         }
         // One dispatch per completed run, even across duplicate events.
-        yield* orchestrator.dispatch(
-          action.kind === "dream"
-            ? {
-                type: "message.dispatch",
-                commandId: CommandId.make(`server:bot-dream:${threadId}:${runId}`),
-                messageId: MessageId.make(`bot-dream:${threadId}:${runId}`),
-                threadId,
-                text: BOT_DREAMING_PROMPT,
-                attachments: [],
-                createdBy: "agent",
-                creationSource: "server",
-                dispatchMode: { type: "start_immediately" },
-              }
-            : {
-                type: "message.dispatch",
-                commandId: CommandId.make(`server:bot-compact:${threadId}:${runId}`),
-                messageId: MessageId.make(`bot-compact:${threadId}:${runId}`),
-                threadId,
-                text: IDLE_COMPACTION_TEXT,
-                attachments: [],
-                createdBy: "agent",
-                creationSource: "server",
-                idleCompaction: "beforeCacheExpires",
-                dispatchMode: { type: "start_immediately" },
-              },
-        );
+        if (action.kind === "dream") {
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`server:bot-dream:${threadId}:${runId}`),
+            messageId: MessageId.make(`bot-dream:${threadId}:${runId}`),
+            threadId,
+            text: BOT_DREAMING_PROMPT,
+            attachments: [],
+            createdBy: "agent",
+            creationSource: "server",
+            dispatchMode: { type: "start_immediately" },
+          });
+          return;
+        }
+        const conversation = yield* projections.getThreadRecords(threadId, ["messages"], {
+          messageRunIds: records.runs.map((run) => run.id),
+          messageRoles: ["user", "assistant"],
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`server:bot-handoff:${threadId}:${runId}`),
+          messageId: MessageId.make(`bot-handoff:${threadId}:${runId}`),
+          threadId,
+          text: buildBotSessionHandoffPrompt(
+            recentBotRounds(
+              records.runs,
+              conversation.messages,
+              BOT_SESSION_HANDOFF_RECENT_ROUNDS,
+              BOT_SESSION_HANDOFF_ROUND_MAX_CHARS,
+            ),
+          ),
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "server",
+          freshContext: true,
+          dispatchMode: { type: "start_immediately" },
+        });
         return;
       }
     },

@@ -10,7 +10,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
-import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
+import { BOT_DREAMING_PROMPT, buildBotSessionHandoffPrompt } from "@t3tools/shared/botDreaming";
 import * as DateTime from "effect/DateTime";
 
 import type { BotDreamingRecords } from "./BotDreaming.ts";
@@ -31,6 +31,10 @@ export interface BotRunFixture {
 }
 
 export const serverDreamRun: BotRunFixture = { text: BOT_DREAMING_PROMPT, sentByServer: true };
+export const serverHandoffRun: BotRunFixture = {
+  text: buildBotSessionHandoffPrompt([]),
+  sentByServer: true,
+};
 
 /** A Bot thread whose runs completed in order, the last one now. */
 export function botRecords(

@@ -11,7 +11,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
-import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
+import { BOT_DREAMING_PROMPT, buildBotSessionHandoffPrompt } from "@t3tools/shared/botDreaming";
 import { buildBotCheckInHandoffPrompt } from "@t3tools/shared/botProactive";
 import * as Effect from "effect/Effect";
 
@@ -324,6 +324,28 @@ it.each([
       "restart",
     ),
     { type: "restart_active", targetRunId: activeRunId },
+  );
+});
+
+it.each([
+  ["a Bot memory consolidation", BOT_DREAMING_PROMPT, "server", true],
+  ["a Bot session handoff", buildBotSessionHandoffPrompt([]), "server", true],
+  ["a typed session handoff prefix", buildBotSessionHandoffPrompt([]), "web", false],
+  ["a Bot check-in", buildBotCheckInHandoffPrompt("- PR #286 is green"), "server", false],
+] as const)("starts %s only on an idle thread: %s", (_, text, creationSource, idleOnly) => {
+  assert.equal(
+    CommandPolicy.startsOnlyOnIdleThread({
+      type: "message.dispatch",
+      commandId: CommandId.make("command:idle-only"),
+      messageId: MessageId.make("message:idle-only"),
+      threadId: ThreadId.make("thread:idle-only"),
+      text,
+      attachments: [],
+      createdBy: creationSource === "server" ? "agent" : "user",
+      creationSource,
+      dispatchMode: { type: "start_immediately" },
+    }),
+    idleOnly,
   );
 });
 

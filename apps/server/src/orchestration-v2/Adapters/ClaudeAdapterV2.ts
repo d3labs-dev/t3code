@@ -299,6 +299,8 @@ function claudePromptCacheTtlMs(
 // Below that, Claude compacts 33,000 tokens short of the window: Claude Code 2.1.305's
 // getContextUsage reports a 150,000 window as a 117,000 threshold, for every catalog model.
 const CLAUDE_AUTO_COMPACT_RESERVE_TOKENS = 33_000;
+// A backstop, not the mechanism: with no window set for the instance, threads compact only near 1M.
+export const DEFAULT_AUTO_COMPACT_WINDOW_TOKENS = 1_000_000;
 
 // Claude Code's isEnvTruthy.
 function isClaudeEnvTruthy(value: string | undefined): boolean {
@@ -2693,15 +2695,8 @@ export function makeClaudeQueryOptions(input: {
         : selectionSettings;
   const autoCompactWindow =
     input.settings?.autoCompactWindow === undefined || input.settings.autoCompactWindow.length === 0
-      ? undefined
+      ? String(DEFAULT_AUTO_COMPACT_WINDOW_TOKENS)
       : input.settings.autoCompactWindow;
-  const compactQuerySettings =
-    autoCompactWindow === undefined
-      ? querySettings
-      : ({
-          ...(typeof querySettings === "object" && querySettings !== null ? querySettings : {}),
-          autoCompactWindow: Number(autoCompactWindow),
-        } as ClaudeSdkSettings);
   // Claude Code expands a bare alias to its own model, so a custom model with an alias's name
   // pins the alias to itself.
   const aliasOverrideEnv =
@@ -2713,20 +2708,16 @@ export function makeClaudeQueryOptions(input: {
         };
   // A settings file path cannot take extra keys, so it goes through unchanged.
   const effectiveQuerySettings =
-    (input.toolSearchOverride === undefined &&
-      aliasOverrideEnv === undefined &&
-      autoCompactWindow === undefined) ||
-    typeof compactQuerySettings === "string"
-      ? compactQuerySettings
+    typeof querySettings === "string"
+      ? querySettings
       : ({
-          ...compactQuerySettings,
+          ...querySettings,
+          autoCompactWindow: Number(autoCompactWindow),
           env: {
-            ...compactQuerySettings?.env,
+            ...querySettings?.env,
             ...aliasOverrideEnv,
             // Claude Code ranks this env var above the autoCompactWindow setting.
-            ...(autoCompactWindow === undefined
-              ? {}
-              : { CLAUDE_CODE_AUTO_COMPACT_WINDOW: autoCompactWindow }),
+            CLAUDE_CODE_AUTO_COMPACT_WINDOW: autoCompactWindow,
             ...(input.toolSearchOverride === undefined
               ? {}
               : { ENABLE_TOOL_SEARCH: input.toolSearchOverride }),
@@ -4166,15 +4157,8 @@ const decodeClaudeSubagentCacheSettings = Schema.decodeUnknownEffect(
   ),
 );
 const decodeClaudeCompactSettings = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(
-    Schema.Struct({
-      autoCompactEnabled: Schema.optionalKey(Schema.Unknown),
-      autoCompactWindow: Schema.optionalKey(Schema.Unknown),
-      modelSettings: Schema.optionalKey(Schema.Unknown),
-    }),
-  ),
+  Schema.fromJsonString(Schema.Struct({ autoCompactEnabled: Schema.optionalKey(Schema.Unknown) })),
 );
-const decodeClaudeCompactWindow = Schema.decodeUnknownOption(Schema.Int);
 const decodeClaudeEnvSettings = Schema.decodeUnknownEffect(
   fromLenientJson(
     Schema.StructWithRest(
@@ -6582,7 +6566,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
 
   const resolveAutoCompactWindow = Effect.fn("ClaudeAdapterV2.resolveAutoCompactWindow")(function* (
     cwd: string | null,
-    modelSelection: ModelSelection,
     launchArgSettings: ClaudeSdkSettings | undefined,
   ) {
     // With auto-compaction off Claude never compacts, so there is no threshold to report.
@@ -6603,47 +6586,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       }
     }
     if (autoCompactEnabled === false) return "";
-    if (adapterOptions.settings.autoCompactWindow !== "")
-      return adapterOptions.settings.autoCompactWindow;
-    const validWindow = (value: unknown) => {
-      const selected = Option.getOrUndefined(decodeClaudeCompactWindow(value));
-      return typeof selected === "number" && selected >= 100_000 && selected <= 1_000_000
-        ? String(selected)
-        : undefined;
-    };
-    // Claude gives CLAUDE_CODE_AUTO_COMPACT_WINDOW precedence over the autoCompactWindow keys.
-    const envValue = yield* resolveClaudeEnv(
-      cwd,
-      launchArgSettings,
-      "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
-    );
-    const envWindow = envValue === undefined ? undefined : validWindow(Number(envValue));
-    if (envWindow !== undefined) return envWindow;
-    const model = compileClaudeModelSelection(modelSelection).apiModelId.replace(/\[1m\]$/i, "");
-    const windowFrom = (settings: unknown) => {
-      if (typeof settings !== "object" || settings === null) return undefined;
-      const models = Reflect.get(settings, "modelSettings");
-      const modelSetting =
-        typeof models === "object" && models !== null ? Reflect.get(models, model) : undefined;
-      const modelWindow =
-        typeof modelSetting === "object" && modelSetting !== null
-          ? Reflect.get(modelSetting, "autoCompactWindow")
-          : undefined;
-      return modelWindow === "auto"
-        ? ""
-        : (validWindow(modelWindow) ?? validWindow(Reflect.get(settings, "autoCompactWindow")));
-    };
-    const launchWindow = windowFrom(launchArgSettings);
-    if (launchWindow !== undefined) return launchWindow;
-    for (const settingsFile of yield* settingsFilesByPrecedence(cwd)) {
-      const settings = yield* fileSystem.readFileString(settingsFile).pipe(
-        Effect.flatMap(decodeClaudeCompactSettings),
-        Effect.orElseSucceed(() => undefined),
-      );
-      const value = windowFrom(settings);
-      if (value !== undefined) return value;
-    }
-    return "";
+    // The query sends this window as CLAUDE_CODE_AUTO_COMPACT_WINDOW, which outranks every
+    // autoCompactWindow in Claude settings files.
+    return adapterOptions.settings.autoCompactWindow !== ""
+      ? adapterOptions.settings.autoCompactWindow
+      : String(DEFAULT_AUTO_COMPACT_WINDOW_TOKENS);
   });
 
   const userInvocableSkills = (cwd: string | null) =>
@@ -14244,6 +14191,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }),
           );
 
+        // A Bot hands off to a fresh session at its own threshold, so it keeps its history on return.
+        const onBotUserDialog: NonNullable<ClaudeQueryOptions["onUserDialog"]> = (request) =>
+          Promise.resolve(
+            request.dialogKind === "resume_return"
+              ? { behavior: "completed" as const, result: "continue" as const }
+              : { behavior: "cancelled" as const },
+          );
+
         const liveProcessRunsBackgroundWork = Effect.fnUntraced(function* (
           live: ClaudeLiveQueryContext,
           options?: { readonly forGoalCheck?: boolean },
@@ -14669,7 +14624,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   allowDangerouslySkipPermissions: queryPolicy.allowDangerouslySkipPermissions,
                 }),
             canUseTool,
-            onUserDialog,
+            onUserDialog: botProfile === undefined ? onUserDialog : onBotUserDialog,
             onElicitation,
             onStop,
             supportedDialogKinds: ["resume_return"],
@@ -15072,7 +15027,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             yield* applySessionTitle(querySession.query, nativeThreadId, turnInput.appThread.title);
             const autoCompactWindow = yield* resolveAutoCompactWindow(
               querySession.settingsCwd,
-              turnInput.modelSelection,
               querySession.launchArgSettings,
             );
             const context: ActiveClaudeTurnContext = {

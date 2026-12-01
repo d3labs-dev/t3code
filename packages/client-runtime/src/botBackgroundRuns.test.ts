@@ -1,5 +1,5 @@
 import { MessageId, RunId } from "@t3tools/contracts";
-import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
+import { BOT_DREAMING_PROMPT, buildBotSessionHandoffPrompt } from "@t3tools/shared/botDreaming";
 import { buildBotCheckInHandoffPrompt } from "@t3tools/shared/botProactive";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -51,6 +51,28 @@ describe("botBackgroundRuns", () => {
         ],
         never,
       ).backgroundRunIds,
+    ).toEqual(new Set());
+  });
+
+  it("hides the server's session handoff run unless someone wrote into it", () => {
+    const handoffRun = RunId.make("handoff");
+    const handoffPrompt = buildBotSessionHandoffPrompt([
+      { message: "Ship the release", reply: "Shipped." },
+    ]);
+    const handoff = [
+      prompt("handoff", handoffRun, handoffPrompt),
+      reply("handoff-reply", handoffRun, "NO_REPLY"),
+    ];
+    const never = (_runId: RunId) => false;
+
+    expect(botBackgroundRuns(handoff, never).backgroundRunIds).toEqual(new Set([handoffRun]));
+    expect(
+      botBackgroundRuns([...handoff, prompt("steered", handoffRun, "Are you there?", "web")], never)
+        .backgroundRunIds,
+    ).toEqual(new Set());
+    expect(
+      botBackgroundRuns([prompt("typed", handoffRun, handoffPrompt, "web")], never)
+        .backgroundRunIds,
     ).toEqual(new Set());
   });
 

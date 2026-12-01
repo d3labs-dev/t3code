@@ -76,9 +76,11 @@ export function isProviderSignOutPrompt(message: {
 export function startsOnlyOnIdleThread(
   command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
 ): boolean {
+  const botPromptKind = serverBotPromptKind({ ...command, role: "user" });
   return (
     command.idleCompaction === "beforeCacheExpires" ||
-    serverBotPromptKind({ ...command, role: "user" }) === "dreaming"
+    botPromptKind === "dreaming" ||
+    botPromptKind === "sessionHandoff"
   );
 }
 

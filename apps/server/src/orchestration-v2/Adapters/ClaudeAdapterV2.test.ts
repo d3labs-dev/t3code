@@ -29,6 +29,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import {
+  BotId,
+  BotSlug,
   ChatAttachmentId,
   type ChatAttachment,
   ChatFileAttachment,
@@ -122,6 +124,7 @@ import {
   makeProviderFailure,
   PROVIDER_RETRY_BUDGET_MS,
 } from "@t3tools/provider-core/server/failure";
+import * as BotHarnessResolver from "./BotHarnessResolver.ts";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
@@ -526,6 +529,7 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     });
     assert.deepEqual((options.settings as { env?: Record<string, string> }).env, {
       OTHER: "kept",
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: "1000000",
       ENABLE_TOOL_SEARCH: "true",
     });
   });
@@ -538,10 +542,29 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
       cwd: "/workspace",
       settings: { ...DEFAULT_CLAUDE_SETTINGS, autoCompactWindow: "400000" },
     });
+    assert.deepInclude(options.settings, { autoCompactWindow: 400_000 });
     assert.equal(
       (options.settings as { env?: Record<string, string> }).env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
       "400000",
     );
+  });
+
+  it("pushes auto-compaction out to the 1M backstop when the instance sets no window", () => {
+    for (const settings of [DEFAULT_CLAUDE_SETTINGS, undefined]) {
+      const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: "native-auto-compact-default",
+        resume: false,
+        cwd: "/workspace",
+        ...(settings === undefined ? {} : { settings }),
+      });
+      assert.equal(ClaudeAdapterV2.DEFAULT_AUTO_COMPACT_WINDOW_TOKENS, 1_000_000);
+      assert.deepInclude(options.settings, { autoCompactWindow: 1_000_000 });
+      assert.equal(
+        (options.settings as { env?: Record<string, string> }).env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
+        "1000000",
+      );
+    }
   });
 
   it("sends a custom model named like a Claude Code alias to the API unchanged", () => {
@@ -1004,7 +1027,7 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
       sdkSettings: { env: { ANTHROPIC_API_KEY: "secret-settings-key" } },
     });
     const logged = ClaudeAdapterV2.loggedClaudeQueryOptions(options);
-    assert.deepEqual(logged.settingKeys, ["env", "showThinkingSummaries"]);
+    assert.deepEqual(logged.settingKeys, ["env", "autoCompactWindow", "showThinkingSummaries"]);
     assert.notInclude(JSON.stringify(logged), "secret-settings-key");
   });
 });
@@ -9843,6 +9866,63 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
+  it.effect("continues a resumed Bot session without offering to compact", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness.pipe(
+        Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+          resolve: () =>
+            Effect.succeedSome({
+              botId: BotId.make("bot-resume"),
+              slug: BotSlug.make("resume"),
+              name: "Resume",
+              systemPromptMode: "preset",
+              staticInstructions: "You are Resume.",
+              dynamicContext: "NOW.md: ship the release.",
+              tools: [],
+              mcpServers: {},
+              skills: [],
+              additionalDirectories: [],
+            }),
+        }),
+      );
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("attempt-bot-resume-dialog"),
+          text: "continue",
+          attachments: [],
+        }),
+      );
+      const dialog = yield* Effect.promise(() =>
+        harness.getOpenedOptions()!.onUserDialog!(
+          {
+            dialogKind: "resume_return",
+            payload: { sessionAgeMinutes: 90, estimatedTokens: 120000 },
+          },
+          { signal: new AbortController().signal, requestId: "dialog-bot-resume" },
+        ),
+      );
+      assert.deepEqual(dialog, { behavior: "completed", result: "continue" });
+      yield* Queue.offer(
+        harness.sdkMessages,
+        makeResultFrame({ uuid: "result-bot-resume-dialog", result: "Done" }),
+      );
+      assert.equal((yield* Queue.take(harness.terminalReceipts)).status, "completed");
+      assert.isFalse(harness.events.some((event) => event.type === "runtime_request.updated"));
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect.each(
     (["aborted_tools", "aborted_streaming"] as const).flatMap((terminalReason) =>
       [
@@ -12135,15 +12215,24 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
   it.effect.each([
     { autoCompactWindow: "", model: "claude-sonnet-4-6", threshold: undefined },
+    { autoCompactWindow: "", model: "uncatalogued-model", threshold: 967_000 },
     { autoCompactWindow: "150000", model: "claude-sonnet-4-6", threshold: 117_000 },
     { autoCompactWindow: "200000", model: "claude-sonnet-4-6", threshold: undefined },
     { autoCompactWindow: "650000", model: "claude-sonnet-4-6", threshold: undefined },
     { autoCompactWindow: "650000", model: "uncatalogued-model", threshold: 617_000 },
     {
       autoCompactWindow: "",
-      model: "claude-opus-5-5",
+      model: "uncatalogued-model",
       userSettings: '{"autoCompactWindow":500000}',
-      threshold: 467_000,
+      projectSettings: '{"modelSettings":{"uncatalogued-model":{"autoCompactWindow":400000}}}',
+      launchArgs: `--settings '{"autoCompactWindow":350000}'`,
+      threshold: 967_000,
+    },
+    {
+      autoCompactWindow: "",
+      model: "uncatalogued-model",
+      environment: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000" },
+      threshold: 967_000,
     },
     {
       autoCompactWindow: "300000",
@@ -12153,93 +12242,20 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     },
     {
       autoCompactWindow: "",
-      model: "claude-opus-5-5",
-      userSettings: '{"autoCompactWindow":500000}',
-      projectSettings: '{"autoCompactWindow":400000}',
-      threshold: 367_000,
-    },
-    {
-      autoCompactWindow: "",
-      model: "claude-opus-5-5",
-      userSettings:
-        '{"autoCompactWindow":500000,"modelSettings":{"claude-opus-5-5":{"autoCompactWindow":450000}}}',
-      threshold: 417_000,
-    },
-    {
-      autoCompactWindow: "",
-      model: "claude-opus-5-5",
-      userSettings: '{"autoCompactWindow":500000}',
-      projectSettings: '{"modelSettings":{"claude-opus-5-5":{"autoCompactWindow":"auto"}}}',
-      threshold: undefined,
-    },
-    {
-      autoCompactWindow: "",
-      model: "claude-opus-5-5",
-      userSettings: '{"autoCompactWindow":500000}',
-      launchArgs: `--settings '{"autoCompactWindow":350000}'`,
-      threshold: 317_000,
-    },
-    {
-      autoCompactWindow: "",
-      model: "claude-opus-5-5",
-      userSettings: '{"autoCompactWindow":"invalid"}',
-      threshold: undefined,
-    },
-    {
-      autoCompactWindow: "",
-      model: "claude-opus-5-5",
-      userSettings: '{"autoCompactWindow":500000,}',
-      threshold: undefined,
-    },
-    {
-      autoCompactWindow: "",
-      model: "claude-opus-5-5",
-      userSettings: '{/* invalid */ "autoCompactWindow":500000}',
-      threshold: undefined,
-    },
-    {
-      autoCompactWindow: "",
-      model: "claude-opus-5-5",
-      userSettings: '{"autoCompactWindow":500000,"modelSettings":null}',
-      threshold: 467_000,
-    },
-    {
-      autoCompactWindow: "",
-      model: "claude-opus-5-5",
-      userSettings: '{"autoCompactWindow":500000}',
-      projectSettings: '{"autoCompactWindow":"auto"}',
-      threshold: 467_000,
-    },
-    {
-      autoCompactWindow: "",
-      model: "claude-opus-5-5",
-      userSettings: '{"autoCompactWindow":500000}',
-      projectSettings: '{"autoCompactWindow":50000}',
-      threshold: 467_000,
-    },
-    {
-      autoCompactWindow: "",
-      model: "claude-opus-5-5",
-      userSettings:
-        '{"autoCompactWindow":500000,"modelSettings":{"claude-opus-5-5":{"autoCompactWindow":50000}}}',
-      threshold: 467_000,
-    },
-    {
-      autoCompactWindow: "",
-      model: "claude-opus-5-5",
-      userSettings: '{"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":"300000"}}',
-      threshold: 267_000,
-    },
-    {
-      autoCompactWindow: "",
-      model: "claude-opus-5-5",
-      environment: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000" },
-      threshold: 267_000,
-    },
-    {
-      autoCompactWindow: "",
-      model: "claude-opus-5-5",
+      model: "uncatalogued-model",
       userSettings: '{"autoCompactWindow":400000,"autoCompactEnabled":false}',
+      threshold: undefined,
+    },
+    {
+      autoCompactWindow: "",
+      model: "uncatalogued-model",
+      launchArgs: `--settings '{"autoCompactEnabled":false}'`,
+      threshold: undefined,
+    },
+    {
+      autoCompactWindow: "",
+      model: "uncatalogued-model",
+      environment: { DISABLE_COMPACT: "1" },
       threshold: undefined,
     },
     {
@@ -12435,18 +12451,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-home-" });
       const first = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-first-" });
       const second = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-second-" });
-      for (const [directory, window] of [
-        [first, 150_000],
-        [second, 180_000],
-      ] as const) {
-        yield* fileSystem.makeDirectory(path.join(directory, ".claude"));
-        yield* fileSystem.writeFileString(
-          path.join(directory, ".claude", "settings.json"),
-          JSON.stringify({ autoCompactWindow: window }),
-        );
-      }
+      yield* fileSystem.makeDirectory(path.join(second, ".claude"));
+      yield* fileSystem.writeFileString(
+        path.join(second, ".claude", "settings.json"),
+        JSON.stringify({ autoCompactEnabled: false }),
+      );
       const harness = yield* makeWakeHarnessWithOptions({
-        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: home },
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: home, autoCompactWindow: "150000" },
       });
       let firstOptions: ReturnType<typeof harness.getOpenedOptions>;
       for (const [ordinal, cwd] of [
@@ -13981,7 +13992,11 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 tools: { type: "preset", preset: "claude_code" },
                 permissionMode: "bypassPermissions",
                 allowDangerouslySkipPermissions: true,
-                settings: { showThinkingSummaries: true },
+                settings: {
+                  showThinkingSummaries: true,
+                  autoCompactWindow: 1_000_000,
+                  env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "1000000" },
+                },
                 sessionId: WAKE_NATIVE_SESSION,
               },
             },

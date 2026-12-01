@@ -6,14 +6,14 @@ import {
   DEFAULT_BOT_PROACTIVE_CONFIG,
   DEFAULT_SERVER_SETTINGS,
   EventId,
-  IDLE_COMPACTION_TEXT,
   MessageId,
+  type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
   ProviderInstanceId,
   RunId,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
-import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
+import { BOT_DREAMING_PROMPT, buildBotSessionHandoffPrompt } from "@t3tools/shared/botDreaming";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -38,6 +38,7 @@ import {
   NOW_MS,
 } from "./BotDreaming.testFixtures.ts";
 import * as BotDreamingService from "./BotDreamingService.ts";
+import { BOT_SESSION_HANDOFF_THRESHOLD_TOKENS } from "./BotSessionHandoff.ts";
 import * as BotStore from "./BotStore.ts";
 
 const bot: BotRecord = {
@@ -81,75 +82,211 @@ const completed = (run: ReturnType<typeof botRecords>["runs"][number]) =>
     payload: run,
   }) satisfies OrchestrationV2DomainEvent;
 
+type Records = ReturnType<typeof botRecords>;
+type Dispatched = Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
+
+/** Appends a completed run the server prompted, as the Orchestrator records it. */
+function withServerRun(records: Records, name: string, text: string): Records {
+  const last = records.runs.at(-1)!;
+  const run = {
+    ...last,
+    id: RunId.make(`run-${name}`),
+    ordinal: last.ordinal + 1,
+    userMessageId: MessageId.make(`message-${name}`),
+  };
+  return {
+    ...records,
+    runs: [...records.runs, run],
+    messages: [
+      ...records.messages,
+      {
+        ...records.messages[0]!,
+        id: run.userMessageId,
+        runId: run.id,
+        text,
+        createdBy: "agent",
+        creationSource: "server",
+      },
+    ],
+  };
+}
+
+/**
+ * Runs the service against `records`, which the test may replace between events. Each `settle`
+ * offers one completion and waits until the service has finished acting on it.
+ */
+const withDreamingService = <A, E>(
+  initial: Records,
+  body: (harness: {
+    readonly dispatched: ReadonlyArray<Dispatched>;
+    readonly setRecords: (records: Records) => void;
+    readonly settle: (run: Records["runs"][number]) => Effect.Effect<void>;
+    readonly startSettling: (run: Records["runs"][number]) => Effect.Effect<void>;
+    readonly awaitSettled: Effect.Effect<void>;
+  }) => Effect.Effect<A, E>,
+) =>
+  Effect.gen(function* () {
+    let records = initial;
+    const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+    const settled = yield* Queue.unbounded<void>();
+    const dispatched: Array<Dispatched> = [];
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options);
+        const end = span.end.bind(span);
+        span.end = (...args) => {
+          end(...args);
+          if (span.name === "BotDreamingService.actWhenDue") Queue.offerUnsafe(settled, undefined);
+        };
+        return span;
+      },
+    });
+    const dependencies = Layer.mergeAll(
+      botStore,
+      Layer.mock(Orchestrator.OrchestratorV2)({
+        streamDomainEvents: Stream.fromQueue(events),
+        dispatch: (command) =>
+          Effect.sync(() => {
+            if (command.type === "message.dispatch") dispatched.push(command);
+            return { sequence: 1, storedEvents: [] };
+          }),
+      }),
+      Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        getThread: () => Effect.sync(() => records.thread),
+        getThreadRecords: () => Effect.sync(() => botProjection(records)),
+      }),
+      Layer.mock(ServerSettings.ServerSettingsService)({
+        getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+      }),
+    );
+    const startSettling = (run: Records["runs"][number]) =>
+      Queue.offer(events, completed(run)).pipe(Effect.asVoid);
+    const awaitSettled = Queue.take(settled);
+    return yield* Effect.gen(function* () {
+      const service = yield* BotDreamingService.make;
+      yield* service.start();
+      return yield* body({
+        dispatched,
+        setRecords: (next) => {
+          records = next;
+        },
+        settle: (run) => startSettling(run).pipe(Effect.andThen(awaitSettled)),
+        startSettling,
+        awaitSettled,
+      });
+    }).pipe(Effect.provide(dependencies), Effect.withTracer(tracer));
+  });
+
+const answered = (records: Records, reply: string): Records => ({
+  ...records,
+  messages: [
+    ...records.messages,
+    {
+      ...records.messages[0]!,
+      id: MessageId.make(`reply-${records.runs[0]!.id}`),
+      role: "assistant",
+      text: reply,
+      createdAt: at(),
+    },
+  ],
+});
+
 describe("BotDreamingService", () => {
-  it.effect("consolidates an idle Claude Bot, then compacts natively", () =>
+  it.effect(
+    "consolidates a Bot past the threshold at once, then hands off to one fresh session",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const initial = answered(
+          botRecords({ usedTokens: BOT_SESSION_HANDOFF_THRESHOLD_TOKENS + 5_000 }),
+          "Release plan ready.",
+        );
+        const dispatched = yield* withDreamingService(initial, (harness) =>
+          Effect.gen(function* () {
+            yield* harness.settle(initial.runs[0]!);
+            yield* harness.settle(initial.runs[0]!);
+
+            const dreamed = withServerRun(initial, "dream", BOT_DREAMING_PROMPT);
+            harness.setRecords(dreamed);
+            yield* harness.settle(dreamed.runs.at(-1)!);
+            yield* harness.settle(dreamed.runs.at(-1)!);
+
+            const handedOff = withServerRun(dreamed, "handoff", harness.dispatched.at(-1)!.text);
+            harness.setRecords(handedOff);
+            yield* harness.settle(handedOff.runs.at(-1)!);
+            return harness.dispatched;
+          }),
+        );
+
+        expect(dispatched.map((command) => command.commandId)).toEqual([
+          "server:bot-dream:bot-thread:run-1",
+          "server:bot-dream:bot-thread:run-1",
+          "server:bot-handoff:bot-thread:run-dream",
+          "server:bot-handoff:bot-thread:run-dream",
+        ]);
+        expect(dispatched[0]).toMatchObject({ text: BOT_DREAMING_PROMPT });
+        expect(dispatched[0]?.freshContext).toBeUndefined();
+        const handoff = dispatched[2]!;
+        expect(handoff).toMatchObject({
+          messageId: "bot-handoff:bot-thread:run-dream",
+          threadId: botThreadId,
+          createdBy: "agent",
+          creationSource: "server",
+          freshContext: true,
+          dispatchMode: { type: "start_immediately" },
+          text: buildBotSessionHandoffPrompt([
+            { message: "Plan the release", reply: "Release plan ready." },
+          ]),
+        });
+        expect(handoff.text).toContain("Plan the release");
+        expect(handoff.text).toContain("Release plan ready.");
+        expect(dispatched[3]).toEqual(handoff);
+      }),
+  );
+
+  it.effect("consolidates an idle Claude Bot below the threshold and never compacts", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW_MS);
-      let records = botRecords({ cacheExpiresInMs: BOT_DREAMING_IDLE_DELAY_MS + 5 * MINUTE_MS });
-      const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
-      const dispatched: Array<{ commandId: string; text: string }> = [];
-      const dreamed = yield* Deferred.make<void>();
-      const compacted = yield* Deferred.make<void>();
-      const dependencies = Layer.mergeAll(
-        botStore,
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          streamDomainEvents: Stream.fromQueue(events),
-          dispatch: (command) =>
-            Effect.sync(() => {
-              if (command.type === "message.dispatch") {
-                dispatched.push({ commandId: command.commandId, text: command.text });
-                Deferred.doneUnsafe(
-                  command.text === IDLE_COMPACTION_TEXT ? compacted : dreamed,
-                  Effect.void,
-                );
-              }
-              return { sequence: 1, storedEvents: [] };
-            }),
-        }),
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getThread: () => Effect.sync(() => records.thread),
-          getThreadRecords: () => Effect.sync(() => botProjection(records)),
-        }),
-        Layer.mock(ServerSettings.ServerSettingsService)({
-          getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+      const initial = botRecords({ usedTokens: 120_000, cacheExpiresInMs: 60 * MINUTE_MS });
+      const dispatched = yield* withDreamingService(initial, (harness) =>
+        Effect.gen(function* () {
+          yield* harness.startSettling(initial.runs[0]!);
+          yield* TestClock.adjust(BOT_DREAMING_IDLE_DELAY_MS);
+          yield* harness.awaitSettled;
+
+          const dreamed = withServerRun(initial, "dream", BOT_DREAMING_PROMPT);
+          harness.setRecords(dreamed);
+          yield* harness.settle(dreamed.runs.at(-1)!);
+          return harness.dispatched;
         }),
       );
-      yield* Effect.gen(function* () {
-        const service = yield* BotDreamingService.make;
-        yield* service.start();
-        yield* Queue.offer(events, completed(records.runs[0]!));
-        yield* TestClock.adjust(BOT_DREAMING_IDLE_DELAY_MS);
-        yield* Deferred.await(dreamed);
 
-        const dreamRun = {
-          ...records.runs[0]!,
-          id: RunId.make("run-dream"),
-          ordinal: 2,
-          userMessageId: MessageId.make("message-dream"),
-        };
-        records = {
-          ...records,
-          runs: [...records.runs, dreamRun],
-          messages: [
-            ...records.messages,
-            {
-              ...records.messages[0]!,
-              id: dreamRun.userMessageId,
-              runId: dreamRun.id,
-              text: BOT_DREAMING_PROMPT,
-              createdBy: "agent",
-              creationSource: "server",
-            },
-          ],
-        };
-        yield* Queue.offer(events, completed(dreamRun));
-        yield* Deferred.await(compacted);
-      }).pipe(Effect.provide(dependencies));
-
-      expect(dispatched).toEqual([
-        { commandId: "server:bot-dream:bot-thread:run-1", text: BOT_DREAMING_PROMPT },
-        { commandId: "server:bot-compact:bot-thread:run-dream", text: IDLE_COMPACTION_TEXT },
+      expect(dispatched.map((command) => [command.commandId, command.text])).toEqual([
+        ["server:bot-dream:bot-thread:run-1", BOT_DREAMING_PROMPT],
       ]);
+    }),
+  );
+
+  it.effect("never hands off a thread that has no Bot", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const large = botRecords({ usedTokens: BOT_SESSION_HANDOFF_THRESHOLD_TOKENS + 5_000 });
+      const otherThreadId = ThreadId.make("coding-thread");
+      const initial = {
+        ...large,
+        thread: { ...large.thread, id: otherThreadId },
+        runs: large.runs.map((run) => ({ ...run, threadId: otherThreadId })),
+      };
+      const dispatched = yield* withDreamingService(initial, (harness) =>
+        Effect.gen(function* () {
+          const dreamed = withServerRun(initial, "dream", BOT_DREAMING_PROMPT);
+          yield* harness.settle(initial.runs[0]!);
+          harness.setRecords(dreamed);
+          yield* harness.settle(dreamed.runs.at(-1)!);
+          return harness.dispatched;
+        }),
+      );
+      expect(dispatched).toEqual([]);
     }),
   );
 

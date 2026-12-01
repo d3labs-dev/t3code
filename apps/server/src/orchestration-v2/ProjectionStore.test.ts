@@ -44,7 +44,7 @@ import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
-import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
+import { BOT_DREAMING_PROMPT, buildBotSessionHandoffPrompt } from "@t3tools/shared/botDreaming";
 import {
   BOT_MENTION_NOTICE_PREFIX,
   buildBotCheckInHandoffPrompt,
@@ -8601,6 +8601,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       ` \u00a0${BOT_DREAMING_PROMPT}`,
     ],
     ["a typed consolidation prefix", "user", "web", undefined, false, BOT_DREAMING_PROMPT],
+    ["a Bot session handoff", "agent", "server", undefined, true, buildBotSessionHandoffPrompt([])],
     ["a Bot check-in", "agent", "server", undefined, true, CHECK_IN_PROMPT],
     ["a typed check-in prefix", "user", "web", undefined, false, CHECK_IN_PROMPT],
   ] as const)(

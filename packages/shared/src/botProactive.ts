@@ -4,6 +4,7 @@ import * as Record from "effect/Record";
 export const SERVER_BOT_PROMPT_PREFIXES = {
   dreaming: "[Bot memory consolidation]",
   checkIn: "[Bot check-in]",
+  sessionHandoff: "[Bot session handoff]",
 } as const;
 export const BOT_NO_REPLY_TOKEN = "NO_REPLY";
 /** Starts the notice the server posts in a Bot's thread when a person mentions the Bot. */

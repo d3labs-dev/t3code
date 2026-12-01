@@ -10,10 +10,10 @@ type BotRunMessage = Parameters<typeof serverBotPromptKind>[0] & {
 };
 
 /**
- * Bot memory consolidations and check-ins run in the background, out of the Bot's chat. A run that
- * also carries someone's message is a conversation. A finished check-in whose last reply is a real
- * message keeps that reply, so the Bot reads as texting first. A mention the Bot answered quietly
- * leaves the chat once its run ends.
+ * Bot memory consolidations, session handoffs and check-ins run in the background, out of the
+ * Bot's chat. A run that also carries someone's message is a conversation. A finished check-in
+ * whose last reply is a real message keeps that reply, so the Bot reads as texting first. A mention
+ * the Bot answered quietly leaves the chat once its run ends.
  */
 export function botBackgroundRuns(
   messagesInOrder: Iterable<BotRunMessage>,
@@ -33,7 +33,7 @@ export function botBackgroundRuns(
     if (message.role === "assistant") lastReplyByRun.set(runId, message);
     if (message.role !== "user") continue;
     const promptKind = serverBotPromptKind(message);
-    if (promptKind === "dreaming") backgroundRunIds.add(runId);
+    if (promptKind === "dreaming" || promptKind === "sessionHandoff") backgroundRunIds.add(runId);
     else if (promptKind === "checkIn") checkInRunIds.add(runId);
     else if (parseBotHandoffMessage(message)?.kind === "mention") mentionRunIds.add(runId);
     else conversationRunIds.add(runId);

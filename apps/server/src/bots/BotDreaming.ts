@@ -4,11 +4,15 @@ import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2Pend
 import * as DateTime from "effect/DateTime";
 
 import type { IdleCompactionRecords } from "../orchestration-v2/IdleCompaction.ts";
+import {
+  BOT_SESSION_HANDOFF_DELAY_MS,
+  BOT_SESSION_HANDOFF_THRESHOLD_TOKENS,
+} from "./BotSessionHandoff.ts";
 
 export const BOT_DREAMING_MIN_TOKENS = 80_000;
 export const BOT_DREAMING_FALLBACK_TURNS = 16;
-// Without native compaction the context stays large after a dream, so tokens alone would re-dream every idle spell.
-export const BOT_DREAMING_NON_COMPACT_COOLDOWN_TURNS = 12;
+// No driver compacts after a dream, so the context stays large and tokens alone would re-dream every idle spell.
+export const BOT_DREAMING_COOLDOWN_TURNS = 12;
 // Quiet time after the last turn before a dream, on every driver. Claude's 5-minute prompt cache is
 // cold by then, which costs one cache write per dream; dreaming mid-conversation costs more.
 export const BOT_DREAMING_IDLE_DELAY_MS = 15 * 60_000;
@@ -18,14 +22,12 @@ type BotDreamingRun = BotDreamingRecords["runs"][number];
 
 export type BotDreamingAction =
   | { readonly kind: "dream"; readonly runId: BotDreamingRun["id"]; readonly startMs: number }
-  | { readonly kind: "compact_after_dream"; readonly runId: BotDreamingRun["id"] };
-
-// Drivers whose `/compact` turn reaches the provider's own compaction.
-const NATIVE_COMPACTION_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
+  | { readonly kind: "handoff_after_dream"; readonly runId: BotDreamingRun["id"] };
 
 /**
- * What an idle Bot thread should do next: consolidate its memory files once the thread has been
- * quiet for the idle delay, compact natively right after a consolidation, or nothing.
+ * What an idle Bot thread should do next. Past the handoff threshold it consolidates its memory
+ * files right away, then continues in a fresh session. Below it, it consolidates once the thread
+ * has been quiet for the idle delay. Otherwise nothing.
  */
 export function botDreamingAction(
   {
@@ -40,7 +42,6 @@ export function botDreamingAction(
   }: BotDreamingRecords,
   bot: Pick<BotRecord, "archivedAt" | "muted">,
   options: { readonly hasPendingBotExchanges: boolean },
-  nowMs: number,
 ): BotDreamingAction | null {
   if (bot.archivedAt !== null || bot.muted) return null;
   if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
@@ -68,10 +69,9 @@ export function botDreamingAction(
   const messageById = new Map(messages.map((message) => [message.id, message] as const));
   const isMaintenanceRun = (run: BotDreamingRun) => {
     const message = messageById.get(run.userMessageId);
-    return (
-      message !== undefined &&
-      (isCompactionCommandMessage(message) || serverBotPromptKind(message) === "dreaming")
-    );
+    if (message === undefined) return false;
+    const kind = serverBotPromptKind(message);
+    return isCompactionCommandMessage(message) || kind === "dreaming" || kind === "sessionHandoff";
   };
   const latestMessage = messageById.get(latestRun.userMessageId);
   if (latestMessage === undefined || isCompactionCommandMessage(latestMessage)) return null;
@@ -86,37 +86,39 @@ export function botDreamingAction(
     latestRun.providerInstanceId !== thread.providerInstanceId
   )
     return null;
-  const driver = providerThread.driver;
-  const usage = providerTurns
-    .filter((turn) => turn.providerThreadId === providerThread.id && turn.tokenUsage !== undefined)
-    .map((turn) => turn.tokenUsage!)
-    .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))[0];
-  // A fully cached request reports no TTL; without one Claude could pay a cold read.
-  const cacheExpiresAt = usage?.promptCacheExpiresAt;
-  const cacheExpiryMs = cacheExpiresAt === undefined ? Number.NaN : Date.parse(cacheExpiresAt);
-  const claudeCacheWarm = Number.isFinite(cacheExpiryMs) && nowMs < cacheExpiryMs;
-  if (serverBotPromptKind(latestMessage) === "dreaming") {
-    return NATIVE_COMPACTION_DRIVERS.has(driver) && (driver !== "claudeAgent" || claudeCacheWarm)
-      ? { kind: "compact_after_dream", runId: latestRun.id }
-      : null;
+  const usedTokens =
+    providerTurns
+      .filter(
+        (turn) => turn.providerThreadId === providerThread.id && turn.tokenUsage !== undefined,
+      )
+      .map((turn) => turn.tokenUsage!)
+      .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))[0]
+      ?.usedTokens ?? 0;
+  const handoffDue = usedTokens >= BOT_SESSION_HANDOFF_THRESHOLD_TOKENS;
+  const latestKind = serverBotPromptKind(latestMessage);
+  // The fresh session already starts from the consolidated files, so nothing follows a handoff.
+  if (latestKind === "sessionHandoff") return null;
+  if (latestKind === "dreaming") {
+    return handoffDue ? { kind: "handoff_after_dream", runId: latestRun.id } : null;
   }
-  const largeContext = (usage?.usedTokens ?? 0) >= BOT_DREAMING_MIN_TOKENS;
-  const dream = {
-    kind: "dream",
-    runId: latestRun.id,
-    startMs: DateTime.toEpochMillis(latestRun.completedAt) + BOT_DREAMING_IDLE_DELAY_MS,
-  } as const;
-  if (driver === "claudeAgent") return largeContext ? dream : null;
+  const completedMs = DateTime.toEpochMillis(latestRun.completedAt);
+  if (handoffDue) {
+    return {
+      kind: "dream",
+      runId: latestRun.id,
+      startMs: completedMs + BOT_SESSION_HANDOFF_DELAY_MS,
+    };
+  }
+  const largeContext = usedTokens >= BOT_DREAMING_MIN_TOKENS;
   const lastMaintenanceIndex = startedRuns.findIndex(isMaintenanceRun);
   const turnsSinceMaintenance = (
     lastMaintenanceIndex === -1 ? startedRuns : startedRuns.slice(0, lastMaintenanceIndex)
   ).filter((run) => run.status === "completed").length;
-  if (!largeContext && turnsSinceMaintenance < BOT_DREAMING_FALLBACK_TURNS) return null;
-  if (
-    !NATIVE_COMPACTION_DRIVERS.has(driver) &&
-    lastMaintenanceIndex !== -1 &&
-    turnsSinceMaintenance < BOT_DREAMING_NON_COMPACT_COOLDOWN_TURNS
-  )
+  const due =
+    providerThread.driver === "claudeAgent"
+      ? largeContext
+      : largeContext || turnsSinceMaintenance >= BOT_DREAMING_FALLBACK_TURNS;
+  if (!due || (lastMaintenanceIndex !== -1 && turnsSinceMaintenance < BOT_DREAMING_COOLDOWN_TURNS))
     return null;
-  return dream;
+  return { kind: "dream", runId: latestRun.id, startMs: completedMs + BOT_DREAMING_IDLE_DELAY_MS };
 }
