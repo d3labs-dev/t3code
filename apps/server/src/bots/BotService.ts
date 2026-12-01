@@ -162,12 +162,10 @@ const truncate = (text: string) =>
     ? text
     : `${text.slice(0, MAX_WAKE_TEXT_LENGTH).trimEnd()}\n\n[Truncated. Read the rest with t3_thread_read.]`;
 
-/** A request waiting on the user, and what it asks in words a Bot can act on. */
 interface AskedRequest {
   readonly threadId: ThreadId;
   readonly runId: RunId | null;
   readonly requestId: RuntimeRequestId;
-  readonly isApproval: boolean;
   readonly text: string;
 }
 
@@ -181,7 +179,7 @@ const isRequestCard = (item: OrchestrationV2TurnItem): item is RequestCard =>
 
 const isApprovalKind = Schema.is(ProviderRequestKind);
 
-/** Providers show these requests as a card, which they send after the request itself. */
+/** Every provider pairs these requests with a card that says what is asked. */
 const hasRequestCard = (kind: OrchestrationV2RuntimeRequest["kind"]) =>
   kind === "user_input" || isApprovalKind(kind);
 
@@ -189,7 +187,6 @@ const askedByCard = (card: RequestCard): AskedRequest => ({
   threadId: card.threadId,
   runId: card.runId,
   requestId: card.requestId,
-  isApproval: card.type === "approval_request",
   text: truncate(
     card.type === "approval_request"
       ? [
@@ -1166,7 +1163,6 @@ const make = Effect.gen(function* () {
   });
 
   const onRequestPending = Effect.fnUntraced(function* (asked: AskedRequest) {
-    if (asked.isApproval) yield* wakeParentBotForApproval(asked);
     const { threadId, runId } = asked;
     if (runId === null) return;
     const pending = yield* store.findPendingExchangesByWatchedThread(threadId);
@@ -1175,7 +1171,10 @@ const make = Effect.gen(function* () {
       if (exchange.kind === "coding_thread") {
         yield* wakeForCodingThreadRequest(exchange, runId, asked);
       } else if (exchange.expectReply) {
-        yield* wakeForBotReply(exchange, "waiting", yield* readOutcome(threadId, runId, null));
+        yield* wakeForBotReply(exchange, "waiting", {
+          ...(yield* readOutcome(threadId, runId, null)),
+          waitingOn: asked.text,
+        });
       }
     }
   });
@@ -1202,13 +1201,14 @@ const make = Effect.gen(function* () {
             threadId: event.threadId,
             runId: event.runId,
             requestId: event.payload.id,
-            isApproval: false,
             text: `Waiting on a ${event.payload.kind} request.`,
           });
           return;
         case "turn-item.updated":
           if (isRequestCard(event.payload) && event.payload.status === "waiting") {
-            yield* onRequestPending(askedByCard(event.payload));
+            const asked = askedByCard(event.payload);
+            if (event.payload.type === "approval_request") yield* wakeParentBotForApproval(asked);
+            yield* onRequestPending(asked);
           }
           return;
         case "thread.model-selection-updated":

@@ -149,7 +149,7 @@ type RequestDetail =
     >
   | Pick<Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>, "type" | "questions">;
 
-/** A provider asks in `threadId`: its request goes pending, then the card the user sees follows. */
+/** A provider asks in `threadId`: its request goes pending, and the card the user sees. */
 const askInThread = (
   threadId: ThreadId,
   runId: RunId,
