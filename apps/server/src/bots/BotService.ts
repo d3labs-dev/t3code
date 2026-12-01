@@ -246,12 +246,14 @@ const make = Effect.gen(function* () {
     folderPath: string,
     image: string,
     accepts: (typeof BOT_IMAGE_FORMATS)[keyof typeof BOT_IMAGE_FORMATS],
+    savedImages: ReadonlySet<string> = new Set(),
   ) {
     if (isBotAvatarReference(image)) {
       if (!accepts.types.has(image.slice(image.lastIndexOf(".") + 1))) {
         return yield* invalidRequest(accepts.message);
       }
-      if ((yield* folders.findAvatar(folderPath, image)) === null) {
+      // A saved image whose file went missing must not block saving the rest of the Bot.
+      if (!savedImages.has(image) && (yield* folders.findAvatar(folderPath, image)) === null) {
         return yield* invalidRequest("This Bot has no stored avatar with that reference.");
       }
       return image;
@@ -286,13 +288,17 @@ const make = Effect.gen(function* () {
   const storeIconRules = Effect.fn("BotService.storeIconRules")(function* (
     folderPath: string,
     rules: BotIconRulesInput,
+    saved: BotIconRules,
   ) {
+    const savedImages = new Set(
+      Object.values(saved.timelines).flatMap((entries) => entries.map((entry) => entry.image)),
+    );
     const timelines = yield* Effect.all(
       mapTimelines(rules.timelines, (entries) =>
         Effect.forEach(
           entries.toSorted((left, right) => left.startMinutes - right.startMinutes),
           (entry) =>
-            storeImage(folderPath, entry.image, BOT_IMAGE_FORMATS.timeline).pipe(
+            storeImage(folderPath, entry.image, BOT_IMAGE_FORMATS.timeline, savedImages).pipe(
               Effect.map((image) => ({ startMinutes: entry.startMinutes, image })),
             ),
         ),
@@ -501,7 +507,7 @@ const make = Effect.gen(function* () {
     const iconRules = withoutDefaultIconShape(
       input.iconRules === undefined
         ? DEFAULT_BOT_ICON_RULES
-        : yield* storeIconRules(folderPath, input.iconRules),
+        : yield* storeIconRules(folderPath, input.iconRules, DEFAULT_BOT_ICON_RULES),
       icon,
     );
     yield* Effect.all([
@@ -610,7 +616,7 @@ const make = Effect.gen(function* () {
       iconRules: withoutDefaultIconShape(
         iconRulesInput === undefined
           ? bot.iconRules
-          : yield* storeIconRules(bot.folderPath, iconRulesInput),
+          : yield* storeIconRules(bot.folderPath, iconRulesInput, bot.iconRules),
         icon,
       ),
       slug: nextSlug,

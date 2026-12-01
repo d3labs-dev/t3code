@@ -187,7 +187,7 @@ export function BotIconTimeField({
       nativeInput
       size="sm"
       font="mono"
-      className="w-15"
+      className="w-15 *:text-center"
       spellCheck={false}
       autoComplete="off"
       disabled={disabled}

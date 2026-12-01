@@ -137,6 +137,7 @@ it("commits a time on Enter or blur and shows its short form", async () => {
   await using screen = await render(<TimeField onCommit={onCommit} />);
   const field = screen.getByRole("textbox", { name: "Start time" });
   expect(field.element()).toHaveProperty("value", "15m");
+  expect(getComputedStyle(field.element()).textAlign).toBe("center");
 
   await userEvent.fill(field, "120m");
   expect(onCommit).not.toHaveBeenCalled();
