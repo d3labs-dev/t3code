@@ -1,4 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { BotAvatarOwner } from "@t3tools/client-runtime/bot-avatar";
+import { type BotIconTimes, botIconInputs } from "@t3tools/client-runtime/bot-icon-rules";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   type BotAttention,
@@ -6,12 +8,14 @@ import {
   type ScopedBotEntry,
   type ScopedCodingThreadSupervisor,
   botAttentionByKey,
+  botKey,
   createBotsEnvironmentAtoms,
   indexBotsAcrossEnvironments,
 } from "@t3tools/client-runtime/state/bots";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type {
   BotContextRecord,
+  BotIconRules,
   BotId,
   BotListResult,
   EnvironmentId,
@@ -73,6 +77,37 @@ const supervisorByThreadKeyAtom = Atom.family((threadKey: string) =>
       get(botsIndexAtom).supervisorByCodingThreadKey.get(threadKey) ?? null,
   ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel(`web-bots:supervisor:${threadKey}`)),
 );
+
+export interface BotIconState {
+  readonly iconRules: BotIconRules;
+  readonly times: BotIconTimes;
+}
+
+// Every avatar of a Bot reads this, so it holds through roster and shell changes that leave
+// the rules and their start times alone.
+const botIconStateAtom = Atom.family((key: string) =>
+  Atom.make((get): BotIconState | null => {
+    const entry = get(botsIndexAtom).botByKey.get(key);
+    if (entry === undefined) return null;
+    const shell = get(
+      environmentThreadShells.quietThreadShellAtom({
+        environmentId: entry.environmentId,
+        threadId: entry.bot.threadId,
+      }),
+    );
+    return {
+      iconRules: entry.bot.iconRules,
+      times: botIconInputs(entry, shell?.source ?? null),
+    };
+  }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel(`web-bots:icon-state:${key}`)),
+);
+
+/** What the Bot's icon rules need; null without an owner or before its roster loads. */
+export function useBotIconState(owner: BotAvatarOwner | null): BotIconState | null {
+  return useAtomValue(
+    owner === null ? NULL_ATOM : botIconStateAtom(botKey(owner.environmentId, owner.bot.id)),
+  );
+}
 
 export function useBotsIndex(): BotsIndex {
   return useAtomValue(botsIndexAtom);

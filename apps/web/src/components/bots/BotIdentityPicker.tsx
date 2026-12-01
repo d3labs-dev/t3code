@@ -353,7 +353,13 @@ function ImageUploader(props: {
         className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border px-4 py-3.5 text-left outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64 data-dragging:border-ring data-dragging:bg-accent/40 motion-reduce:transition-none"
       >
         {hasImage ? (
-          <BotAvatar icon={props.icon} color={props.color} owner={props.owner} size="lg" />
+          <BotAvatar
+            icon={props.icon}
+            color={props.color}
+            owner={props.owner}
+            size="lg"
+            defaultIconOnly
+          />
         ) : (
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted/60 text-muted-foreground">
             <ImageUpIcon className="size-4" aria-hidden />
@@ -473,6 +479,7 @@ export function BotIdentityPicker({
                   owner={owner}
                   size="xs"
                   visualStyle={style.id}
+                  defaultIconOnly
                 />
                 {resolve(style.label)}
               </Toggle>

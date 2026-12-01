@@ -106,11 +106,32 @@ const entry = (environmentId: EnvironmentId, record: BotRecord): ScopedBotEntry 
   environmentId,
   bot: record,
   status: "idle",
+  workingSince: null,
+  deliveredAt: null,
+  erroredAt: null,
 });
 
 describe("indexBotsAcrossEnvironments", () => {
   const scout = bot("scout");
   const planner = bot("planner");
+
+  it("passes each Bot's roster timestamps through, keyed by Bot and by thread", () => {
+    const roster = {
+      bot: scout,
+      status: "error" as const,
+      workingSince: "2026-11-30T10:00:00.000Z",
+      deliveredAt: "2026-11-30T09:00:00.000Z",
+      erroredAt: "2026-11-30T11:00:00.000Z",
+    };
+    const index = indexBotsAcrossEnvironments([[local, listResult({ bots: [roster] })]]);
+
+    const expected = { ...roster, environmentId: local };
+    expect(index.bots).toEqual([expected]);
+    expect(index.botByKey.get(botKey(local, scout.id))).toEqual(expected);
+    expect(
+      index.botByThreadKey.get(scopedThreadKey({ environmentId: local, threadId: scout.threadId })),
+    ).toEqual(expected);
+  });
 
   it("scopes bots, backing projects and MCP servers to their environment", () => {
     const sameThreadElsewhere = { ...scout, id: BotId.make("bot-remote-scout") };
@@ -153,7 +174,14 @@ describe("indexBotsAcrossEnvironments", () => {
     ]);
     expect(
       index.botByThreadKey.get(scopedThreadKey({ environmentId: local, threadId: scout.threadId })),
-    ).toEqual({ environmentId: local, bot: scout, status: "working" });
+    ).toEqual({
+      environmentId: local,
+      bot: scout,
+      status: "working",
+      workingSince: null,
+      deliveredAt: null,
+      erroredAt: null,
+    });
     expect(
       index.botByThreadKey.get(scopedThreadKey({ environmentId: remote, threadId: scout.threadId }))
         ?.bot.id,
@@ -357,6 +385,9 @@ describe("mentionableBotItems", () => {
       environmentId,
       bot: record,
       status: "idle",
+      workingSince: null,
+      deliveredAt: null,
+      erroredAt: null,
     });
     const designer = { ...bot("design"), name: "Review Designer" };
     const reviewer = { ...bot("reviewer"), name: "Reviewer", role: " Reviews PRs " };

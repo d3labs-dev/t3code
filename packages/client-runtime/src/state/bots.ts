@@ -5,8 +5,7 @@ import {
   type BotExchangeStatus,
   type BotId,
   BotListResult,
-  type BotRecord,
-  type BotStatus,
+  type BotRosterEntry,
   type EnvironmentId,
   headlinePendingRequest,
   type OrchestrationV2PendingRequestSummary,
@@ -22,6 +21,7 @@ import { Atom } from "effect/reactivity";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
+import { isUnreadSinceVisit } from "../botIconRules.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
@@ -75,11 +75,7 @@ export function createBotsEnvironmentAtoms<R, E>(
   };
 }
 
-export type ScopedBotEntry = {
-  readonly environmentId: EnvironmentId;
-  readonly bot: BotRecord;
-  readonly status: BotStatus;
-};
+export type ScopedBotEntry = BotRosterEntry & { readonly environmentId: EnvironmentId };
 
 export type ScopedCodingThreadLink = {
   readonly environmentId: EnvironmentId;
@@ -117,6 +113,8 @@ export const BOT_EXCHANGE_STATUS_LABEL: {
 
 export interface BotsIndex {
   readonly bots: ReadonlyArray<ScopedBotEntry>;
+  /** Keyed by `botKey`. */
+  readonly botByKey: ReadonlyMap<string, ScopedBotEntry>;
   readonly botByThreadKey: ReadonlyMap<string, ScopedBotEntry>;
   readonly supervisorByCodingThreadKey: ReadonlyMap<string, ScopedCodingThreadSupervisor>;
   /** Keyed by `botKey`, newest link first. */
@@ -166,8 +164,9 @@ export function indexBotsAcrossEnvironments(
     if (result.backingProjectId !== null) {
       backingProjectKeys.add(projectKey(environmentId, result.backingProjectId));
     }
-    for (const { bot, status } of result.bots) {
-      const entry = { environmentId, bot, status };
+    for (const roster of result.bots) {
+      const { bot } = roster;
+      const entry: ScopedBotEntry = { ...roster, environmentId };
       bots.push(entry);
       botByKey.set(botKey(environmentId, bot.id), entry);
       botByThreadKey.set(scopedThreadKey({ environmentId, threadId: bot.threadId }), entry);
@@ -192,6 +191,7 @@ export function indexBotsAcrossEnvironments(
 
   return {
     bots,
+    botByKey,
     botByThreadKey,
     supervisorByCodingThreadKey,
     codingThreadsByBotKey,
@@ -303,12 +303,14 @@ function waitingIn(thread: AttentionThread) {
 const hasOpenCard = (thread: AttentionThread): boolean =>
   thread.source.pendingRequests.some((request) => !request.blocking);
 
+const epochMillis = (at: DateTime.Utc | null | undefined) =>
+  at ? DateTime.toEpochMillis(at) : null;
+
 const hasUnreadResult = ({ source }: AttentionThread): boolean => {
   if (source.status === "interrupted" || source.status === "cancelled") return false;
-  const completedAt = source.latestRunCompletedAt ?? null;
-  const visitedAt = source.lastVisitedAt ?? null;
-  return (
-    completedAt !== null && visitedAt !== null && DateTime.isGreaterThan(completedAt, visitedAt)
+  return isUnreadSinceVisit(
+    epochMillis(source.latestRunCompletedAt),
+    epochMillis(source.lastVisitedAt),
   );
 };
 
