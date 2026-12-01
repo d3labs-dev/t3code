@@ -4,6 +4,7 @@ import {
   BotId,
   type BotRecord,
   BotSlug,
+  DEFAULT_BOT_ICON_RULES,
   DEFAULT_BOT_PROACTIVE_CONFIG,
   EnvironmentId,
   ProviderInstanceId,
@@ -35,6 +36,7 @@ const bot = (slug: string, isPrimary = false): BotRecord => ({
   skills: [],
   systemPromptMode: "custom",
   proactive: DEFAULT_BOT_PROACTIVE_CONFIG,
+  iconRules: DEFAULT_BOT_ICON_RULES,
   muted: false,
   threadId: ThreadId.make(`chat-${slug}`),
   folderPath: `/bots/${slug}`,
@@ -48,7 +50,13 @@ const roster = (...bots: ReadonlyArray<BotRecord>) =>
     [
       environmentId,
       {
-        bots: bots.map((record) => ({ bot: record, status: "idle" as const })),
+        bots: bots.map((record) => ({
+          bot: record,
+          status: "idle" as const,
+          workingSince: null,
+          deliveredAt: null,
+          erroredAt: null,
+        })),
         availableMcpServers: [],
         backingProjectId: null,
         codingThreads: [],
