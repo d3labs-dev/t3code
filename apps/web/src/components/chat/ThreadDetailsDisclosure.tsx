@@ -1,0 +1,54 @@
+import { ChevronDownIcon, type LucideIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+import { cn } from "../../lib/utils";
+import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import {
+  THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+  THREAD_DETAILS_PANEL_ICON_CLASS,
+  THREAD_DETAILS_PANEL_LABEL_CLASS,
+} from "./threadDetailsPanelStyles";
+
+export function ThreadDetailsDisclosure(props: {
+  readonly icon: LucideIcon;
+  readonly label: string;
+  readonly count: number;
+  readonly status?: ReactNode;
+  readonly actions?: ReactNode;
+  readonly children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const Icon = props.icon;
+  return (
+    <div>
+      <div className="flex min-w-0 items-center gap-1">
+        <ThreadDetailsControl
+          className="shrink"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <Icon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+          <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+            {props.label}
+          </span>
+          {props.status}
+          {expanded ? null : (
+            <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+              {props.count}
+            </span>
+          )}
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+              "transition-transform",
+              !expanded && "-rotate-90",
+            )}
+          />
+        </ThreadDetailsControl>
+        {expanded ? props.actions : null}
+      </div>
+      {expanded ? props.children : null}
+    </div>
+  );
+}

@@ -26,7 +26,8 @@ import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
-  sentMessageFromToolItem,
+  messageSentByToolItem,
+  toolCallShowsAsCard,
 } from "@t3tools/shared/toolOutput";
 import {
   contextCompactionLabel,
@@ -136,6 +137,7 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly text: string;
+      readonly toBotSlug: string | null;
     }
   | {
       readonly id: string;
@@ -742,10 +744,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     }
 
-    const sentMessage =
-      item.type === "dynamic_tool" && item.status === "completed"
-        ? sentMessageFromToolItem(item)
-        : undefined;
+    const sentMessage = item.type === "dynamic_tool" ? messageSentByToolItem(item) : undefined;
     if (sentMessage !== undefined) {
       entries.push({
         id: item.id,
@@ -753,11 +752,12 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         createdAt,
         historyOrdinal: item.ordinal,
         runId: item.runId,
-        text: sentMessage,
+        ...sentMessage,
         ...attemptMetadata,
       });
       continue;
     }
+    if (item.type === "dynamic_tool" && toolCallShowsAsCard(item)) continue;
 
     if (STANDALONE_V2_ITEM_TYPES.has(item.type)) {
       entries.push({

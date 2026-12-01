@@ -188,12 +188,15 @@ describe("resolveCitationPhase", () => {
       createdAt: at,
       runId,
       text: "Draft",
+      toBotSlug: null,
     };
     expect(phase({ entries: [sent] })).toEqual({ _tag: "expanding" });
     expect(
       phase({
         entries: [sent],
-        rows: [{ kind: "sent-message", id: messageId, createdAt: at, text: "Draft" }],
+        rows: [
+          { kind: "sent-message", id: messageId, createdAt: at, text: "Draft", toBotSlug: null },
+        ],
       }),
     ).toEqual({ _tag: "ready", rowId: messageId });
   });

@@ -850,11 +850,9 @@ const make = Effect.gen(function* () {
 
   const wakeForBotReply = Effect.fn("BotService.wakeForBotReply")(function* (
     exchange: BotExchange,
-    runId: RunId,
     status: string,
-    run: OrchestrationV2Run | null,
+    outcome: Outcome,
   ) {
-    const outcome = yield* readOutcome(exchange.watchedThreadId, runId, run);
     const claimed = yield* store.resolveExchange({
       exchangeId: exchange.id,
       status: "woken",
@@ -1052,14 +1050,15 @@ const make = Effect.gen(function* () {
         }
         continue;
       }
-      if (exchange.expectReply) {
-        yield* wakeForBotReply(exchange, run.id, run.status, run);
+      const outcome = yield* readOutcome(run.threadId, run.id, run);
+      const quiet = isBotNoReplyMessage(outcome.finalMessage ?? "");
+      if (exchange.expectReply && !(quiet && run.status === "completed")) {
+        yield* wakeForBotReply(exchange, run.status, outcome);
       } else {
-        const { finalMessage } = yield* readOutcome(run.threadId, run.id, run);
         yield* store.resolveExchange({
           exchangeId: exchange.id,
           status: "replied",
-          summary: isBotNoReplyMessage(finalMessage ?? "") ? "Acknowledged" : finalMessage,
+          summary: quiet ? "Acknowledged" : outcome.finalMessage,
           resolvedAt: yield* nowIso,
         });
         yield* notifyChanged;
@@ -1074,7 +1073,7 @@ const make = Effect.gen(function* () {
       if (exchange.kind === "coding_thread") {
         yield* wakeForCodingThread(exchange, runId, "waiting", null);
       } else if (exchange.expectReply) {
-        yield* wakeForBotReply(exchange, runId, "waiting", null);
+        yield* wakeForBotReply(exchange, "waiting", yield* readOutcome(threadId, runId, null));
       }
     }
   });

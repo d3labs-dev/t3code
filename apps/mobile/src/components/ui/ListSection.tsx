@@ -1,7 +1,8 @@
 import { MOBILE_SHAPE } from "../../lib/designTokens";
 import type { ReactNode } from "react";
-import { Platform, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 
+import { SymbolView } from "./AppSymbol";
 import { AppText as Text } from "./AppText";
 
 export function ListSection(props: {
@@ -44,6 +45,38 @@ export function ListSection(props: {
           {props.footer}
         </Text>
       ) : null}
+    </View>
+  );
+}
+
+export function CollapsibleListSection(props: {
+  readonly title: ReactNode;
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <View className="gap-1.5">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: props.expanded }}
+        onPress={props.onToggle}
+        className="flex-row items-center gap-1.5 px-2 py-1 active:opacity-70"
+      >
+        <SymbolView
+          name={props.expanded ? "chevron.down" : "chevron.right"}
+          size={11}
+          tintColorClassName="accent-foreground-muted"
+        />
+        <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+          {props.title}
+        </Text>
+        <Text textRole="caption" className="tabular-nums text-foreground-muted/70">
+          {props.count}
+        </Text>
+      </Pressable>
+      {props.expanded ? <ListSection>{props.children}</ListSection> : null}
     </View>
   );
 }

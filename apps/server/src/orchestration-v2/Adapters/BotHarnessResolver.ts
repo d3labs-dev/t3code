@@ -19,10 +19,23 @@ export interface BotHarnessThread {
   readonly cwd: string | null;
 }
 
+/** What changed in a Bot's setup since a native session last saw it. */
+export interface BotUpdate {
+  /** The `<bot-update>` part; empty when nothing changed or on the session's first prompt. */
+  readonly text: string;
+  /** Marks this setup and the Bot's own edits seen; run it when an accepted turn ends. */
+  readonly record: (nativeThreadId: string) => Effect.Effect<void>;
+}
+
+const none = () => Effect.succeedNone;
+
 export class BotHarnessResolver extends Context.Reference<{
   readonly resolve: (
     thread: BotHarnessThread,
   ) => Effect.Effect<Option.Option<BotHarnessProfile>, BotHarnessUnavailableError>;
+  readonly pendingUpdate: (
+    thread: BotHarnessThread & { readonly nativeThreadId: string | null },
+  ) => Effect.Effect<Option.Option<BotUpdate>, BotHarnessUnavailableError>;
 }>("t3/orchestration-v2/BotHarnessResolver", {
-  defaultValue: () => ({ resolve: () => Effect.succeedNone }),
+  defaultValue: () => ({ resolve: none, pendingUpdate: none }),
 }) {}

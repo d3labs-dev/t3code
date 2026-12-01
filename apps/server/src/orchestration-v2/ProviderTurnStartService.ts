@@ -85,6 +85,7 @@ import {
   makeProviderFailure,
 } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
+import * as BotHarnessResolver from "./Adapters/BotHarnessResolver.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import {
@@ -432,6 +433,7 @@ export const layer: Layer.Layer<
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+    const botHarness = yield* BotHarnessResolver.BotHarnessResolver;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
@@ -2275,13 +2277,21 @@ export const layer: Layer.Layer<
         budget,
       } = handoffContext;
       const retryHandoff = resumedRetryHandoff ?? (yield* prepareRetryHandoff(handoffContext));
+      const botUpdate = Option.getOrUndefined(
+        yield* botHarness.pendingUpdate({
+          threadId: projection.thread.id,
+          cwd: resolvedRuntimePolicy.cwd,
+          nativeThreadId: loadedProviderThread.nativeThreadRef?.nativeId ?? null,
+        }),
+      );
       const carriesPendingContext =
         effectiveHandoffs.length > 0 ||
         retryHandoff.handoffs.length > 0 ||
         retryHandoff.attachments.length > 0 ||
         sideChatHandoff !== undefined ||
         restartNote !== "" ||
-        noteContinuation;
+        noteContinuation ||
+        (botUpdate?.text ?? "") !== "";
       // Pending context turns the resume into a prompted turn, which needs no native resume.
       if (
         manualResume &&
@@ -2474,6 +2484,8 @@ export const layer: Layer.Layer<
       });
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
       let promptDroppedOnTerminal = false;
+      // The native session this Bot turn records against, once the provider accepted it.
+      let botUpdateSession: string | undefined;
       const inlineDeliveryLock = yield* Semaphore.make(1);
       // A turn recovered in a fresh native session delivers to that session instead.
       let deliveryTarget = {
@@ -2519,7 +2531,9 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          // Like the side chat context, a Bot update waits for a turn that sends a prompt.
+          const botUpdateText = compact || slashCommand ? "" : (botUpdate?.text ?? "");
+          const context = [delivery.context, sideChatContext, restartNote, botUpdateText]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -2581,6 +2595,8 @@ export const layer: Layer.Layer<
               if (promptDroppedOnTerminal) return;
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = targetThread.nativeThreadRef?.nativeId;
+              if (botUpdate?.text === botUpdateText && nativeThreadId != null)
+                botUpdateSession = nativeThreadId;
               yield* Effect.forEach(
                 [
                   delivery.delivered,
@@ -2733,9 +2749,11 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      // A Bot's turn ends by recording the setup its session saw, once the provider accepted it.
+      const deliverySession =
+        carriesPendingContext || botUpdate !== undefined
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,
@@ -2774,6 +2792,11 @@ export const layer: Layer.Layer<
         hasUnpairedRunInterruptRequest: runControls.hasUnpairedRunInterruptRequest,
         loadRunInterruptReason: runControls.loadRunInterruptReason,
         hasWorkspaceMoved: runControls.hasWorkspaceMoved,
+        // Recorded at turn end, so the Bot's own NOW.md and MEMORY.md edits are no news to it.
+        afterProviderTurn: (terminal) =>
+          botUpdate === undefined || botUpdateSession === undefined || terminal.promptDropped
+            ? Effect.void
+            : botUpdate.record(botUpdateSession),
         loadDroppedInlineHandoffs: () =>
           inlineDeliveryLock.withPermits(1)(
             Effect.sync(() => {

@@ -49,6 +49,13 @@ export function isBotNoReplyMessage(text: string): boolean {
   );
 }
 
+export function isBotNoReplyAnswer(message: {
+  readonly role: string;
+  readonly text: string;
+}): boolean {
+  return message.role === "assistant" && isBotNoReplyMessage(message.text);
+}
+
 export const BOT_SCOUT_PROMPT = `${SERVER_BOT_PROMPT_PREFIXES.checkIn} Run a quiet background check for the user.
 
 Check NOW.md, HEARTBEAT.md, and anything your read-only tools can reach. Do not write files, run commands, message other Bots, or start coding threads.

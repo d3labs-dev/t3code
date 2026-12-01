@@ -2021,6 +2021,7 @@ describe("MessagesTimeline citations", () => {
           createdAt: CREATED_AT,
           runId: RunId.make("run-sent"),
           text,
+          toBotSlug: null,
         },
       ],
       { onCiteAssistantText: () => true },

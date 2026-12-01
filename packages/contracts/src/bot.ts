@@ -12,6 +12,7 @@ import {
 } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
+import { ServerProviderSkill } from "./server.ts";
 
 export const BotId = TrimmedNonEmptyString.pipe(Schema.brand("BotId"));
 export type BotId = typeof BotId.Type;
@@ -207,6 +208,16 @@ export const BotExchange = Schema.Struct({
 });
 export type BotExchange = typeof BotExchange.Type;
 
+export const BotSkillPlugin = Schema.Struct({
+  /** A Claude Code plugin folder that links only the Bot's chosen skills. */
+  path: TrimmedNonEmptyString,
+  /** Named as Claude Code names them, `<plugin>:<skill>`. */
+  skills: Schema.Array(ServerProviderSkill),
+  /** Real folders the links lead into. Claude Code checks reads against the real path too. */
+  readRoots: BotNames,
+});
+export type BotSkillPlugin = typeof BotSkillPlugin.Type;
+
 export const BotHarnessProfile = Schema.Struct({
   botId: BotId,
   slug: BotSlug,
@@ -216,7 +227,7 @@ export const BotHarnessProfile = Schema.Struct({
   dynamicContext: Schema.String,
   tools: BotNames,
   mcpServers: BotMcpServers,
-  skills: BotNames,
+  skillPlugin: Schema.optionalKey(BotSkillPlugin),
   additionalDirectories: BotNames,
   authSettings: Schema.optionalKey(
     Schema.Struct({

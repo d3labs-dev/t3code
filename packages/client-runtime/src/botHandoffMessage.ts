@@ -1,4 +1,5 @@
 import { ThreadId } from "@t3tools/contracts";
+import { isBotNoReplyMessage } from "@t3tools/shared/botProactive";
 
 export type BotHandoffMessage =
   | {
@@ -27,6 +28,16 @@ export type BotHandoffMessage =
       readonly threadId: ThreadId;
       readonly body: string;
     };
+
+/** A message this Bot sent a peer with `bot_message`. */
+export interface BotSentMessage {
+  readonly kind: "to_bot";
+  readonly botSlug: string;
+  readonly body: string;
+}
+
+/** What a peer card shows: a message that reached this Bot, or one it sent. */
+export type BotPeerMessage = BotHandoffMessage | BotSentMessage;
 
 // Messages stored before handoff rules carry ", hop N/M" after the slug.
 const FROM_BOT_HEADER =
@@ -95,6 +106,16 @@ export function parseBotHandoffMessage(message: {
   return null;
 }
 
+/** The server no longer delivers a peer's quiet reply, but threads from before still hold some. */
+export function isQuietBotReply(message: Parameters<typeof parseBotHandoffMessage>[0]): boolean {
+  const handoff = parseBotHandoffMessage(message);
+  return (
+    handoff?.kind === "bot_reply" &&
+    handoff.status === "completed" &&
+    isBotNoReplyMessage(handoff.body)
+  );
+}
+
 export function botHandoffPreviewLine(body: string): string {
   const first = body
     .split(/\r?\n/)
@@ -112,8 +133,10 @@ const BOT_HANDOFF_STATUS_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** The status worth showing beside a handoff; a peer Bot's completed or direct reply needs none. */
-export function botHandoffStatusLabel(handoff: BotHandoffMessage): string | null {
-  if (handoff.kind === "from_bot" || handoff.kind === "mention") return null;
+export function botHandoffStatusLabel(handoff: BotPeerMessage): string | null {
+  if (handoff.kind === "from_bot" || handoff.kind === "mention" || handoff.kind === "to_bot") {
+    return null;
+  }
   if (
     handoff.kind === "bot_reply" &&
     (handoff.status === "completed" || handoff.status === "replied")
@@ -121,14 +144,4 @@ export function botHandoffStatusLabel(handoff: BotHandoffMessage): string | null
     return null;
   }
   return BOT_HANDOFF_STATUS_LABELS[handoff.status] ?? handoff.status;
-}
-
-export function botHandoffSource(
-  message: Parameters<typeof parseBotHandoffMessage>[0],
-): string | null {
-  const handoff = parseBotHandoffMessage(message);
-  if (handoff === null) return null;
-  return handoff.kind === "coding_thread_update" || handoff.kind === "mention"
-    ? handoff.title
-    : handoff.botName;
 }

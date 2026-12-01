@@ -47,13 +47,14 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import * as BotHarnessResolver from "../orchestration-v2/Adapters/BotHarnessResolver.ts";
 import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as BotFolders from "./BotFolders.ts";
-import { resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
+import { layerBotHarnessResolver, resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
@@ -933,6 +934,50 @@ it.effect(
 );
 
 it.effect(
+  "tells a Bot's session once when its skill names change, not when its skills relink",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const resolver = yield* BotHarnessResolver.BotHarnessResolver;
+        const skillFolder = path.join(harness.home, ".agents", "skills", "grilling");
+        yield* fileSystem.makeDirectory(skillFolder, { recursive: true });
+        const describeSkill = (description: string) =>
+          fileSystem.writeFileString(
+            path.join(skillFolder, "SKILL.md"),
+            `---\nname: grilling\ndescription: ${description}\n---\n`,
+          );
+        yield* describeSkill("Grill a plan.");
+        const bot = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const thread = { threadId: bot.threadId, cwd: bot.folderPath };
+        const turn = (skills: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            yield* bots.update({ botId: bot.id, skills });
+            yield* resolver.resolve(thread);
+            const update = Option.getOrThrow(
+              yield* resolver.pendingUpdate({ ...thread, nativeThreadId: "session" }),
+            );
+            yield* update.record("session");
+            return update.text;
+          });
+        const notice = (skills: string) =>
+          `<bot-update>\nYour Bot setup changed. Any section below replaces the one in your instructions.\n\n## Skills\n\n${skills}\n</bot-update>`;
+
+        const first = yield* turn([]);
+        const added = yield* turn(["grilling"]);
+        yield* describeSkill("Grill a plan until it holds.");
+        const relinked = yield* turn(["grilling"]);
+        const removed = yield* turn([]);
+        assert.deepStrictEqual(
+          [first, added, relinked, removed],
+          ["", notice("grilling"), "", notice("(none)")],
+        );
+      }).pipe(Effect.provide(layerBotHarnessResolver)),
+    ),
+);
+
+it.effect(
   "defers MCP schemas for a Bot and its check-ins whenever the session has MCP servers",
   () =>
     withBots((harness, bots, store) =>
@@ -1203,6 +1248,65 @@ it.effect("wakes the sender once when the peer's run ends", () =>
       yield* harness.flushReactor(alpha);
     }),
   ),
+);
+
+it.effect(
+  "acknowledges a peer's quiet reply without waking the sender, unless its run failed",
+  () =>
+    withBots((harness, bots, store) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const alpha = (yield* bots.create({ name: "Alpha", modelSelection })).bot;
+        const beta = (yield* bots.create({ name: "Beta", modelSelection })).bot;
+        const askAndEndQuietly = (status: OrchestrationV2Run["status"]) =>
+          Effect.gen(function* () {
+            const { exchange } = yield* bots.sendMessage({
+              fromBotId: alpha.id,
+              to: beta.slug,
+              message: "Review the plan.",
+            });
+            yield* Queue.take(harness.sent);
+            harness.threads.get(beta.threadId)!.messages.push(
+              message({
+                id: harness.nextId("message"),
+                threadId: beta.threadId,
+                runId: exchange.targetRunId!,
+                role: "assistant",
+                text: "NO_REPLY",
+                createdBy: "agent",
+              }),
+            );
+            yield* Queue.offer(
+              harness.events,
+              runUpdated(beta.threadId, exchange.targetRunId!, status),
+            );
+            return exchange;
+          });
+
+        const quiet = yield* askAndEndQuietly("completed");
+        yield* harness.flushReactor(alpha);
+        const acknowledged = (yield* store.listExchangesForBot(alpha.id)).find(
+          (exchange) => exchange.id === quiet.id,
+        );
+        assert.deepStrictEqual(
+          { status: acknowledged?.status, summary: acknowledged?.summary },
+          { status: "replied", summary: "Acknowledged" },
+        );
+        assert.notInclude(
+          harness.threads
+            .get(alpha.threadId)!
+            .messages.map((delivered) => delivered.text)
+            .join("\n"),
+          "[Bot reply from",
+        );
+
+        const failed = yield* askAndEndQuietly("failed");
+        const wake = yield* Queue.take(harness.sent);
+        assert.strictEqual(wake.threadId, alpha.threadId);
+        assert.strictEqual(wake.text, "[Bot reply from Beta (beta), status: failed]\n\nNO_REPLY");
+        assert.strictEqual(yield* exchangeStatus(store, alpha, failed.id), "woken");
+      }),
+    ),
 );
 
 it.live("announces a one-way message as replied only after the exchange is resolved", () =>

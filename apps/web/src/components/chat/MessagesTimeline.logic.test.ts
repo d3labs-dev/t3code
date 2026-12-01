@@ -3502,11 +3502,12 @@ describe("v2 run and attempt history", () => {
     expect(rows([checkIn, preamble], true)).toEqual(["working-indicator-row", "live-activity-row"]);
     expect(liveAnswerPreview([checkIn, preamble])).toBeNull();
   });
-  it("reads a Bot thread as a DM: peer turns fold behind one row, action cards stay out", () => {
-    const [userRun, peerRun, quietRun] = [
+  it("reads a Bot thread as a DM: peer cards stay out of folds, NO_REPLY never shows", () => {
+    const [userRun, peerRun, quietRun, stoppedRun] = [
       RunId.make("user"),
       RunId.make("peer"),
       RunId.make("quiet"),
+      RunId.make("stopped"),
     ];
     const source = makeStreamingTimelineFixture().visibleTurnItems[0]!;
     const approval = RuntimeRequestId.make("approval");
@@ -3519,28 +3520,43 @@ describe("v2 run and attempt history", () => {
     const say = (id: string, runId: RunId, second: number, text: string) =>
       item(id, runId, second, {
         text,
-        ...(text.startsWith("[From") ? { createdBy: "agent" } : { type: "assistant_message" }),
+        ...(text.startsWith("[") ? { createdBy: "agent" } : { type: "assistant_message" }),
       });
+    const read = (id: string, runId: RunId, second: number) =>
+      item(id, runId, second, { type: "command_execution", input: "cat NOW.md", output: "" });
     const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
       visibleTurnItems: [
         item("ask", userRun, 0, {}),
-        item("check", userRun, 1, { type: "command_execution", input: "gh pr view", output: "" }),
+        read("check", userRun, 1),
         say("answer", userRun, 2, "Navani is on it."),
         say("peer-wake", peerRun, 10, "[From Bot: Navani (navani), hop 1/6.]\n\nTriage done."),
         item("now-write", peerRun, 11, { type: "file_change", fileName: "/bots/kelsier/NOW.md" }),
-        item("link", peerRun, 12, { type: "link_request", reason: "VPS" }),
-        item("approved", peerRun, 12, {
-          type: "approval_request",
-          requestId: RuntimeRequestId.make("approved"),
+        item("sent", peerRun, 12, {
+          type: "dynamic_tool",
+          toolName: "mcp__t3-code__bot_message",
+          input: { to: "navani", message: "Merged.\nDetails in the PR." },
         }),
-        item("approval", peerRun, 13, { type: "approval_request", requestId: approval }),
-        say("peer-reply", peerRun, 14, "Triage is done; the merge is your call."),
+        item("link", peerRun, 13, { type: "link_request", reason: "VPS" }),
+        item("approval", peerRun, 14, { type: "approval_request", requestId: approval }),
+        say("peer-reply", peerRun, 15, "Triage is done; the merge is your call."),
         say("quiet-wake", quietRun, 20, "[From Bot: Navani (navani), hop 2/6.]\n\nThanks."),
-        say("quiet-reply", quietRun, 21, "NO_REPLY"),
+        read("quiet-read", quietRun, 21),
+        say("quiet-reply", quietRun, 22, "NO_REPLY"),
+        say("stopped-wake", stoppedRun, 30, "[From Bot: Navani (navani), hop 3/6.]\n\nPing."),
+        read("stopped-read", stoppedRun, 31),
+        say("stopped-reply", stoppedRun, 32, "NO_REPLY"),
+        item("stop", stoppedRun, 33, { type: "run_interrupt_result", message: "Stopped" }),
+        say(
+          "mention",
+          RunId.make("mention"),
+          40,
+          "[Mention from the user in thread: Plan (t1).]\n\nFYI.",
+        ),
+        say("mention-reply", RunId.make("mention"), 41, "NO_REPLY"),
       ].map((projected, position) => ({ ...projected, position })),
       optimisticMessages: [],
     });
-    const shown = (botName?: string, expanded: ReadonlyArray<RunId> = []) =>
+    const shown = (expanded: ReadonlyArray<RunId> = []) =>
       deriveMessagesTimelineRows({
         timelineEntries,
         expandedRunIds: new Set(expanded),
@@ -3548,57 +3564,82 @@ describe("v2 run and attempt history", () => {
         isWorking: false,
         turnDiffSummaries: [],
         supportsConversationRollback: false,
-        botName,
+        botThread: true,
       })
         .flatMap((row) =>
           row.kind === "turn-fold"
             ? [row.label]
             : row.kind === "work"
               ? row.groupedEntries.map((entry) => entry.id)
-              : [row.id],
+              : row.kind === "sent-message"
+                ? [`${row.id} to ${row.toBotSlug}`]
+                : [row.id],
         )
         .join(" | ");
 
-    expect(shown("Kelsier")).toBe(
-      "ask | Worked for 2s | answer | Navani → Kelsier | link | approval | peer-reply | Navani → Kelsier",
-    );
-    expect(shown("Kelsier", [peerRun])).toContain(
-      "Navani → Kelsier | peer-wake | now-write | link | approved | approval | peer-reply",
-    );
     expect(shown()).toBe(
-      "ask | Worked for 2s | answer | peer-wake | Worked for 4s | link | approval | peer-reply | quiet-wake | quiet-reply",
+      "ask | Worked for 2s | answer | peer-wake | Worked for 5s | sent to navani | link | approval | peer-reply | quiet-wake | Worked for 1s | stopped-wake | stopped-read | stop",
     );
+    expect(shown([peerRun, quietRun])).toContain(
+      "peer-wake | Worked for 5s | now-write | sent to navani | link | approval | peer-reply | quiet-wake | Worked for 1s | quiet-read | stopped-wake",
+    );
+    expect(shown([peerRun, quietRun, stoppedRun])).not.toMatch(/quiet-reply|stopped-reply/);
   });
-  it("folds a settled turn that contains an answered approval into one row", () => {
-    const run = RunId.make("supervised");
+  it("shows a card tool's call as its card alone, and keeps the row of a call that failed", () => {
     const source = makeStreamingTimelineFixture().visibleTurnItems[0]!;
-    const item = (id: string, second: number, fields: object) => {
-      const at = DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, 0, second));
-      const ids = { id: TurnItemId.make(id), messageId: MessageId.make(id), runId: run };
-      const overrides = { ...ids, startedAt: at, updatedAt: at, ...fields };
-      return { ...source, item: { ...source.item, ...overrides } as OrchestrationV2TurnItem };
-    };
-    const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
-      visibleTurnItems: [
-        item("ask", 0, {}),
-        item("read", 1, { type: "command_execution", input: "cat a", output: "" }),
-        item("approved", 2, {
-          type: "approval_request",
-          requestId: RuntimeRequestId.make("approved"),
-        }),
-        item("push", 3, { type: "command_execution", input: "git push", output: "" }),
-        item("answer", 4, { type: "assistant_message", text: "Pushed." }),
-      ].map((projected, position) => ({ ...projected, position })),
-      optimisticMessages: [],
+    const call = (
+      id: string,
+      toolName: string,
+      status: string,
+      { input = {}, output }: { input?: object; output?: unknown } = {},
+    ) => ({
+      ...source,
+      item: {
+        ...source.item,
+        id: TurnItemId.make(id),
+        type: "dynamic_tool",
+        toolName,
+        input,
+        status,
+        ...(output === undefined ? {} : { output }),
+      } as OrchestrationV2TurnItem,
     });
-    const rows = deriveMessagesTimelineRows({
-      timelineEntries,
-      isWorking: false,
-      turnDiffSummaries: [],
-      supportsConversationRollback: false,
-    }).map((row) => (row.kind === "turn-fold" ? row.label : row.id));
+    const refusal = { isError: true, content: [{ type: "text", text: "Declined." }] };
+    const entryIds = (calls: ReadonlyArray<ReturnType<typeof call>>) =>
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: calls.map((projected, position) => ({ ...projected, position })),
+        optimisticMessages: [],
+      }).map((entry) => (entry.kind === "sent-message" ? `${entry.id} card` : entry.id));
+    const peerMessage = { to: "navani", message: "Merged." };
 
-    expect(rows).toEqual(["ask", "Worked for 4s", "answer"]);
+    expect(
+      entryIds([
+        call("asking", "mcp__t3-code__bot_create", "running"),
+        call("asking-antigravity", "mcp_t3-code_bot_create", "running"),
+        call("secret", "mcp__t3-code__request_secret", "completed"),
+        call("question", "mcp__t3-code__ask_user", "waiting"),
+        call("answered", "t3-code-thread_abc_ask_user", "completed"),
+        call("listed", "mcp__t3-code__bot_list", "completed"),
+      ]),
+    ).toEqual(["listed"]);
+    expect(
+      entryIds([
+        call("refused", "t3-code.bot_create", "failed"),
+        call("unasked", "mcp__t3-code__ask_user", "failed"),
+        call("pasted", "mcp__t3-code__request_secret", "completed", { input: { value: "s3cret" } }),
+      ]),
+    ).toEqual(["refused", "unasked", "pasted"]);
+    expect(
+      entryIds([
+        call("created", "mcp__t3-code__bot_create", "completed"),
+        call("declined", "mcp__t3-code__bot_create", "completed", { output: refusal }),
+        call("sending", "mcp__t3-code__bot_message", "running", { input: peerMessage }),
+        call("unsent", "mcp__t3-code__bot_message", "failed", { input: peerMessage }),
+        call("truncated", "mcp__t3-code__bot_message", "completed", {
+          input: { summary: "Merged.", truncated: true },
+        }),
+      ]),
+    ).toEqual(["declined", "sending card", "unsent", "truncated"]);
   });
   it("collapses only output from a superseded V2 attempt within the active logical run", () => {
     const runId = "run-steered" as never;
