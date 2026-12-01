@@ -854,11 +854,11 @@ it.effect(
         const [subagentRoute = "", ...otherSubagentRoutes] = linesNaming("delegate_task");
         assert.isEmpty(otherThreadRoutes);
         assert.isEmpty(otherSubagentRoutes);
-        assert.include(threadRoute, "on this machine");
+        assert.include(threadRoute, "`environmentId`");
         assert.include(threadRoute, "`[Coding thread update: ...]`");
-        assert.include(subagentRoute, "`target.environmentId`");
-        assert.include(subagentRoute, "`target.projectId`");
-        assert.include(subagentRoute, "`git worktree`");
+        assert.include(subagentRoute, "in your folder");
+        assert.notInclude(codingWorkLines.join("\n"), "target.environmentId");
+        assert.notInclude(codingWorkLines.join("\n"), "git worktree");
         assert.isTrue(
           codingWorkLines.some(
             (line) => line.includes("complete brief") && line.includes("end your turn"),
