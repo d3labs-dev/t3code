@@ -20,7 +20,6 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
-  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
   ProjectId,
@@ -77,7 +76,6 @@ interface FakeThread {
   modelSelection: ModelSelection;
   runtimeMode: OrchestrationV2ThreadShell["runtimeMode"];
   readonly messages: Array<OrchestrationV2ConversationMessage>;
-  readonly turnItems: Array<OrchestrationV2TurnItem>;
   pullRequestUrl: string | null;
 }
 
@@ -151,53 +149,54 @@ type RequestDetail =
     >
   | Pick<Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>, "type" | "questions">;
 
-/** A provider asks in `threadId`: the request goes pending, with the card the user would see. */
+/** A provider asks in `threadId`: its request goes pending, then the card the user sees follows. */
 const askInThread = (
-  thread: FakeThread,
   threadId: ThreadId,
   runId: RunId,
   requestId: string,
   detail: RequestDetail,
-): OrchestrationV2DomainEvent => {
+): ReadonlyArray<OrchestrationV2DomainEvent> => {
   const id = RuntimeRequestId.make(requestId);
-  const kind: OrchestrationV2RuntimeRequest["kind"] =
-    detail.type === "approval_request" ? detail.requestKind : "user_input";
-  thread.turnItems.push({
-    ...detail,
-    id: TurnItemId.make(`item:${requestId}`),
-    threadId,
-    runId,
-    nodeId: null,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    parentItemId: null,
-    ordinal: thread.turnItems.length,
-    status: "waiting",
-    title: null,
-    startedAt: at,
-    completedAt: null,
-    updatedAt: at,
-    requestId: id,
-  });
-  return {
-    id: EventId.make("event"),
-    threadId,
-    runId,
-    occurredAt: at,
-    type: "runtime-request.updated",
-    payload: {
-      id,
-      nodeId: NodeId.make(`node:${requestId}`),
-      providerTurnId: null,
-      nativeRequestRef: null,
-      kind,
-      status: "pending",
-      responseCapability: { type: "live", providerSessionId: ProviderSessionId.make("session") },
-      createdAt: at,
-      resolvedAt: null,
+  const base = { id: EventId.make("event"), threadId, runId, occurredAt: at };
+  return [
+    {
+      ...base,
+      type: "runtime-request.updated",
+      payload: {
+        id,
+        nodeId: NodeId.make(`node:${requestId}`),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: detail.type === "approval_request" ? detail.requestKind : "user_input",
+        status: "pending",
+        responseCapability: { type: "live", providerSessionId: ProviderSessionId.make("session") },
+        createdAt: at,
+        resolvedAt: null,
+      },
     },
-  };
+    {
+      ...base,
+      type: "turn-item.updated",
+      payload: {
+        ...detail,
+        id: TurnItemId.make(`item:${requestId}`),
+        threadId,
+        runId,
+        nodeId: NodeId.make(`node:${requestId}`),
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "waiting",
+        title: null,
+        startedAt: at,
+        completedAt: null,
+        updatedAt: at,
+        requestId: id,
+      },
+    },
+  ];
 };
 
 /** The ways a person answers in a Bot's thread, as the reactor sees them. */
@@ -278,7 +277,6 @@ const makeHarness = Effect.gen(function* () {
       modelSelection: threadModelSelection,
       runtimeMode,
       messages: [],
-      turnItems: [],
       pullRequestUrl: null,
     });
     return threadId;
@@ -318,7 +316,6 @@ const makeHarness = Effect.gen(function* () {
         if (heldThreadReads !== null) yield* Deferred.await(heldThreadReads);
         const thread = threads.get(threadId)!;
         const messageIds = filter?.messageIds;
-        const requestIds = filter?.turnItemRequestIds;
         return {
           thread: {
             title: thread.title,
@@ -329,12 +326,7 @@ const makeHarness = Effect.gen(function* () {
             messageIds === undefined
               ? thread.messages
               : thread.messages.filter((candidate) => messageIds.includes(candidate.id)),
-          turnItems:
-            requestIds === undefined
-              ? []
-              : thread.turnItems.filter(
-                  (item) => "requestId" in item && requestIds.includes(item.requestId),
-                ),
+          turnItems: [],
           runtimeRequests: [],
         } as never;
       }),
@@ -1644,13 +1636,12 @@ it.effect(
         yield* bots.startReactor();
         const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
         const childThreadId = harness.addThread("Delegated fix", "subagent");
-        const child = harness.threads.get(childThreadId)!;
-        child.parentThreadId = engineer.threadId;
+        harness.threads.get(childThreadId)!.parentThreadId = engineer.threadId;
         const runId = RunId.make(harness.nextId("run"));
 
-        yield* Queue.offer(
+        yield* Queue.offerAll(
           harness.events,
-          askInThread(child, childThreadId, runId, "request:pick", {
+          askInThread(childThreadId, runId, "request:pick", {
             type: "user_input_request",
             questions: [
               {
@@ -1665,9 +1656,9 @@ it.effect(
             ],
           }),
         );
-        yield* Queue.offer(
+        yield* Queue.offerAll(
           harness.events,
-          askInThread(child, childThreadId, runId, "request:write", {
+          askInThread(childThreadId, runId, "request:write", {
             type: "approval_request",
             requestKind: "file-change",
             prompt: "Write /tmp/outside.txt",
@@ -1694,7 +1685,6 @@ it.effect("wakes the Bot on every request a coding thread's run raises, with wha
       yield* bots.startReactor();
       const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
       const codingThreadId = harness.addThread("Fix login");
-      const coding = harness.threads.get(codingThreadId)!;
       const runId = RunId.make(harness.nextId("run"));
       yield* Queue.offer(
         harness.events,
@@ -1711,17 +1701,17 @@ it.effect("wakes the Bot on every request a coding thread's run raises, with wha
         ),
       );
 
-      yield* Queue.offer(
+      yield* Queue.offerAll(
         harness.events,
-        askInThread(coding, codingThreadId, runId, "request:test", {
+        askInThread(codingThreadId, runId, "request:test", {
           type: "approval_request",
           requestKind: "command",
           prompt: "pnpm test",
         }),
       );
-      yield* Queue.offer(
+      yield* Queue.offerAll(
         harness.events,
-        askInThread(coding, codingThreadId, runId, "request:db", {
+        askInThread(codingThreadId, runId, "request:db", {
           type: "user_input_request",
           questions: [
             {

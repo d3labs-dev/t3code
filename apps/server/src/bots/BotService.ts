@@ -37,6 +37,7 @@ import {
   ProjectId,
   ProviderRequestKind,
   type RunId,
+  type RuntimeRequestId,
   type ThreadId,
   isBotAvatarReference,
   slugifyBotName,
@@ -161,41 +162,53 @@ const truncate = (text: string) =>
     ? text
     : `${text.slice(0, MAX_WAKE_TEXT_LENGTH).trimEnd()}\n\n[Truncated. Read the rest with t3_thread_read.]`;
 
-/** What a provider asks the user, as the card shows it. */
-type AskedItem = Extract<
+/** A request waiting on the user, and what it asks in words a Bot can act on. */
+interface AskedRequest {
+  readonly threadId: ThreadId;
+  readonly runId: RunId | null;
+  readonly requestId: RuntimeRequestId;
+  readonly isApproval: boolean;
+  readonly text: string;
+}
+
+type RequestCard = Extract<
   OrchestrationV2TurnItem,
   { readonly type: "approval_request" | "user_input_request" }
 >;
 
+const isRequestCard = (item: OrchestrationV2TurnItem): item is RequestCard =>
+  item.type === "approval_request" || item.type === "user_input_request";
+
 const isApprovalKind = Schema.is(ProviderRequestKind);
 
-const askedText = (
-  threadId: ThreadId,
-  request: OrchestrationV2RuntimeRequest,
-  item: AskedItem | undefined,
-) => {
-  switch (item?.type) {
-    case "approval_request":
-      return [
-        `Waiting on the user to approve a ${item.requestKind} request. Only the user can approve or decline it.`,
-        item.prompt,
-        item.reason,
-      ]
-        .filter((line) => line !== undefined)
-        .join("\n");
-    case "user_input_request":
-      return [
-        `Waiting on a question. Answer it with t3_pending_request action respond, threadId ${threadId}, requestId ${request.id}.`,
-        ...item.questions.map((question) =>
-          question.options.length === 0
-            ? question.question
-            : `${question.question}\nOptions: ${question.options.map(({ label }) => label).join(", ")}`,
-        ),
-      ].join("\n\n");
-    case undefined:
-      return `Waiting on a ${request.kind} request.`;
-  }
-};
+/** Providers show these requests as a card, which they send after the request itself. */
+const hasRequestCard = (kind: OrchestrationV2RuntimeRequest["kind"]) =>
+  kind === "user_input" || isApprovalKind(kind);
+
+const askedByCard = (card: RequestCard): AskedRequest => ({
+  threadId: card.threadId,
+  runId: card.runId,
+  requestId: card.requestId,
+  isApproval: card.type === "approval_request",
+  text: truncate(
+    card.type === "approval_request"
+      ? [
+          `Waiting on the user to approve a ${card.requestKind} request. Only the user can approve or decline it.`,
+          card.prompt,
+          card.reason,
+        ]
+          .filter((line) => line !== undefined)
+          .join("\n")
+      : [
+          `Waiting on a question. Answer it with t3_pending_request action respond, threadId ${card.threadId}, requestId ${card.requestId}.`,
+          ...card.questions.map((question) =>
+            question.options.length === 0
+              ? question.question
+              : `${question.question}\nOptions: ${question.options.map(({ label }) => label).join(", ")}`,
+          ),
+        ].join("\n\n"),
+  ),
+});
 
 // The delivered message keeps this id, so the run that carries it can be found after a steer moves it.
 const botMessageId = (exchangeId: BotExchangeId) => MessageId.make(`bot-message:${exchangeId}`);
@@ -880,21 +893,6 @@ const make = Effect.gen(function* () {
 
   type Outcome = Effect.Success<ReturnType<typeof readOutcome>>;
 
-  const readAsked = Effect.fn("BotService.readAsked")(function* (
-    threadId: ThreadId,
-    request: OrchestrationV2RuntimeRequest,
-  ) {
-    const { turnItems } = yield* threads.getThreadRecords(threadId, ["turnItems"], {
-      turnItemRequestIds: [request.id],
-      turnItemTypes: ["approval_request", "user_input_request"],
-    });
-    const item = turnItems.find(
-      (candidate): candidate is AskedItem =>
-        candidate.type === "approval_request" || candidate.type === "user_input_request",
-    );
-    return truncate(askedText(threadId, request, item));
-  });
-
   const outcomeBody = (outcome: Outcome, emptyText: string) =>
     [
       outcome.finalMessage ?? emptyText,
@@ -964,27 +962,29 @@ const make = Effect.gen(function* () {
   const wakeForCodingThreadRequest = Effect.fn("BotService.wakeForCodingThreadRequest")(function* (
     exchange: BotExchange,
     runId: RunId,
-    request: OrchestrationV2RuntimeRequest,
+    asked: AskedRequest,
   ) {
     const outcome = yield* readOutcome(exchange.watchedThreadId, runId, null);
-    const waitingOn = yield* readAsked(exchange.watchedThreadId, request);
     const bot = yield* store.get(exchange.fromBotId);
     if (Option.isNone(bot)) return;
     yield* sendToBotThread({
       bot: bot.value,
-      commandId: CommandId.make(`bot-wake:${exchange.id}:${request.id}`),
-      messageId: MessageId.make(`bot-wake:${exchange.id}:${request.id}`),
+      commandId: CommandId.make(`bot-wake:${exchange.id}:${asked.requestId}`),
+      messageId: MessageId.make(`bot-wake:${exchange.id}:${asked.requestId}`),
       senderThreadId: exchange.watchedThreadId,
-      text: codingThreadUpdate(exchange.watchedThreadId, "waiting", { ...outcome, waitingOn }),
+      text: codingThreadUpdate(exchange.watchedThreadId, "waiting", {
+        ...outcome,
+        waitingOn: asked.text,
+      }),
       creationSource: "server",
     });
   });
 
   // delegate_task tells the parent about its child's questions, but not about its approvals.
   const wakeParentBotForApproval = Effect.fn("BotService.wakeParentBotForApproval")(function* (
-    threadId: ThreadId,
-    request: OrchestrationV2RuntimeRequest,
+    asked: AskedRequest,
   ) {
+    const { threadId } = asked;
     const shell = yield* threads.getThreadShell(threadId);
     if (shell?.lineage.relationshipToParent !== "subagent") return;
     const { parentThreadId } = shell.lineage;
@@ -993,10 +993,10 @@ const make = Effect.gen(function* () {
     if (Option.isNone(bot)) return;
     yield* sendToBotThread({
       bot: bot.value,
-      commandId: CommandId.make(`bot-wake:${threadId}:${request.id}`),
-      messageId: MessageId.make(`bot-wake:${threadId}:${request.id}`),
+      commandId: CommandId.make(`bot-wake:${threadId}:${asked.requestId}`),
+      messageId: MessageId.make(`bot-wake:${threadId}:${asked.requestId}`),
       senderThreadId: threadId,
-      text: `[Delegated task update: ${shell.title} (${threadId}), status: waiting]\n\n${yield* readAsked(threadId, request)}`,
+      text: `[Delegated task update: ${shell.title} (${threadId}), status: waiting]\n\n${asked.text}`,
       creationSource: "server",
     });
   });
@@ -1165,18 +1165,15 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const onRequestPending = Effect.fnUntraced(function* (
-    threadId: ThreadId,
-    runId: RunId | undefined,
-    request: OrchestrationV2RuntimeRequest,
-  ) {
-    if (isApprovalKind(request.kind)) yield* wakeParentBotForApproval(threadId, request);
-    if (runId === undefined) return;
+  const onRequestPending = Effect.fnUntraced(function* (asked: AskedRequest) {
+    if (asked.isApproval) yield* wakeParentBotForApproval(asked);
+    const { threadId, runId } = asked;
+    if (runId === null) return;
     const pending = yield* store.findPendingExchangesByWatchedThread(threadId);
     for (const exchange of pending) {
       if (exchange.targetRunId !== runId) continue;
       if (exchange.kind === "coding_thread") {
-        yield* wakeForCodingThreadRequest(exchange, runId, request);
+        yield* wakeForCodingThreadRequest(exchange, runId, asked);
       } else if (exchange.expectReply) {
         yield* wakeForBotReply(exchange, "waiting", yield* readOutcome(threadId, runId, null));
       }
@@ -1200,7 +1197,19 @@ const make = Effect.gen(function* () {
           }
           if (event.payload.status !== "pending") return;
           yield* notifyIfBotThread(event.threadId);
-          yield* onRequestPending(event.threadId, event.runId, event.payload);
+          if (hasRequestCard(event.payload.kind) || event.runId === undefined) return;
+          yield* onRequestPending({
+            threadId: event.threadId,
+            runId: event.runId,
+            requestId: event.payload.id,
+            isApproval: false,
+            text: `Waiting on a ${event.payload.kind} request.`,
+          });
+          return;
+        case "turn-item.updated":
+          if (isRequestCard(event.payload) && event.payload.status === "waiting") {
+            yield* onRequestPending(askedByCard(event.payload));
+          }
           return;
         case "thread.model-selection-updated":
         case "thread.provider-switched":
