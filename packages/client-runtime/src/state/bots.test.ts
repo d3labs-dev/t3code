@@ -4,7 +4,6 @@ import {
   type BotListResult,
   type BotRecord,
   BotSlug,
-  DEFAULT_BOT_ICON_RULES,
   DEFAULT_BOT_PROACTIVE_CONFIG,
   EnvironmentId,
   NodeId,
@@ -71,7 +70,6 @@ const bot = (
   skills: [],
   systemPromptMode: "custom",
   proactive: DEFAULT_BOT_PROACTIVE_CONFIG,
-  iconRules: DEFAULT_BOT_ICON_RULES,
   muted: false,
   threadId: ThreadId.make(`thread-${slug}`),
   folderPath: `/bots/${slug}`,
@@ -118,33 +116,12 @@ describe("indexBotsAcrossEnvironments", () => {
       [
         local,
         listResult({
-          bots: [
-            {
-              bot: scout,
-              status: "working",
-              workingSince: null,
-              deliveredAt: null,
-              erroredAt: null,
-            },
-          ],
+          bots: [{ bot: scout, status: "working" }],
           availableMcpServers: [{ name: "github", transport: "stdio" }],
           backingProjectId: ProjectId.make("bots-project"),
         }),
       ],
-      [
-        remote,
-        listResult({
-          bots: [
-            {
-              bot: sameThreadElsewhere,
-              status: "idle",
-              workingSince: null,
-              deliveredAt: null,
-              erroredAt: null,
-            },
-          ],
-        }),
-      ],
+      [remote, listResult({ bots: [{ bot: sameThreadElsewhere, status: "idle" }] })],
     ]);
 
     expect(index.bots.map(({ environmentId, bot }) => [environmentId, bot.id])).toEqual([
@@ -174,21 +151,9 @@ describe("indexBotsAcrossEnvironments", () => {
         local,
         listResult({
           bots: [
-            { bot: scout, status: "idle", workingSince: null, deliveredAt: null, erroredAt: null },
-            {
-              bot: planner,
-              status: "idle",
-              workingSince: null,
-              deliveredAt: null,
-              erroredAt: null,
-            },
-            {
-              bot: retired,
-              status: "idle",
-              workingSince: null,
-              deliveredAt: null,
-              erroredAt: null,
-            },
+            { bot: scout, status: "idle" },
+            { bot: planner, status: "idle" },
+            { bot: retired, status: "idle" },
           ],
           codingThreads: [
             link(planner, "thread-shared", "pending", 30),
@@ -201,14 +166,7 @@ describe("indexBotsAcrossEnvironments", () => {
           ],
         }),
       ],
-      [
-        remote,
-        listResult({
-          bots: [
-            { bot: scout, status: "idle", workingSince: null, deliveredAt: null, erroredAt: null },
-          ],
-        }),
-      ],
+      [remote, listResult({ bots: [{ bot: scout, status: "idle" }] })],
     ]);
 
     const supervisor = (environmentId: EnvironmentId, threadId: string) =>
@@ -318,28 +276,8 @@ describe("botsLive", () => {
   it.effect("shows the roster an environment last reported before it reconnects", () =>
     Effect.gen(function* () {
       const deviceStore = new Map<string, string>();
-      const lastSeen = listResult({
-        bots: [
-          {
-            bot: bot("scout"),
-            status: "idle",
-            workingSince: null,
-            deliveredAt: null,
-            erroredAt: null,
-          },
-        ],
-      });
-      const reconnected = listResult({
-        bots: [
-          {
-            bot: bot("scout"),
-            status: "working",
-            workingSince: null,
-            deliveredAt: null,
-            erroredAt: null,
-          },
-        ],
-      });
+      const lastSeen = listResult({ bots: [{ bot: bot("scout"), status: "idle" }] });
+      const reconnected = listResult({ bots: [{ bot: bot("scout"), status: "working" }] });
 
       const first = yield* launch(deviceStore, lastSeen);
       yield* first.connect;
@@ -398,9 +336,7 @@ describe("withoutBotsModeThreads", () => {
       [
         local,
         listResult({
-          bots: [
-            { bot: scout, status: "idle", workingSince: null, deliveredAt: null, erroredAt: null },
-          ],
+          bots: [{ bot: scout, status: "idle" }],
           backingProjectId,
           codingThreads: [link(scout, "thread-fix", "pending", 10)],
         }),
