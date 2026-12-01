@@ -14,18 +14,24 @@ import {
 import {
   type BotIconGlyph,
   type BotIconInput,
+  type BotIconResolution,
   resolveBotIcon,
   upcomingBotIconImage,
 } from "@t3tools/client-runtime/bot-icon-rules";
 import { toServerClock } from "@t3tools/client-runtime/clock";
-import type { BotAvatarReference, BotStatus } from "@t3tools/contracts";
+import type {
+  BotAvatarReference,
+  BotIconRules,
+  BotIconRulesInput,
+  BotStatus,
+} from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { useNowAfter } from "../../hooks/useDeadline";
 import { cn } from "../../lib/utils";
 import { botAvatarUrlAtom } from "../../state/assets";
-import { type BotIconState, useBotIconState } from "../../state/bots";
+import { useBotIconState } from "../../state/bots";
 import { botAvatarPaint } from "./botAvatarPaint";
 import { useBotsUiStore } from "./botsUiStore";
 
@@ -172,21 +178,26 @@ function PrefetchBotImage(props: {
 /** One slot (D6): a rule's image or shape replaces the Default Icon. */
 function slotGlyph(icon: string, rule: BotIconGlyph): BotAvatarGlyph {
   if (rule === "default") return resolveBotAvatarGlyph(icon);
-  if (rule.kind === "image") return { kind: "stored-image", reference: rule.reference };
+  if (rule.kind === "image") return resolveBotAvatarGlyph(rule.reference);
   return { kind: "shape", shape: findBotAvatarShape(rule.shapeId) ?? DEFAULT_BOT_AVATAR_SHAPE };
 }
 
-interface ResolvedBotIcon {
-  readonly glyph: BotIconGlyph;
-  readonly upcoming: BotAvatarReference | null;
+export interface ResolvedBotIcon {
+  readonly input: BotIconInput;
+  readonly resolution: BotIconResolution;
 }
 
-/** Re-resolves once at each boundary the rules report, never on a tick. */
-function useResolvedBotIcon(
+/**
+ * What the Bot's icon slot shows from `draftRules`, or its saved rules without them.
+ * Re-resolves once at each boundary the rules report, never on a tick.
+ */
+export function useResolvedBotIcon(
   owner: BotAvatarOwner | null,
   icon: string,
-  state: BotIconState | null,
+  muted: boolean,
+  draftRules: BotIconRulesInput | undefined,
 ): ResolvedBotIcon | null {
+  const state = useBotIconState(owner);
   const [deadlineMs, setDeadlineMs] = useState<number | null>(null);
   const nowMs = useNowAfter(deadlineMs);
   if (owner === null || state === null) {
@@ -196,8 +207,8 @@ function useResolvedBotIcon(
   const serverOffsetMs = toServerClock(owner.environmentId, 0);
   const input: BotIconInput = {
     icon,
-    iconRules: state.iconRules,
-    muted: false,
+    iconRules: draftRules ?? state.iconRules,
+    muted,
     nowMs: nowMs + serverOffsetMs,
     ...state.times,
   };
@@ -205,7 +216,7 @@ function useResolvedBotIcon(
   const nextDeadlineMs =
     resolution.nextChangeAtMs === null ? null : resolution.nextChangeAtMs - serverOffsetMs;
   if (nextDeadlineMs !== deadlineMs) setDeadlineMs(nextDeadlineMs);
-  return { glyph: resolution.glyph, upcoming: upcomingBotIconImage(input, resolution) };
+  return { input, resolution };
 }
 
 export function BotAvatar({
@@ -218,6 +229,7 @@ export function BotAvatar({
   muted = false,
   interactive = false,
   defaultIconOnly = false,
+  iconRules,
   label,
 }: {
   readonly icon: string;
@@ -232,13 +244,16 @@ export function BotAvatar({
   readonly interactive?: boolean;
   /** Shows the Default Icon even when the Bot's icon rules would replace it, as editors do. */
   readonly defaultIconOnly?: boolean;
+  /** An editor's draft rules, shown instead of the saved ones against the Bot's live times. */
+  readonly iconRules?: BotIconRules | BotIconRulesInput;
   /** Names the avatar for screen readers; without it the avatar is decorative. */
   readonly label?: string;
 }) {
   const preferredStyle = useBotsUiStore((state) => state.visualStyle);
   const ruleOwner = defaultIconOnly || muted ? null : owner;
-  const resolved = useResolvedBotIcon(ruleOwner, icon, useBotIconState(ruleOwner));
-  const glyph = slotGlyph(icon, resolved?.glyph ?? "default");
+  const resolved = useResolvedBotIcon(ruleOwner, icon, false, iconRules);
+  const glyph = slotGlyph(icon, resolved?.resolution.glyph ?? "default");
+  const upcoming = resolved ? upcomingBotIconImage(resolved.input, resolved.resolution) : null;
   const paint = botAvatarPaint(color, visualStyle ?? preferredStyle);
   const shapeBody = (shape: BotAvatarShape) => (
     <svg viewBox="0 0 24 24" className="size-full overflow-visible">
@@ -282,8 +297,8 @@ export function BotAvatar({
           fallback={shapeBody(DEFAULT_BOT_AVATAR_SHAPE)}
         />
       )}
-      {owner !== null && resolved?.upcoming ? (
-        <PrefetchBotImage owner={owner} reference={resolved.upcoming} />
+      {owner !== null && upcoming !== null ? (
+        <PrefetchBotImage owner={owner} reference={upcoming} />
       ) : null}
       {status !== null && status !== "idle" ? (
         <span

@@ -2,6 +2,7 @@ import {
   botAvatarReference,
   type BotIconRule,
   type BotIconRules,
+  type BotIconRulesInput,
   type BotIconTimelineEntry,
   DEFAULT_BOT_ICON_RULES,
   RuntimeRequestId,
@@ -39,6 +40,8 @@ const entry = (
   image: reference,
 });
 
+const DRAFT_AT_30 = { startMinutes: 30, image: "data:image/webp;base64,UklGRg==" };
+
 const EMPTY_RULES = DEFAULT_BOT_ICON_RULES;
 
 const TIMELINES: BotIconRules = {
@@ -75,12 +78,13 @@ const withOrder = (rules: BotIconRules, order: ReadonlyArray<BotIconRule>): BotI
 
 describe("resolveBotIcon in image mode", () => {
   it("shows the Default Icon when no rule applies", () => {
-    expect(resolve({})).toEqual({ glyph: "default", nextChangeAtMs: null });
+    expect(resolve({})).toEqual({ glyph: "default", rule: null, nextChangeAtMs: null });
   });
 
   it("shows the latest entry reached, in whole minutes", () => {
     expect(resolve({ workStartMs: minutesAgo(20) })).toEqual({
       glyph: { kind: "image", reference: WORK_15 },
+      rule: "workDuration",
       nextChangeAtMs: minutesAgo(20) + 60 * MINUTE,
     });
     expect(resolve({ workStartMs: NOW - 15 * MINUTE + 1 }).glyph).toEqual({
@@ -96,6 +100,7 @@ describe("resolveBotIcon in image mode", () => {
   it("changes nothing after the last entry", () => {
     expect(resolve({ workStartMs: minutesAgo(600) })).toEqual({
       glyph: { kind: "image", reference: WORK_60 },
+      rule: "workDuration",
       nextChangeAtMs: null,
     });
   });
@@ -119,6 +124,7 @@ describe("resolveBotIcon in image mode", () => {
     const before = resolve({ iconRules: lateWork, workStartMs, leftForYouSinceMs: minutesAgo(40) });
     expect(before).toEqual({
       glyph: { kind: "image", reference: LEFT_30 },
+      rule: "leftOnDelivered",
       nextChangeAtMs: workStartMs + 30 * MINUTE,
     });
     const after = resolve({
@@ -139,6 +145,7 @@ describe("resolveBotIcon in image mode", () => {
       resolve({ iconRules: noWork, workStartMs: minutesAgo(5), leftForYouSinceMs: minutesAgo(5) }),
     ).toEqual({
       glyph: { kind: "image", reference: LEFT_0 },
+      rule: "leftOnDelivered",
       nextChangeAtMs: minutesAgo(5) + 30 * MINUTE,
     });
   });
@@ -153,6 +160,7 @@ describe("resolveBotIcon in image mode", () => {
     const resumed = resolve({ workStartMs: NOW });
     expect(resumed).toEqual({
       glyph: { kind: "image", reference: WORK_0 },
+      rule: "workDuration",
       nextChangeAtMs: NOW + 15 * MINUTE,
     });
   });
@@ -160,10 +168,12 @@ describe("resolveBotIcon in image mode", () => {
   it("shows lastCalled once its first entry is reached", () => {
     expect(resolve({ lastActionMs: minutesAgo(119) })).toEqual({
       glyph: "default",
+      rule: null,
       nextChangeAtMs: minutesAgo(119) + 120 * MINUTE,
     });
     expect(resolve({ lastActionMs: minutesAgo(120) })).toEqual({
       glyph: { kind: "image", reference: CALLED_120 },
+      rule: "lastCalled",
       nextChangeAtMs: null,
     });
   });
@@ -219,7 +229,7 @@ describe("resolveBotIcon nextChangeAtMs", () => {
         leftForYouSinceMs: minutesAgo(1),
         lastActionMs,
       }),
-    ).toEqual({ glyph: "default", nextChangeAtMs: lastActionMs + 120 * MINUTE });
+    ).toEqual({ glyph: "default", rule: null, nextChangeAtMs: lastActionMs + 120 * MINUTE });
   });
 
   it("is the next first entry of any applying rule while none holds", () => {
@@ -238,7 +248,7 @@ describe("resolveBotIcon nextChangeAtMs", () => {
         leftForYouSinceMs: minutesAgo(1),
         lastActionMs: minutesAgo(1),
       }),
-    ).toEqual({ glyph: "default", nextChangeAtMs: minutesAgo(1) + 10 * MINUTE });
+    ).toEqual({ glyph: "default", rule: null, nextChangeAtMs: minutesAgo(1) + 10 * MINUTE });
   });
 
   it("is null when no rule applies", () => {
@@ -253,6 +263,7 @@ describe("resolveBotIcon in shape mode", () => {
   it("shows a working or left-for-you shape at once", () => {
     expect(resolveShape({ workStartMs: NOW })).toEqual({
       glyph: { kind: "shape", shapeId: "star" },
+      rule: "workDuration",
       nextChangeAtMs: null,
     });
     expect(resolveShape({ leftForYouSinceMs: NOW }).glyph).toEqual({
@@ -290,17 +301,19 @@ describe("resolveBotIcon in shape mode", () => {
     };
     expect(
       resolveShape({ iconRules: sameAsDefault, workStartMs: NOW, leftForYouSinceMs: NOW }),
-    ).toEqual({ glyph: "default", nextChangeAtMs: null });
+    ).toEqual({ glyph: "default", rule: null, nextChangeAtMs: null });
   });
 
   it("shows the lastCalled shape only after its set time", () => {
     const lastActionMs = minutesAgo(119);
     expect(resolveShape({ lastActionMs })).toEqual({
       glyph: "default",
+      rule: null,
       nextChangeAtMs: lastActionMs + 120 * MINUTE,
     });
     expect(resolveShape({ lastActionMs, nowMs: lastActionMs + 120 * MINUTE })).toEqual({
       glyph: { kind: "shape", shapeId: "cat" },
+      rule: "lastCalled",
       nextChangeAtMs: null,
     });
     const after5m: BotIconRules = { ...SHAPES, lastCalledShapeAfterMinutes: 5 };
@@ -317,6 +330,7 @@ describe("resolveBotIcon in shape mode", () => {
       resolveShape({ iconRules: lastCalledFirst, lastActionMs, workStartMs: lastActionMs }),
     ).toEqual({
       glyph: { kind: "shape", shapeId: "star" },
+      rule: "workDuration",
       nextChangeAtMs: lastActionMs + 120 * MINUTE,
     });
   });
@@ -324,6 +338,7 @@ describe("resolveBotIcon in shape mode", () => {
   it("ignores timelines", () => {
     expect(resolve({ icon: "squircle", workStartMs: minutesAgo(30) })).toEqual({
       glyph: "default",
+      rule: null,
       nextChangeAtMs: null,
     });
   });
@@ -341,6 +356,7 @@ describe("resolveBotIcon falls back to the Default Icon", () => {
     for (const icon of ["🦊", "AI", "not an icon"]) {
       expect(resolve({ icon, iconRules: both, ...busy })).toEqual({
         glyph: "default",
+        rule: null,
         nextChangeAtMs: null,
       });
     }
@@ -350,6 +366,7 @@ describe("resolveBotIcon falls back to the Default Icon", () => {
     for (const icon of [IMAGE_ICON, "squircle"]) {
       expect(resolve({ icon, iconRules: both, muted: true, ...busy })).toEqual({
         glyph: "default",
+        rule: null,
         nextChangeAtMs: null,
       });
     }
@@ -365,10 +382,12 @@ describe("resolveBotIcon with a short or empty stored order", () => {
     const lastActionMs = minutesAgo(100);
     expect(resolve({ iconRules, ...others, lastActionMs })).toEqual({
       glyph: "default",
+      rule: null,
       nextChangeAtMs: lastActionMs + 120 * MINUTE,
     });
     expect(resolve({ iconRules, ...others, lastActionMs: minutesAgo(130) })).toEqual({
       glyph: { kind: "image", reference: CALLED_120 },
+      rule: "lastCalled",
       nextChangeAtMs: null,
     });
   });
@@ -379,11 +398,16 @@ describe("resolveBotIcon with a short or empty stored order", () => {
     const lastActionMs = minutesAgo(100);
     expect(resolve({ icon: "squircle", iconRules, ...others, lastActionMs })).toEqual({
       glyph: "default",
+      rule: null,
       nextChangeAtMs: lastActionMs + 120 * MINUTE,
     });
     expect(
       resolve({ icon: "squircle", iconRules, ...others, lastActionMs: minutesAgo(120) }),
-    ).toEqual({ glyph: { kind: "shape", shapeId: "cat" }, nextChangeAtMs: null });
+    ).toEqual({
+      glyph: { kind: "shape", shapeId: "cat" },
+      rule: "lastCalled",
+      nextChangeAtMs: null,
+    });
   });
 
   it("shows the Default Icon for an empty order, in both modes", () => {
@@ -394,10 +418,12 @@ describe("resolveBotIcon with a short or empty stored order", () => {
     };
     expect(resolve({ iconRules: withOrder(TIMELINES, []), ...busy })).toEqual({
       glyph: "default",
+      rule: null,
       nextChangeAtMs: null,
     });
     expect(resolve({ icon: "squircle", iconRules: withOrder(SHAPES, []), ...busy })).toEqual({
       glyph: "default",
+      rule: null,
       nextChangeAtMs: null,
     });
   });
@@ -408,6 +434,7 @@ describe("resolveBotIcon with a lastCalled shape time of 0", () => {
     const iconRules = withOrder({ ...SHAPES, lastCalledShapeAfterMinutes: 0 }, ["lastCalled"]);
     expect(resolve({ icon: "squircle", iconRules, lastActionMs: NOW })).toEqual({
       glyph: { kind: "shape", shapeId: "cat" },
+      rule: "lastCalled",
       nextChangeAtMs: null,
     });
   });
@@ -490,6 +517,7 @@ describe("botLeftForYouSinceMs", () => {
     const read = { ...delivered, lastVisitedMs: NOW };
     expect(resolve({ leftForYouSinceMs: botLeftForYouSinceMs(read) })).toEqual({
       glyph: "default",
+      rule: null,
       nextChangeAtMs: null,
     });
   });
@@ -542,6 +570,47 @@ describe("upcomingBotIconImage", () => {
     expect(
       upcoming({ icon: "squircle", iconRules: SHAPES, lastActionMs: minutesAgo(1) }),
     ).toBeNull();
+  });
+
+  it("is null for a draft's new upload, which needs no loading", () => {
+    const draft: BotIconRulesInput = {
+      ...TIMELINES,
+      timelines: { ...TIMELINES.timelines, workDuration: [entry(0, WORK_0), DRAFT_AT_30] },
+    };
+    expect(upcoming({ iconRules: draft, workStartMs: minutesAgo(5) })).toBeNull();
+  });
+});
+
+describe("resolveBotIcon rule", () => {
+  it("names the rule holding the slot, in the Bot's order", () => {
+    const both = { workStartMs: minutesAgo(5), leftForYouSinceMs: minutesAgo(5) };
+    expect(resolve(both).rule).toBe("workDuration");
+    const reordered = withOrder(TIMELINES, ["leftOnDelivered", "workDuration", "lastCalled"]);
+    expect(resolve({ ...both, iconRules: reordered }).rule).toBe("leftOnDelivered");
+    expect(resolve({ icon: "squircle", iconRules: SHAPES, ...both }).rule).toBe("workDuration");
+  });
+
+  it("is null while a rule applies but has not reached its first entry or time", () => {
+    expect(resolve({ lastActionMs: minutesAgo(119) }).rule).toBeNull();
+    expect(resolve({ icon: "squircle", iconRules: SHAPES, lastActionMs: NOW }).rule).toBeNull();
+  });
+
+  it("is null for a muted Bot or an emoji Default Icon", () => {
+    const busy = { workStartMs: minutesAgo(30) };
+    expect(resolve({ muted: true, ...busy }).rule).toBeNull();
+    expect(resolve({ icon: "🦊", ...busy }).rule).toBeNull();
+  });
+
+  it("resolves a draft's new upload by its data URL", () => {
+    const draft: BotIconRulesInput = {
+      ...TIMELINES,
+      timelines: { ...TIMELINES.timelines, workDuration: [entry(0, WORK_0), DRAFT_AT_30] },
+    };
+    expect(resolve({ iconRules: draft, workStartMs: minutesAgo(31) })).toEqual({
+      glyph: { kind: "image", reference: DRAFT_AT_30.image },
+      rule: "workDuration",
+      nextChangeAtMs: null,
+    });
   });
 });
 
