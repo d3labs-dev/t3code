@@ -5,6 +5,7 @@ import {
   type BotHarnessProfile,
   type BotMcpServerConfig,
   type BotRecord,
+  type BotSkillPlugin,
   type ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -138,7 +139,9 @@ const setupSections = ({ bot, documents, roster, sharedDir }: BotSetup) => ({
   skills: ["## Skills", "", bot.skills.length === 0 ? "(none)" : bot.skills.join(", ")].join("\n"),
 });
 
-const buildBotHarnessProfile = (input: BotSetup): BotHarnessProfile => {
+const buildBotHarnessProfile = (
+  input: BotSetup & { readonly skillPlugin: BotSkillPlugin | undefined },
+): BotHarnessProfile => {
   const { bot } = input;
   const { identity, soul, roster } = setupSections(input);
   return {
@@ -223,13 +226,23 @@ export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(f
     );
     return Option.some(buildBotScoutHarnessProfile({ bot, documents, mcpServers, authSettings }));
   }
-  return Option.some(buildBotHarnessProfile(yield* readBotSetup(found.value)));
+  const bot = found.value;
+  const [setup, skillPlugin] = yield* Effect.all(
+    [
+      readBotSetup(bot),
+      folders
+        .linkSkills(bot.folderPath, bot.skills)
+        .pipe(Effect.mapError(failed("Couldn't link the Bot's skills."))),
+    ],
+    { concurrency: "unbounded" },
+  );
+  return Option.some(buildBotHarnessProfile({ ...setup, skillPlugin }));
 });
 
 const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: BotRecord) {
   const store = yield* BotStore.BotStore;
   const folders = yield* BotFolders.BotFolders;
-  const [documents, roster, mcpServers, authSettings, skillPlugin] = yield* Effect.all(
+  const [documents, roster, mcpServers, authSettings] = yield* Effect.all(
     [
       folders
         .readDocuments(bot.folderPath)
@@ -237,21 +250,10 @@ const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: Bo
       store.list({ includeArchived: false }).pipe(Effect.mapError(failed("Couldn't list Bots."))),
       folders.resolveMcpServers(bot.mcpServerNames, bot.customMcpServers),
       folders.readAuthSettings,
-      folders
-        .linkSkills(bot.folderPath, bot.skills)
-        .pipe(Effect.mapError(failed("Couldn't link the Bot's skills."))),
     ],
     { concurrency: "unbounded" },
   );
-  return {
-    bot,
-    documents,
-    roster,
-    mcpServers,
-    sharedDir: folders.sharedDir,
-    skillPlugin,
-    authSettings,
-  };
+  return { bot, documents, roster, mcpServers, sharedDir: folders.sharedDir, authSettings };
 });
 
 const CHANGED_NOTICE = " changed since your session started; re-read it before relying on it.";
