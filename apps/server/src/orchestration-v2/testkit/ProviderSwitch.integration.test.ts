@@ -32,6 +32,8 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
@@ -40,6 +42,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as BotFolders from "../../bots/BotFolders.ts";
+import { layerBotHarnessResolver } from "../../bots/BotHarnessProfile.ts";
+import { primaryBot } from "../../bots/BotHeartbeat.testFixtures.ts";
+import * as BotStore from "../../bots/BotStore.ts";
+import * as ServerConfig from "../../config.ts";
 import { CommandPolicyCapabilityUnsupportedError } from "../CommandPolicy.ts";
 import {
   ClaudeAgentSdkQueryRunnerError,
@@ -7646,6 +7653,98 @@ describe("orchestration v2 provider switching", () => {
               },
             },
             layerRegistry,
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.live("tells a Bot once what others changed between turns, and not its own edits", () =>
+    Effect.gen(function* () {
+      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const ownEditTurn = yield* Deferred.make<void>();
+      const ownEditMade = yield* Deferred.make<void>();
+      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        makeTestAdapter({
+          instanceId: CODEX_MODEL_SELECTION.instanceId,
+          driver: CODEX_DRIVER,
+          capabilities: CodexProviderCapabilitiesV2,
+          modelSelection: CODEX_MODEL_SELECTION,
+          responseByRunOrdinal: {},
+          capturedTurns,
+          holdRunOrdinal: 3,
+          holdFirstTurn: ownEditTurn,
+          releaseFirstTurn: ownEditMade,
+        }),
+      ]);
+      const layerBots = Layer.mergeAll(
+        BotStore.layerMemory,
+        BotFolders.layer.pipe(
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-bot-update-" })),
+          Layer.provide(Layer.succeed(HostProcess.HomeDirectory, "/nonexistent-home")),
+          Layer.provide(NodeCrypto.layer),
+        ),
+      ).pipe(Layer.provideMerge(NodeServices.layer));
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const folders = yield* BotFolders.BotFolders;
+        const folderPath = yield* folders.ensure(folders.folderFor(primaryBot.id));
+        yield* (yield* BotStore.BotStore).insert({ ...primaryBot, folderPath });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("bot-setup-update:create"),
+          threadId: primaryBot.threadId,
+          projectId,
+          createdBy: "user",
+          creationSource: "web",
+          title: primaryBot.name,
+          modelSelection: CODEX_MODEL_SELECTION,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        const send = (text: string) =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`bot-setup-update:${text}`),
+            threadId: primaryBot.threadId,
+            messageId: MessageId.make(`bot-setup-update:${text}`),
+            createdBy: "user",
+            creationSource: "web",
+            text,
+            attachments: [],
+            modelSelection: CODEX_MODEL_SELECTION,
+            dispatchMode: { type: "start_immediately" },
+          });
+        const settle = worker.drain().pipe(Effect.andThen(waitForIdle(primaryBot.threadId)));
+
+        yield* send("First").pipe(Effect.andThen(settle));
+        const edits = { soul: "Speak like a pirate.", now: "- Ship the release." };
+        yield* folders.writeDocuments(folderPath, edits, "replace");
+        yield* send("Second").pipe(Effect.andThen(settle));
+        yield* send("Third");
+        yield* Deferred.await(ownEditTurn);
+        yield* folders.writeDocuments(folderPath, { now: "- Release shipped." }, "replace");
+        yield* Deferred.succeed(ownEditMade, undefined);
+        yield* settle;
+        yield* send("Fourth").pipe(Effect.andThen(settle));
+
+        assert.deepStrictEqual(
+          (yield* Ref.get(capturedTurns)).map((turn) => turn.text),
+          [
+            "First",
+            "<bot-update>\nYour Bot setup changed. Any section below replaces the one in your instructions.\n\n## SOUL.md\n\nSpeak like a pirate.\n\nNOW.md changed since your session started; re-read it before relying on it.\n</bot-update>\n\nUser message:\nSecond",
+            "Third",
+            "Fourth",
+          ],
+        );
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry({ name: "bot-setup-update" }, layerRegistry).pipe(
+            Layer.provide(layerBotHarnessResolver),
+            Layer.provideMerge(layerBots),
           ),
         ),
       );

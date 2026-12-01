@@ -47,13 +47,14 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import * as BotHarnessResolver from "../orchestration-v2/Adapters/BotHarnessResolver.ts";
 import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as BotFolders from "./BotFolders.ts";
-import { resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
+import { layerBotHarnessResolver, resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
@@ -929,6 +930,50 @@ it.effect(
         const scout = Option.getOrThrow(yield* resolveBotHarnessProfile(scoutThreadId));
         assert.notInclude(scout.tools, "AskUserQuestion");
       }),
+    ),
+);
+
+it.effect(
+  "tells a Bot's session once when its skill names change, not when its skills relink",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const resolver = yield* BotHarnessResolver.BotHarnessResolver;
+        const skillFolder = path.join(harness.home, ".agents", "skills", "grilling");
+        yield* fileSystem.makeDirectory(skillFolder, { recursive: true });
+        const describeSkill = (description: string) =>
+          fileSystem.writeFileString(
+            path.join(skillFolder, "SKILL.md"),
+            `---\nname: grilling\ndescription: ${description}\n---\n`,
+          );
+        yield* describeSkill("Grill a plan.");
+        const bot = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const thread = { threadId: bot.threadId, cwd: bot.folderPath };
+        const turn = (skills: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            yield* bots.update({ botId: bot.id, skills });
+            yield* resolver.resolve(thread);
+            const update = Option.getOrThrow(
+              yield* resolver.pendingUpdate({ ...thread, nativeThreadId: "session" }),
+            );
+            yield* update.record("session");
+            return update.text;
+          });
+        const notice = (skills: string) =>
+          `<bot-update>\nYour Bot setup changed. Any section below replaces the one in your instructions.\n\n## Skills\n\n${skills}\n</bot-update>`;
+
+        const first = yield* turn([]);
+        const added = yield* turn(["grilling"]);
+        yield* describeSkill("Grill a plan until it holds.");
+        const relinked = yield* turn(["grilling"]);
+        const removed = yield* turn([]);
+        assert.deepStrictEqual(
+          [first, added, relinked, removed],
+          ["", notice("grilling"), "", notice("(none)")],
+        );
+      }).pipe(Effect.provide(layerBotHarnessResolver)),
     ),
 );
 

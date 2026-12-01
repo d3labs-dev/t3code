@@ -7288,6 +7288,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               },
               additionalDirectories: [],
             }),
+          pendingUpdate: () => Effect.succeedNone,
         }),
       );
       yield* harness.runtime.startTurn(
