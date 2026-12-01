@@ -345,7 +345,10 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
       target &&
       y >= 0 &&
       y <= height &&
-      (target.section === "pinned" || target.section === "active" || target.section === "settled")
+      (target.section === "pinned" ||
+        target.section === "active" ||
+        target.section === "settled") &&
+      threadDragAction(current.sourceSection, target.section) !== null
     ) {
       const candidate: Destination = {
         section: target.section,

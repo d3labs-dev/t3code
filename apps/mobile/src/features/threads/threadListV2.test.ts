@@ -52,7 +52,8 @@ import {
   type ThreadListV2ListItem,
 } from "./threadListV2";
 
-const NO_BOT_THREADS = new Map();
+import type { BotsIndex } from "@t3tools/client-runtime/state/bots";
+const NO_BOT_THREADS: BotsIndex["supervisorByCodingThreadKey"] = new Map();
 
 const environmentId = EnvironmentId.make("environment-1");
 const decodeThreadShell = Schema.decodeUnknownSync(OrchestrationV2ThreadShell);

@@ -87,7 +87,7 @@ export function useThreadListV2(input: {
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly botsShelfExpanded: boolean;
-  readonly supervisorByCodingThreadKey: NonNullable<LayoutInput["supervisorByCodingThreadKey"]>;
+  readonly supervisorByCodingThreadKey: LayoutInput["supervisorByCodingThreadKey"];
   readonly selectedThreadKey: string | null;
 }) {
   const { threads, workingShelfEnabled } = input;

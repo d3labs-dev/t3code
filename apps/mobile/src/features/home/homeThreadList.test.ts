@@ -9,7 +9,8 @@ import { buildHomeProjectScopes, findHomeProjectScope } from "./homeThreadList";
 import { makeThreadShellFixture } from "../../test-fixtures";
 import { buildThreadListV2Items } from "../threads/threadListV2";
 
-const NO_BOT_THREADS = new Map();
+import type { BotsIndex } from "@t3tools/client-runtime/state/bots";
+const NO_BOT_THREADS: BotsIndex["supervisorByCodingThreadKey"] = new Map();
 
 function makeProject(
   input: Partial<EnvironmentProject> & Pick<EnvironmentProject, "environmentId" | "id" | "title">,
