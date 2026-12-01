@@ -1,4 +1,10 @@
-import { BotId, type BotRecord, BotSlug, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  BotId,
+  type BotRecord,
+  BotSlug,
+  DEFAULT_BOT_ICON_RULES,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { at, botThreadId } from "./BotDreaming.testFixtures.ts";
@@ -24,6 +30,7 @@ export const primaryBot: BotRecord = {
   customMcpServers: {},
   skills: [],
   systemPromptMode: "custom",
+  iconRules: DEFAULT_BOT_ICON_RULES,
   proactive: {
     enabled: true,
     intervalMinutes: 30,

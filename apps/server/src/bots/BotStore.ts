@@ -2,12 +2,14 @@ import {
   BotCodingThreadLink,
   BotExchange,
   BotExchangeId,
+  BotIconRules,
   type BotExchangeStatus,
   BotId,
   BotMcpServerConfig,
   BotProactiveConfig,
   BotRecord,
   BotSlug,
+  DEFAULT_BOT_ICON_RULES,
   IsoDateTime,
   ModelSelection,
   RunId,
@@ -22,6 +24,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import * as SqlSchema from "effect/sql/SqlSchema";
@@ -39,6 +42,17 @@ export class BotStoreError extends Schema.TaggedError<BotStoreError>()("BotStore
 
 const BotNamesJson = Schema.fromJsonString(Schema.Array(TrimmedNonEmptyString));
 
+// Bots saved before icon rules have no value in the column.
+const BotIconRulesJson = Schema.NullOr(Schema.fromJsonString(BotIconRules)).pipe(
+  Schema.decodeTo(
+    Schema.toType(BotIconRules),
+    SchemaTransformation.transform({
+      decode: (rules) => rules ?? DEFAULT_BOT_ICON_RULES,
+      encode: (rules) => rules,
+    }),
+  ),
+);
+
 const BotDbRow = Schema.Struct({
   ...BotRecord.fields,
   isPrimary: Schema.BooleanFromBit,
@@ -49,6 +63,7 @@ const BotDbRow = Schema.Struct({
   customMcpServers: Schema.fromJsonString(Schema.Record(TrimmedNonEmptyString, BotMcpServerConfig)),
   skills: BotNamesJson,
   proactive: Schema.fromJsonString(BotProactiveConfig),
+  iconRules: BotIconRulesJson,
 });
 
 const ExchangeDbRow = Schema.Struct({
@@ -73,6 +88,7 @@ const BOT_COLUMNS = `
   skills_json AS "skills",
   system_prompt_mode AS "systemPromptMode",
   proactive_json AS "proactive",
+  icon_rules_json AS "iconRules",
   muted,
   thread_id AS "threadId",
   folder_path AS "folderPath",
@@ -188,6 +204,9 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
       if (!(yield* hasColumn("bot_exchanges", "source_thread_id"))) {
         yield* sql`ALTER TABLE bot_exchanges ADD COLUMN source_thread_id TEXT`;
       }
+      if (!(yield* hasColumn("bots", "icon_rules_json"))) {
+        yield* sql`ALTER TABLE bots ADD COLUMN icon_rules_json TEXT`;
+      }
     }),
   );
 });
@@ -217,6 +236,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       skills_json TEXT NOT NULL,
       system_prompt_mode TEXT NOT NULL,
       proactive_json TEXT NOT NULL,
+      icon_rules_json TEXT,
       heartbeat_thread_id TEXT,
       chain_started_at TEXT,
       muted INTEGER NOT NULL DEFAULT 0,
@@ -412,6 +432,7 @@ const make = Effect.gen(function* () {
     skills_json: encoded.skills,
     system_prompt_mode: encoded.systemPromptMode,
     proactive_json: encoded.proactive,
+    icon_rules_json: encoded.iconRules,
     muted: encoded.muted,
     thread_id: encoded.threadId,
     folder_path: encoded.folderPath,

@@ -2,13 +2,16 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  BOT_ICON_RULE_DEFAULT_ORDER,
   BotAvatarReference,
   type BotExchangeStatus,
+  type BotIconRulesInput,
   type BotId,
   type BotListResult,
   type BotRecord,
   BotSlug,
   ClaudeSettings,
+  DEFAULT_BOT_ICON_RULES,
   DEFAULT_BOT_PROACTIVE_CONFIG,
   EventId,
   GuestMessageId,
@@ -19,6 +22,7 @@ import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
+  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
   ProjectId,
@@ -36,6 +40,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -73,6 +78,8 @@ interface FakeThread {
   runtimeMode: OrchestrationV2ThreadShell["runtimeMode"];
   readonly messages: Array<OrchestrationV2ConversationMessage>;
   pullRequestUrl: string | null;
+  shell: Partial<OrchestrationV2ThreadShell>;
+  readonly runtimeRequests: Array<OrchestrationV2RuntimeRequest>;
 }
 
 const message = (input: {
@@ -216,6 +223,8 @@ const makeHarness = Effect.gen(function* () {
       runtimeMode,
       messages: [],
       pullRequestUrl: null,
+      shell: {},
+      runtimeRequests: [],
     });
     return threadId;
   };
@@ -235,6 +244,7 @@ const makeHarness = Effect.gen(function* () {
               runtimeMode: thread.runtimeMode,
               pendingRequests: [],
               lineage: { relationshipToParent: thread.relationshipToParent },
+              ...thread.shell,
             } as never);
       }),
     getThreadTitles: (threadIds) =>
@@ -262,7 +272,7 @@ const makeHarness = Effect.gen(function* () {
               ? thread.messages
               : thread.messages.filter((candidate) => messageIds.includes(candidate.id)),
           turnItems: [],
-          runtimeRequests: [],
+          runtimeRequests: thread.runtimeRequests,
         } as never;
       }),
     sendToThread: (input) =>
@@ -1610,6 +1620,368 @@ it.effect("ignores mentions of an archived Bot, of a Bot in its own thread, and 
 
       assert.deepStrictEqual(yield* store.listExchangesForBot(reviewer.id), []);
       assert.deepStrictEqual(yield* store.listExchangesForBot(retired.id), []);
+    }),
+  ),
+);
+
+const iconRulesInput = (
+  timelines: Partial<BotIconRulesInput["timelines"]> = {},
+  overrides: Partial<BotIconRulesInput> = {},
+): BotIconRulesInput => ({
+  order: [...BOT_ICON_RULE_DEFAULT_ORDER],
+  timelines: { workDuration: [], leftOnDelivered: [], lastCalled: [], ...timelines },
+  ruleShapes: { workDuration: null, leftOnDelivered: null, lastCalled: null },
+  lastCalledShapeAfterMinutes: 120,
+  ...overrides,
+});
+
+const avatarFileNames = (folderPath: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const names = yield* fileSystem.readDirectory(folderPath);
+    return names.filter((name) => name.startsWith("avatar-")).sort();
+  });
+
+const avatarFileName = (reference: string) => `avatar-${reference.slice("avatar:".length)}`;
+
+it.effect(
+  "stores timeline images beside the icon, serves them, and removes those no longer shown",
+  () =>
+    withBots((_harness, bots, store) =>
+      Effect.gen(function* () {
+        const icon = pngAvatar(128);
+        const early = pngAvatar(64);
+        const late = pngAvatar(32);
+
+        const created = (yield* bots.create({
+          name: "Painter",
+          modelSelection,
+          icon: icon.dataUrl,
+          iconRules: iconRulesInput({
+            workDuration: [
+              { startMinutes: 30, image: early.dataUrl },
+              { startMinutes: 0, image: icon.dataUrl },
+            ],
+          }),
+        })).bot;
+        const [first, second] = created.iconRules.timelines.workDuration;
+        assert.deepStrictEqual(
+          [first?.startMinutes, first?.image, second?.startMinutes],
+          [0, created.icon, 30],
+        );
+        const earlyReference = BotAvatarReference.make(second!.image);
+        assert.isNotNull(yield* bots.avatarPath({ botId: created.id, avatar: earlyReference }));
+        assert.deepStrictEqual((yield* readBot(store, created)).iconRules, created.iconRules);
+        assert.deepStrictEqual((yield* bots.list({})).bots[0]?.bot.iconRules, created.iconRules);
+
+        const renamed = (yield* bots.update({ botId: created.id, name: "Painter Two" })).bot;
+        assert.deepStrictEqual(renamed.iconRules, created.iconRules);
+
+        const replaced = (yield* bots.update({
+          botId: created.id,
+          iconRules: iconRulesInput({
+            leftOnDelivered: [{ startMinutes: 5, image: late.dataUrl }],
+          }),
+        })).bot;
+        const lateReference = BotAvatarReference.make(
+          replaced.iconRules.timelines.leftOnDelivered[0]!.image,
+        );
+        assert.deepStrictEqual(replaced.iconRules.timelines.workDuration, []);
+        assert.deepStrictEqual(
+          yield* avatarFileNames(created.folderPath),
+          [avatarFileName(created.icon), avatarFileName(lateReference)].sort(),
+        );
+        assert.isNull(yield* bots.avatarPath({ botId: created.id, avatar: earlyReference }));
+        assert.isNotNull(yield* bots.avatarPath({ botId: created.id, avatar: lateReference }));
+
+        // D31: switching the Default Icon to another kind keeps the rules and their images.
+        const emoji = (yield* bots.update({ botId: created.id, icon: "🦊" })).bot;
+        assert.deepStrictEqual(emoji.iconRules, replaced.iconRules);
+        assert.deepStrictEqual(yield* avatarFileNames(created.folderPath), [
+          avatarFileName(lateReference),
+        ]);
+        assert.deepStrictEqual((yield* readBot(store, created)).iconRules, replaced.iconRules);
+      }),
+    ),
+);
+
+it.effect("clears a rule shape that matches the Default Icon's shape (D32)", () =>
+  withBots((_harness, bots) =>
+    Effect.gen(function* () {
+      const created = (yield* bots.create({
+        name: "Shapes",
+        modelSelection,
+        icon: "star",
+        iconRules: iconRulesInput(
+          {},
+          { ruleShapes: { workDuration: "star", leftOnDelivered: "cat", lastCalled: "crown" } },
+        ),
+      })).bot;
+      assert.deepStrictEqual(created.iconRules.ruleShapes, {
+        workDuration: null,
+        leftOnDelivered: "cat",
+        lastCalled: "crown",
+      });
+
+      const reshaped = (yield* bots.update({ botId: created.id, icon: "cat" })).bot;
+      assert.deepStrictEqual(reshaped.iconRules.ruleShapes, {
+        workDuration: null,
+        leftOnDelivered: null,
+        lastCalled: "crown",
+      });
+
+      const repicked = (yield* bots.update({
+        botId: created.id,
+        iconRules: iconRulesInput(
+          {},
+          { ruleShapes: { workDuration: "cat", leftOnDelivered: "star", lastCalled: null } },
+        ),
+      })).bot;
+      assert.deepStrictEqual(repicked.iconRules.ruleShapes, {
+        workDuration: null,
+        leftOnDelivered: "star",
+        lastCalled: null,
+      });
+    }),
+  ),
+);
+
+it.effect("refuses icon rules outside the limits even when a caller skips the schema", () =>
+  withBots((_harness, bots) =>
+    Effect.gen(function* () {
+      const created = (yield* bots.create({
+        name: "Strict",
+        modelSelection,
+        icon: pngAvatar(128).dataUrl,
+      })).bot;
+      const entry = (startMinutes: number, image: string = created.icon) => ({
+        startMinutes,
+        image,
+      });
+      const gifReference = `avatar:${"a".repeat(64)}.gif`;
+      const invalid: ReadonlyArray<unknown> = [
+        iconRulesInput({ workDuration: Array.from({ length: 7 }, (_, index) => entry(index)) }),
+        iconRulesInput({ workDuration: [entry(5), entry(5)] }),
+        iconRulesInput({ workDuration: [entry(525_601)] }),
+        iconRulesInput({}, { order: ["workDuration", "workDuration", "lastCalled"] }),
+        iconRulesInput({}, { order: ["workDuration", "lastCalled"] }),
+        iconRulesInput(
+          {},
+          {
+            ruleShapes: {
+              workDuration: "hexagram",
+              leftOnDelivered: null,
+              lastCalled: null,
+            } as never,
+          },
+        ),
+        iconRulesInput({}, { lastCalledShapeAfterMinutes: 0 }),
+        iconRulesInput({}, { lastCalledShapeAfterMinutes: 525_601 }),
+        iconRulesInput({ workDuration: [entry(0, "data:image/gif;base64,R0lGODlhAQABAAAAACw=")] }),
+        iconRulesInput({ workDuration: [entry(0, gifReference)] }),
+      ];
+      for (const iconRules of invalid) {
+        const rejected = yield* bots
+          .update({ botId: created.id, iconRules: iconRules as BotIconRulesInput })
+          .pipe(Effect.flip);
+        assert.strictEqual(rejected.code, "invalid_request");
+      }
+      assert.deepStrictEqual(
+        (yield* bots.get({ botId: created.id })).bot.iconRules,
+        DEFAULT_BOT_ICON_RULES,
+      );
+      const createRejected = yield* bots
+        .create({ name: "Strict Two", modelSelection, iconRules: invalid[0] as BotIconRulesInput })
+        .pipe(Effect.flip);
+      assert.strictEqual(createRejected.code, "invalid_request");
+    }),
+  ),
+);
+
+const minutesAfter = (minutes: number) => DateTime.add(at, { minutes });
+
+const settledRequest = (
+  id: string,
+  resolvedAt: DateTime.Utc,
+  responseCapability: OrchestrationV2RuntimeRequest["responseCapability"] = {
+    type: "live",
+    providerSessionId: ProviderSessionId.make("session"),
+  },
+): OrchestrationV2RuntimeRequest => ({
+  id: RuntimeRequestId.make(id),
+  nodeId: NodeId.make(`node:${id}`),
+  providerTurnId: null,
+  nativeRequestRef: null,
+  kind: "user_input",
+  status: "resolved",
+  responseCapability,
+  createdAt: at,
+  resolvedAt,
+});
+
+const requestSettled = (
+  threadId: ThreadId,
+  request: OrchestrationV2RuntimeRequest,
+): OrchestrationV2DomainEvent => ({
+  id: EventId.make("event"),
+  threadId,
+  occurredAt: request.resolvedAt ?? at,
+  type: "runtime-request.updated",
+  payload: request,
+});
+
+it.effect("reports when a Bot delivered a reply, failed, or started working", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      const bot = (yield* bots.create({ name: "Scout", modelSelection })).bot;
+      const thread = harness.threads.get(bot.threadId)!;
+      const times = () =>
+        bots.get({ botId: bot.id }).pipe(
+          Effect.map(({ status, workingSince, deliveredAt, erroredAt }) => ({
+            status,
+            workingSince,
+            deliveredAt,
+            erroredAt,
+          })),
+        );
+      const finishRun = (id: string, text: string | null) => {
+        const runId = RunId.make(id);
+        if (text !== null) {
+          thread.messages.push(
+            message({
+              id: `message:${id}`,
+              threadId: bot.threadId,
+              runId,
+              role: "assistant",
+              text,
+              createdBy: "agent",
+            }),
+          );
+        }
+        thread.status = "completed";
+        thread.shell = { latestRunId: runId, latestRunCompletedAt: minutesAfter(10) };
+      };
+
+      assert.deepStrictEqual(yield* times(), {
+        status: "idle",
+        workingSince: null,
+        deliveredAt: null,
+        erroredAt: null,
+      });
+
+      finishRun("run:reply", "Shipped the fix.");
+      assert.strictEqual((yield* times()).deliveredAt, DateTime.formatIso(minutesAfter(10)));
+
+      for (const [id, text] of [
+        ["run:no-reply", "NO_REPLY"],
+        ["run:marked-no-reply", "**NO_REPLY**"],
+        ["run:no-message", null],
+      ] as const) {
+        finishRun(id, text);
+        assert.isNull((yield* times()).deliveredAt, id);
+      }
+
+      thread.status = "failed";
+      thread.shell = {
+        latestRunId: RunId.make("run:failed"),
+        latestRunCompletedAt: minutesAfter(20),
+      };
+      assert.deepStrictEqual(yield* times(), {
+        status: "error",
+        workingSince: null,
+        deliveredAt: null,
+        erroredAt: DateTime.formatIso(minutesAfter(20)),
+      });
+
+      thread.status = "running";
+      thread.shell = {
+        latestRunId: RunId.make("run:work"),
+        activityRunStartedAt: minutesAfter(30),
+      };
+      assert.deepStrictEqual(yield* times(), {
+        status: "working",
+        workingSince: DateTime.formatIso(minutesAfter(30)),
+        deliveredAt: null,
+        erroredAt: null,
+      });
+    }),
+  ),
+);
+
+it.effect("restarts a Bot's working time when it resumes after waiting on the user (D16)", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const bot = (yield* bots.create({ name: "Asker", modelSelection })).bot;
+      const thread = harness.threads.get(bot.threadId)!;
+      const workingSince = () =>
+        bots.get({ botId: bot.id }).pipe(Effect.map((entry) => entry.workingSince));
+      // An answer from before this run started does not move its clock.
+      thread.runtimeRequests.push(settledRequest("request:old", minutesAfter(-5)));
+      thread.status = "running";
+      thread.shell = { activityRunStartedAt: at };
+      assert.strictEqual(yield* workingSince(), DateTime.formatIso(at));
+
+      thread.shell = {
+        activityRunStartedAt: at,
+        pendingRequests: [
+          {
+            id: RuntimeRequestId.make("request:ask"),
+            kind: "user_input",
+            createdAt: minutesAfter(5),
+            blocking: true,
+          },
+        ],
+      };
+      assert.strictEqual((yield* bots.get({ botId: bot.id })).status, "waiting");
+      assert.isNull(yield* workingSince());
+
+      const firstEmission = yield* Deferred.make<void>();
+      const roster = yield* bots.subscribeList({}).pipe(
+        Stream.tap(() => Deferred.succeed(firstEmission, undefined)),
+        Stream.take(2),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(firstEmission);
+      thread.shell = { activityRunStartedAt: at, pendingRequests: [] };
+      yield* Queue.offer(
+        harness.events,
+        requestSettled(bot.threadId, settledRequest("request:ask", minutesAfter(12))),
+      );
+      const [, resumed] = yield* Fiber.join(roster);
+      assert.strictEqual(resumed?.bots[0]?.status, "working");
+      assert.strictEqual(resumed?.bots[0]?.workingSince, DateTime.formatIso(minutesAfter(12)));
+
+      // An answer the agent reads later never blocked it, so the clock keeps running.
+      yield* Queue.offer(
+        harness.events,
+        requestSettled(
+          bot.threadId,
+          settledRequest("request:later", minutesAfter(20), { type: "message" }),
+        ),
+      );
+      yield* harness.flushReactor(bot);
+      assert.strictEqual(yield* workingSince(), DateTime.formatIso(minutesAfter(12)));
+    }),
+  ),
+);
+
+it.effect("reads a working Bot's last answered wait from its thread after a restart", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      const bot = (yield* bots.create({ name: "Restarted", modelSelection })).bot;
+      const thread = harness.threads.get(bot.threadId)!;
+      thread.runtimeRequests.push(
+        settledRequest("request:answered", minutesAfter(8)),
+        settledRequest("request:non-blocking", minutesAfter(9), { type: "message" }),
+      );
+      thread.status = "running";
+      thread.shell = { activityRunStartedAt: at };
+      assert.strictEqual(
+        (yield* bots.get({ botId: bot.id })).workingSince,
+        DateTime.formatIso(minutesAfter(8)),
+      );
     }),
   ),
 );

@@ -1,11 +1,13 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  BotAvatarReference,
   type BotExchange,
   BotExchangeId,
   BotId,
   type BotRecord,
   BotSlug,
+  DEFAULT_BOT_ICON_RULES,
   DEFAULT_BOT_PROACTIVE_CONFIG,
   ProviderInstanceId,
   ThreadId,
@@ -14,6 +16,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -41,6 +44,7 @@ const bot = (slug: string): BotRecord => ({
   skills: [],
   systemPromptMode: "custom",
   proactive: DEFAULT_BOT_PROACTIVE_CONFIG,
+  iconRules: DEFAULT_BOT_ICON_RULES,
   muted: false,
   threadId: ThreadId.make(`thread-${slug}`),
   folderPath: `/bots/${slug}`,
@@ -147,4 +151,53 @@ it.effect(
       );
       assert.deepStrictEqual(afterReopen[0], mention);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps a Bot's icon rules and reads a Bot saved before them as the defaults", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-store-" });
+    const config = ServerConfig.layerTest(baseDir, baseDir);
+    const { stateDir } = yield* ServerConfig.ServerConfig.pipe(Effect.provide(config));
+    const withStore = <A, E>(body: (store: BotStore.BotStore["Service"]) => Effect.Effect<A, E>) =>
+      BotStore.BotStore.pipe(
+        Effect.flatMap(body),
+        Effect.provide(BotStore.layer.pipe(Layer.provide(config))),
+      );
+
+    const painter: BotRecord = {
+      ...bot("painter"),
+      iconRules: {
+        order: ["lastCalled", "workDuration", "leftOnDelivered"],
+        timelines: {
+          workDuration: [
+            { startMinutes: 15, image: BotAvatarReference.make(`avatar:${"b".repeat(64)}.webp`) },
+          ],
+          leftOnDelivered: [],
+          lastCalled: [],
+        },
+        ruleShapes: { workDuration: null, leftOnDelivered: "cat", lastCalled: "crown" },
+        lastCalledShapeAfterMinutes: 90,
+      },
+    };
+    const legacy = bot("legacy");
+    yield* withStore((store) => Effect.all([store.insert(painter), store.insert(legacy)]));
+    assert.deepStrictEqual(
+      yield* withStore((store) => store.get(painter.id)),
+      Option.some(painter),
+    );
+
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`ALTER TABLE bots DROP COLUMN icon_rules_json`;
+    }).pipe(
+      Effect.provide(NodeSqliteClient.layer({ filename: path.join(stateDir, "bots.sqlite") })),
+    );
+    const reread = yield* withStore((store) => store.get(painter.id));
+    assert.deepStrictEqual(
+      Option.map(reread, (record) => record.iconRules),
+      Option.some(DEFAULT_BOT_ICON_RULES),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

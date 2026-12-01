@@ -4,6 +4,7 @@ import {
   BotId,
   BotSlug,
   type BotRecord,
+  DEFAULT_BOT_ICON_RULES,
   EnvironmentId,
   MessageId,
   type OrchestrationV2ConversationMessage,
@@ -151,6 +152,7 @@ function bot(threadId: ThreadId, overrides: Partial<BotRecord> = {}): BotRecord 
     customMcpServers: {},
     skills: [],
     systemPromptMode: "preset",
+    iconRules: DEFAULT_BOT_ICON_RULES,
     proactive: {
       enabled: false,
       intervalMinutes: 30,
@@ -262,7 +264,13 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
           subscribeList: () =>
             Stream.fromQueue(botLists).pipe(
               Stream.map((list) => ({
-                bots: list.map((bot) => ({ bot, status: "idle" as const })),
+                bots: list.map((bot) => ({
+                  bot,
+                  status: "idle" as const,
+                  workingSince: null,
+                  deliveredAt: null,
+                  erroredAt: null,
+                })),
                 availableMcpServers: [],
                 backingProjectId: null,
                 codingThreads: [],

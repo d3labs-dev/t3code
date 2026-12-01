@@ -11,6 +11,8 @@ import {
   type BotDetailResult,
   type BotExchange,
   BotExchangeId,
+  type BotIconRules,
+  BotIconRulesInput,
   type BotGetInput,
   BotId,
   type BotListExchangesInput,
@@ -25,12 +27,15 @@ import {
   type BotStatus,
   type BotUpdateInput,
   CommandId,
+  DEFAULT_BOT_ICON_RULES,
   DEFAULT_BOT_PROACTIVE_CONFIG,
+  isBlockingRequest,
   isCompactionCommandMessage,
   MessageId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
+  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ThreadShell,
   ProjectId,
   type RunId,
@@ -72,6 +77,8 @@ import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as BotFolders from "./BotFolders.ts";
 import { checkHandoff } from "./BotHandoff.ts";
+import { botImageReferences, mapTimelines, withoutDefaultIconShape } from "./BotIconRules.ts";
+import { erroredAt, isDelivery, latestWaitEnd, workingSince } from "./BotRosterTimes.ts";
 import * as BotStore from "./BotStore.ts";
 
 export type BotHistoryMatch = Omit<ThreadSearch.ThreadMessageHit, "quality"> & {
@@ -99,7 +106,7 @@ export class BotService extends Context.Service<
     /** Fails once the thread has made `BOT_CREATIONS_PER_THREAD` Bots. */
     readonly assertCanCreateFrom: (threadId: ThreadId) => Effect.Effect<void, BotError>;
     readonly update: (input: BotUpdateInput) => Effect.Effect<BotDetailResult, BotError>;
-    /** The file holding the image a Bot's icon names, or null once it names another or is gone. */
+    /** The file of an image the Bot shows (its icon or a timeline entry), or null once it shows none or is gone. */
     readonly avatarPath: (input: {
       readonly botId: BotId;
       readonly avatar: BotAvatarReference;
@@ -199,6 +206,24 @@ const BOT_AVATAR_MAX_BYTES = 512 * 1024;
 const isBotAvatarImageType = Schema.is(BotAvatarImageType);
 const invalidRequest = (message: string) => new BotError({ code: "invalid_request", message });
 
+const BOT_IMAGE_FORMATS = {
+  icon: {
+    types: new Set<string>(["png", "jpeg", "webp", "gif"]),
+    message: "A Bot avatar must be a PNG, JPEG, WebP or GIF image.",
+  },
+  timeline: {
+    types: new Set<string>(["png", "jpeg", "webp"]),
+    message: "A timeline image must be a PNG, JPEG or WebP image.",
+  },
+} as const;
+
+const decodeIconRules = Schema.decodeEffect(BotIconRulesInput);
+// RPC decodes input already; agents and other in-process callers reach the service directly.
+const requireValidIconRules = (rules: BotIconRulesInput) =>
+  decodeIconRules(rules).pipe(
+    Effect.mapError((error) => invalidRequest(`Invalid icon rules: ${error.message}`)),
+  );
+
 const make = Effect.gen(function* () {
   const store = yield* BotStore.BotStore;
   const folders = yield* BotFolders.BotFolders;
@@ -216,20 +241,31 @@ const make = Effect.gen(function* () {
 
   const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
-  // Clients upload an avatar as a data URL; the record keeps only the stored file's reference.
-  const storeIcon = Effect.fn("BotService.storeIcon")(function* (folderPath: string, icon: string) {
-    if (isBotAvatarReference(icon)) {
-      if ((yield* folders.findAvatar(folderPath, icon)) === null) {
+  // Clients upload an image as a data URL; the record keeps only the stored file's reference.
+  const storeImage = Effect.fn("BotService.storeImage")(function* (
+    folderPath: string,
+    image: string,
+    accepts: (typeof BOT_IMAGE_FORMATS)[keyof typeof BOT_IMAGE_FORMATS],
+  ) {
+    if (isBotAvatarReference(image)) {
+      if (!accepts.types.has(image.slice(image.lastIndexOf(".") + 1))) {
+        return yield* invalidRequest(accepts.message);
+      }
+      if ((yield* folders.findAvatar(folderPath, image)) === null) {
         return yield* invalidRequest("This Bot has no stored avatar with that reference.");
       }
-      return icon;
+      return image;
     }
-    if (!icon.startsWith("data:")) return icon;
-    const parsed = parseBase64DataUrl(icon);
+    const parsed = parseBase64DataUrl(image);
     const type = parsed?.mimeType.replace(/^image\//, "");
     const bytes = parsed ? Result.getOrUndefined(Base64.decode(parsed.base64)) : undefined;
-    if (type === undefined || !isBotAvatarImageType(type) || bytes === undefined) {
-      return yield* invalidRequest("A Bot avatar must be a PNG, JPEG, WebP or GIF image.");
+    if (
+      type === undefined ||
+      !isBotAvatarImageType(type) ||
+      !accepts.types.has(type) ||
+      bytes === undefined
+    ) {
+      return yield* invalidRequest(accepts.message);
     }
     if (bytes.byteLength > BOT_AVATAR_MAX_BYTES) {
       return yield* invalidRequest("A Bot avatar must be at most 512 KB.");
@@ -240,6 +276,29 @@ const make = Effect.gen(function* () {
     return yield* folders
       .writeAvatar(folderPath, { bytes, type })
       .pipe(Effect.mapError(failed("Couldn't save the Bot's avatar.")));
+  });
+
+  const storeIcon = (folderPath: string, icon: string) =>
+    isBotAvatarReference(icon) || icon.startsWith("data:")
+      ? storeImage(folderPath, icon, BOT_IMAGE_FORMATS.icon)
+      : Effect.succeed(icon);
+
+  const storeIconRules = Effect.fn("BotService.storeIconRules")(function* (
+    folderPath: string,
+    rules: BotIconRulesInput,
+  ) {
+    const timelines = yield* Effect.all(
+      mapTimelines(rules.timelines, (entries) =>
+        Effect.forEach(
+          entries.toSorted((left, right) => left.startMinutes - right.startMinutes),
+          (entry) =>
+            storeImage(folderPath, entry.image, BOT_IMAGE_FORMATS.timeline).pipe(
+              Effect.map((image) => ({ startMinutes: entry.startMinutes, image })),
+            ),
+        ),
+      ),
+    );
+    return { ...rules, timelines } satisfies BotIconRules;
   });
 
   const requireBot = (botId: BotId) =>
@@ -256,18 +315,62 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  // A Bot thread keeps every request it ever made; read them once, then follow the reactor.
+  const waitEnds = new Map<ThreadId, DateTime.Utc | null>();
+  const recordWaitEnd = (threadId: ThreadId, at: DateTime.Utc) => {
+    const known = waitEnds.get(threadId);
+    waitEnds.set(threadId, known == null ? at : DateTime.max(known, at));
+  };
+  const waitEnd = Effect.fnUntraced(function* (threadId: ThreadId) {
+    if (waitEnds.has(threadId)) return waitEnds.get(threadId) ?? null;
+    const { runtimeRequests } = yield* threads.getThreadRecords(threadId, ["runtimeRequests"], {
+      runtimeRequestStatuses: ["resolved", "dismissed", "expired", "cancelled"],
+    });
+    const end = latestWaitEnd(runtimeRequests);
+    if (!waitEnds.has(threadId)) waitEnds.set(threadId, end);
+    return waitEnds.get(threadId) ?? null;
+  });
+
+  // A finished run's reply no longer changes, so each Bot thread remembers its latest verdict.
+  const deliveries = new Map<ThreadId, { readonly runId: RunId; readonly delivered: boolean }>();
+  const deliveredAt = Effect.fnUntraced(function* (shell: OrchestrationV2ThreadShell) {
+    const runId = shell.latestRunId;
+    if (shell.status !== "completed" || runId === null || shell.latestRunCompletedAt == null) {
+      return null;
+    }
+    const known = deliveries.get(shell.id);
+    const delivered =
+      known?.runId === runId
+        ? known.delivered
+        : isDelivery(
+            runId,
+            (yield* threads.getThreadRecords(shell.id, ["messages"], {
+              messageRunIds: [runId],
+              messageRoles: ["assistant"],
+            })).messages,
+          );
+    deliveries.set(shell.id, { runId, delivered });
+    return delivered ? DateTime.formatIso(shell.latestRunCompletedAt) : null;
+  });
+
   // The Bot's chat sets its thread's model and runtime mode too, and every turn runs on those.
-  const rosterEntry = (bot: BotRecord): Effect.Effect<BotRosterEntry, BotError> =>
-    threads.getThreadShell(bot.threadId).pipe(
-      Effect.map((shell) => ({
-        bot:
-          shell === null
-            ? bot
-            : { ...bot, modelSelection: shell.modelSelection, runtimeMode: shell.runtimeMode },
-        status: statusOf(shell),
-      })),
-      Effect.mapError(failed("Couldn't read the Bot's thread.")),
-    );
+  const rosterEntry = Effect.fn("BotService.rosterEntry")(
+    function* (bot: BotRecord) {
+      const shell = yield* threads.getThreadShell(bot.threadId);
+      const status = statusOf(shell);
+      if (shell === null) {
+        return { bot, status, workingSince: null, deliveredAt: null, erroredAt: null };
+      }
+      return {
+        bot: { ...bot, modelSelection: shell.modelSelection, runtimeMode: shell.runtimeMode },
+        status,
+        workingSince: status === "working" ? workingSince(shell, yield* waitEnd(shell.id)) : null,
+        deliveredAt: yield* deliveredAt(shell),
+        erroredAt: erroredAt(shell),
+      } satisfies BotRosterEntry;
+    },
+    Effect.mapError(failed("Couldn't read the Bot's thread.")),
+  );
 
   const detail = (bot: BotRecord): Effect.Effect<BotDetailResult, BotError> =>
     Effect.all(
@@ -375,6 +478,7 @@ const make = Effect.gen(function* () {
     createdByThreadId,
   ) {
     if (createdByThreadId !== undefined) yield* assertCanCreateFrom(createdByThreadId);
+    if (input.iconRules !== undefined) yield* requireValidIconRules(input.iconRules);
     const existing = yield* store
       .list({ includeArchived: true })
       .pipe(Effect.mapError(failed("Couldn't list Bots.")));
@@ -394,6 +498,12 @@ const make = Effect.gen(function* () {
       .ensure(folders.folderFor(botId))
       .pipe(Effect.mapError(failed("Couldn't create the Bot's folder.")));
     const icon = yield* storeIcon(folderPath, input.icon ?? BOT_DEFAULT_ICON);
+    const iconRules = withoutDefaultIconShape(
+      input.iconRules === undefined
+        ? DEFAULT_BOT_ICON_RULES
+        : yield* storeIconRules(folderPath, input.iconRules),
+      icon,
+    );
     yield* Effect.all([
       folders.writeDocuments(folderPath, input.documents ?? {}, "replace"),
       folders.writeDocuments(
@@ -437,6 +547,7 @@ const make = Effect.gen(function* () {
       skills: input.skills ?? [],
       systemPromptMode: input.systemPromptMode ?? "custom",
       proactive: input.proactive ?? DEFAULT_BOT_PROACTIVE_CONFIG,
+      iconRules,
       muted: false,
       threadId: launched.threadId,
       folderPath,
@@ -459,8 +570,10 @@ const make = Effect.gen(function* () {
       archived,
       proactive,
       documents,
+      iconRules: iconRulesInput,
       ...editable
     } = input;
+    if (iconRulesInput !== undefined) yield* requireValidIconRules(iconRulesInput);
     const bot = yield* requireBot(botId);
     const now = yield* nowIso;
 
@@ -488,11 +601,18 @@ const make = Effect.gen(function* () {
       }
     }
 
+    const icon =
+      editable.icon === undefined ? bot.icon : yield* storeIcon(bot.folderPath, editable.icon);
     const next: BotRecord = {
       ...bot,
       ...editable,
-      icon:
-        editable.icon === undefined ? bot.icon : yield* storeIcon(bot.folderPath, editable.icon),
+      icon,
+      iconRules: withoutDefaultIconShape(
+        iconRulesInput === undefined
+          ? bot.iconRules
+          : yield* storeIconRules(bot.folderPath, iconRulesInput),
+        icon,
+      ),
       slug: nextSlug,
       proactive: proactive ?? bot.proactive,
       ...(muted === undefined ? {} : { muted }),
@@ -548,9 +668,9 @@ const make = Effect.gen(function* () {
     }
 
     yield* store.update(next).pipe(Effect.mapError(failed("Couldn't save the Bot.")));
-    if (next.icon !== bot.icon) {
+    if (next.icon !== bot.icon || iconRulesInput !== undefined) {
       yield* folders
-        .removeAvatarsExcept(bot.folderPath, next.icon)
+        .removeAvatarsExcept(bot.folderPath, botImageReferences(next))
         .pipe(Effect.ignore({ log: true }));
     }
     yield* notifyChanged;
@@ -562,7 +682,7 @@ const make = Effect.gen(function* () {
       const bot = yield* store
         .get(input.botId)
         .pipe(Effect.mapError(failed("Couldn't read the Bot.")));
-      return Option.isSome(bot) && bot.value.icon === input.avatar
+      return Option.isSome(bot) && botImageReferences(bot.value).has(input.avatar)
         ? yield* folders.findAvatar(bot.value.folderPath, input.avatar)
         : null;
     },
@@ -1067,6 +1187,17 @@ const make = Effect.gen(function* () {
     }
   });
 
+  // The run stays "running" through a wait, so no run.updated marks the Bot resuming.
+  const onRequestSettled = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    request: OrchestrationV2RuntimeRequest,
+    at: DateTime.Utc,
+  ) {
+    if (Option.isNone(yield* store.findByThreadId(threadId))) return;
+    if (isBlockingRequest(request)) recordWaitEnd(threadId, request.resolvedAt ?? at);
+    yield* notifyChanged;
+  });
+
   const onRequestPending = Effect.fnUntraced(function* (threadId: ThreadId, runId: RunId) {
     const pending = yield* store.findPendingExchangesByWatchedThread(threadId);
     for (const exchange of pending) {
@@ -1090,11 +1221,13 @@ const make = Effect.gen(function* () {
           if (WAKING_RUN_STATUSES.has(event.payload.status)) yield* onRunEnded(event.payload);
           return;
         case "runtime-request.updated":
-          // A live answer to a question writes no message, only this resolution.
-          if (event.payload.status === "resolved" && event.payload.kind === "user_input") {
-            return yield* onHumanInput(event.threadId, event.occurredAt);
+          if (event.payload.status !== "pending") {
+            // A live answer to a question writes no message, only this resolution.
+            if (event.payload.status === "resolved" && event.payload.kind === "user_input") {
+              yield* onHumanInput(event.threadId, event.occurredAt);
+            }
+            return yield* onRequestSettled(event.threadId, event.payload, event.occurredAt);
           }
-          if (event.payload.status !== "pending") return;
           yield* notifyIfBotThread(event.threadId);
           if (event.runId !== undefined) yield* onRequestPending(event.threadId, event.runId);
           return;

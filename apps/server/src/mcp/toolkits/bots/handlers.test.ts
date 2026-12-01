@@ -149,6 +149,7 @@ const withBotTools = <A, E>(
           Layer.mock(ThreadManagement.ThreadManagementService)({
             getThreadShell: (threadId) =>
               Effect.succeed({ ...liveThreadShell(threadId), ...threadModes.get(threadId) }),
+            getThreadRecords: () => Effect.succeed({ runtimeRequests: [], messages: [] } as never),
             sendToThread: (input) =>
               Effect.sync(() => {
                 sent.push(input);
