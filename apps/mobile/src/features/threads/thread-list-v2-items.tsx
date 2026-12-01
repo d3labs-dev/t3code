@@ -356,11 +356,12 @@ const LEGACY_MENU_ACTIONS: MenuAction[] = [
   },
 ];
 
+// The same colours as the row status labels each dot stands for.
 const SHELF_DOT_CLASS_NAME: Record<ThreadListV2ShelfDot, string> = {
-  attention: "bg-warning",
-  failed: "bg-danger",
-  unread: "bg-success",
-  working: "bg-primary",
+  attention: "bg-warning-foreground",
+  failed: "bg-danger-foreground",
+  unread: "bg-adaptive-emerald-700-300",
+  working: "bg-adaptive-sky-600-400",
 };
 
 function ThreadListV2Section(props: {
