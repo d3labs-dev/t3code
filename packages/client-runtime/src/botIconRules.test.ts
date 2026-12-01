@@ -9,6 +9,7 @@ import {
   type BotIconRules,
   type BotIconTimelineEntry,
   botLeftForYouSinceMs,
+  isUnreadSinceVisit,
   resolveBotIcon,
 } from "./botIconRules.ts";
 
@@ -59,7 +60,6 @@ function resolve(overrides: Partial<BotIconInput>) {
     icon: IMAGE_ICON,
     iconRules: TIMELINES,
     muted: false,
-    status: "idle",
     nowMs: NOW,
     workStartMs: null,
     leftForYouSinceMs: null,
@@ -79,7 +79,7 @@ describe("resolveBotIcon in image mode", () => {
   });
 
   it("shows the latest entry reached, in whole minutes", () => {
-    expect(resolve({ status: "working", workStartMs: minutesAgo(20) })).toEqual({
+    expect(resolve({ workStartMs: minutesAgo(20) })).toEqual({
       glyph: { kind: "image", reference: WORK_15 },
       nextChangeAtMs: minutesAgo(20) + 60 * MINUTE,
     });
@@ -147,10 +147,10 @@ describe("resolveBotIcon in image mode", () => {
     const working = resolve({ workStartMs: minutesAgo(90) });
     expect(working.glyph).toEqual({ kind: "image", reference: WORK_60 });
 
-    const waiting = resolve({ status: "waiting", leftForYouSinceMs: minutesAgo(2) });
+    const waiting = resolve({ leftForYouSinceMs: minutesAgo(2) });
     expect(waiting.glyph).toEqual({ kind: "image", reference: LEFT_0 });
 
-    const resumed = resolve({ status: "working", workStartMs: NOW });
+    const resumed = resolve({ workStartMs: NOW });
     expect(resumed).toEqual({
       glyph: { kind: "image", reference: WORK_0 },
       nextChangeAtMs: NOW + 15 * MINUTE,
@@ -202,6 +202,26 @@ describe("resolveBotIcon nextChangeAtMs", () => {
     ).toBeNull();
   });
 
+  it("is the earliest first entry across all applying rules while none holds", () => {
+    const late: BotIconRules = {
+      ...TIMELINES,
+      timelines: {
+        workDuration: [entry(45, WORK_0)],
+        leftOnDelivered: [entry(30, LEFT_0)],
+        lastCalled: [entry(120, CALLED_120)],
+      },
+    };
+    const lastActionMs = minutesAgo(118);
+    expect(
+      resolve({
+        iconRules: late,
+        workStartMs: minutesAgo(1),
+        leftForYouSinceMs: minutesAgo(1),
+        lastActionMs,
+      }),
+    ).toEqual({ glyph: "default", nextChangeAtMs: lastActionMs + 120 * MINUTE });
+  });
+
   it("is the next first entry of any applying rule while none holds", () => {
     const late: BotIconRules = {
       ...TIMELINES,
@@ -231,11 +251,11 @@ describe("resolveBotIcon in shape mode", () => {
     resolve({ icon: "squircle", iconRules: SHAPES, ...overrides });
 
   it("shows a working or left-for-you shape at once", () => {
-    expect(resolveShape({ status: "working", workStartMs: NOW })).toEqual({
+    expect(resolveShape({ workStartMs: NOW })).toEqual({
       glyph: { kind: "shape", shapeId: "star" },
       nextChangeAtMs: null,
     });
-    expect(resolveShape({ status: "error", leftForYouSinceMs: NOW }).glyph).toEqual({
+    expect(resolveShape({ leftForYouSinceMs: NOW }).glyph).toEqual({
       kind: "shape",
       shapeId: "cloud",
     });
@@ -337,17 +357,17 @@ describe("resolveBotIcon falls back to the Default Icon", () => {
 });
 
 describe("botLeftForYouSinceMs", () => {
-  const nothing = {
+  const visited = {
     oldestBlockingRequestMs: null,
     deliveredMs: null,
     erroredMs: null,
-    lastVisitedMs: null,
+    lastVisitedMs: minutesAgo(60),
   };
 
-  it("starts at a delivery, an error or a waiting request", () => {
-    expect(botLeftForYouSinceMs({ ...nothing, deliveredMs: minutesAgo(3) })).toBe(minutesAgo(3));
-    expect(botLeftForYouSinceMs({ ...nothing, erroredMs: minutesAgo(4) })).toBe(minutesAgo(4));
-    expect(botLeftForYouSinceMs({ ...nothing, oldestBlockingRequestMs: minutesAgo(5) })).toBe(
+  it("starts at a delivery or an error since the last visit, or a waiting request", () => {
+    expect(botLeftForYouSinceMs({ ...visited, deliveredMs: minutesAgo(3) })).toBe(minutesAgo(3));
+    expect(botLeftForYouSinceMs({ ...visited, erroredMs: minutesAgo(4) })).toBe(minutesAgo(4));
+    expect(botLeftForYouSinceMs({ ...visited, oldestBlockingRequestMs: minutesAgo(5) })).toBe(
       minutesAgo(5),
     );
   });
@@ -366,7 +386,7 @@ describe("botLeftForYouSinceMs", () => {
   it("clears a delivery or error once visited, but never a waiting request", () => {
     expect(
       botLeftForYouSinceMs({
-        ...nothing,
+        ...visited,
         deliveredMs: minutesAgo(9),
         erroredMs: minutesAgo(4),
         lastVisitedMs: minutesAgo(4),
@@ -382,22 +402,30 @@ describe("botLeftForYouSinceMs", () => {
     ).toBe(minutesAgo(2));
   });
 
-  it("keeps a result visited before it arrived", () => {
+  it("treats a thread never visited as read, as the Bot list does", () => {
     expect(
       botLeftForYouSinceMs({
-        ...nothing,
+        ...visited,
         deliveredMs: minutesAgo(3),
-        lastVisitedMs: minutesAgo(4),
+        erroredMs: minutesAgo(4),
+        lastVisitedMs: null,
       }),
-    ).toBe(minutesAgo(3));
+    ).toBeNull();
+    expect(
+      botLeftForYouSinceMs({
+        ...visited,
+        oldestBlockingRequestMs: minutesAgo(5),
+        lastVisitedMs: null,
+      }),
+    ).toBe(minutesAgo(5));
   });
 
   it("is null when nothing is left", () => {
-    expect(botLeftForYouSinceMs(nothing)).toBeNull();
+    expect(botLeftForYouSinceMs(visited)).toBeNull();
   });
 
   it("feeds resolveBotIcon, which falls back once the result is read", () => {
-    const delivered = { ...nothing, deliveredMs: minutesAgo(31) };
+    const delivered = { ...visited, deliveredMs: minutesAgo(31) };
     expect(resolve({ leftForYouSinceMs: botLeftForYouSinceMs(delivered) }).glyph).toEqual({
       kind: "image",
       reference: LEFT_30,
@@ -407,5 +435,15 @@ describe("botLeftForYouSinceMs", () => {
       glyph: "default",
       nextChangeAtMs: null,
     });
+  });
+});
+
+describe("isUnreadSinceVisit", () => {
+  it("is unread only after a visit and strictly later than it", () => {
+    expect(isUnreadSinceVisit(minutesAgo(1), minutesAgo(2))).toBe(true);
+    expect(isUnreadSinceVisit(minutesAgo(2), minutesAgo(2))).toBe(false);
+    expect(isUnreadSinceVisit(minutesAgo(3), minutesAgo(2))).toBe(false);
+    expect(isUnreadSinceVisit(minutesAgo(1), null)).toBe(false);
+    expect(isUnreadSinceVisit(null, minutesAgo(2))).toBe(false);
   });
 });

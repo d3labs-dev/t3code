@@ -1,4 +1,4 @@
-import type { BotAvatarReference, BotStatus } from "@t3tools/contracts";
+import type { BotAvatarReference } from "@t3tools/contracts";
 
 import { findBotAvatarShape, isBotImageIcon } from "./botAvatar.ts";
 
@@ -32,7 +32,6 @@ export interface BotIconInput {
   readonly icon: string;
   readonly iconRules: BotIconRules;
   readonly muted: boolean;
-  readonly status: BotStatus;
   readonly nowMs: number;
   /** Minute 0 of each rule, or null while the rule does not apply. */
   readonly workStartMs: number | null;
@@ -55,13 +54,17 @@ export interface BotLeftForYouInput {
   readonly lastVisitedMs: number | null;
 }
 
+/** A thread never visited has nothing unread, as in the Bot list. */
+export function isUnreadSinceVisit(atMs: number | null, lastVisitedMs: number | null): boolean {
+  return atMs !== null && lastVisitedMs !== null && atMs > lastVisitedMs;
+}
+
 /**
  * Minute 0 of `leftOnDelivered`: a question or approval waiting on you (D17), or a
  * delivery (D18) or error (D23) you have not visited since. A new run replaces both.
  */
 export function botLeftForYouSinceMs(input: BotLeftForYouInput): number | null {
-  const unread = (ms: number | null) =>
-    ms !== null && (input.lastVisitedMs === null || input.lastVisitedMs < ms) ? ms : null;
+  const unread = (ms: number | null) => (isUnreadSinceVisit(ms, input.lastVisitedMs) ? ms : null);
   const candidates = [
     input.oldestBlockingRequestMs,
     unread(input.deliveredMs),

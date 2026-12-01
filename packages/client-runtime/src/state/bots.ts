@@ -22,6 +22,7 @@ import { Atom } from "effect/reactivity";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
+import { isUnreadSinceVisit } from "../botIconRules.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
@@ -303,12 +304,14 @@ function waitingIn(thread: AttentionThread) {
 const hasOpenCard = (thread: AttentionThread): boolean =>
   thread.source.pendingRequests.some((request) => !request.blocking);
 
+const epochMillis = (at: DateTime.Utc | null | undefined) =>
+  at ? DateTime.toEpochMillis(at) : null;
+
 const hasUnreadResult = ({ source }: AttentionThread): boolean => {
   if (source.status === "interrupted" || source.status === "cancelled") return false;
-  const completedAt = source.latestRunCompletedAt ?? null;
-  const visitedAt = source.lastVisitedAt ?? null;
-  return (
-    completedAt !== null && visitedAt !== null && DateTime.isGreaterThan(completedAt, visitedAt)
+  return isUnreadSinceVisit(
+    epochMillis(source.latestRunCompletedAt),
+    epochMillis(source.lastVisitedAt),
   );
 };
 
