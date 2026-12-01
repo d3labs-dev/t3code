@@ -145,6 +145,7 @@ import {
   type T3AcpInstructionState,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
@@ -803,10 +804,10 @@ export interface AcpAdapterV2Flavor {
    */
   readonly supportsImagePrompts?: boolean;
   /**
-   * True when this session's native system prompt carries T3's PR-linking instructions, so
-   * turns omit them. Must use the same negotiated check that sent them on session setup.
+   * True when this session's native system prompt carries T3's PR-linking instructions and a
+   * Bot's profile, so turns omit them. Must use the same negotiated check that sent them.
    */
-  readonly sessionCarriesPullRequestLinking?: (
+  readonly sessionAppendsSystemPrompt?: (
     initializeResult: EffectAcpSchema.InitializeResponse,
   ) => boolean;
 }
@@ -2561,6 +2562,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const host = yield* ProviderHost.ProviderHost;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const botHarness = yield* BotHarnessResolver.BotHarnessResolver;
   yield* mcpSessions.recoversToolResultImages(options.instanceId);
   const { flavor, selfInvocation: self } = options;
   const callLauncher = yield* writeAcpMcpCallLauncher(host.paths.stateDir);
@@ -10436,14 +10438,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               : { previousState: previousInstructionState }),
           });
           const sessionSetup = yield* Ref.get(activeSessionSetup);
+          const sessionAppendsSystemPrompt =
+            sessionSetup !== null &&
+            flavor.sessionAppendsSystemPrompt?.(sessionSetup.initializeResult) === true;
           const runtimeInstructions = buildRuntimeInstructions({
             agentFeedback: instructionState.hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off",
             harness: flavor.runtimeHarness ?? driver,
             model: turnInput.modelSelection.model,
             runtimePolicy: turnInput.runtimePolicy,
-            pullRequestLinking:
-              sessionSetup === null ||
-              flavor.sessionCarriesPullRequestLinking?.(sessionSetup.initializeResult) !== true,
+            pullRequestLinking: !sessionAppendsSystemPrompt,
           });
           // The agent keeps its own history, so resend only after compaction or when the text changes.
           const sendRuntimeInstructions =
@@ -10470,6 +10473,27 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           }
           if (sendRuntimeInstructions) {
             prompt.push({ type: "text", text: runtimeInstructions });
+            // Rides with the runtime notes, so once per session; later edits arrive as `<bot-update>`.
+            const botProfile = sessionAppendsSystemPrompt
+              ? Option.none()
+              : yield* botHarness
+                  .resolve({ threadId: turnInput.threadId, cwd: turnInput.runtimePolicy.cwd })
+                  .pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new ProviderAdapter.ProviderAdapterProtocolError({
+                          driver,
+                          detail: cause.message,
+                          payload: cause,
+                        }),
+                    ),
+                  );
+            if (Option.isSome(botProfile)) {
+              prompt.push({
+                type: "text",
+                text: BotHarnessResolver.botProfileInstructions(botProfile.value),
+              });
+            }
           }
           return {
             prompt,

@@ -58,7 +58,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeTurnInput } from "./AcpAdapterV2.testkit.ts";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import * as BotHarnessResolver from "./BotHarnessResolver.ts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import {
   type AntigravityAdapterV2Options,
   type AntigravityAdapterV2RuntimeInput,

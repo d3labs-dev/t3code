@@ -17,7 +17,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Record from "effect/Record";
 
-import * as BotHarnessResolver from "../orchestration-v2/Adapters/BotHarnessResolver.ts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as BotFolders from "./BotFolders.ts";
 import { MAX_HANDOFF_DEPTH } from "./BotHandoff.ts";
 import * as BotStore from "./BotStore.ts";

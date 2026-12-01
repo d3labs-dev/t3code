@@ -131,6 +131,7 @@ import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import {
   describeMcpElicitation,
   toMcpElicitationResponse,
@@ -2234,6 +2235,21 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
   const readMcpSession = (threadId: ThreadId | null) =>
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
+  const botHarness = yield* BotHarnessResolver.BotHarnessResolver;
+  // Codex keeps developer instructions with the thread, so start and every resume carry them.
+  const readBotInstructions = (threadId: ThreadId | null, cwd: string | null | undefined) =>
+    threadId === null
+      ? Effect.succeed({})
+      : botHarness.resolve({ threadId, cwd: cwd ?? null }).pipe(
+          Effect.map(
+            Option.match({
+              onNone: () => ({}),
+              onSome: (profile) => ({
+                developerInstructions: BotHarnessResolver.botProfileInstructions(profile),
+              }),
+            }),
+          ),
+        );
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
   const continuationRequests = adapterOptions.continuationRequests;
   // Codex restarts a thread's MCP servers on each resume, and an idle thread or app-server
@@ -8391,6 +8407,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   mcpSession,
                   stdioMcpServers,
                 }),
+                ...(yield* readBotInstructions(turnInput.threadId, turnInput.runtimePolicy.cwd)),
               }).pipe(withAppServerDeadline("thread/resume"));
             }
             const turnStartParams = yield* buildCodexTurnStartParams({
@@ -8644,8 +8661,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               Effect.all([
                 readMcpSession(providerThread.appThreadId),
                 readStdioMcpServers(undefined),
+                readBotInstructions(providerThread.appThreadId, null),
               ]).pipe(
-                Effect.flatMap(([mcpSession, stdioMcpServers]) =>
+                Effect.flatMap(([mcpSession, stdioMcpServers, botInstructions]) =>
                   resumeNativeThread(threadId, stdioMcpServers, {
                     excludeTurns: true,
                     ...codexThreadRuntimeParams({
@@ -8653,6 +8671,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                       mcpSession,
                       stdioMcpServers,
                     }),
+                    ...botInstructions,
                   }),
                 ),
                 Effect.andThen(request),
@@ -8826,9 +8845,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   mcpSessions.read(threadInput.threadId),
                   readStdioMcpServers(threadInput.runtimePolicy.cwd),
                   adapterOptions.models ?? Effect.succeed([]),
+                  readBotInstructions(threadInput.threadId, threadInput.runtimePolicy.cwd),
                 ]),
               ),
-              Effect.flatMap(([mcpSession, stdioMcpServers, models]) =>
+              Effect.flatMap(([mcpSession, stdioMcpServers, models, botInstructions]) =>
                 client
                   .request("thread/start", {
                     ...codexThreadRuntimeParams({
@@ -8839,6 +8859,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                       runtimePolicy: threadInput.runtimePolicy,
                       reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
                     }),
+                    ...botInstructions,
                     threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
                       ? "subagent"
                       : "user",
@@ -8893,6 +8914,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     ? {}
                     : { runtimePolicy: threadInput.runtimePolicy }),
                 }),
+                ...(yield* readBotInstructions(appThreadId, threadInput.runtimePolicy?.cwd)),
               });
               // Codex resumes an active goal's turns right after the response; own them before it.
               const previousRoot = rootProviderThreads.get(nativeThreadId);
@@ -9927,6 +9949,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
                     stdioMcpServers,
                   }),
+                  ...(yield* readBotInstructions(threadInput.providerThread.appThreadId, null)),
                 });
               }
               const response = yield* ensureInitialized.pipe(

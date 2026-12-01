@@ -118,10 +118,11 @@ export class BotService extends Context.Service<
       readonly includeCodingThreads?: boolean | undefined;
     }) => Effect.Effect<{ readonly matches: ReadonlyArray<BotHistoryMatch> }, BotError>;
     /**
-     * Starts a Bot's handoff chain afresh when a person answers in its thread, notifies Bots a
-     * person mentions, and wakes bots when the work they wait on ends.
+     * Rewrites each Bot's AGENTS.md to the current template, then starts the reactor: it starts a
+     * Bot's handoff chain afresh when a person answers in its thread, notifies Bots a person
+     * mentions, and wakes bots when the work they wait on ends.
      */
-    readonly startReactor: () => Effect.Effect<void, never, Scope.Scope>;
+    readonly start: () => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/bots/BotService") {}
 
@@ -401,7 +402,7 @@ const make = Effect.gen(function* () {
         { soul: defaultSoul({ name: input.name, role }), memory: DEFAULT_MEMORY },
         "seed",
       ),
-      folders.writeAgentsFile({ folderPath, name: input.name, role }),
+      folders.writeAgentsFile({ folderPath, name: input.name }),
     ]).pipe(Effect.mapError(failed("Couldn't write the Bot's documents.")));
 
     const projectId = yield* ensureBackingProject();
@@ -1115,15 +1116,28 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  const startReactor: BotService["Service"]["startReactor"] = Effect.fn("BotService.startReactor")(
-    function* () {
-      yield* forkParked(
-        Stream.runForEach(threads.streamDomainEvents, handleEvent).pipe(
-          Effect.catch((cause) => Effect.logError("Bot reactor stopped.", { cause })),
-        ),
-      );
-    },
-  );
+  const start: BotService["Service"]["start"] = Effect.fn("BotService.start")(function* () {
+    const all = yield* store
+      .list({ includeArchived: true })
+      .pipe(Effect.orElseSucceed((): ReadonlyArray<BotRecord> => []));
+    yield* Effect.forEach(
+      all,
+      (bot) =>
+        folders
+          .writeAgentsFile(bot)
+          .pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Couldn't refresh a Bot's AGENTS.md.", { botId: bot.id, cause }),
+            ),
+          ),
+      { discard: true },
+    );
+    yield* forkParked(
+      Stream.runForEach(threads.streamDomainEvents, handleEvent).pipe(
+        Effect.catch((cause) => Effect.logError("Bot reactor stopped.", { cause })),
+      ),
+    );
+  });
 
   return BotService.of({
     list,
@@ -1139,7 +1153,7 @@ const make = Effect.gen(function* () {
     sendMessage,
     listExchanges,
     searchHistory,
-    startReactor,
+    start,
   });
 });
 

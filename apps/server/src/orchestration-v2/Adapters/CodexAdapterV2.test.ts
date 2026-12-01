@@ -7,6 +7,9 @@ import {
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  BotId,
+  type BotHarnessProfile,
+  BotSlug,
   CommandId,
   CheckpointId,
   CodexSettings,
@@ -70,6 +73,7 @@ import packageJson from "../../../package.json" with { type: "json" };
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as EffectWorker from "../EffectWorker.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
@@ -83,6 +87,17 @@ import { withCodexReplayChildMetadata } from "./CodexAdapterV2.testkit.ts";
 import * as CodexAdapterV2Testkit from "./CodexAdapterV2.testkit.ts";
 
 const replayTranscriptJson = Schema.fromJsonString(CodexReplay.CodexAppServerReplayTranscript);
+const CODEX_BOT_PROFILE: BotHarnessProfile = {
+  botId: BotId.make("bot-scout"),
+  slug: BotSlug.make("scout"),
+  name: "Scout",
+  systemPromptMode: "custom",
+  staticInstructions: "You are Scout.",
+  dynamicContext: "Roster: scout, builder.",
+  tools: [],
+  mcpServers: {},
+  additionalDirectories: [],
+};
 const encodeReplayTranscriptJson = Schema.encodeEffect(replayTranscriptJson);
 const decodeReplayTranscriptJson = Schema.decodeUnknownEffect(replayTranscriptJson);
 const encodeStringJson = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
@@ -726,6 +741,7 @@ function codexReplayPreamble(input: {
   readonly nativeTurnId: string;
   readonly prompt: string;
   readonly sentPrompt?: string;
+  readonly developerInstructions?: string;
   readonly effort?: string;
   readonly interactionMode?: "plan" | "default";
   readonly turnPolicy?: Pick<
@@ -772,7 +788,12 @@ function codexReplayPreamble(input: {
       frame: {
         id: 2,
         method: "thread/start",
-        params: { config: CodexAdapterV2.CODEX_THREAD_CONFIG },
+        params: {
+          config: CodexAdapterV2.CODEX_THREAD_CONFIG,
+          ...(input.developerInstructions === undefined
+            ? {}
+            : { developerInstructions: input.developerInstructions }),
+        },
       },
     },
     {
@@ -3164,6 +3185,72 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         },
       ]);
     }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  const threadStartParams = (scenario: string, developerInstructions?: string) =>
+    Effect.gen(function* () {
+      const requests: Array<unknown> = [];
+      yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario,
+          entries: codexReplayPreamble({
+            nativeThreadId: `native-${scenario}`,
+            nativeTurnId: "unused",
+            prompt: "unused",
+            ...(developerInstructions === undefined ? {} : { developerInstructions }),
+          }).slice(0, 5),
+        }),
+        () => Effect.void,
+        (method, params) =>
+          Effect.sync(() => {
+            if (method === "thread/start") requests.push(params);
+          }),
+      );
+      assert.lengthOf(requests, 1);
+      return requests[0];
+    });
+
+  it.effect("gives a Bot's thread its Bot profile as developer instructions", () =>
+    threadStartParams("bot-profile", "You are Scout.\n\nRoster: scout, builder.").pipe(
+      Effect.map((params) =>
+        assert.deepInclude(params, {
+          developerInstructions: "You are Scout.\n\nRoster: scout, builder.",
+        }),
+      ),
+      Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+        resolve: ({ threadId }) =>
+          Effect.succeed(
+            threadId === ThreadId.make("thread-bot-profile")
+              ? Option.some(CODEX_BOT_PROFILE)
+              : Option.none(),
+          ),
+        pendingUpdate: () => Effect.succeedNone,
+      }),
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("sends no developer instructions for a thread that isn't a Bot's", () =>
+    threadStartParams("plain-thread").pipe(
+      Effect.map((params) => assert.notProperty(params, "developerInstructions")),
       Effect.scoped,
       Effect.provide(
         Layer.mergeAll(

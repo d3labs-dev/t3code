@@ -815,7 +815,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     }),
   ).pipe(Layer.provide(DelegatedTaskQuestionReactor.layer), Layer.provide(ProjectionStoreV2.layer)),
   Layer.effectDiscard(
-    BotService.BotService.pipe(Effect.flatMap((service) => service.startReactor())),
+    BotService.BotService.pipe(Effect.flatMap((service) => service.start())),
   ).pipe(Layer.provideMerge(layerBotService)),
   Layer.effectDiscard(
     Effect.gen(function* () {

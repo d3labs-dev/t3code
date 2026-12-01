@@ -23,6 +23,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { assert, beforeAll, describe, it } from "@effect/vitest";
 import {
+  BotId,
+  type BotHarnessProfile,
+  BotSlug,
   CheckpointId,
   EnvironmentId,
   MessageId,
@@ -38,6 +41,7 @@ import {
   type ProviderOptionDescriptor,
   type ProviderUserInputAnswers,
 } from "@t3tools/contracts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { deriveBlockedOnThreadWait } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
@@ -934,6 +938,18 @@ const makeInstructionCompactionHarness = Effect.fnUntraced(function* (
     }),
   };
 });
+
+const ACP_BOT_PROFILE: BotHarnessProfile = {
+  botId: BotId.make("bot-scout"),
+  slug: BotSlug.make("scout"),
+  name: "Scout",
+  systemPromptMode: "custom",
+  staticInstructions: "You are Scout.",
+  dynamicContext: "Roster: scout, builder.",
+  tools: [],
+  mcpServers: {},
+  additionalDirectories: [],
+};
 
 function assertReinjectedInstructions(
   blocks: Array<{ type: "text"; text: string }>,
@@ -3077,6 +3093,40 @@ describe("AcpAdapterV2", () => {
           "Continue after the undelivered prompt.",
         );
       }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("sends a Bot's thread its Bot profile once, beside T3's runtime notes", () =>
+    Effect.gen(function* () {
+      const { runTurn } = yield* makeInstructionCompactionHarness({});
+      const first = yield* runTurn("Start work.");
+      assert.lengthOf(first, 3);
+      assert.include(first[1]?.text ?? "", "<runtime_info>");
+      assert.deepEqual(first[2], {
+        type: "text",
+        text: "You are Scout.\n\nRoster: scout, builder.",
+      });
+      assert.deepEqual(yield* runTurn("Keep going."), [{ type: "text", text: "Keep going." }]);
+    }).pipe(
+      Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+        resolve: ({ threadId }) =>
+          Effect.succeed(
+            threadId === ThreadId.make("thread-acp-instruction-compaction")
+              ? Option.some(ACP_BOT_PROFILE)
+              : Option.none(),
+          ),
+        pendingUpdate: () => Effect.succeedNone,
+      }),
+      Effect.provide(layerTest),
+    ),
+  );
+
+  it.live("sends no Bot profile to a thread that isn't a Bot's", () =>
+    Effect.gen(function* () {
+      const { runTurn } = yield* makeInstructionCompactionHarness({});
+      const first = yield* runTurn("Start work.");
+      assert.lengthOf(first, 2);
+      assert.include(first[1]?.text ?? "", "<runtime_info>");
+    }).pipe(Effect.provide(layerTest)),
   );
 
   it.live(

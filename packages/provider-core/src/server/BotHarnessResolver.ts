@@ -27,6 +27,12 @@ export interface BotUpdate {
   readonly record: (nativeThreadId: string) => Effect.Effect<void>;
 }
 
+/** For a provider whose session has no system prompt of its own to carry the profile. */
+export const botProfileInstructions = (profile: BotHarnessProfile): string =>
+  [profile.staticInstructions, profile.dynamicContext]
+    .filter((section) => section.trim().length > 0)
+    .join("\n\n");
+
 const none = () => Effect.succeedNone;
 
 export class BotHarnessResolver extends Context.Reference<{

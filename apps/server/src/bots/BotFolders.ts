@@ -73,9 +73,9 @@ export class BotFolders extends Context.Service<
       documents: Partial<BotDocuments>,
       mode: "replace" | "seed",
     ) => Effect.Effect<void, BotFolderError>;
-    /** Points providers that read AGENTS.md, not Claude's harness profile, at the bot's files. */
+    /** Tells an agent started in the folder, such as a `delegate_task` worker, whose files these are. */
     readonly writeAgentsFile: (
-      bot: Pick<BotRecord, "folderPath" | "name" | "role">,
+      bot: Pick<BotRecord, "folderPath" | "name">,
     ) => Effect.Effect<void, BotFolderError>;
     /** The file holding a stored avatar, or null when the folder doesn't hold it. */
     readonly findAvatar: (
@@ -108,26 +108,8 @@ export class BotFolders extends Context.Service<
   }
 >()("t3/bots/BotFolders") {}
 
-const agentsFileContents = (bot: Pick<BotRecord, "name" | "role">) =>
-  [
-    `# ${bot.name}`,
-    "",
-    `You are ${bot.name}, a persistent T3 Code Bot.${bot.role.trim() === "" ? "" : ` Role: ${bot.role.trim()}`}`,
-    "",
-    `If \`delegate_task\` started you, you are a worker for ${bot.name}, not the Bot. Don't edit \`SOUL.md\`, \`NOW.md\`, \`MEMORY.md\`, \`HEARTBEAT.md\` or \`notes/\`.`,
-    "",
-    "Before you act, read these files in this folder:",
-    "",
-    "- `SOUL.md`: your identity, voice and standing rules.",
-    "- `NOW.md`: your hot working state: active coding threads, open commitments, pending decisions and next actions. Keep it concise (about 2 KB) and drop finished items.",
-    "- `MEMORY.md`: your curated long-term index of durable facts, preferences and decisions. Keep it under 4 KB and link to topic files in `notes/`.",
-    "- `notes/`: detailed per-project or per-topic notes. Read them on demand.",
-    "",
-    "`../_shared/` holds handoff files shared with the other Bots.",
-    "",
-    "If you are the primary Bot, `HEARTBEAT.md` may hold an optional checklist for your background check-ins.",
-    "",
-  ].join("\n");
+const agentsFileContents = (bot: Pick<BotRecord, "name">) =>
+  `This folder holds the Bot ${bot.name}'s files. Its own thread maintains \`SOUL.md\`, \`NOW.md\`, \`MEMORY.md\` and \`notes/\`.\n`;
 
 const decodeJsonObject = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
