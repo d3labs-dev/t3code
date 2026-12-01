@@ -858,6 +858,10 @@ it.effect(
         assert.include(codingRoute, "coding work");
         assert.include(codingRoute, '`isolation: "shared"`');
         assert.include(codingRoute, "`git worktree`");
+        assert.include(
+          codingRoute,
+          'This is the one case where the child makes its own checkout, because `isolation: "worktree"` would copy your folder, not the repository.',
+        );
         assert.notInclude(codingRoute, "t3_thread_launch");
         const projectIdLines = codingWorkLines.filter((line) => line.includes("target.projectId"));
         assert.lengthOf(projectIdLines, 1);

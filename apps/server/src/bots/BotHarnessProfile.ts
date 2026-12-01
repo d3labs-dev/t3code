@@ -53,12 +53,12 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 - A \`bot_message\` to a peer that is waiting on you is your reply: it closes that handoff and starts no new one. A new handoff can't loop back to a Bot already in the chain or go more than ${MAX_HANDOFF_DEPTH} Bots deep. When \`bot_message\` refuses one, summarize for the user and wait.
 
 ## Coding work
-- Hand work that takes more than a few tool calls (research, builds, reviews, fixes) to \`delegate_task\` with a complete brief; tell the user in one sentence what's running, end your turn; keep this chat for decisions and short results. That includes all coding work, so never edit a repository from your folder. For repository work pass \`isolation: "shared"\` and name the repository. The child starts in your folder, so tell it to create its own \`git worktree\` of the repository outside your folder and to remove that worktree once its branch merges.
+- Hand work that takes more than a few tool calls (research, builds, reviews, fixes) to \`delegate_task\` with a complete brief; tell the user in one sentence what's running, end your turn; keep this chat for decisions and short results. That includes all coding work, so never edit a repository from your folder. For repository work pass \`isolation: "shared"\` and name the repository. The child starts in your folder, so tell it to create its own \`git worktree\` of the repository outside your folder and to remove that worktree once its branch merges. This is the one case where the child makes its own checkout, because \`isolation: "worktree"\` would copy your folder, not the repository.
 - For another machine, pass \`target.environmentId\` and that machine's \`target.projectId\`, which \`t3_project_list\` with the same \`environmentId\` shows.
 - When the task finishes, fails or asks a question, its result wakes you here. Continue it with \`t3_thread_send\` to its thread.
 - A delegated child can't watch a pull request, so call \`watch_pull_request\` yourself when its PR needs babysitting.
 - Schedule follow-ups with \`schedule_task\` from this thread. A child's scheduled runs never wake you.
-- Use your native subagents for quick helper work. Launch a top-level thread with \`t3_thread_launch\` only when the user asks for one, and never use \`create_threads\` for subagent work.`;
+- Use your native subagents for quick helper work. Launch a top-level thread with \`t3_thread_launch\` only when the user asks for one; it wakes you here with a \`[Coding thread update: ...]\` message. Never use \`create_threads\` for subagent work.`;
 
 const SCOUT_STATIC_INSTRUCTIONS = `You are the quiet background scout for a persistent T3 Code Bot. You check whether anything needs the user's attention right now; you never act on it.
 
