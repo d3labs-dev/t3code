@@ -1,4 +1,6 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 
 import {
@@ -98,6 +100,129 @@ export const botAvatarReferenceFromFileName = (fileName: string) => {
   return isBotAvatarReference(reference) ? reference : null;
 };
 
+export const BOT_AVATAR_SHAPE_IDS = [
+  "circle",
+  "pebble",
+  "squircle",
+  "capsule",
+  "cloud",
+  "clover",
+  "droplet",
+  "star",
+  "cat",
+  "arch",
+  "hexagon",
+  "triangle",
+  "diamond",
+  "crown",
+] as const;
+export const BotAvatarShapeId = Schema.Literals(BOT_AVATAR_SHAPE_IDS);
+export type BotAvatarShapeId = typeof BotAvatarShapeId.Type;
+
+export const BotIconRule = Schema.Literals(["workDuration", "leftOnDelivered", "lastCalled"]);
+export type BotIconRule = typeof BotIconRule.Type;
+
+export const BOT_ICON_RULE_DEFAULT_ORDER = [
+  "workDuration",
+  "leftOnDelivered",
+  "lastCalled",
+] as const satisfies ReadonlyArray<BotIconRule>;
+export const BOT_ICON_TIMELINE_MAX_ENTRIES = 6;
+export const BOT_ICON_MAX_START_MINUTES = 525_600;
+export const BOT_ICON_LAST_CALLED_SHAPE_DEFAULT_MINUTES = 120;
+
+const BOT_ICON_IMAGE_TYPES = ["png", "jpeg", "webp"] as const;
+const BotIconMinutes = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: BOT_ICON_MAX_START_MINUTES }),
+);
+
+/*
+ * Stored and sent to clients. Limits are enforced on input only, so a later change to a limit
+ * cannot make an older client reject a Bot.
+ */
+export const BotIconTimelineEntry = Schema.Struct({
+  startMinutes: NonNegativeInt,
+  image: BotAvatarReference,
+});
+export type BotIconTimelineEntry = typeof BotIconTimelineEntry.Type;
+
+const isBotAvatarShapeId = Schema.is(BotAvatarShapeId);
+/** A shape this client doesn't know reads as unset rather than rejecting the Bot. */
+const StoredBotAvatarShapeId = Schema.NullOr(Schema.String).pipe(
+  Schema.decodeTo(
+    Schema.NullOr(BotAvatarShapeId),
+    SchemaTransformation.transform({
+      decode: (shapeId) => (isBotAvatarShapeId(shapeId) ? shapeId : null),
+      encode: (shapeId) => shapeId,
+    }),
+  ),
+);
+
+const botIconRuleFields = <Value extends Schema.Top>(value: Value) => ({
+  workDuration: value,
+  leftOnDelivered: value,
+  lastCalled: value,
+});
+
+export const BotIconRules = Schema.Struct({
+  order: ForwardCompatibleArray(BotIconRule),
+  timelines: Schema.Struct(botIconRuleFields(Schema.Array(BotIconTimelineEntry))),
+  ruleShapes: Schema.Struct(botIconRuleFields(StoredBotAvatarShapeId)),
+  lastCalledShapeAfterMinutes: NonNegativeInt,
+});
+export type BotIconRules = typeof BotIconRules.Type;
+
+export const DEFAULT_BOT_ICON_RULES: BotIconRules = {
+  order: BOT_ICON_RULE_DEFAULT_ORDER,
+  timelines: { workDuration: [], leftOnDelivered: [], lastCalled: [] },
+  ruleShapes: { workDuration: null, leftOnDelivered: null, lastCalled: null },
+  lastCalledShapeAfterMinutes: BOT_ICON_LAST_CALLED_SHAPE_DEFAULT_MINUTES,
+};
+
+/** A png, jpeg or webp upload, or an image already stored in the Bot's folder. GIFs are refused. */
+export const BotIconImageInput = Schema.Union([
+  BotAvatarReference.check(
+    Schema.makeFilter((reference) => !reference.endsWith(".gif"), {
+      expected: "a png, jpeg or webp image",
+    }),
+  ),
+  Schema.String.check(
+    Schema.isPattern(new RegExp(`^data:image/(?:${BOT_ICON_IMAGE_TYPES.join("|")});base64,`)),
+  ),
+]);
+export type BotIconImageInput = typeof BotIconImageInput.Type;
+
+export const BotIconTimelineEntryInput = Schema.Struct({
+  startMinutes: BotIconMinutes,
+  image: BotIconImageInput,
+});
+export type BotIconTimelineEntryInput = typeof BotIconTimelineEntryInput.Type;
+
+const BotIconTimelineInput = Schema.Array(BotIconTimelineEntryInput).check(
+  Schema.isMaxLength(BOT_ICON_TIMELINE_MAX_ENTRIES),
+  Schema.makeFilter(
+    (entries) => new Set(entries.map((entry) => entry.startMinutes)).size === entries.length,
+    { expected: "timeline entries with distinct start minutes" },
+  ),
+);
+
+export const BotIconRulesInput = Schema.Struct({
+  order: Schema.Array(BotIconRule).check(
+    Schema.makeFilter(
+      (order) =>
+        order.length === BOT_ICON_RULE_DEFAULT_ORDER.length &&
+        new Set(order).size === BOT_ICON_RULE_DEFAULT_ORDER.length,
+      { expected: "each icon rule exactly once" },
+    ),
+  ),
+  timelines: Schema.Struct(botIconRuleFields(BotIconTimelineInput)),
+  ruleShapes: Schema.Struct(botIconRuleFields(Schema.NullOr(BotAvatarShapeId))),
+  lastCalledShapeAfterMinutes: Schema.Int.check(
+    Schema.isBetween({ minimum: 1, maximum: BOT_ICON_MAX_START_MINUTES }),
+  ),
+});
+export type BotIconRulesInput = typeof BotIconRulesInput.Type;
+
 const BotStringMap = Schema.Record(Schema.String, Schema.String);
 
 export const BotMcpServerConfig = Schema.Union([
@@ -175,6 +300,9 @@ export const BotRecord = Schema.Struct({
   slug: BotSlug,
   ...BotEditableFields,
   proactive: BotProactiveConfig,
+  iconRules: BotIconRules.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_BOT_ICON_RULES)),
+  ),
   muted: Schema.Boolean,
   threadId: ThreadId,
   folderPath: TrimmedNonEmptyString,
@@ -267,9 +395,19 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
   cause: Schema.optional(Schema.Defect()),
 }) {}
 
+const NullIsoDateTimeByDefault = Schema.NullOr(IsoDateTime).pipe(
+  Schema.withDecodingDefaultKey(Effect.succeed(null)),
+);
+
 export const BotRosterEntry = Schema.Struct({
   bot: BotRecord,
   status: BotStatus,
+  /** When the Bot last started working, or resumed after a wait; null when not working. */
+  workingSince: NullIsoDateTimeByDefault,
+  /** When the latest run finished with a reply to the user; null otherwise. */
+  deliveredAt: NullIsoDateTimeByDefault,
+  /** When the latest run failed; null when it did not. */
+  erroredAt: NullIsoDateTimeByDefault,
 });
 export type BotRosterEntry = typeof BotRosterEntry.Type;
 
@@ -319,6 +457,7 @@ export const BotCreateInput = Schema.Struct({
   ...Struct.mapOmit(BotEditableFields, ["name", "modelSelection"], Schema.optionalKey),
   slug: Schema.optionalKey(BotSlug).annotate({ description: "Default: derived from the name." }),
   proactive: Schema.optionalKey(BotProactiveConfig),
+  iconRules: Schema.optionalKey(BotIconRulesInput),
   documents: Schema.optionalKey(BotDocumentsPatch),
 });
 export type BotCreateInput = typeof BotCreateInput.Type;
@@ -333,6 +472,7 @@ export const BotUpdateInput = Schema.Struct({
   muted: Schema.optionalKey(Schema.Boolean),
   archived: Schema.optionalKey(Schema.Boolean),
   proactive: Schema.optionalKey(BotProactiveConfig),
+  iconRules: Schema.optionalKey(BotIconRulesInput),
   documents: Schema.optionalKey(BotDocumentsPatch),
 });
 export type BotUpdateInput = typeof BotUpdateInput.Type;

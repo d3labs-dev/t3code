@@ -38,7 +38,13 @@ const shared = {
 };
 
 // Proactive check-ins are the user's opt-in, so they stay out.
-const botSettings = Struct.omit(BotUpdateInput.fields, ["botId", "slug", "proactive", "documents"]);
+const botSettings = Struct.omit(BotUpdateInput.fields, [
+  "botId",
+  "slug",
+  "proactive",
+  "iconRules",
+  "documents",
+]);
 
 const BotSaved = Schema.Struct({
   botId: BotId,

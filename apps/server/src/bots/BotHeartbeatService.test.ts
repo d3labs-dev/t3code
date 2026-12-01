@@ -104,7 +104,15 @@ const scoutHarness = Effect.gen(function* () {
       subscribeList: () =>
         Stream.fromQueue(lists).pipe(
           Stream.map((bot) => ({
-            bots: [{ bot, status: "idle" as const }],
+            bots: [
+              {
+                bot,
+                status: "idle" as const,
+                workingSince: null,
+                deliveredAt: null,
+                erroredAt: null,
+              },
+            ],
             availableMcpServers: [],
             backingProjectId: null,
             codingThreads: [],

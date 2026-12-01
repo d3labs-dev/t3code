@@ -25,6 +25,7 @@ import {
   type BotStatus,
   type BotUpdateInput,
   CommandId,
+  DEFAULT_BOT_ICON_RULES,
   DEFAULT_BOT_PROACTIVE_CONFIG,
   isCompactionCommandMessage,
   MessageId,
@@ -265,6 +266,9 @@ const make = Effect.gen(function* () {
             ? bot
             : { ...bot, modelSelection: shell.modelSelection, runtimeMode: shell.runtimeMode },
         status: statusOf(shell),
+        workingSince: null,
+        deliveredAt: null,
+        erroredAt: null,
       })),
       Effect.mapError(failed("Couldn't read the Bot's thread.")),
     );
@@ -437,6 +441,7 @@ const make = Effect.gen(function* () {
       skills: input.skills ?? [],
       systemPromptMode: input.systemPromptMode ?? "custom",
       proactive: input.proactive ?? DEFAULT_BOT_PROACTIVE_CONFIG,
+      iconRules: DEFAULT_BOT_ICON_RULES,
       muted: false,
       threadId: launched.threadId,
       folderPath,
@@ -491,6 +496,7 @@ const make = Effect.gen(function* () {
     const next: BotRecord = {
       ...bot,
       ...editable,
+      iconRules: bot.iconRules,
       icon:
         editable.icon === undefined ? bot.icon : yield* storeIcon(bot.folderPath, editable.icon),
       slug: nextSlug,
