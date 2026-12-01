@@ -1705,6 +1705,47 @@ it.effect(
     ),
 );
 
+it.effect("keeps a saved timeline image whose file is gone, but refuses an unknown one", () =>
+  withBots((_harness, bots) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const created = (yield* bots.create({
+        name: "Forgetful",
+        modelSelection,
+        icon: "🦊",
+        iconRules: iconRulesInput({
+          workDuration: [{ startMinutes: 0, image: pngAvatar(64).dataUrl }],
+        }),
+      })).bot;
+      const missing = created.iconRules.timelines.workDuration[0]!.image;
+      yield* fileSystem.remove(path.join(created.folderPath, avatarFileName(missing)));
+
+      const saved = (yield* bots.update({
+        botId: created.id,
+        iconRules: iconRulesInput({
+          workDuration: [{ startMinutes: 0, image: missing }],
+          lastCalled: [{ startMinutes: 10, image: pngAvatar(32).dataUrl }],
+        }),
+      })).bot;
+      assert.deepStrictEqual(saved.iconRules.timelines.workDuration, [
+        { startMinutes: 0, image: missing },
+      ]);
+      assert.strictEqual(saved.iconRules.timelines.lastCalled.length, 1);
+
+      const rejected = yield* bots
+        .update({
+          botId: created.id,
+          iconRules: iconRulesInput({
+            workDuration: [{ startMinutes: 0, image: `avatar:${"b".repeat(64)}.png` }],
+          }),
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(rejected.code, "invalid_request");
+    }),
+  ),
+);
+
 it.effect("clears a rule shape that matches the Default Icon's shape (D32)", () =>
   withBots((_harness, bots) =>
     Effect.gen(function* () {
