@@ -845,27 +845,25 @@ it.effect(
         ]);
         assert.include(profile.staticInstructions, "bot_message");
         assert.include(profile.staticInstructions, "[From Bot: ...]");
-        const codingWork = profile.staticInstructions.split("## Coding work").at(1) ?? "";
-        const codingWorkLine = (needle: string) =>
-          codingWork.split("\n").find((line) => line.includes(needle)) ?? "";
-        const repositoryRoute = codingWorkLine("Repository work");
-        assert.include(repositoryRoute, "`t3_thread_launch`");
-        assert.include(repositoryRoute, "`projectId`");
-        assert.include(repositoryRoute, '`workspaceStrategy` of type `"worktree"`');
-        assert.notInclude(repositoryRoute, "git worktree");
-        assert.include(codingWorkLine("doesn't edit a repository"), "`delegate_task`");
-        const remoteRoute = codingWorkLine("another machine");
-        assert.include(remoteRoute, "`delegate_task`");
-        assert.include(remoteRoute, "`target.environmentId`");
-        assert.include(remoteRoute, "`target.projectId`");
-        assert.include(remoteRoute, "`git worktree`");
-        assert.include(
-          codingWork,
-          "end your turn; keep this chat for decisions and short results.",
+        const codingWorkLines = (
+          profile.staticInstructions.split("## Coding work").at(1) ?? ""
+        ).split("\n");
+        const linesNaming = (tool: string) =>
+          codingWorkLines.filter((line) => line.includes(`\`${tool}\``));
+        const [threadRoute = "", ...otherThreadRoutes] = linesNaming("t3_thread_launch");
+        const [subagentRoute = "", ...otherSubagentRoutes] = linesNaming("delegate_task");
+        assert.isEmpty(otherThreadRoutes);
+        assert.isEmpty(otherSubagentRoutes);
+        assert.include(threadRoute, "on this machine");
+        assert.include(threadRoute, "`[Coding thread update: ...]`");
+        assert.include(subagentRoute, "`target.environmentId`");
+        assert.include(subagentRoute, "`target.projectId`");
+        assert.include(subagentRoute, "`git worktree`");
+        assert.isTrue(
+          codingWorkLines.some(
+            (line) => line.includes("complete brief") && line.includes("end your turn"),
+          ),
         );
-        for (const removed of ['isolation: "shared"', "would copy your folder", "t3_thread_read"]) {
-          assert.notInclude(codingWork, removed);
-        }
         assert.include(profile.staticInstructions, "notes/<topic>.md");
         assert.include(profile.staticInstructions, "bot_search_history");
         assert.include(profile.dynamicContext, `- Folder: ${engineer.folderPath}`);
