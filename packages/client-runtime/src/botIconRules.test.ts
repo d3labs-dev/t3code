@@ -356,6 +356,63 @@ describe("resolveBotIcon falls back to the Default Icon", () => {
   });
 });
 
+describe("resolveBotIcon with a short or empty stored order", () => {
+  const lastCalledOnly = ["lastCalled"] as const;
+
+  it("uses only the rules in the order, in image mode", () => {
+    const iconRules = withOrder(TIMELINES, lastCalledOnly);
+    const others = { workStartMs: minutesAgo(50), leftForYouSinceMs: minutesAgo(40) };
+    const lastActionMs = minutesAgo(100);
+    expect(resolve({ iconRules, ...others, lastActionMs })).toEqual({
+      glyph: "default",
+      nextChangeAtMs: lastActionMs + 120 * MINUTE,
+    });
+    expect(resolve({ iconRules, ...others, lastActionMs: minutesAgo(130) })).toEqual({
+      glyph: { kind: "image", reference: CALLED_120 },
+      nextChangeAtMs: null,
+    });
+  });
+
+  it("uses only the rules in the order, in shape mode", () => {
+    const iconRules = withOrder(SHAPES, lastCalledOnly);
+    const others = { workStartMs: NOW, leftForYouSinceMs: NOW };
+    const lastActionMs = minutesAgo(100);
+    expect(resolve({ icon: "squircle", iconRules, ...others, lastActionMs })).toEqual({
+      glyph: "default",
+      nextChangeAtMs: lastActionMs + 120 * MINUTE,
+    });
+    expect(
+      resolve({ icon: "squircle", iconRules, ...others, lastActionMs: minutesAgo(120) }),
+    ).toEqual({ glyph: { kind: "shape", shapeId: "cat" }, nextChangeAtMs: null });
+  });
+
+  it("shows the Default Icon for an empty order, in both modes", () => {
+    const busy = {
+      workStartMs: minutesAgo(30),
+      leftForYouSinceMs: minutesAgo(30),
+      lastActionMs: minutesAgo(500),
+    };
+    expect(resolve({ iconRules: withOrder(TIMELINES, []), ...busy })).toEqual({
+      glyph: "default",
+      nextChangeAtMs: null,
+    });
+    expect(resolve({ icon: "squircle", iconRules: withOrder(SHAPES, []), ...busy })).toEqual({
+      glyph: "default",
+      nextChangeAtMs: null,
+    });
+  });
+});
+
+describe("resolveBotIcon with a lastCalled shape time of 0", () => {
+  it("holds the lastCalled shape the moment the Bot last acted", () => {
+    const iconRules = withOrder({ ...SHAPES, lastCalledShapeAfterMinutes: 0 }, ["lastCalled"]);
+    expect(resolve({ icon: "squircle", iconRules, lastActionMs: NOW })).toEqual({
+      glyph: { kind: "shape", shapeId: "cat" },
+      nextChangeAtMs: null,
+    });
+  });
+});
+
 describe("botLeftForYouSinceMs", () => {
   const visited = {
     oldestBlockingRequestMs: null,
