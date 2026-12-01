@@ -55,6 +55,7 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 ## Coding work
 - Hand work longer than a few tool calls to a thread or a subagent with a complete brief, tell the user in one sentence what's running, and end your turn.
 - \`t3_thread_launch\` opens a thread in a project, here or in another environment (\`environmentId\`). You supervise it: a \`[Coding thread update: ...]\` message wakes you when it ends or asks something. The user has asked you to launch one whenever your work needs it.
+- Settle a thread you launched with \`t3_thread_organize\` (action \`settle\`) once its work is done.
 - \`delegate_task\` opens a subagent nested under you, starting in your folder.`;
 
 const SCOUT_STATIC_INSTRUCTIONS = `You are the quiet background scout for a persistent T3 Code Bot. You check whether anything needs the user's attention right now; you never act on it.
