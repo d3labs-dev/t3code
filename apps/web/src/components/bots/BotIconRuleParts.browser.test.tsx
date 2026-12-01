@@ -1,11 +1,73 @@
 import "~/index.css";
-import { BOT_ICON_RULE_DEFAULT_ORDER, type BotIconRule } from "@t3tools/contracts";
+import { botIconRulesDraft } from "@t3tools/client-runtime/bot-form";
+import {
+  BOT_ICON_RULE_DEFAULT_ORDER,
+  BotId,
+  type BotIconRule,
+  type BotIconRules,
+  botAvatarReference,
+  DEFAULT_BOT_ICON_RULES,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
-import { BotIconRuleOrderList, BotIconTimeField } from "./BotIconRuleParts";
+const state = vi.hoisted(() => ({ icon: null as unknown }));
+
+vi.mock(import("../../state/bots"), async (original) => ({
+  ...(await original()),
+  useBotIconState: ((owner: unknown) => (owner === null ? null : state.icon)) as never,
+}));
+
+import { act, fakeTimers, render } from "../../../test/render";
+import {
+  BotIconNowBadge,
+  BotIconRuleOrderList,
+  BotIconTimeField,
+  useDraftBotIconResolution,
+} from "./BotIconRuleParts";
+
+const NOW = Date.UTC(2026, 11, 1, 12);
+const MINUTE = 60_000;
+const owner = { environmentId: EnvironmentId.make("local"), bot: { id: BotId.make("bot") } };
+const IMAGE_ICON = botAvatarReference("0".repeat(64), "webp");
+const LAST_CALLED_AT_0: BotIconRules = {
+  ...DEFAULT_BOT_ICON_RULES,
+  timelines: {
+    ...DEFAULT_BOT_ICON_RULES.timelines,
+    lastCalled: [{ startMinutes: 0, image: botAvatarReference("a".repeat(64), "webp") }],
+  },
+};
+
+function NowBadge() {
+  const { rule, elapsedMinutes } = useDraftBotIconResolution(
+    owner,
+    IMAGE_ICON,
+    botIconRulesDraft(LAST_CALLED_AT_0),
+    false,
+  );
+  return rule === null ? null : <BotIconNowBadge elapsedMinutes={elapsedMinutes} />;
+}
+
+it("counts the now badge up once a minute while the editor is open", async () => {
+  using _timers = fakeTimers({ now: NOW });
+  state.icon = {
+    iconRules: DEFAULT_BOT_ICON_RULES,
+    times: { workStartMs: null, leftForYouSinceMs: null, lastActionMs: NOW - 17.5 * MINUTE },
+  };
+
+  await using screen = await render(<NowBadge />);
+  expect(screen.container.textContent).toBe("Showing now · 17m");
+  expect(vi.getTimerCount()).toBe(1);
+
+  await act(() => vi.advanceTimersByTime(MINUTE / 2 - 1));
+  expect(screen.container.textContent).toBe("Showing now · 17m");
+
+  await act(() => vi.advanceTimersByTime(1));
+  expect(screen.container.textContent).toBe("Showing now · 18m");
+  expect(vi.getTimerCount()).toBe(1);
+});
 
 function RuleOrder() {
   const [order, setOrder] = useState<ReadonlyArray<BotIconRule>>(BOT_ICON_RULE_DEFAULT_ORDER);

@@ -17,6 +17,7 @@ import {
   BOT_AVATAR_SHAPES,
   BOT_THEME_COLOR,
   findBotAvatarShape,
+  isBotImageIcon,
 } from "./botAvatar.ts";
 import type { ScopedBotEntry } from "./state/bots.ts";
 
@@ -72,6 +73,7 @@ function changedFields(
   bot: BotRecord,
   patch: BotSettingsPatch,
   iconRules: BotIconRulesInput,
+  iconRulesEdited: boolean,
 ): BotSettingsPatch {
   const changes: { [field: string]: unknown } = {};
   for (const [field, value] of Object.entries(patch)) {
@@ -83,7 +85,7 @@ function changedFields(
       changes[field] = value;
     }
   }
-  if (!Equal.equals(iconRules, bot.iconRules)) changes.iconRules = iconRules;
+  if (iconRulesEdited || !Equal.equals(iconRules, bot.iconRules)) changes.iconRules = iconRules;
   return changes as BotSettingsPatch;
 }
 
@@ -126,18 +128,63 @@ function withoutDefaultIconShape(draft: BotIconRulesDraft, icon: string): BotIco
   };
 }
 
-function iconRulesProblem(draft: BotIconRulesDraft): BotIconRulesProblem | null {
-  for (const timeline of Object.values(draft.timelines)) {
-    const starts = new Set(timeline.map((entry) => entry.startMinutes));
-    const invalid = timeline.some((entry) => entry.invalidText !== null);
-    if (invalid || starts.size !== timeline.length) return "timeline";
-  }
-  if (
+function timelineProblem(draft: BotIconRulesDraft): boolean {
+  return Object.values(draft.timelines).some(
+    (timeline) =>
+      timeline.some((entry) => entry.invalidText !== null) ||
+      new Set(timeline.map((entry) => entry.startMinutes)).size !== timeline.length,
+  );
+}
+
+function shapesProblem(draft: BotIconRulesDraft): boolean {
+  return (
     draft.ruleShapes.lastCalled !== null &&
     (draft.lastCalledInvalidText !== null || draft.lastCalledShapeAfterMinutes < 1)
-  ) {
-    return "shapes";
-  }
+  );
+}
+
+const hasInvalidText = (draft: BotIconRulesDraft) =>
+  draft.lastCalledInvalidText !== null ||
+  Object.values(draft.timelines).some((timeline) =>
+    timeline.some((entry) => entry.invalidText !== null),
+  );
+
+/** The mode the Default Icon turns on (D28); an emoji or anything else turns on neither. */
+function activeIconRulesMode(icon: string): BotIconRulesProblem | null {
+  if (isBotImageIcon(icon)) return "timeline";
+  return findBotAvatarShape(icon) === null ? null : "shapes";
+}
+
+/**
+ * What would be saved. Only the active mode can block Save; a broken edit in the hidden mode
+ * can't be seen or fixed, so that mode is sent as saved (D31 keeps every other edit).
+ */
+function iconRulesToSave(
+  draft: BotIconRulesDraft,
+  saved: BotIconRules,
+  mode: BotIconRulesProblem | null,
+): BotIconRulesInput {
+  const input = iconRulesInput(draft);
+  const keepTimelines = mode !== "timeline" && timelineProblem(draft);
+  const keepShapes = mode !== "shapes" && shapesProblem(draft);
+  return {
+    ...input,
+    timelines: keepTimelines ? saved.timelines : input.timelines,
+    ruleShapes: keepShapes
+      ? { ...input.ruleShapes, lastCalled: saved.ruleShapes.lastCalled }
+      : input.ruleShapes,
+    lastCalledShapeAfterMinutes: keepShapes
+      ? saved.lastCalledShapeAfterMinutes
+      : input.lastCalledShapeAfterMinutes,
+  };
+}
+
+function iconRulesProblem(
+  draft: BotIconRulesDraft,
+  mode: BotIconRulesProblem | null,
+): BotIconRulesProblem | null {
+  if (mode === "timeline" && timelineProblem(draft)) return "timeline";
+  if (mode === "shapes" && shapesProblem(draft)) return "shapes";
   return null;
 }
 
@@ -189,10 +236,16 @@ export function botSettingsForm(
       edited.icon,
     ),
   };
-  const changes = changedFields(bot, patch, iconRulesInput(shown.iconRules));
+  const mode = activeIconRulesMode(shown.icon);
+  const changes = changedFields(
+    bot,
+    patch,
+    iconRulesToSave(shown.iconRules, bot.iconRules, mode),
+    hasInvalidText(shown.iconRules),
+  );
   const changeCount = Object.keys(changes).length + dirtyDocuments.length;
   const nameMissing = shown.name.trim() === "";
-  const problem = iconRulesProblem(shown.iconRules);
+  const problem = iconRulesProblem(shown.iconRules, mode);
   return {
     shown,
     nameMissing,

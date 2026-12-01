@@ -16,12 +16,14 @@ import {
   parseBotIconMinutes,
 } from "@t3tools/client-runtime/bot-icon-duration";
 import type { BotIconGlyph, BotIconTimes } from "@t3tools/client-runtime/bot-icon-rules";
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { BotIconRule } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon } from "lucide-react";
 import { type ReactNode, type Ref, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { useNowAfter } from "../../hooks/useDeadline";
 import { useLiveRegion } from "../../hooks/useLiveRegion";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -79,7 +81,10 @@ const RULE_START: Record<BotIconRule, keyof BotIconTimes> = {
   lastCalled: "lastActionMs",
 };
 
-/** What the Bot would show with the draft settings, against its live times. */
+/**
+ * What the Bot would show with the draft settings, against its live times. Unlike avatars, the
+ * editor's elapsed time also refreshes once a minute while a rule holds the slot.
+ */
 export function useDraftBotIconResolution(
   owner: BotAvatarOwner | null,
   icon: string,
@@ -87,17 +92,24 @@ export function useDraftBotIconResolution(
   muted: boolean,
 ): DraftBotIconResolution {
   const resolved = useResolvedBotIcon(owner, icon, muted, rules);
+  const [deadlineMs, setDeadlineMs] = useState<number | null>(null);
+  const nowMs = useNowAfter(deadlineMs);
   const rule = resolved?.resolution.rule ?? null;
-  if (resolved === null || rule === null) {
-    return { rule: null, glyph: "default", elapsedMinutes: null };
+  const startMs = resolved === null || rule === null ? null : resolved.input[RULE_START[rule]];
+  if (owner === null || resolved === null || rule === null || startMs === null) {
+    if (deadlineMs !== null) setDeadlineMs(null);
+    return { rule, glyph: resolved?.resolution.glyph ?? "default", elapsedMinutes: null };
   }
-  const startMs = resolved.input[RULE_START[rule]];
-  return {
-    rule,
-    glyph: resolved.resolution.glyph,
-    elapsedMinutes:
-      startMs === null ? null : Math.floor((resolved.input.nowMs - startMs) / MINUTE_MS),
-  };
+  const serverOffsetMs = toServerClock(owner.environmentId, 0);
+  const elapsedMinutes = Math.floor((nowMs + serverOffsetMs - startMs) / MINUTE_MS);
+  const nextMinuteMs = startMs + (elapsedMinutes + 1) * MINUTE_MS - serverOffsetMs;
+  const { nextChangeAtMs } = resolved.resolution;
+  const nextDeadlineMs =
+    nextChangeAtMs === null
+      ? nextMinuteMs
+      : Math.min(nextMinuteMs, nextChangeAtMs - serverOffsetMs);
+  if (nextDeadlineMs !== deadlineMs) setDeadlineMs(nextDeadlineMs);
+  return { rule, glyph: resolved.resolution.glyph, elapsedMinutes };
 }
 
 /**

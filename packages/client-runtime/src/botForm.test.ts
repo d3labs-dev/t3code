@@ -208,12 +208,18 @@ describe("botSettingsForm icon rules", () => {
     expect(emoji.saveInput).toEqual({ botId: ada.id, icon: "🦊" });
   });
 
+  const imageBot = { ...ada, icon: STORED };
+  const badTimeline = withTimeline("workDuration", [
+    entry("saved", 0, STORED),
+    entry("new-1", 15, UPLOAD, "1.5h"),
+  ]);
+  const lastCalledShape: BotIconRulesDraft = {
+    ...savedDraft,
+    ruleShapes: { ...savedDraft.ruleShapes, lastCalled: "cat" },
+  };
+
   it("blocks saving while a start time holds text it couldn't read", () => {
-    const iconRules = withTimeline("workDuration", [
-      entry("saved", 0, STORED),
-      entry("new-1", 15, UPLOAD, "1.5h"),
-    ]);
-    const invalid = form({ iconRules });
+    const invalid = form({ iconRules: badTimeline }, imageBot);
     expect(invalid.iconRulesProblem).toBe("timeline");
     expect(invalid.saveInput).toBeNull();
   });
@@ -223,41 +229,86 @@ describe("botSettingsForm icon rules", () => {
       entry("saved", 15, STORED),
       entry("new-1", 15, UPLOAD),
     ]);
-    const repeated = form({ iconRules });
+    const repeated = form({ iconRules }, imageBot);
     expect(repeated.iconRulesProblem).toBe("timeline");
     expect(repeated.saveInput).toBeNull();
   });
 
   it("allows the same start time in different rules", () => {
     const iconRules = withTimeline("lastCalled", [entry("new-1", 0, UPLOAD)]);
-    const sameMinute = form({ iconRules });
+    const sameMinute = form({ iconRules }, imageBot);
     expect(sameMinute.iconRulesProblem).toBeNull();
     expect(sameMinute.saveInput).not.toBeNull();
   });
 
   it("blocks saving on a bad lastCalled time only while lastCalled has a shape", () => {
-    const withShape: BotIconRulesDraft = {
-      ...savedDraft,
-      ruleShapes: { ...savedDraft.ruleShapes, lastCalled: "cat" },
-    };
-    const unreadable = form({ iconRules: { ...withShape, lastCalledInvalidText: "soon" } });
+    const unreadable = form({ iconRules: { ...lastCalledShape, lastCalledInvalidText: "soon" } });
     expect(unreadable.iconRulesProblem).toBe("shapes");
     expect(unreadable.saveInput).toBeNull();
-    const zero = form({ iconRules: { ...withShape, lastCalledShapeAfterMinutes: 0 } });
+    const zero = form({ iconRules: { ...lastCalledShape, lastCalledShapeAfterMinutes: 0 } });
     expect(zero.iconRulesProblem).toBe("shapes");
-    expect(form({ iconRules: withShape }).iconRulesProblem).toBeNull();
+    expect(form({ iconRules: lastCalledShape }).iconRulesProblem).toBeNull();
 
     const unset = { ...savedDraft, lastCalledInvalidText: "soon", lastCalledShapeAfterMinutes: 0 };
     expect(form({ iconRules: unset }).iconRulesProblem).toBeNull();
   });
 
-  it("reports the timeline first when both have a problem", () => {
-    const iconRules: BotIconRulesDraft = {
-      ...withTimeline("workDuration", [entry("saved", 0, STORED, "abc")]),
-      ruleShapes: { ...savedDraft.ruleShapes, lastCalled: "cat" },
+  it("counts text it couldn't read as a change, so Discard and the close prompt apply", () => {
+    const unchangedTime = withTimeline("workDuration", [entry("saved", 0, STORED, "soon")]);
+    expect(form({ iconRules: unchangedTime }, imageBot).changeCount).toBe(1);
+    expect(form({ iconRules: { ...savedDraft, lastCalledInvalidText: "soon" } }).changeCount).toBe(
+      1,
+    );
+    expect(form({}, imageBot).changeCount).toBe(0);
+  });
+
+  it("sends the saved timeline when a hidden one can't be read, rather than blocking Save", () => {
+    const toStar = form({ icon: "star", iconRules: badTimeline }, imageBot);
+    expect(toStar.iconRulesProblem).toBeNull();
+    expect(toStar.saveInput).toEqual({
+      botId: ada.id,
+      icon: "star",
+      iconRules: {
+        ...savedRules,
+        ruleShapes: { ...savedRules.ruleShapes, leftOnDelivered: null },
+      },
+    });
+  });
+
+  it("sends the saved lastCalled shape and time when hidden ones are bad", () => {
+    const unreadable = form({
+      icon: UPLOAD,
+      iconRules: { ...lastCalledShape, lastCalledInvalidText: "soon" },
+    });
+    expect(unreadable.iconRulesProblem).toBeNull();
+    expect(unreadable.saveInput).toEqual({ botId: ada.id, icon: UPLOAD, iconRules: savedRules });
+
+    const zero = form({
+      icon: UPLOAD,
+      iconRules: { ...lastCalledShape, lastCalledShapeAfterMinutes: 0 },
+    });
+    expect(zero.iconRulesProblem).toBeNull();
+    expect(zero.saveInput).toEqual({ botId: ada.id, icon: UPLOAD });
+  });
+
+  it("gates neither mode for an emoji Default Icon", () => {
+    const bothBad: BotIconRulesDraft = {
+      ...badTimeline,
+      ruleShapes: lastCalledShape.ruleShapes,
       lastCalledInvalidText: "soon",
     };
-    expect(form({ iconRules }).iconRulesProblem).toBe("timeline");
+    const emoji = form({ icon: "🦊", iconRules: bothBad });
+    expect(emoji.iconRulesProblem).toBeNull();
+    expect(emoji.saveInput?.iconRules).toEqual(savedRules);
+  });
+
+  it("still sends a valid edit to the hidden mode (D31)", () => {
+    const iconRules = { ...lastCalledShape, lastCalledShapeAfterMinutes: 30 };
+    expect(form({ iconRules }, imageBot).saveInput?.iconRules).toEqual({
+      ...savedRules,
+      ruleShapes: { ...savedRules.ruleShapes, lastCalled: "cat" },
+      lastCalledShapeAfterMinutes: 30,
+    });
   });
 
   it("turns off a rule shape the draft Default Icon now uses, as the server will (D32)", () => {
