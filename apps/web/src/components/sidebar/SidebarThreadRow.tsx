@@ -591,15 +591,30 @@ export function SortableThreadRow(
   const liveThread = useThreadShell(
     scopeThreadRef(rowProps.thread.environmentId, rowProps.thread.id),
   );
-  // A runtime on the arranged copy but not the run-less live shell is the list's launch overlay.
-  const thread =
-    liveThread === null
-      ? rowProps.thread
-      : rowProps.thread.runtime !== null
-        ? asLaunchingThread(liveThread)
-        : liveThread;
+  const thread = liveArrangedThread(rowProps.thread, liveThread);
   // Keyed by variant so a card/slim switch remounts the row.
   return <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
+}
+
+// A runtime on the arranged copy but not the run-less live shell is the list's launch overlay.
+function liveArrangedThread(
+  arranged: SidebarThreadSummary,
+  live: ReturnType<typeof useThreadShell>,
+): SidebarThreadSummary {
+  if (live === null) return arranged;
+  return arranged.runtime !== null ? asLaunchingThread(live) : live;
+}
+
+/** A row outside the sortable list, as live as the sortable rows. */
+export function LiveThreadRow(props: Omit<SidebarThreadRowProps, "sortable">) {
+  const liveThread = useThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id));
+  return (
+    <SidebarThreadRow
+      key={props.variant}
+      {...props}
+      thread={liveArrangedThread(props.thread, liveThread)}
+    />
+  );
 }
 export type SidebarSweepAction = "settle" | "unsettle" | "unsnooze";
 const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
@@ -656,8 +671,9 @@ type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   supervisorBot?: ScopedCodingThreadSupervisor | null | undefined;
   // "folder" is a one-line row inside a boring sidebar project folder;
-  // "folder-multiline" adds the card's top and bottom line items under it.
-  variant: "card" | "slim" | "folder" | "folder-multiline";
+  // "folder-multiline" adds the card's top and bottom line items under it;
+  // "shelf" is a one-line row in the Bots shelf, whose status takes the time slot.
+  variant: "card" | "slim" | "shelf" | "folder" | "folder-multiline";
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
   variantAction: SidebarSweepAction;
@@ -1783,7 +1799,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
-                  (!props.isActive || variantAction === "unsettle") &&
+                  variant === "slim" &&
+                    (!props.isActive || variantAction === "unsettle") &&
                     "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
                 )}
               >
@@ -1859,8 +1876,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         </>
                       }
                     />
-                  ) : inFolder && topStatus ? (
-                    // Folder rows have no status line, so the status takes the time slot.
+                  ) : (inFolder || variant === "shelf") && topStatus ? (
+                    // Folder and shelf rows have no status line, so the status takes the time slot.
                     <span
                       className={cn(
                         "inline-flex items-center gap-1 text-xs font-medium",

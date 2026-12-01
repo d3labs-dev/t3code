@@ -72,6 +72,8 @@ import {
   ThreadListV2PendingRow,
   ThreadListV2Row,
   ThreadListV2SettledShelfHeader,
+  ThreadListV2BotGroupHeader,
+  ThreadListV2BotsShelfHeader,
   ThreadListV2ShowMoreRow,
   ThreadListV2SnoozedShelfHeader,
   ThreadListV2WorkingShelfHeader,
@@ -266,6 +268,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     setSettledVisibleCount((count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT);
   const {
     loaded: shelfPreferencesLoaded,
+    botsShelfExpanded,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
@@ -273,6 +276,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
+    toggleBotsShelf,
   } = useThreadListV2ShelfPreferences();
   const now = useThreadListNow(threads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
@@ -318,6 +322,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     workingShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
+    botsShelfExpanded,
+    supervisorByCodingThreadKey: botsIndex.supervisorByCodingThreadKey,
     selectedThreadKey,
   });
   const listItems: readonly SidebarListItem[] =
@@ -463,9 +469,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             snoozeWakeLabelText={item.snoozeWakeLabelText}
             timeLabel={item.timeLabel}
             supervisedByBot={
-              botsIndex.supervisorByCodingThreadKey.get(
-                scopedThreadKey(thread.environmentId, thread.id),
-              )?.botEntry ?? null
+              item.item.inBotsShelf
+                ? null
+                : (botsIndex.supervisorByCodingThreadKey.get(
+                    scopedThreadKey(thread.environmentId, thread.id),
+                  )?.botEntry ?? null)
             }
             project={projectByKey.get(scopeKey) ?? null}
             providerInstance={resolveProviderInstance(thread)}
@@ -542,6 +550,20 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onToggle={toggleWorkingShelf}
             pane="sidebar"
           />
+        );
+      case "v2-bots-shelf":
+        return (
+          <ThreadListV2BotsShelfHeader
+            count={item.count}
+            disabled={item.disabled}
+            expanded={item.expanded}
+            onToggle={toggleBotsShelf}
+            pane="sidebar"
+          />
+        );
+      case "v2-bot-group":
+        return (
+          <ThreadListV2BotGroupHeader botEntry={item.botEntry} count={item.count} pane="sidebar" />
         );
       case "v2-snoozed-shelf":
         return (

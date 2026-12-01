@@ -15,6 +15,11 @@ import {
 } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
+  type BotsIndex,
+  groupBotShelfThreads,
+  type ScopedBotEntry,
+} from "@t3tools/client-runtime/state/bots";
+import {
   resolveThreadConnectionStatus,
   resolveThreadProviderStack,
 } from "@t3tools/client-runtime/state/models";
@@ -423,6 +428,7 @@ export function getThreadListV2OrderedSection(input: {
   readonly settlementEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly snoozeEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys?: ReadonlySet<string>;
+  readonly supervisorByCodingThreadKey?: BotsIndex["supervisorByCodingThreadKey"];
 }): EnvironmentThreadShell[] {
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
   const threads = input.threads.filter((thread) => {
@@ -440,7 +446,11 @@ export function getThreadListV2OrderedSection(input: {
     ) {
       return false;
     }
-    return (thread.pinnedAt != null) === (input.section === "pinned");
+    if (thread.pinnedAt != null) return input.section === "pinned";
+    return (
+      input.section === "active" &&
+      input.supervisorByCodingThreadKey?.has(`${thread.environmentId}:${thread.id}`) !== true
+    );
   });
   const ordered =
     input.section === "pinned"
@@ -458,6 +468,8 @@ export interface ThreadListV2Item {
   readonly variant: "card" | "slim";
   readonly snoozed: boolean;
   readonly pinned: boolean;
+  /** Listed under its Bot in the Bots shelf, which names the Bot already. */
+  readonly inBotsShelf: boolean;
   readonly wokeAt: string | null;
   readonly isLast: boolean;
 }
@@ -469,6 +481,10 @@ export interface ThreadListV2Layout {
   readonly listedSettledThreads: ReadonlyArray<EnvironmentThreadShell>;
   readonly workingCount: number;
   readonly workingShelfHeaderIndex: number | null;
+  readonly botsCount: number;
+  readonly botsShelfHeaderIndex: number | null;
+  /** Where each Bot's block starts in `items` while the Bots shelf is open. */
+  readonly botGroupStarts: ReadonlyArray<ThreadListV2BotGroupStart>;
   readonly snoozedCount: number;
   readonly snoozedShelfHeaderIndex: number | null;
   readonly settledCount: number;
@@ -477,6 +493,13 @@ export interface ThreadListV2Layout {
   readonly nextSnoozeWakeAt: string | null;
   /** Threads listed only because their messages match the search. */
   readonly contentOnlyThreadKeys: ReadonlySet<string>;
+}
+
+export interface ThreadListV2BotGroupStart {
+  readonly index: number;
+  readonly key: string;
+  readonly botEntry: ScopedBotEntry;
+  readonly count: number;
 }
 
 export interface ThreadListV2ThreadListItem {
@@ -509,6 +532,21 @@ export interface ThreadListV2WorkingShelfListItem {
   readonly disabled: boolean;
 }
 
+export interface ThreadListV2BotsShelfListItem {
+  readonly type: "v2-bots-shelf";
+  readonly key: "v2-bots-shelf";
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly disabled: boolean;
+}
+
+export interface ThreadListV2BotGroupListItem {
+  readonly type: "v2-bot-group";
+  readonly key: string;
+  readonly botEntry: ScopedBotEntry;
+  readonly count: number;
+}
+
 export interface ThreadListV2SnoozedShelfListItem {
   readonly type: "v2-snoozed-shelf";
   readonly key: "v2-snoozed-shelf";
@@ -530,6 +568,8 @@ export type ThreadListV2ListItem =
   | ThreadListV2ThreadListItem
   | ThreadListV2PendingListItem
   | ThreadListV2WorkingShelfListItem
+  | ThreadListV2BotsShelfListItem
+  | ThreadListV2BotGroupListItem
   | ThreadListV2SnoozedShelfListItem
   | ThreadListV2SettledShelfListItem;
 
@@ -540,6 +580,8 @@ export function isThreadListV2ListItem(value: {
     value.type === "v2-thread" ||
     value.type === "v2-pending" ||
     value.type === "v2-working-shelf" ||
+    value.type === "v2-bots-shelf" ||
+    value.type === "v2-bot-group" ||
     value.type === "v2-snoozed-shelf" ||
     value.type === "v2-settled-shelf"
   );
@@ -559,6 +601,7 @@ export function threadListV2ListItemsAreEqual(
         previous.item.variant === item.item.variant &&
         previous.item.snoozed === item.item.snoozed &&
         previous.item.pinned === item.item.pinned &&
+        previous.item.inBotsShelf === item.item.inBotsShelf &&
         previous.item.wokeAt === item.item.wokeAt &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
         previous.timeLabel === item.timeLabel &&
@@ -582,6 +625,20 @@ export function threadListV2ListItemsAreEqual(
         previous.count === item.count &&
         previous.expanded === item.expanded &&
         previous.disabled === item.disabled
+      );
+    case "v2-bots-shelf":
+      return (
+        previous.type === "v2-bots-shelf" &&
+        previous.count === item.count &&
+        previous.expanded === item.expanded &&
+        previous.disabled === item.disabled
+      );
+    case "v2-bot-group":
+      return (
+        previous.type === "v2-bot-group" &&
+        previous.key === item.key &&
+        previous.botEntry === item.botEntry &&
+        previous.count === item.count
       );
     case "v2-snoozed-shelf":
       return (
@@ -629,6 +686,10 @@ export function buildThreadListV2ListItems(input: {
   readonly workingCount?: number;
   readonly workingShelfExpanded?: boolean;
   readonly workingShelfHeaderIndex?: number | null;
+  readonly botsCount?: number;
+  readonly botsShelfExpanded?: boolean;
+  readonly botsShelfHeaderIndex?: number | null;
+  readonly botGroupStarts?: ReadonlyArray<ThreadListV2BotGroupStart>;
   readonly snoozedCount?: number;
   readonly snoozedShelfExpanded?: boolean;
   readonly snoozedShelfHeaderIndex?: number | null;
@@ -688,8 +749,11 @@ export function buildThreadListV2ListItems(input: {
   const snoozedShelfHeaderIndex = input.snoozedShelfHeaderIndex ?? null;
   const settledCount = input.settledCount ?? 0;
   const settledShelfHeaderIndex = input.settledShelfHeaderIndex ?? null;
+  const botsCount = input.botsCount ?? 0;
+  const botsShelfHeaderIndex = input.botsShelfHeaderIndex ?? null;
   const snoozedEnd = settledShelfHeaderIndex ?? threadItems.length;
-  const workingEnd = snoozedShelfHeaderIndex ?? snoozedEnd;
+  const botsEnd = snoozedShelfHeaderIndex ?? snoozedEnd;
+  const workingEnd = botsShelfHeaderIndex ?? botsEnd;
   const activeEnd = workingShelfHeaderIndex ?? workingEnd;
   const result: ThreadListV2ListItem[] = [...pendingItems, ...threadItems.slice(0, activeEnd)];
   const shelfDisabled = input.shelfPreferencesLoading === true;
@@ -702,6 +766,30 @@ export function buildThreadListV2ListItems(input: {
       disabled: shelfDisabled,
     });
     result.push(...threadItems.slice(workingShelfHeaderIndex, workingEnd));
+  }
+  if (botsShelfHeaderIndex !== null && botsCount > 0) {
+    result.push({
+      type: "v2-bots-shelf",
+      key: "v2-bots-shelf",
+      count: botsCount,
+      expanded: input.botsShelfExpanded === true,
+      disabled: shelfDisabled,
+    });
+    const groupStartByIndex = new Map(
+      (input.botGroupStarts ?? []).map((start) => [start.index, start] as const),
+    );
+    for (let index = botsShelfHeaderIndex; index < botsEnd; index += 1) {
+      const start = groupStartByIndex.get(index);
+      if (start !== undefined) {
+        result.push({
+          type: "v2-bot-group",
+          key: `v2-bot-group:${start.key}`,
+          botEntry: start.botEntry,
+          count: start.count,
+        });
+      }
+      result.push(threadItems[index]!);
+    }
   }
   if (snoozedShelfHeaderIndex !== null && snoozedCount > 0) {
     result.push({
@@ -774,6 +862,9 @@ export function buildThreadListV2Items(input: {
   readonly workingShelfExpanded?: boolean;
   readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
   readonly inboxReturnAt?: (thread: EnvironmentThreadShell) => number | undefined;
+  /** Threads a Bot started leave the inbox for the Bots shelf. */
+  readonly supervisorByCodingThreadKey?: BotsIndex["supervisorByCodingThreadKey"];
+  readonly botsShelfExpanded?: boolean;
   readonly snoozedShelfExpanded?: boolean;
   readonly settledShelfExpanded?: boolean;
   readonly selectedThreadKey?: string | null;
@@ -805,6 +896,7 @@ export function buildThreadListV2Items(input: {
   const pinned: EnvironmentThreadShell[] = [];
   const active: EnvironmentThreadShell[] = [];
   const working: EnvironmentThreadShell[] = [];
+  const bots: EnvironmentThreadShell[] = [];
   const settled: EnvironmentThreadShell[] = [];
   const snoozed: EnvironmentThreadShell[] = [];
   let nextSnoozeWakeAt: string | null = null;
@@ -859,6 +951,8 @@ export function buildThreadListV2Items(input: {
       settled.push(thread);
     } else if (thread.pinnedAt != null) {
       pinned.push(thread);
+    } else if (input.supervisorByCodingThreadKey?.has(`${thread.environmentId}:${thread.id}`)) {
+      bots.push(thread);
     } else if (workingShelfEnabled && (input.isWorking ?? isThreadWorking)(thread)) {
       working.push(thread);
     } else {
@@ -890,6 +984,7 @@ export function buildThreadListV2Items(input: {
         variant: slim.has(thread) ? "slim" : "card",
         snoozed: snoozedThreads.has(thread),
         pinned: pinnedThreads.has(thread),
+        inBotsShelf: false,
         wokeAt: slim.has(thread) ? null : resolveThreadListV2WokeAt(thread, { now }),
         isLast: index === results.length - 1,
       })),
@@ -897,6 +992,9 @@ export function buildThreadListV2Items(input: {
       listedSettledThreads: [],
       workingCount: 0,
       workingShelfHeaderIndex: null,
+      botsCount: 0,
+      botsShelfHeaderIndex: null,
+      botGroupStarts: [],
       snoozedCount: 0,
       snoozedShelfHeaderIndex: null,
       settledCount: 0,
@@ -963,6 +1061,7 @@ export function buildThreadListV2Items(input: {
       variant: "card",
       snoozed: false,
       pinned: true,
+      inBotsShelf: false,
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
     });
@@ -973,6 +1072,7 @@ export function buildThreadListV2Items(input: {
       variant: "card",
       snoozed: false,
       pinned: false,
+      inBotsShelf: false,
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
     });
@@ -984,9 +1084,43 @@ export function buildThreadListV2Items(input: {
       variant: "card",
       snoozed: false,
       pinned: false,
+      inBotsShelf: false,
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
     });
+  }
+  const botsShelfHeaderIndex = bots.length > 0 ? items.length : null;
+  const botGroupStarts: ThreadListV2BotGroupStart[] = [];
+  const botGroups =
+    input.supervisorByCodingThreadKey === undefined
+      ? []
+      : groupBotShelfThreads(bots, input.supervisorByCodingThreadKey);
+  for (const group of botGroups) {
+    const listed =
+      input.botsShelfExpanded === true
+        ? group.threads
+        : group.threads.filter(
+            (thread) => `${thread.environmentId}:${thread.id}` === selectedThreadKey,
+          );
+    if (input.botsShelfExpanded === true) {
+      botGroupStarts.push({
+        index: items.length,
+        key: group.key,
+        botEntry: group.botEntry,
+        count: group.threads.length,
+      });
+    }
+    for (const thread of listed) {
+      items.push({
+        thread,
+        variant: "card",
+        snoozed: false,
+        pinned: false,
+        inBotsShelf: true,
+        wokeAt: resolveThreadListV2WokeAt(thread, { now }),
+        isLast: false,
+      });
+    }
   }
   const snoozedShelfHeaderIndex = orderedSnoozed.length > 0 ? items.length : null;
   for (const thread of visibleSnoozed) {
@@ -995,6 +1129,7 @@ export function buildThreadListV2Items(input: {
       variant: "slim",
       snoozed: true,
       pinned: false,
+      inBotsShelf: false,
       wokeAt: null,
       isLast: false,
     });
@@ -1006,6 +1141,7 @@ export function buildThreadListV2Items(input: {
       variant: "slim",
       snoozed: false,
       pinned: false,
+      inBotsShelf: false,
       wokeAt: null,
       isLast: false,
     });
@@ -1020,6 +1156,9 @@ export function buildThreadListV2Items(input: {
     listedSettledThreads: listedSettled,
     workingCount: orderedWorking.length,
     workingShelfHeaderIndex,
+    botsCount: bots.length,
+    botsShelfHeaderIndex,
+    botGroupStarts,
     snoozedCount: orderedSnoozed.length,
     snoozedShelfHeaderIndex,
     settledCount: settledTotal,

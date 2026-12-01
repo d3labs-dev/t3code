@@ -202,6 +202,7 @@ export interface Preferences {
   readonly threadListSettledShelfExpanded?: boolean;
   readonly threadListSnoozedShelfExpanded?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
+  readonly threadListBotsShelfExpanded?: boolean;
   /** The phone's own wallpaper for home and threads; its pictures live in app storage. */
   readonly phoneBackground?: PhoneBackground | null;
   /** Hides the phone background without discarding it. */
@@ -319,6 +320,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListSettledShelfExpanded?: boolean;
     threadListSnoozedShelfExpanded?: boolean;
     threadListWorkingShelfExpanded?: boolean;
+    threadListBotsShelfExpanded?: boolean;
     phoneBackground?: PhoneBackground;
     phoneBackgroundEnabled?: boolean;
     phoneBackgroundQuickAdjust?: boolean;
@@ -514,6 +516,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.threadListWorkingShelfExpanded === "boolean") {
     preferences.threadListWorkingShelfExpanded = parsed.threadListWorkingShelfExpanded;
+  }
+  if (typeof parsed.threadListBotsShelfExpanded === "boolean") {
+    preferences.threadListBotsShelfExpanded = parsed.threadListBotsShelfExpanded;
   }
   const phoneBackground = decodePhoneBackground(parsed.phoneBackground);
   if (Option.isSome(phoneBackground)) {

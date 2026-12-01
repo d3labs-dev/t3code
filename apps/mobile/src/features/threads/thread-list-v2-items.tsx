@@ -456,6 +456,14 @@ const SHELF_COPY = {
     collapse: msg("Collapses the working threads."),
     expand: msg("Expands the working threads."),
   },
+  bots: {
+    label: msg("Bots", { $context: "thread list section" }),
+    count: msg(
+      "{count, plural, one {{count} thread a Bot started} other {{count} threads Bots started}}",
+    ),
+    collapse: msg("Collapses the threads Bots started."),
+    expand: msg("Expands the threads Bots started."),
+  },
   snoozed: {
     label: msg("Snoozed", { $context: "thread list section" }),
     count: msg("{count, plural, one {{count} snoozed thread} other {{count} snoozed threads}}"),
@@ -497,6 +505,35 @@ export const ThreadListV2WorkingShelfHeader = memo(function ThreadListV2WorkingS
   props: ThreadListV2ShelfHeaderProps,
 ) {
   return <ThreadListV2ShelfHeader {...props} kind="working" />;
+});
+
+export const ThreadListV2BotsShelfHeader = memo(function ThreadListV2BotsShelfHeader(
+  props: ThreadListV2ShelfHeaderProps,
+) {
+  return <ThreadListV2ShelfHeader {...props} kind="bots" />;
+});
+
+/** A Bot's block in the Bots shelf: its avatar, name and thread count. */
+export const ThreadListV2BotGroupHeader = memo(function ThreadListV2BotGroupHeader(props: {
+  readonly botEntry: ScopedBotEntry;
+  readonly count: number;
+  readonly pane?: "screen" | "sidebar";
+}) {
+  const { bot } = props.botEntry;
+  const sidebarPane = props.pane === "sidebar";
+  const textClassName = sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-tertiary";
+  return (
+    <View
+      accessibilityRole="header"
+      className={cn("mb-1 mt-2 flex-row items-center gap-2", sidebarPane ? "px-3" : "px-5")}
+    >
+      <BotAvatar icon={bot.icon} color={bot.color} owner={props.botEntry} size="xs" />
+      <Text className={cn("shrink text-xs font-t3-medium", textClassName)} numberOfLines={1}>
+        {bot.name}
+      </Text>
+      <Text className={cn("text-xs tabular-nums", textClassName)}>{props.count}</Text>
+    </View>
+  );
 });
 
 export const ThreadListV2SnoozedShelfHeader = memo(function ThreadListV2SnoozedShelfHeader(
