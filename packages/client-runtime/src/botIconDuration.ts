@@ -1,4 +1,4 @@
-import { BOT_ICON_MAX_START_MINUTES } from "./botIconRules.ts";
+import { BOT_ICON_MAX_START_MINUTES } from "@t3tools/contracts";
 
 const MINUTES_PER_HOUR = 60;
 const MINUTES_PER_DAY = 1_440;

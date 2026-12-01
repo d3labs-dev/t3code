@@ -1,31 +1,21 @@
-import type { BotAvatarReference } from "@t3tools/contracts";
+import type {
+  BotAvatarReference,
+  BotAvatarShapeId,
+  BotIconRule,
+  BotIconRules,
+  BotIconTimelineEntry,
+  BotRosterEntry,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 
 import { findBotAvatarShape, isBotImageIcon } from "./botAvatar.ts";
-
-// STUB: replace with import from @t3tools/contracts once Carlos's contract commit lands
-export type BotIconRule = "workDuration" | "leftOnDelivered" | "lastCalled";
-export const BOT_ICON_RULE_DEFAULT_ORDER = [
-  "workDuration",
-  "leftOnDelivered",
-  "lastCalled",
-] as const satisfies ReadonlyArray<BotIconRule>;
-export const BOT_ICON_MAX_START_MINUTES = 525_600;
-export const BOT_ICON_LAST_CALLED_SHAPE_DEFAULT_MINUTES = 120;
-export interface BotIconTimelineEntry {
-  readonly startMinutes: number;
-  readonly image: BotAvatarReference;
-}
-export interface BotIconRules {
-  readonly order: ReadonlyArray<BotIconRule>;
-  readonly timelines: { readonly [Rule in BotIconRule]: ReadonlyArray<BotIconTimelineEntry> };
-  readonly ruleShapes: { readonly [Rule in BotIconRule]: string | null };
-  readonly lastCalledShapeAfterMinutes: number;
-}
 
 export type BotIconGlyph =
   | "default"
   | { readonly kind: "image"; readonly reference: BotAvatarReference }
-  | { readonly kind: "shape"; readonly shapeId: string };
+  | { readonly kind: "shape"; readonly shapeId: BotAvatarShapeId };
 
 export interface BotIconInput {
   /** The Default Icon, `BotRecord.icon`. */
@@ -73,6 +63,38 @@ export function botLeftForYouSinceMs(input: BotLeftForYouInput): number | null {
   let since: number | null = null;
   for (const ms of candidates) if (ms !== null) since = earliest(since, ms);
   return since;
+}
+
+export type BotIconTimes = Pick<BotIconInput, "workStartMs" | "leftForYouSinceMs" | "lastActionMs">;
+
+const isoMs = (iso: string | null): number | null =>
+  iso === null ? null : Option.getOrNull(Option.map(DateTime.make(iso), DateTime.toEpochMillis));
+
+const utcMs = (at: DateTime.Utc | null): number | null =>
+  at === null ? null : DateTime.toEpochMillis(at);
+
+/** Minute 0 of each rule, from the Bot's roster entry and its own thread's shell. */
+export function botIconInputs(
+  entry: Pick<BotRosterEntry, "workingSince" | "deliveredAt" | "erroredAt">,
+  shell: Pick<OrchestrationV2ThreadShell, "pendingRequests" | "lastVisitedAt" | "updatedAt"> | null,
+): BotIconTimes {
+  let oldestBlockingRequestMs: number | null = null;
+  for (const request of shell?.pendingRequests ?? []) {
+    if (request.blocking) {
+      const askedMs = DateTime.toEpochMillis(request.createdAt);
+      oldestBlockingRequestMs = earliest(oldestBlockingRequestMs, askedMs);
+    }
+  }
+  return {
+    workStartMs: isoMs(entry.workingSince),
+    leftForYouSinceMs: botLeftForYouSinceMs({
+      oldestBlockingRequestMs,
+      deliveredMs: isoMs(entry.deliveredAt),
+      erroredMs: isoMs(entry.erroredAt),
+      lastVisitedMs: utcMs(shell?.lastVisitedAt ?? null),
+    }),
+    lastActionMs: shell === null ? null : utcMs(shell.updatedAt),
+  };
 }
 
 const DEFAULT_ICON: BotIconResolution = { glyph: "default", nextChangeAtMs: null };
@@ -146,4 +168,14 @@ export function resolveBotIcon(input: BotIconInput): BotIconResolution {
   const defaultShape = findBotAvatarShape(input.icon);
   if (defaultShape !== null) return resolveRuleShapes(input, defaultShape.id);
   return DEFAULT_ICON;
+}
+
+/** The timeline image due at `nextChangeAtMs`, to load before it shows. */
+export function upcomingBotIconImage(
+  input: BotIconInput,
+  resolution: BotIconResolution,
+): BotAvatarReference | null {
+  if (resolution.nextChangeAtMs === null) return null;
+  const upcoming = resolveBotIcon({ ...input, nowMs: resolution.nextChangeAtMs }).glyph;
+  return upcoming !== "default" && upcoming.kind === "image" ? upcoming.reference : null;
 }

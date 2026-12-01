@@ -5,8 +5,7 @@ import {
   type BotExchangeStatus,
   type BotId,
   BotListResult,
-  type BotRecord,
-  type BotStatus,
+  type BotRosterEntry,
   type EnvironmentId,
   headlinePendingRequest,
   type OrchestrationV2PendingRequestSummary,
@@ -76,11 +75,7 @@ export function createBotsEnvironmentAtoms<R, E>(
   };
 }
 
-export type ScopedBotEntry = {
-  readonly environmentId: EnvironmentId;
-  readonly bot: BotRecord;
-  readonly status: BotStatus;
-};
+export type ScopedBotEntry = BotRosterEntry & { readonly environmentId: EnvironmentId };
 
 export type ScopedCodingThreadLink = {
   readonly environmentId: EnvironmentId;
@@ -118,6 +113,8 @@ export const BOT_EXCHANGE_STATUS_LABEL: {
 
 export interface BotsIndex {
   readonly bots: ReadonlyArray<ScopedBotEntry>;
+  /** Keyed by `botKey`. */
+  readonly botByKey: ReadonlyMap<string, ScopedBotEntry>;
   readonly botByThreadKey: ReadonlyMap<string, ScopedBotEntry>;
   readonly supervisorByCodingThreadKey: ReadonlyMap<string, ScopedCodingThreadSupervisor>;
   /** Keyed by `botKey`, newest link first. */
@@ -167,8 +164,9 @@ export function indexBotsAcrossEnvironments(
     if (result.backingProjectId !== null) {
       backingProjectKeys.add(projectKey(environmentId, result.backingProjectId));
     }
-    for (const { bot, status } of result.bots) {
-      const entry = { environmentId, bot, status };
+    for (const roster of result.bots) {
+      const { bot } = roster;
+      const entry: ScopedBotEntry = { ...roster, environmentId };
       bots.push(entry);
       botByKey.set(botKey(environmentId, bot.id), entry);
       botByThreadKey.set(scopedThreadKey({ environmentId, threadId: bot.threadId }), entry);
@@ -193,6 +191,7 @@ export function indexBotsAcrossEnvironments(
 
   return {
     bots,
+    botByKey,
     botByThreadKey,
     supervisorByCodingThreadKey,
     codingThreadsByBotKey,

@@ -118,7 +118,13 @@ describe("botGroupSuggestions", () => {
         bot: bot("d", { groupName: "Old", archivedAt: "2026-11-27T00:00:00.000Z" }),
       },
       { environmentId: remote, bot: bot("e", { groupName: "Remote" }) },
-    ].map((entry) => ({ ...entry, status: "idle" as const }));
+    ].map((entry) => ({
+      ...entry,
+      status: "idle" as const,
+      workingSince: null,
+      deliveredAt: null,
+      erroredAt: null,
+    }));
     expect(botGroupSuggestions(bots, local)).toEqual(["Design", "Ops"]);
   });
 

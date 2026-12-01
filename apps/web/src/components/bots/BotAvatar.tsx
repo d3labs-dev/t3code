@@ -2,19 +2,30 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type BotAvatarExpression,
   type BotAvatarEyes,
+  type BotAvatarGlyph,
   type BotAvatarOwner,
   type BotAvatarShape,
   type BotVisualStyle,
   botAvatarExpression,
   DEFAULT_BOT_AVATAR_SHAPE,
+  findBotAvatarShape,
   resolveBotAvatarGlyph,
 } from "@t3tools/client-runtime/bot-avatar";
+import {
+  type BotIconGlyph,
+  type BotIconInput,
+  resolveBotIcon,
+  upcomingBotIconImage,
+} from "@t3tools/client-runtime/bot-icon-rules";
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { BotAvatarReference, BotStatus } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { type ReactNode, useState } from "react";
 
+import { useNowAfter } from "../../hooks/useDeadline";
 import { cn } from "../../lib/utils";
 import { botAvatarUrlAtom } from "../../state/assets";
+import { type BotIconState, useBotIconState } from "../../state/bots";
 import { botAvatarPaint } from "./botAvatarPaint";
 import { useBotsUiStore } from "./botsUiStore";
 
@@ -129,16 +140,72 @@ function StoredBotImage(props: {
     }),
   );
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
-  if (src === null || src === brokenSrc) return props.fallback;
+  // Holds the last loaded image while the next one loads, so a timeline swap never flashes.
+  const [shownSrc, setShownSrc] = useState(src);
+  if (src !== null && src !== shownSrc) setShownSrc(src);
+  if (shownSrc === null || shownSrc === brokenSrc) return props.fallback;
   return (
     <img
-      src={src}
+      src={shownSrc}
       alt=""
       draggable={false}
       className={AVATAR_IMAGE_CLASS}
-      onError={() => setBrokenSrc(src)}
+      onError={() => setBrokenSrc(shownSrc)}
     />
   );
+}
+
+function PrefetchBotImage(props: {
+  readonly owner: BotAvatarOwner;
+  readonly reference: BotAvatarReference;
+}) {
+  useAtomValue(
+    botAvatarUrlAtom({
+      environmentId: props.owner.environmentId,
+      botId: props.owner.bot.id,
+      reference: props.reference,
+    }),
+  );
+  return null;
+}
+
+/** One slot (D6): a rule's image or shape replaces the Default Icon. */
+function slotGlyph(icon: string, rule: BotIconGlyph): BotAvatarGlyph {
+  if (rule === "default") return resolveBotAvatarGlyph(icon);
+  if (rule.kind === "image") return { kind: "stored-image", reference: rule.reference };
+  return { kind: "shape", shape: findBotAvatarShape(rule.shapeId) ?? DEFAULT_BOT_AVATAR_SHAPE };
+}
+
+interface ResolvedBotIcon {
+  readonly glyph: BotIconGlyph;
+  readonly upcoming: BotAvatarReference | null;
+}
+
+/** Re-resolves once at each boundary the rules report, never on a tick. */
+function useResolvedBotIcon(
+  owner: BotAvatarOwner | null,
+  icon: string,
+  state: BotIconState | null,
+): ResolvedBotIcon | null {
+  const [deadlineMs, setDeadlineMs] = useState<number | null>(null);
+  const nowMs = useNowAfter(deadlineMs);
+  if (owner === null || state === null) {
+    if (deadlineMs !== null) setDeadlineMs(null);
+    return null;
+  }
+  const serverOffsetMs = toServerClock(owner.environmentId, 0);
+  const input: BotIconInput = {
+    icon,
+    iconRules: state.iconRules,
+    muted: false,
+    nowMs: nowMs + serverOffsetMs,
+    ...state.times,
+  };
+  const resolution = resolveBotIcon(input);
+  const nextDeadlineMs =
+    resolution.nextChangeAtMs === null ? null : resolution.nextChangeAtMs - serverOffsetMs;
+  if (nextDeadlineMs !== deadlineMs) setDeadlineMs(nextDeadlineMs);
+  return { glyph: resolution.glyph, upcoming: upcomingBotIconImage(input, resolution) };
 }
 
 export function BotAvatar({
@@ -150,6 +217,7 @@ export function BotAvatar({
   status = null,
   muted = false,
   interactive = false,
+  defaultIconOnly = false,
   label,
 }: {
   readonly icon: string;
@@ -162,11 +230,15 @@ export function BotAvatar({
   readonly status?: BotStatus | null;
   readonly muted?: boolean;
   readonly interactive?: boolean;
+  /** Shows the Default Icon even when the Bot's icon rules would replace it, as editors do. */
+  readonly defaultIconOnly?: boolean;
   /** Names the avatar for screen readers; without it the avatar is decorative. */
   readonly label?: string;
 }) {
   const preferredStyle = useBotsUiStore((state) => state.visualStyle);
-  const glyph = resolveBotAvatarGlyph(icon);
+  const ruleOwner = defaultIconOnly || muted ? null : owner;
+  const resolved = useResolvedBotIcon(ruleOwner, icon, useBotIconState(ruleOwner));
+  const glyph = slotGlyph(icon, resolved?.glyph ?? "default");
   const paint = botAvatarPaint(color, visualStyle ?? preferredStyle);
   const shapeBody = (shape: BotAvatarShape) => (
     <svg viewBox="0 0 24 24" className="size-full overflow-visible">
@@ -183,7 +255,7 @@ export function BotAvatar({
       className={cn(
         "relative inline-flex shrink-0 items-center justify-center",
         SIZE_CLASS[size],
-        muted && "opacity-70",
+        muted && "opacity-70 grayscale",
         interactive &&
           "transition-transform duration-150 ease-out hover:-translate-y-px group-hover/bot-row:-translate-y-px motion-reduce:transition-none motion-reduce:hover:transform-none motion-reduce:group-hover/bot-row:transform-none",
       )}
@@ -210,6 +282,9 @@ export function BotAvatar({
           fallback={shapeBody(DEFAULT_BOT_AVATAR_SHAPE)}
         />
       )}
+      {owner !== null && resolved?.upcoming ? (
+        <PrefetchBotImage owner={owner} reference={resolved.upcoming} />
+      ) : null}
       {status !== null && status !== "idle" ? (
         <span
           className={cn(

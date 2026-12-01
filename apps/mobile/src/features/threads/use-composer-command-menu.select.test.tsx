@@ -119,7 +119,16 @@ it("@ offers a matching Bot and mentions it as a chip", async () => {
       draftMessage: "ask @rev",
       ownerKey: "draft",
       environmentId,
-      bots: [{ environmentId, bot: reviewer, status: "idle" }],
+      bots: [
+        {
+          environmentId,
+          bot: reviewer,
+          status: "idle",
+          workingSince: null,
+          deliveredAt: null,
+          erroredAt: null,
+        },
+      ],
       projectCwd: null,
       selectedProviderStatus: null,
       hasThread: true,

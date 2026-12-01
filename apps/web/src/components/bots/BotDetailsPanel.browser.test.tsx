@@ -19,6 +19,7 @@ vi.mock(import("../../state/bots"), async (original) => ({
   ...(await original()),
   useBotsIndex: (() => ({ bots: [], codingThreadsByBotKey: new Map() })) as never,
   useBotExchanges: (() => ({ data: null, error: null, isPending: false })) as never,
+  useBotIconState: (() => null) as never,
 }));
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),

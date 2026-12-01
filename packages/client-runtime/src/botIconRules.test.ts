@@ -1,16 +1,21 @@
-import { botAvatarReference } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
-
 import {
-  BOT_ICON_LAST_CALLED_SHAPE_DEFAULT_MINUTES,
-  BOT_ICON_RULE_DEFAULT_ORDER,
-  type BotIconInput,
+  botAvatarReference,
   type BotIconRule,
   type BotIconRules,
   type BotIconTimelineEntry,
+  DEFAULT_BOT_ICON_RULES,
+  RuntimeRequestId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  type BotIconInput,
+  botIconInputs,
   botLeftForYouSinceMs,
   isUnreadSinceVisit,
   resolveBotIcon,
+  upcomingBotIconImage,
 } from "./botIconRules.ts";
 
 const MINUTE = 60_000;
@@ -34,12 +39,7 @@ const entry = (
   image: reference,
 });
 
-const EMPTY_RULES: BotIconRules = {
-  order: BOT_ICON_RULE_DEFAULT_ORDER,
-  timelines: { workDuration: [], leftOnDelivered: [], lastCalled: [] },
-  ruleShapes: { workDuration: null, leftOnDelivered: null, lastCalled: null },
-  lastCalledShapeAfterMinutes: BOT_ICON_LAST_CALLED_SHAPE_DEFAULT_MINUTES,
-};
+const EMPTY_RULES = DEFAULT_BOT_ICON_RULES;
 
 const TIMELINES: BotIconRules = {
   ...EMPTY_RULES,
@@ -283,10 +283,10 @@ describe("resolveBotIcon in shape mode", () => {
     expect(resolveShape({ iconRules: EMPTY_RULES, workStartMs: NOW }).glyph).toBe("default");
   });
 
-  it("treats a pick equal to the Default Icon's shape, or an unknown shape, as unset (D32)", () => {
+  it("treats a pick equal to the Default Icon's shape as unset (D32)", () => {
     const sameAsDefault: BotIconRules = {
       ...SHAPES,
-      ruleShapes: { ...SHAPES.ruleShapes, workDuration: "squircle", leftOnDelivered: "rocket" },
+      ruleShapes: { ...SHAPES.ruleShapes, workDuration: "squircle", leftOnDelivered: null },
     };
     expect(
       resolveShape({ iconRules: sameAsDefault, workStartMs: NOW, leftForYouSinceMs: NOW }),
@@ -502,5 +502,102 @@ describe("isUnreadSinceVisit", () => {
     expect(isUnreadSinceVisit(minutesAgo(3), minutesAgo(2))).toBe(false);
     expect(isUnreadSinceVisit(minutesAgo(1), null)).toBe(false);
     expect(isUnreadSinceVisit(null, minutesAgo(2))).toBe(false);
+  });
+});
+
+describe("upcomingBotIconImage", () => {
+  const input = (overrides: Partial<BotIconInput>): BotIconInput => ({
+    icon: IMAGE_ICON,
+    iconRules: TIMELINES,
+    muted: false,
+    nowMs: NOW,
+    workStartMs: null,
+    leftForYouSinceMs: null,
+    lastActionMs: null,
+    ...overrides,
+  });
+  const upcoming = (overrides: Partial<BotIconInput>) =>
+    upcomingBotIconImage(input(overrides), resolveBotIcon(input(overrides)));
+
+  it("is the holder's next entry", () => {
+    expect(upcoming({ workStartMs: minutesAgo(20) })).toBe(WORK_60);
+  });
+
+  it("is an earlier rule's first entry when that comes next", () => {
+    const lateWork: BotIconRules = {
+      ...TIMELINES,
+      timelines: { ...TIMELINES.timelines, workDuration: [entry(5, WORK_0)] },
+    };
+    expect(
+      upcoming({
+        iconRules: lateWork,
+        workStartMs: minutesAgo(1),
+        leftForYouSinceMs: minutesAgo(10),
+      }),
+    ).toBe(WORK_0);
+  });
+
+  it("is null when nothing changes or the next change is a shape", () => {
+    expect(upcoming({ workStartMs: minutesAgo(600) })).toBeNull();
+    expect(
+      upcoming({ icon: "squircle", iconRules: SHAPES, lastActionMs: minutesAgo(1) }),
+    ).toBeNull();
+  });
+});
+
+describe("botIconInputs", () => {
+  const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
+  const utc = (ms: number) => DateTime.makeUnsafe(ms);
+  const request = (minutes: number, blocking: boolean) => ({
+    id: RuntimeRequestId.make(`request-${minutes}`),
+    kind: "user_input" as const,
+    createdAt: utc(minutesAgo(minutes)),
+    blocking,
+  });
+  const roster = { workingSince: null, deliveredAt: null, erroredAt: null };
+  const shell = {
+    pendingRequests: [],
+    lastVisitedAt: utc(minutesAgo(60)),
+    updatedAt: utc(minutesAgo(7)),
+  };
+
+  it("reads each rule's minute 0", () => {
+    expect(
+      botIconInputs(
+        { ...roster, workingSince: iso(minutesAgo(3)), deliveredAt: iso(minutesAgo(30)) },
+        shell,
+      ),
+    ).toEqual({
+      workStartMs: minutesAgo(3),
+      leftForYouSinceMs: minutesAgo(30),
+      lastActionMs: minutesAgo(7),
+    });
+  });
+
+  it("starts leftOnDelivered at the oldest blocking request, ignoring open cards", () => {
+    expect(
+      botIconInputs(roster, {
+        ...shell,
+        pendingRequests: [request(90, false), request(20, true), request(40, true)],
+      }).leftForYouSinceMs,
+    ).toBe(minutesAgo(40));
+  });
+
+  it("counts an error since the last visit, and nothing in a thread never visited", () => {
+    const errored = { ...roster, erroredAt: iso(minutesAgo(5)) };
+    expect(botIconInputs(errored, shell).leftForYouSinceMs).toBe(minutesAgo(5));
+    expect(botIconInputs(errored, { ...shell, lastVisitedAt: null }).leftForYouSinceMs).toBeNull();
+  });
+
+  it("applies no rule before the server fills the timestamps and the shell loads", () => {
+    expect(botIconInputs(roster, null)).toEqual({
+      workStartMs: null,
+      leftForYouSinceMs: null,
+      lastActionMs: null,
+    });
+  });
+
+  it("ignores an unreadable timestamp", () => {
+    expect(botIconInputs({ ...roster, workingSince: "soon" }, null).workStartMs).toBeNull();
   });
 });
