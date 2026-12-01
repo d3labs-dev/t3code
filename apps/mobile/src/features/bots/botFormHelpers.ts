@@ -5,13 +5,15 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { type BotVisualStyle, DEFAULT_BOT_VISUAL_STYLE } from "@t3tools/client-runtime/bot-avatar";
-import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { buildTraitsTriggerDisplay } from "@t3tools/client-runtime/model-traits";
+import type { BotRecord, EnvironmentId, ModelSelection } from "@t3tools/contracts";
+import { Atom, AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
 import { buildModelOptions, type ModelOption } from "../../lib/modelOptions";
+import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -28,6 +30,11 @@ export function useSetBotVisualStyle(): (style: BotVisualStyle) => void {
   const savePreferences = useAtomCommand(saveMobilePreferences);
   return (botVisualStyle) => void savePreferences({ botVisualStyle });
 }
+
+type BotModelPicks = Partial<Pick<BotRecord, "modelSelection" | "runtimeMode">>;
+
+/** A Bot form's unsaved model and runtime picks, in an atom because its model sheet is a route. */
+export const botModelPicksFamily = Atom.family((_formKey: string) => Atom.make<BotModelPicks>({}));
 
 export function reportBotCommandFailure(
   title: string,
@@ -81,10 +88,24 @@ export function useBotModelChoice(
             option.selection.instanceId === selection.instanceId &&
             option.selection.model === selection.model,
         ) ?? null);
+  const descriptors = resolveProviderOptionDescriptors({
+    capabilities: activeOption?.capabilities,
+    selections: selection?.options,
+  });
+  const traits = buildTraitsTriggerDisplay(
+    {
+      descriptors,
+      primarySelectDescriptorId:
+        descriptors.find((descriptor) => descriptor.type === "select")?.id ?? null,
+      ultrathinkPromptControlled: false,
+      modelSelection: selection,
+    },
+    m,
+  ).label;
   return {
     selection,
     label: activeOption
-      ? `${activeOption.providerLabel} · ${activeOption.label}`
+      ? [activeOption.providerLabel, activeOption.label, traits].filter(Boolean).join(" · ")
       : (selection?.model ?? null),
     options,
   };

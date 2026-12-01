@@ -1,8 +1,8 @@
 # Custom nightly builds
 
-This fork follows released T3 Code nightlies from upstream `main` and publishes them as D3 Code releases. `t3` servers update from the Linux x64 CLI archive in each release.
+This fork follows released T3 Code nightlies from upstream `main` and publishes them as D3 Code releases. `t3` servers update from the Linux x64 CLI archive in each release, and the Linux machine that publishes it installs each build on its own server.
 
-GitHub Actions is off for the fork because its builds used up the free plan's minutes, so two machines publish releases instead (see [Publish a build](#publish-a-build)): a Linux machine creates each release with the Linux CLI archive, and a Mac attaches the macOS app and Android APK when it next runs. Windows builds are not published.
+GitHub Actions is off for the fork because its builds used up the free plan's minutes, so two machines publish releases instead (see [Publish a build](#publish-a-build)): a Linux machine creates each release with the Linux CLI archive and attaches the Android APK, and a Mac attaches the macOS app when it next runs. Windows builds are not published.
 
 Chamaquita merges upstream's nightlies into `custom-nightly`, and the Linux builder publishes whatever the branch holds. Every morning from 06:00 to 08:00 Peru time she checks upstream hourly; when its newest nightly is not an ancestor of `custom-nightly`, she files `Upstream nightly <tag>: make it merge and build on custom-nightly`, merges the tag on `chamaquita/upstream-<tag>`, runs `vp install`, `vp run typecheck`, `vp run build:desktop` and the tests beside what she resolved, and merges her pull request herself, since the fork has no CI. Her Job may push `.github/workflows/` changes. A newer tag supersedes an older tag's issue and pull request once that Job stops working. To merge a tag yourself, merge it and push to `custom-nightly`; her next check closes the issue.
 
@@ -67,11 +67,11 @@ Notifications stay off until the build has both an Expo project and a Firebase a
 
 1. In Firebase, add an Android app for `com.t3tools.t3code.preview` and download its `google-services.json`.
 2. Create a service account key with the Firebase Cloud Messaging API (V1) and upload it to the Expo project under **Credentials > Android > FCM V1 service account key**.
-3. For a build, set `T3CODE_ANDROID_GOOGLE_SERVICES_FILE` to the JSON's path and `T3CODE_EXPO_PROJECT_ID`. Servers keep their registered phones in `server-push-devices.json` in their state directory.
+3. Put the JSON in the Linux builder's signing directory (see [Publish a build](#publish-a-build)) as `google-services.json`, and `T3CODE_EXPO_PROJECT_ID=<id>` in `expo.env` next to it. A local build reads `T3CODE_ANDROID_GOOGLE_SERVICES_FILE`, set to the JSON's path, and `T3CODE_EXPO_PROJECT_ID` instead. Servers keep their registered phones in `server-push-devices.json` in their state directory.
 
 ### Signing key
 
-Android only accepts an update signed with the same key as the installed app. Losing the key means reinstalling and losing the app's data, so back up the keystore at `~/Library/Application Support/T3 Code Custom Android/release.p12` and its password, stored in the login keychain as `T3 Code Custom Android signing`.
+Android only accepts an update signed with the same key as the installed app. Losing the key means reinstalling and losing the app's data, so the key has two copies. The Linux builder signs with `release.p12` and `keystore-password` in its signing directory. The Mac keeps the backup: the keystore at `~/Library/Application Support/T3 Code Custom Android/release.p12`, and its password in the login keychain as `T3 Code Custom Android signing`.
 
 The key was created once with:
 
@@ -96,7 +96,16 @@ Android refuses to install a lower version code than the installed one. Releases
 
 ## Publish a build
 
-`scripts/custom-nightly-linux.sh` publishes from a Linux machine with Docker, `gh`, `git`, and `jq`. Daily at 9:00 Peru time, when `custom-nightly` has moved since the last release, it builds the Linux x64 CLI archive inside the Ubuntu 24.04 image in `scripts/custom-nightly-linux.Dockerfile`, because `scripts/build-cli-archive.ts` bundles Ubuntu's libatomic and its package metadata. It smoke-tests the archive and publishes it with `SHA256SUMS` as a prerelease. The release starts as a draft and is published only once its files are attached, because servers take the newest published nightly.
+`scripts/custom-nightly-linux.sh` publishes from a Linux machine with Docker, `gh`, `git`, `jq`, the Android SDK in `~/Android/Sdk` or `ANDROID_HOME`, and the signing directory below. Every minute it checks `custom-nightly`. When the branch has moved since the last release, it builds the Linux x64 CLI archive inside the Ubuntu 24.04 image in `scripts/custom-nightly-linux.Dockerfile`, because `scripts/build-cli-archive.ts` bundles Ubuntu's libatomic and its package metadata. It smoke-tests the archive and publishes it with `SHA256SUMS` as a prerelease. The release starts as a draft and is published only once its files are attached, because servers take the newest published nightly. Then it installs the same build on this machine's T3 Code server, which restarts its background service. Last, it builds the Android APK in the same image, checks its package, version code and signing certificate, and attaches it with the `android-version-code` marker the Android app looks for. A cold Gradle cache makes that build take about 25 minutes, and a warm one about 5.
+
+Pushing to `custom-nightly` is how a change reaches this server, in about 5 minutes, or later when it lands during an APK build.
+
+The APK build reads its signing material from `~/.config/d3code-nightly/android`, or `$XDG_CONFIG_HOME/d3code-nightly/android`. Keep the directory mode 700 and its files mode 600:
+
+- `release.p12`: the release keystore described in [Signing key](#signing-key), with alias `t3code-custom`.
+- `keystore-password`: one line, used as both the store and the key password.
+- `google-services.json`: optional; turns on [agent notifications](#agent-notifications).
+- `expo.env`: optional; holds `T3CODE_EXPO_PROJECT_ID=<id>` for agent notifications.
 
 The script resets its worktree to `origin/custom-nightly` on every run, so give it a worktree of its own and install its timer from there:
 
@@ -105,11 +114,11 @@ git worktree add --detach ../t3code-nightly-builder origin/custom-nightly
 ../t3code-nightly-builder/scripts/custom-nightly-linux.sh --install
 ```
 
-The timer runs as the `d3code-nightly` user service; if the machine is off at 9:00, it runs at the next boot. Watch it with `journalctl --user -u d3code-nightly`, and publish right away with `systemctl --user start d3code-nightly`. The last run's log and the build state live in `~/.local/state/d3code-nightly`. Both builders publish through the `DiegoJohnsonL` `gh` login whichever account is active, because work switches it to an account that cannot write to the fork. A failed build opens an issue assigned to that account and retries once the branch moves.
+The script updates itself with every run, but the timer changes only when you rerun `--install`. The timer runs as the `d3code-nightly` user service; while the machine is off, a push waits for the first check after it starts. Watch it with `journalctl --user -u d3code-nightly`, and skip the wait with `systemctl --user start d3code-nightly`. The last build's log and the build state live in `~/.local/state/d3code-nightly`. Both builders publish through the `DiegoJohnsonL` `gh` login whichever account is active, because work switches it to an account that cannot write to the fork. A failed build opens an issue assigned to that account and retries once the branch moves. A failed install also opens an issue and leaves the published release for the update button. A failed APK build or upload opens an issue too: the release stays without an APK, phones keep their version, and the next move of the branch retries.
 
-The two machines never talk to each other; the release is the handoff. The Linux machine publishes on its own schedule, and the Mac pulls whatever the newest release lacks. The Mac is a laptop that is often asleep or away, and its signing identity, keystore password, and `gh` token sit in the login keychain, which only the logged-in session can use, never an SSH session. Neither machine waits for the other, and Remote Login can stay off.
+The two machines never talk to each other; the release is the handoff. The Linux machine publishes on its own schedule, and the Mac pulls whatever the newest release lacks. The Mac is a laptop that is often asleep or away, and its signing identity and `gh` token sit in the login keychain, which only the logged-in session can use, never an SSH session. Neither machine waits for the other, and Remote Login can stay off.
 
-The Mac attaches its builds with `scripts/custom-nightly-mac-builder.sh`. Every 15 minutes and at login it finds the newest release missing the macOS app or the Android APK, checks out the commit the release records, and builds what is missing, on battery too: the app signed with `T3 Code Local Development`, and the APK signed with the release keystore and checked against its certificate fingerprint. It attaches them and adds the `android-version-code` marker the Android app looks for. Until the Mac runs, the Mac app's update check finds no `nightly-mac.yml` in the newest release, and phones keep their version. A failed build shows a notification and retries only for a newer release. A failed upload shows one notification and retries every run with the build it kept in `~/.local/share/d3code-builder/built`.
+The Mac attaches the macOS app with `scripts/custom-nightly-mac-builder.sh`. Every 2 minutes and at login it finds the newest release missing the app, checks out the commit the release records, builds the app signed with `T3 Code Local Development`, on battery too, and attaches it. D3 Code then offers the app through its update control, which checks at launch and every 4 hours, and finds it right away when you check from the control. Until the Mac runs, the Mac app's update check finds no `nightly-mac.yml` in the newest release. A failed build shows a notification and retries only for a newer release. A failed upload shows one notification and retries every run with the build it kept in `~/.local/share/d3code-builder/built`.
 
 The Mac script also resets its clone on every run, so give it a clone of its own. A shallow one without the vendored `.repos/` is enough:
 
@@ -122,11 +131,11 @@ git fetch --depth=1 origin custom-nightly && git checkout --detach FETCH_HEAD
 scripts/custom-nightly-mac-builder.sh --install
 ```
 
-It needs Xcode, Java 17, the Android SDK in `~/Library/Android/sdk`, rustup, `gh`, and the signing identity and keystore described above; it downloads the Node.js and Vite+ versions each commit pins. Agent notifications need the Firebase `google-services.json` at `~/.local/share/d3code-builder/google-services.json` and `T3CODE_EXPO_PROJECT_ID` in `~/.local/share/d3code-builder/expo.env`. The log is `~/.local/share/d3code-builder/builder.log`.
+It needs Xcode, rustup, `gh`, and the signing identity described above; it downloads the Node.js and Vite+ versions each commit pins. The log is `~/.local/share/d3code-builder/builder.log`.
 
-To build right away, run the launch agent instead of the script: `launchctl kickstart -k gui/$(id -u)/com.diegojohnson.d3code.builder`. Running `--build-mac` or `--build-android` directly over SSH fails, because signing needs the login keychain.
+To build right away, run the launch agent instead of the script: `launchctl kickstart -k gui/$(id -u)/com.diegojohnson.d3code.builder`. Running `--build-mac` directly over SSH fails, because signing needs the login keychain.
 
-The agent runs the script from its clone, which stays at the commit of the last release it built. A change to the script reaches the Mac with the next release; to apply it sooner, move the clone to `origin/custom-nightly` with `git fetch --depth=1 origin custom-nightly && git checkout --force --detach FETCH_HEAD`. Releases from before the script existed cannot build this way.
+The agent runs the script from its clone, which stays at the commit of the last release it built. A change to the script reaches the Mac with the next release; to apply it sooner, move the clone to `origin/custom-nightly` with `git fetch --depth=1 origin custom-nightly && git checkout --force --detach FETCH_HEAD`, then rerun `scripts/custom-nightly-mac-builder.sh --install` from the clone if the launch agent's settings changed. Releases from before the script existed cannot build this way.
 
 ### Remove the builders
 
@@ -135,7 +144,7 @@ Each machine keeps everything in a few places. To stop the Linux builder and del
 ```bash
 ../t3code-nightly-builder/scripts/custom-nightly-linux.sh --uninstall   # ~/.config/systemd/user/d3code-nightly.{service,timer}
 git worktree remove --force ../t3code-nightly-builder
-rm -rf ~/.local/state/d3code-nightly                                   # logs, build output, pnpm and cargo caches
+rm -rf ~/.local/state/d3code-nightly                                   # logs, build output, pnpm, cargo and Gradle caches
 docker image rm d3code-nightly-builder
 ```
 
@@ -143,10 +152,10 @@ On the Mac:
 
 ```bash
 ~/.local/share/d3code-builder/repo/scripts/custom-nightly-mac-builder.sh --uninstall   # ~/Library/LaunchAgents/com.diegojohnson.d3code.builder.plist
-rm -rf ~/.local/share/d3code-builder   # the clone, Node.js, Vite+, logs, google-services.json, expo.env
+rm -rf ~/.local/share/d3code-builder   # the clone, Node.js, Vite+, logs
 ```
 
-The Mac builder also installed rustup in `~/.rustup` and `~/.cargo`; remove them with `rustup self uninstall` if nothing else uses Rust. The signing identity and the Android keystore predate the builder and stay.
+The Mac builder also installed rustup in `~/.rustup` and `~/.cargo`; remove them with `rustup self uninstall` if nothing else uses Rust. The signing identity, the Android keystore and the Linux signing directory stay.
 
 ### Update a server to a release
 

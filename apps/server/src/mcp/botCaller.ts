@@ -1,0 +1,39 @@
+import {
+  OrchestratorMcpFailure,
+  type BotRecord,
+  type ProviderInstanceId,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import * as BotService from "../bots/BotService.ts";
+import * as McpInvocationContext from "./McpInvocationContext.ts";
+
+export const botOnThread = Effect.fn("mcp.botOnThread")(function* (threadId: ThreadId | undefined) {
+  if (threadId === undefined) return Option.none<BotRecord>();
+  return yield* (yield* BotService.BotService)
+    .getByThreadId(threadId)
+    .pipe(
+      Effect.mapError(
+        (error) =>
+          new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+      ),
+    );
+});
+
+export const callerBot = Effect.gen(function* () {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  return yield* botOnThread(scope.thread?.threadId);
+});
+
+/** Only the user moves a Bot to another provider: another adapter may ignore the Bot's tools. */
+export const refuseBotProviderChange = (held: ProviderInstanceId, next: ProviderInstanceId) =>
+  held === next
+    ? Effect.void
+    : Effect.fail(
+        new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: `A Bot can't move from ${held} to ${next} here. Provider changes are made by the user in the UI.`,
+        }),
+      );

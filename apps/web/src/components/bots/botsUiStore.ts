@@ -1,5 +1,5 @@
 import { type BotVisualStyle, DEFAULT_BOT_VISUAL_STYLE } from "@t3tools/client-runtime/bot-avatar";
-import type { BotId, EnvironmentId } from "@t3tools/contracts";
+import type { BotId, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -15,8 +15,11 @@ export interface BotSettingsTarget {
   readonly tab: BotSettingsTab;
 }
 
-interface BotsUiState {
+export interface BotsUiState {
   sidebarMode: BotsSidebarMode;
+  /** What each view last showed, reopened when you switch back to it. */
+  lastBotChat: ScopedThreadRef | null;
+  lastThreadsHref: string | null;
   visualStyle: BotVisualStyle;
   collapsedGroups: Record<string, boolean>;
   expandedBotThreads: Record<string, boolean>;
@@ -24,8 +27,6 @@ interface BotsUiState {
   /** Kept through the close animation; botSettingsOpen drives the dialog. */
   botSettings: BotSettingsTarget | null;
   botSettingsOpen: boolean;
-  setSidebarMode: (mode: BotsSidebarMode) => void;
-  toggleSidebarMode: () => void;
   setVisualStyle: (style: BotVisualStyle) => void;
   toggleGroupCollapsed: (groupKey: string) => void;
   toggleBotThreadsExpanded: (botKey: string) => void;
@@ -50,15 +51,14 @@ export const useBotsUiStore = create<BotsUiState>()(
   persist(
     (set) => ({
       sidebarMode: "bots",
+      lastBotChat: null,
+      lastThreadsHref: null,
       visualStyle: DEFAULT_BOT_VISUAL_STYLE,
       collapsedGroups: {},
       expandedBotThreads: {},
       newBotDialogOpen: false,
       botSettings: null,
       botSettingsOpen: false,
-      setSidebarMode: (sidebarMode) => set({ sidebarMode }),
-      toggleSidebarMode: () =>
-        set((state) => ({ sidebarMode: state.sidebarMode === "bots" ? "threads" : "bots" })),
       setVisualStyle: (visualStyle) => set({ visualStyle }),
       toggleGroupCollapsed: (groupKey) =>
         set((state) => ({ collapsedGroups: toggleKey(state.collapsedGroups, groupKey) })),

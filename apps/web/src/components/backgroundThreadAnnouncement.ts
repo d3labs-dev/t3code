@@ -1,4 +1,8 @@
-import type { OrchestrationV2RunStatus, RunId } from "@t3tools/contracts";
+import {
+  headlinePendingRequest,
+  type OrchestrationV2RunStatus,
+  type RunId,
+} from "@t3tools/contracts";
 import {
   backgroundWorkHoldsCompletion,
   monitorHoldsWakeCompletion,
@@ -33,10 +37,10 @@ export function resolveBackgroundThreadRequest(
     SidebarThreadSummary,
     "hasPendingApprovals" | "hasPendingUserInput" | "pendingSubagentRequest"
   > & {
-    readonly source: Pick<SidebarThreadSummary["source"], "pendingRuntimeRequest">;
+    readonly source: Pick<SidebarThreadSummary["source"], "pendingRequests">;
   },
 ): Pick<BackgroundThreadSnapshot, "request" | "requestId"> {
-  const ownRequestId = thread.source.pendingRuntimeRequest?.id ?? null;
+  const ownRequestId = headlinePendingRequest(thread.source.pendingRequests)?.id ?? null;
   if (thread.hasPendingApprovals) return { request: "approval", requestId: ownRequestId };
   if (thread.pendingSubagentRequest === "approval") return { request: "approval", requestId: null };
   if (thread.hasPendingUserInput) return { request: "input", requestId: ownRequestId };

@@ -1228,7 +1228,18 @@ it.effect("a compacted thread reads every run, but records and prompts only for 
         },
       },
     });
-    assert.deepEqual(yield* read(), { ...expected(all), turnItems: [1, ...all] });
+    const trace = traceSqlStatements();
+    assert.deepEqual(yield* read().pipe(Effect.withTracer(trace.tracer)), {
+      ...expected(all),
+      turnItems: [1, ...all],
+    });
+    const plan = yield* queryPlan(
+      trace.statements.find((query) => query.includes("WITH compaction AS")),
+    );
+    assert.include(
+      plan.join("\n"),
+      "turn_items_thread_type_idx (thread_id=? AND type=? AND status=?)",
+    );
 
     // The window starts at the compaction's run. Queued run 2 and held run 4 are older but had
     // not ended by then.
@@ -2703,6 +2714,28 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
     [...(yield* store.listAppOwnedChildThreadIds(threadId))],
     [childThreadIds.delivered, childThreadIds["no-delivery"]],
   );
+  // The owed-task hold starts from settled tasks, not from every turn item of the thread.
+  const { statements, tracer } = traceSqlStatements();
+  yield* store.getThreadShell(threadId).pipe(Effect.withTracer(tracer));
+  const shellPendingQuery = statements.find((statement) =>
+    statement.includes("FROM orchestration_v2_projection_subagents task"),
+  );
+  assert.isDefined(shellPendingQuery);
+  const plan = (yield* sql.unsafe<{ readonly detail: string }>(
+    `EXPLAIN QUERY PLAN ${shellPendingQuery}`,
+  )).flatMap((row) => (row.detail.startsWith("SEARCH ") ? [row.detail] : []));
+  const holdStart = plan.findIndex((detail) => detail.startsWith("SEARCH task "));
+  assert.isAtLeast(holdStart, 0);
+  const [taskLookup, runLookup, itemLookup] = plan.slice(holdStart, holdStart + 3);
+  assert.include(taskLookup, "orchestration_v2_projection_subagents_settled_idx");
+  assert.include(
+    runLookup,
+    "SEARCH r USING INDEX sqlite_autoindex_orchestration_v2_projection_runs_1",
+  );
+  assert.include(
+    itemLookup,
+    "SEARCH i USING INDEX orchestration_v2_projection_turn_items_node_ordinal_idx",
+  );
 });
 
 const backgroundThreadUpdatesKeepTimestamp = Effect.gen(function* () {
@@ -2832,6 +2865,81 @@ const backgroundThreadUpdatesKeepTimestamp = Effect.gen(function* () {
 
 it.effect("SQL projection keeps background thread updates out of updatedAt", () =>
   backgroundThreadUpdatesKeepTimestamp.pipe(Effect.provide(layerTest)),
+);
+
+it.effect("awareness snapshots leave a linked environment's finished task to its parent", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("thread:delegated-awareness");
+    const runId = RunId.make("run:delegated-awareness");
+    yield* store.apply({
+      id: EventId.make("event:delegated-awareness:created"),
+      type: "thread.created",
+      threadId,
+      occurredAt: now,
+      payload: {
+        createdBy: "agent",
+        creationSource: "server",
+        id: threadId,
+        projectId: ProjectId.make("project:delegated-awareness"),
+        title: "Delegated task",
+        providerInstanceId,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        activeProviderThreadId: null,
+        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+        delegatedFrom: {
+          environmentId: EnvironmentId.make("environment:parent"),
+          threadId: ThreadId.make("thread:parent-elsewhere"),
+          title: "Parent",
+        },
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        lastVisitedAt: null,
+        deletedAt: null,
+      },
+    });
+    yield* store.apply({
+      id: EventId.make("event:delegated-awareness:run"),
+      type: "run.created",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: runId,
+        threadId,
+        ordinal: 1,
+        providerInstanceId,
+        modelSelection,
+        providerThreadId: null,
+        userMessageId: MessageId.make("message:delegated-awareness"),
+        rootNodeId: NodeId.make("node:delegated-awareness"),
+        activeAttemptId: null,
+        status: "completed",
+        requestedAt: now,
+        startedAt: now,
+        completedAt: now,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+    });
+    const [thread] = (yield* store.getAgentAwarenessSnapshot(threadId)).threads;
+    assert.equal(thread?.status, "completed");
+    assert.isNull(
+      projectThreadAwarenessV2({
+        environmentId: EnvironmentId.make("test"),
+        project: { title: "Test" },
+        thread: thread!,
+      }),
+    );
+  }).pipe(Effect.provide(layerTest)),
 );
 
 const runlessNativeSubagentNeedsRecovery = Effect.gen(function* () {
@@ -3565,6 +3673,14 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
       createdAt: now,
     });
     const turnCount = THREAD_HISTORY_PAGE_POLICY.maxUserTurns + 4;
+    const linkCardId = TurnItemId.make("item:pending-request-window:link");
+    const linkRequestId = RuntimeRequestId.make("request:pending-request-window:link");
+    const linked = {
+      type: "linked" as const,
+      environmentId: EnvironmentId.make("environment:studio-mac"),
+      label: "Studio Mac",
+      access: "auto" as const,
+    };
     for (let turn = 1; turn <= turnCount; turn += 1) {
       const runId = RunId.make(`run:pending-request-window:${turn}`);
       const nodeId = NodeId.make(`node:pending-request-window:${turn}`);
@@ -3656,6 +3772,32 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
           });
         }
       }
+      if (turn === 2) {
+        items.push({
+          ...itemBase(runId, nodeId, "link"),
+          type: "link_request",
+          reason: "Build on the Mac",
+          requestId: linkRequestId,
+        });
+        yield* store.apply({
+          id: EventId.make("event:pending-request-window:request:link"),
+          type: "runtime-request.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: linkRequestId,
+            nodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "link",
+            status: "resolved",
+            responseCapability: { type: "message" },
+            link: linked,
+            createdAt: now,
+            resolvedAt: now,
+          },
+        });
+      }
       for (const item of items) {
         yield* store.apply({
           id: EventId.make(`event:pending-request-window:${item.id}`),
@@ -3716,6 +3858,12 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
         pendingCardIds,
       );
       for (const id of pendingCardIds) assert.notInclude(visibleIds, id);
+      // A fork's inherited card, or one paged back in, reads its outcome from this record.
+      assert.notInclude(visibleIds, linkCardId);
+      assert.deepEqual(
+        projection.runtimeRequests.find(({ id }) => id === linkRequestId)?.link,
+        linked,
+      );
     }
   }).pipe(Effect.provide(layerTest)),
 );
@@ -3951,6 +4099,81 @@ it.effect("lists every thread in the shell snapshot past SQLite's bound variable
 );
 
 it.layer(layerTest)("ProjectionStoreV2", (it) => {
+  it.effect("recovers the command behind an abbreviated completion notice when it is unique", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:command-notice");
+      const runId = RunId.make("run:command-notice");
+      const now = yield* DateTime.now;
+      const providerThreadId = ProviderThreadId.make("provider-thread:command-notice");
+      const base = {
+        threadId,
+        runId,
+        nodeId: null,
+        providerThreadId,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        status: "completed" as const,
+        title: null,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+      };
+      const save = (item: OrchestrationV2TurnItem) =>
+        store.apply({
+          id: EventId.make(`event:${item.id}`),
+          type: "turn-item.updated",
+          threadId,
+          runId,
+          driver,
+          occurredAt: now,
+          payload: item,
+        });
+      const prefix = `printf '${"x".repeat(71)}`;
+      const command = `${prefix} first'`;
+      const first = {
+        ...base,
+        type: "command_execution" as const,
+        id: TurnItemId.make("item:command-notice:first"),
+        ordinal: 1,
+        input: `\u00a0\t\n${command}\t`,
+      };
+      const itemId = TurnItemId.make("item:command-notice:notice");
+      yield* save(first);
+      yield* save({
+        ...base,
+        type: "notification",
+        id: itemId,
+        ordinal: 4,
+        source: { kind: "command" },
+        outcome: "completed",
+        summary: `Command "${prefix}…" finished`,
+      });
+      const notice = yield* store.getTurnItem({ threadId, itemId });
+      assert.strictEqual(notice?.type === "notification" ? notice.detail : undefined, command);
+
+      yield* save({
+        ...first,
+        id: TurnItemId.make("item:command-notice:second"),
+        ordinal: 2,
+        input: command,
+      });
+      const repeated = yield* store.getTurnItem({ threadId, itemId });
+      assert.strictEqual(repeated?.type === "notification" ? repeated.detail : undefined, command);
+
+      yield* save({
+        ...first,
+        id: TurnItemId.make("item:command-notice:third"),
+        ordinal: 3,
+        input: `${prefix} second'`,
+      });
+      const ambiguous = yield* store.getTurnItem({ threadId, itemId });
+      assert.strictEqual(ambiguous?.type, "notification");
+      assert.isUndefined(ambiguous?.type === "notification" ? ambiguous.detail : undefined);
+    }),
+  );
+
   // regression: #21969 keep corrupt plan JSON in the typed read error
   it.effect("returns a typed read error for malformed stored plan JSON", () =>
     Effect.gen(function* () {
@@ -4809,24 +5032,16 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           ordinalsFrom(915, 75),
         );
         assert.strictEqual(decodeThreadHistoryCursor(page.nextCursor!).p, 914);
-        // A jump to an entry reads the full index and leaves it cached. With work, it looks for
-        // inline output only in its page's runs, not in a run after its cursor.
-        const scannedRuns: Array<string> = [];
+        // A jump to an entry reads the full index and leaves it cached. The index says which
+        // rows hold inline output, so no run is scanned for it.
+        let outputScans = 0;
         yield* read("turn-item:bounded-sql-history:950").pipe(
           Effect.provideService(Statement.CurrentTransformer, (statement) => {
-            const [query, params] = statement.compile();
-            if (query.includes("item.inline_work_output = 1")) scannedRuns.push(String(params[0]));
+            if (statement.compile()[0].includes("item.inline_work_output = 1")) outputScans += 1;
             return Effect.succeed(statement);
           }),
         );
-        assert.deepEqual(
-          [
-            scannedRuns.length,
-            scannedRuns.some((runs) => runs.includes('"run:bounded-sql-history:950"')),
-            scannedRuns.some((runs) => runs.includes('"run:bounded-sql-history:995"')),
-          ],
-          workMode === undefined ? [0, false, false] : [1, true, false],
-        );
+        assert.strictEqual(outputScans, 0);
         assert.deepEqual(yield* read(), page);
       }
       for (const [view, ordinals] of [
@@ -5104,23 +5319,25 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         });
         const page = yield* historyPage(threadId, newestCursor, undefined, false, "deferred");
         assert.isUndefined(page.items.find((row) => row.item.ordinal === 2)?.item.deferredWork);
-        // A page that reads the full index, as a jump to an entry does, looks for inline output
-        // only in its own runs.
+        // The index identifies inline output without a separate scan of the run's rows.
         const pageRead = traceSqlStatements();
-        yield* historyPage(
+        const jumpPage = yield* historyPage(
           threadId,
           newestCursor,
           "turn-item:bounded-sql-history:2",
           false,
           "deferred",
         ).pipe(Effect.withTracer(pageRead.tracer));
-        const payloadScans = pageRead.statements.filter((statement) =>
-          statement.includes("item.inline_work_output = 1"),
+        const inlineItem = jumpPage.items.find((row) => row.sourceItemId === secondItemId)?.item;
+        assert.strictEqual(inlineItem?.type, "dynamic_tool");
+        assert.isUndefined(inlineItem?.deferredWork);
+        assert.isFalse(
+          pageRead.statements.some((statement) =>
+            statement.includes("item.inline_work_output = 1"),
+          ),
         );
-        assert.lengthOf(payloadScans, 1);
-        assert.include(payloadScans[0], "item.run_id IS json_extract(wanted.value, '$.id')");
       }
-      // Until its run is scanned, a cursor on inline output is hidden inside a work group.
+      // A cursor on inline output must resolve to its own row, even inside a work group.
       yield* sql`UPDATE orchestration_v2_projection_turn_items SET type = 'dynamic_tool',
         payload_json = json_set(payload_json, '$.type', 'dynamic_tool', '$.toolName', 't3-code.delegate_task'),
         inline_work_output = 1 WHERE thread_id = ${threadId} AND ordinal = 4`;
@@ -7411,12 +7628,12 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       for (const lookup of stopRequestLookups) {
         assert.include(lookup, "orchestration_v2_projection_turn_items_stop_request_idx");
       }
-      // The active, activity, and pending-secret lookups; walking the ordinal index instead
-      // reads every run of an idle thread.
+      // The active and activity lookups; walking the ordinal index instead reads every run of
+      // an idle thread.
       const activeRunLookups = plan.filter(
         (detail) => detail.startsWith("SEARCH r ") && detail.includes("(thread_id=?"),
       );
-      assert.lengthOf(activeRunLookups, 4);
+      assert.lengthOf(activeRunLookups, 3);
       for (const lookup of activeRunLookups) {
         assert.include(lookup, "orchestration_v2_projection_runs_thread_status_idx");
       }
@@ -8823,12 +9040,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           ProjectionStore.threadShellFromProjection(projection),
         ]) {
           assert.equal(questionShell.activeRunId, runId);
-          assert.deepEqual(questionShell.pendingRuntimeRequest, {
-            id: requestId,
-            kind: "user_input",
-            createdAt: now,
-            blocking,
-          });
+          assert.deepEqual(questionShell.pendingRequests, [
+            { id: requestId, kind: "user_input", createdAt: now, blocking },
+          ]);
         }
       }
 
@@ -9259,7 +9473,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             updatedAt: sqlShell.updatedAt,
             archivedAt: sqlShell.archivedAt,
             settledOverride: sqlShell.settledOverride,
-            pendingRuntimeRequest: null,
+            pendingRequests: [],
             limitRecovery: sqlShell.limitRecovery,
             snoozedUntil: sqlShell.snoozedUntil,
           });
@@ -10067,228 +10281,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           assert.include(errorLookup, "turn_items_failed_error_idx");
           assert.include(errorLookup, "(thread_id=? AND run_id=? AND node_id=?)");
         }
-      }
-    }),
-  );
-
-  it.effect("selects the latest waiting secret only from active runs", () =>
-    Effect.gen(function* () {
-      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-      const sql = yield* SqlClient.SqlClient;
-      const suffix = "shell-pending-secret";
-      const threadId = yield* addRolledBackRecoveryCandidate(suffix);
-      const runId = RunId.make(`run:${suffix}:rolled-back`);
-      const nodeId = NodeId.make(`node:${suffix}:rolled-back`);
-      const now = yield* DateTime.now;
-      const addSecret = (id: string, ordinal: number, status: "waiting" | "completed") =>
-        projectionStore.apply({
-          id: EventId.make(`event:${id}`),
-          type: "turn-item.updated",
-          threadId,
-          runId,
-          nodeId,
-          driver,
-          occurredAt: now,
-          payload: {
-            id: TurnItemId.make(id),
-            threadId,
-            runId,
-            nodeId,
-            providerThreadId: null,
-            providerTurnId: null,
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal,
-            status,
-            title: null,
-            startedAt: now,
-            completedAt: null,
-            updatedAt: DateTime.add(now, { seconds: ordinal }),
-            type: "secret_request",
-            label: "Test credential",
-            reason: "Test pending input",
-            secretStatus: status === "waiting" ? "pending" : "saved",
-          },
-        });
-      yield* addSecret("secret:a", 2, "waiting");
-      yield* addSecret("secret:b", 3, "waiting");
-      yield* addSecret("secret:c", 4, "completed");
-
-      yield* sql`
-        UPDATE orchestration_v2_projection_runs
-        SET status = 'running', payload_json = json_set(payload_json, '$.status', 'running')
-        WHERE run_id = ${runId}
-      `;
-      yield* assertShellIndexCoversShells();
-      const secretOnlyShell = (yield* projectionStore.getShellSnapshot()).threads.find(
-        (thread) => thread.id === threadId,
-      );
-      const secretOnlyProjection = yield* projectionStore.getThreadProjection(threadId);
-      for (const shell of [
-        secretOnlyShell,
-        ProjectionStore.threadShellFromProjection(secretOnlyProjection),
-      ]) {
-        assert.equal(shell?.pendingRuntimeRequest?.id, "secret:b");
-        assert.isTrue(shell?.pendingRuntimeRequest?.blocking);
-        assert.isTrue(shell?.pendingRuntimeRequest?.userOnly);
-      }
-
-      const requestId = RuntimeRequestId.make(`request:${suffix}:async`);
-      yield* projectionStore.apply({
-        id: EventId.make(`event:${suffix}:async`),
-        type: "runtime-request.updated",
-        threadId,
-        runId,
-        nodeId,
-        driver,
-        occurredAt: now,
-        payload: {
-          id: requestId,
-          nodeId,
-          providerTurnId: null,
-          nativeRequestRef: null,
-          kind: "user_input",
-          status: "pending",
-          responseCapability: { type: "message" },
-          createdAt: DateTime.subtract(now, { seconds: 1 }),
-          resolvedAt: null,
-        },
-      });
-
-      for (const responseCapability of [
-        { type: "live", providerSessionId: ProviderSessionId.make("session:pending-secret") },
-        { type: "message" },
-      ] as const) {
-        for (const fresh of [true, false]) {
-          yield* projectionStore.apply({
-            id: EventId.make("event:" + suffix + ":fresh-" + fresh),
-            type: "runtime-request.updated",
-            threadId,
-            runId,
-            nodeId,
-            driver,
-            occurredAt: now,
-            payload: {
-              id: requestId,
-              nodeId,
-              providerTurnId: null,
-              nativeRequestRef: null,
-              kind: "user_input",
-              status: "pending",
-              responseCapability,
-              createdAt: fresh
-                ? DateTime.add(now, { seconds: 5 })
-                : DateTime.subtract(now, { seconds: 1 }),
-              resolvedAt: null,
-            },
-          });
-          for (const shell of [
-            (yield* projectionStore.getShellSnapshot()).threads.find(
-              (thread) => thread.id === threadId,
-            ),
-            ProjectionStore.threadShellFromProjection(
-              yield* projectionStore.getThreadProjection(threadId),
-            ),
-          ]) {
-            assert.equal(shell?.pendingRuntimeRequest?.id, fresh ? requestId : "secret:b");
-          }
-        }
-      }
-
-      for (const status of [
-        "preparing",
-        "starting",
-        "running",
-        "waiting",
-        "completed",
-        "rolled_back",
-      ]) {
-        yield* sql`
-          UPDATE orchestration_v2_projection_runs
-          SET status = ${status}, payload_json = json_set(payload_json, '$.status', ${status})
-          WHERE run_id = ${runId}
-        `;
-        const shell = yield* projectionStore.getShellSnapshot();
-        const thread = shell.threads.find((candidate) => candidate.id === threadId);
-        assert.isDefined(thread);
-        const projection = yield* projectionStore.getThreadProjection(threadId);
-        const memoryShell = ProjectionStore.threadShellFromProjection(projection);
-        const terminal = status === "completed" || status === "rolled_back";
-        assert.deepEqual(
-          [thread?.pendingRuntimeRequest?.id, memoryShell.pendingRuntimeRequest?.id],
-          terminal ? [requestId, requestId] : ["secret:b", "secret:b"],
-        );
-        assert.deepEqual(
-          [thread?.pendingRuntimeRequest?.blocking, memoryShell.pendingRuntimeRequest?.blocking],
-          terminal ? [false, false] : [true, true],
-        );
-        assert.deepEqual(
-          [thread?.pendingRuntimeRequest?.userOnly, memoryShell.pendingRuntimeRequest?.userOnly],
-          terminal ? [undefined, undefined] : [true, true],
-        );
-      }
-    }),
-  );
-
-  it.effect("lists pending link cards after a later run stops presenting them", () =>
-    Effect.gen(function* () {
-      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-      const sql = yield* SqlClient.SqlClient;
-      const suffix = "shell-pending-links";
-      const threadId = yield* addRolledBackRecoveryCandidate(suffix);
-      const runId = RunId.make(`run:${suffix}:rolled-back`);
-      const nodeId = NodeId.make(`node:${suffix}:rolled-back`);
-      const now = yield* DateTime.now;
-      const askedAt = DateTime.subtract(now, { hours: 1 });
-      for (const [id, linkStatus] of [
-        ["link:pending", "pending"],
-        ["link:linked", "linked"],
-      ] as const) {
-        yield* projectionStore.apply({
-          id: EventId.make(`event:${id}`),
-          type: "turn-item.updated",
-          threadId,
-          runId,
-          nodeId,
-          driver,
-          occurredAt: now,
-          payload: {
-            id: TurnItemId.make(id),
-            threadId,
-            runId,
-            nodeId,
-            providerThreadId: null,
-            providerTurnId: null,
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: 2,
-            status: linkStatus === "pending" ? "waiting" : "completed",
-            title: null,
-            startedAt: askedAt,
-            completedAt: null,
-            updatedAt: askedAt,
-            type: "link_request",
-            reason: "Link the build box",
-            linkStatus,
-          },
-        });
-      }
-      yield* sql`
-        UPDATE orchestration_v2_projection_runs
-        SET status = 'completed', payload_json = json_set(payload_json, '$.status', 'completed')
-        WHERE run_id = ${runId}
-      `;
-
-      for (const shell of [
-        (yield* projectionStore.getShellSnapshot()).threads.find(
-          (thread) => thread.id === threadId,
-        ),
-        ProjectionStore.threadShellFromProjection(
-          yield* projectionStore.getThreadProjection(threadId),
-        ),
-      ]) {
-        assert.isNull(shell?.pendingRuntimeRequest);
-        assert.deepEqual(shell?.pendingLinkRequestIds, [RuntimeRequestId.make("link:pending")]);
       }
     }),
   );

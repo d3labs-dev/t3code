@@ -74,22 +74,32 @@ describe("botBackgroundRuns", () => {
     expect(answers(final, checkInRun)).toEqual([]);
   });
 
-  it("hides a finished mention run only when the Bot answered it quietly", () => {
+  it("hides a finished mention or quiet peer reply run only when the Bot answered it quietly", () => {
     const mentionRun = RunId.make("mention");
     const notice = prompt(
       "notice",
       mentionRun,
       "[Mention from the user in thread: Fix login (thread-7). This is a notice, not a task.]\n\nFYI, this shipped.",
     );
-    const hidden = (last: ReturnType<typeof reply>, liveRunId: RunId | null = null) =>
-      botBackgroundRuns([notice, last], (runId) => runId === liveRunId).backgroundRunIds.has(
+    const hidden = (
+      last: ReturnType<typeof reply>,
+      liveRunId: RunId | null = null,
+      wake: ReturnType<typeof prompt> = notice,
+    ) =>
+      botBackgroundRuns([wake, last], (runId) => runId === liveRunId).backgroundRunIds.has(
         mentionRun,
       );
+    const peerReply = (status: string, body: string) =>
+      prompt("peer", mentionRun, `[Bot reply from Beta (beta), status: ${status}]\n\n${body}`);
+    const quietAnswer = reply("ack", mentionRun, "NO_REPLY");
 
     expect(hidden(reply("ack", mentionRun, "NO_REPLY"))).toBe(true);
     expect(hidden(reply("ack", mentionRun, "Noted, I'll review it when you ask."))).toBe(false);
     expect(hidden(reply("ack", mentionRun, "NO_REPLY", true))).toBe(false);
     expect(hidden(reply("ack", mentionRun, "NO_REPLY"), mentionRun)).toBe(false);
+    expect(hidden(quietAnswer, null, peerReply("completed", "NO_REPLY"))).toBe(true);
+    expect(hidden(quietAnswer, null, peerReply("failed", "NO_REPLY"))).toBe(false);
+    expect(hidden(quietAnswer, null, peerReply("completed", "LGTM, ship it."))).toBe(false);
     expect(
       botBackgroundRuns(
         [

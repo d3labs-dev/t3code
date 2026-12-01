@@ -22,6 +22,33 @@ import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 const environmentId = EnvironmentId.make("environment-v2");
 
 describe("V2 client presentation", () => {
+  it("stops showing the branch pull request once it is unlinked", () => {
+    const branchPullRequest = {
+      projectId: v2ThreadShell.projectId,
+      repository: "pingdotgg/t3code",
+      number: 7,
+      url: "https://github.com/pingdotgg/t3code/pull/7",
+    };
+    const link = {
+      host: "github.com",
+      repository: "pingdotgg/t3code",
+      number: 7,
+      url: branchPullRequest.url,
+      source: "manual" as const,
+      linkedAt: "2026-06-20T00:00:00.000Z",
+      snapshot: null,
+      stack: null,
+    };
+    const shell = (source: "manual" | "stack-dismissed") =>
+      presentThreadShell(environmentId, {
+        ...v2ThreadShell,
+        branchPullRequest,
+        pullRequests: [{ ...link, source }],
+      });
+    expect(shell("manual").branchPullRequest).toEqual(branchPullRequest);
+    expect(shell("stack-dismissed").branchPullRequest).toBeNull();
+  });
+
   it("an async question allows snooze and wakes an older snooze", () => {
     const runId = RunId.make("run-async-question");
     const running = {
@@ -31,12 +58,14 @@ describe("V2 client presentation", () => {
       latestRunId: runId,
       activeRunId: runId,
       status: "running" as const,
-      pendingRuntimeRequest: {
-        id: RuntimeRequestId.make("request-async-question"),
-        kind: "user_input" as const,
-        createdAt: v2ThreadShell.updatedAt,
-        blocking: false,
-      },
+      pendingRequests: [
+        {
+          id: RuntimeRequestId.make("request-async-question"),
+          kind: "user_input" as const,
+          createdAt: v2ThreadShell.updatedAt,
+          blocking: false,
+        },
+      ],
     };
     const active = presentThreadShell(environmentId, running);
     expect(active.hasPendingUserInput).toBe(true);
@@ -54,18 +83,20 @@ describe("V2 client presentation", () => {
   });
 
   it("moves a running thread with any question out of Working", () => {
-    for (const capability of [{ blocking: false }, { blocking: true }, {}]) {
+    for (const capability of [{ blocking: false }, { blocking: true }]) {
       const shell = presentThreadShell(environmentId, {
         ...v2ThreadShell,
         latestRunId: RunId.make("run-blocking-question"),
         activeRunId: RunId.make("run-blocking-question"),
         status: "running",
-        pendingRuntimeRequest: {
-          id: RuntimeRequestId.make("request-blocking-question"),
-          kind: "user_input",
-          createdAt: v2ThreadShell.updatedAt,
-          ...capability,
-        },
+        pendingRequests: [
+          {
+            id: RuntimeRequestId.make("request-blocking-question"),
+            kind: "user_input",
+            createdAt: v2ThreadShell.updatedAt,
+            ...capability,
+          },
+        ],
       });
       expect(shell.hasPendingUserInput).toBe(true);
       expect(isThreadWorking(shell)).toBe(false);

@@ -232,7 +232,10 @@ export function makeAntigravityAcpAdapterFlavor(
         rawThreadId.trim().length === 0 ||
         options.botHarnessResolver === undefined
           ? Option.none<BotHarnessProfile>()
-          : yield* options.botHarnessResolver.resolve(ThreadId.make(rawThreadId.trim()));
+          : yield* options.botHarnessResolver.resolve({
+              threadId: ThreadId.make(rawThreadId.trim()),
+              cwd: input.cwd,
+            });
       const sessionSystemPromptAppend = Option.match(botProfile, {
         onNone: () => PULL_REQUEST_LINKING_INSTRUCTIONS,
         onSome: antigravityBotSessionSystemPromptAppend,
@@ -368,7 +371,9 @@ export function makeAntigravityAcpAdapterFlavor(
     Effect.mapError((cause): EffectAcpErrors.AcpError =>
       cause._tag === "ProviderSetupError"
         ? new EffectAcpErrors.AcpTransportError({ detail: cause.detail, cause })
-        : cause,
+        : cause._tag === "BotHarnessUnavailableError"
+          ? new EffectAcpErrors.AcpTransportError({ detail: cause.message, cause })
+          : cause,
     ),
   );
 
@@ -466,8 +471,8 @@ export function makeAntigravityAcpAdapterFlavor(
     ...(profileDirectory === undefined
       ? {}
       : {
-          watchPromptOutcome: (sessionId: string) =>
-            watchAntigravityPromptOutcome(profileDirectory, sessionId),
+          watchPromptOutcome: (sessionId, turnStart) =>
+            watchAntigravityPromptOutcome(profileDirectory, sessionId, turnStart),
           subagentsOutlivingPrompt: ({ sessionId, nativeTaskIds }) =>
             readAntigravityChildrenAtWork({
               profileDirectory,

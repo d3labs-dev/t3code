@@ -246,6 +246,62 @@ it("keeps the interrupted row for a compaction stopped before its provider start
   ).toContain("run_interrupt_result");
 });
 
+it("folds a stopped run once a newer run has finished after it", () => {
+  const nextRunId = RunId.make("run-2");
+  const next = (item: OrchestrationV2TurnItem) => ({ ...item, runId: nextRunId });
+  const latestRun = {
+    runId: nextRunId,
+    status: "completed" as const,
+    startedAt: "2026-06-20T00:00:10.000Z",
+    completedAt: "2026-06-20T00:00:13.000Z",
+  };
+  const rows = deriveThreadFeedPresentation(
+    buildThreadFeed([
+      projected(userMessage(), 0),
+      projected(command(), 1),
+      projected(
+        {
+          ...base("interrupt-result", "2026-06-20T00:00:04.000Z", 2),
+          type: "run_interrupt_result",
+          status: "interrupted",
+          message: "Stopped by user",
+        },
+        2,
+      ),
+      projected(
+        next({
+          ...userMessage("2026-06-20T00:00:10.000Z"),
+          id: TurnItemId.make("item-user-2"),
+          messageId: MessageId.make("message-user-2"),
+        }),
+        3,
+      ),
+      projected(
+        next({ ...command("2026-06-20T00:00:12.000Z"), id: TurnItemId.make("item-command-2") }),
+        4,
+      ),
+      projected(
+        next({
+          ...assistantMessage("2026-06-20T00:00:13.000Z"),
+          id: TurnItemId.make("item-assistant-2"),
+          messageId: MessageId.make("message-assistant-2"),
+        }),
+        5,
+      ),
+    ]),
+    latestRun,
+    new Set(),
+  );
+
+  expect(rows.find((entry) => entry.id === "run-fold:run-1")).toMatchObject({
+    type: "run-fold",
+    label: "You stopped after 1s",
+  });
+  expect(rows.find((entry) => entry.id === "run-fold:run-2")).toMatchObject({
+    label: "Worked for 3s",
+  });
+});
+
 it.each(["/compact", "Continue"])(
   "keeps a completed compaction divider visible while other settled work folds for %s",
   (promptText) => {
@@ -524,14 +580,12 @@ describe("buildThreadFeed", () => {
       dreamItem("link-pending", 6, {
         type: "link_request",
         reason: "VPS",
-        linkStatus: "pending",
         status: "waiting",
       }),
-      dreamItem("link-answered", 7, { type: "link_request", reason: "VPS", linkStatus: "linked" }),
+      dreamItem("link-answered", 7, { type: "link_request", reason: "VPS" }),
       dreamItem("secret-answered", 8, { type: "secret_request", status: "completed" }),
       dreamItem("feedback-sent", 9, {
         type: "feedback_request",
-        feedbackStatus: "sent",
         preview: { subject: "Sync drops edits" },
       }),
       {
@@ -604,8 +658,12 @@ describe("buildThreadFeed", () => {
     expect(feedIds([prompt, preamble, runningRead])).toEqual([]);
   });
 
-  it("reads a Bot thread as a DM: peer turns fold behind one row, action cards stay out", () => {
-    const [peerRun, quietRun] = [RunId.make("peer-run"), RunId.make("quiet-run")];
+  it("reads a Bot thread as a DM: peer cards stay out of folds, NO_REPLY never shows", () => {
+    const [peerRun, quietRun, stoppedRun] = [
+      RunId.make("peer-run"),
+      RunId.make("quiet-run"),
+      RunId.make("stopped-run"),
+    ];
     const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;
     const item = (id: string, run: RunId, second: number, fields: object) =>
       ({ ...fields, ...base(id, at(second), second), runId: run }) as OrchestrationV2TurnItem;
@@ -617,22 +675,36 @@ describe("buildThreadFeed", () => {
         messageId: MessageId.make(id),
         text,
       });
+    const read = (id: string, run: RunId, second: number) => item(id, run, second, command());
     const feed = buildThreadFeed(
       [
         userMessage(at(0)),
-        item("check", runId, 1, command()),
+        read("check", runId, 1),
         say("answer", runId, 2, "Navani is on it."),
         say("peer-wake", peerRun, 10, "[From Bot: Navani (navani), hop 1/6.]\n\nTriage done."),
         item("now-write", peerRun, 11, { type: "file_change", fileName: "/bots/kelsier/NOW.md" }),
-        item("link", peerRun, 12, { type: "link_request", reason: "VPS", linkStatus: "pending" }),
-        item("approved", peerRun, 13, { type: "approval_request", requestKind: "command" }),
+        item("sent", peerRun, 12, {
+          type: "dynamic_tool",
+          toolName: "mcp__t3-code__bot_message",
+          input: { to: "navani", message: "Merged.\nDetails in the PR." },
+        }),
+        item("link", peerRun, 13, { type: "link_request", reason: "VPS" }),
         say("peer-reply", peerRun, 14, "Triage is done; the merge is your call."),
         say("quiet-wake", quietRun, 20, "[From Bot: Navani (navani), hop 2/6.]\n\nThanks."),
-        say("quiet-reply", quietRun, 21, "NO_REPLY"),
+        read("quiet-read", quietRun, 21),
+        say("quiet-reply", quietRun, 22, "NO_REPLY"),
+        say("stopped-wake", stoppedRun, 30, "[From Bot: Navani (navani), hop 3/6.]\n\nPing."),
+        read("stopped-read", stoppedRun, 31),
+        say("stopped-reply", stoppedRun, 32, "NO_REPLY"),
+        item("stop", stoppedRun, 33, { type: "run_interrupt_result", message: "Stopped" }),
       ].map((item, position) => projected(item, position)),
     );
-    const shown = (botName?: string, expanded: ReadonlyArray<RunId> = []) => {
-      const display = { toolCallVisibility: "showAll", revealedMessageId: null, botName } as const;
+    const shown = (expanded: ReadonlyArray<RunId> = []) => {
+      const display = {
+        toolCallVisibility: "showAll",
+        revealedMessageId: null,
+        botThread: true,
+      } as const;
       return deriveThreadFeedPresentation(
         feed,
         null,
@@ -650,20 +722,76 @@ describe("buildThreadFeed", () => {
               ? [row.label]
               : row.type === "message"
                 ? [String(row.message.id)]
-                : [],
+                : row.type === "sent-message"
+                  ? [`sent to ${row.toBotSlug}`]
+                  : [],
         )
         .join(" | ");
     };
 
-    expect(shown("Kelsier")).toBe(
-      "message-user | Worked for 2s | answer | Navani → Kelsier | link | peer-reply | Navani → Kelsier",
-    );
-    expect(shown("Kelsier", [peerRun])).toContain(
-      "Navani → Kelsier | peer-wake | now-write | link | approved | peer-reply",
-    );
     expect(shown()).toBe(
-      "message-user | Worked for 2s | answer | peer-wake | Worked for 4s | link | peer-reply | quiet-wake | quiet-reply",
+      "message-user | Worked for 2s | answer | peer-wake | Worked for 4s | sent to navani | link | peer-reply | quiet-wake | Worked for 1s | stopped-wake | stopped-read | stop",
     );
+    expect(shown([peerRun, quietRun])).toContain(
+      "peer-wake | Worked for 4s | now-write | sent to navani | link | peer-reply | quiet-wake | Worked for 1s | quiet-read | stopped-wake",
+    );
+    expect(shown([peerRun, quietRun, stoppedRun])).not.toMatch(/quiet-reply|stopped-reply/);
+  });
+
+  it("shows a card tool's call as its card alone, and keeps the row of a call that failed", () => {
+    const call = (
+      id: string,
+      toolName: string,
+      status: string,
+      { input = {}, output }: { input?: object; output?: unknown } = {},
+    ) =>
+      ({
+        ...base(id, "2026-06-20T00:00:01.000Z", 1),
+        type: "dynamic_tool",
+        toolName,
+        input,
+        status,
+        ...(output === undefined ? {} : { output }),
+      }) as OrchestrationV2TurnItem;
+    const refusal = { isError: true, content: [{ type: "text", text: "Declined." }] };
+    const shownCalls = (calls: ReadonlyArray<OrchestrationV2TurnItem>) =>
+      buildThreadFeed(calls.map((item, position) => projected(item, position))).flatMap((entry) =>
+        entry.type === "activity-group"
+          ? entry.activities.map((activity) => String(activity.projectedItem.item.id))
+          : entry.type === "sent-message"
+            ? [`to ${entry.toBotSlug} card`]
+            : [],
+      );
+    const peerMessage = { to: "navani", message: "Merged." };
+
+    expect(
+      shownCalls([
+        call("asking", "mcp__t3-code__bot_create", "running"),
+        call("asking-antigravity", "mcp_t3-code_bot_create", "running"),
+        call("secret", "mcp__t3-code__request_secret", "completed"),
+        call("question", "mcp__t3-code__ask_user", "waiting"),
+        call("answered", "t3-code-thread_abc_ask_user", "completed"),
+        call("listed", "mcp__t3-code__bot_list", "completed"),
+      ]),
+    ).toEqual(["listed"]);
+    expect(
+      shownCalls([
+        call("refused", "t3-code.bot_create", "failed"),
+        call("unasked", "mcp__t3-code__ask_user", "failed"),
+        call("pasted", "mcp__t3-code__request_secret", "completed", { input: { value: "s3cret" } }),
+      ]),
+    ).toEqual(["refused", "unasked", "pasted"]);
+    expect(
+      shownCalls([
+        call("created", "mcp__t3-code__bot_create", "completed"),
+        call("declined", "mcp__t3-code__bot_create", "completed", { output: refusal }),
+        call("sending", "mcp__t3-code__bot_message", "running", { input: peerMessage }),
+        call("unsent", "mcp__t3-code__bot_message", "failed", { input: peerMessage }),
+        call("truncated", "mcp__t3-code__bot_message", "completed", {
+          input: { summary: "Merged.", truncated: true },
+        }),
+      ]),
+    ).toEqual(["declined", "to navani card", "unsent", "truncated"]);
   });
 
   it("folds a settled turn that contains an answered approval into one row", () => {
@@ -699,6 +827,33 @@ describe("buildThreadFeed", () => {
     );
 
     expect(rows).toEqual(["message-user", "Worked for 6s", "message-assistant"]);
+  });
+
+  it("hides a withdrawn reply after its replacement completes", () => {
+    const reply = assistantMessage();
+    const withdrawn: OrchestrationV2TurnItem = {
+      ...reply,
+      ...base("item-draft", "2026-06-20T00:00:02.000Z", 1),
+      messageId: MessageId.make("message-draft"),
+      status: "cancelled",
+      text: "",
+    };
+    const feed = buildThreadFeed([projected(withdrawn, 0), projected(reply, 1)]);
+    expect(feed).toMatchObject([{ type: "message", message: { text: "Done" } }]);
+  });
+
+  it("times a run from its own rows when the prompt above it is another run's", () => {
+    // After a jump leaves a gap, the rows below it can start mid-run, under an older prompt.
+    const later = RunId.make("run-2");
+    const feed = buildThreadFeed([
+      projected(userMessage("2026-05-20T00:00:01.000Z"), 0),
+      projected({ ...command(), runId: later }, 1),
+      projected({ ...assistantMessage(), runId: later }, 2),
+    ]);
+    const fold = deriveThreadFeedPresentation(feed, null, new Set()).find(
+      (entry) => entry.type === "run-fold",
+    );
+    expect(fold).toMatchObject({ label: "Worked for 1s", createdAt: "2026-06-20T00:00:02.000Z" });
   });
 
   it("keeps async answers in question history instead of user bubbles", () => {
@@ -1753,7 +1908,7 @@ describe("buildThreadFeed", () => {
           runId: dreamRunId,
           type: "link_request",
           reason: "VPS",
-          linkStatus: "pending",
+          requestId: RuntimeRequestId.make("link-card"),
           status: "waiting",
         } as OrchestrationV2TurnItem,
       ].map((item, index) => projected(item, index)),

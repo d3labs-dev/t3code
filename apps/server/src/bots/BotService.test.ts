@@ -13,6 +13,7 @@ import {
   EventId,
   GuestMessageId,
   MessageId,
+  type ModelSelection,
   NodeId,
   type OrchestrationV2Actor,
   type OrchestrationV2ConversationMessage,
@@ -46,14 +47,14 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import * as BotHarnessResolver from "../orchestration-v2/Adapters/BotHarnessResolver.ts";
 import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as BotFolders from "./BotFolders.ts";
-import { resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
-import { MAX_HANDOFFS_PER_HOUR } from "./BotHandoff.ts";
+import { layerBotHarnessResolver, resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
@@ -69,6 +70,8 @@ interface FakeThread {
   readonly title: string;
   readonly relationshipToParent: OrchestrationV2ThreadShell["lineage"]["relationshipToParent"];
   status: OrchestrationV2ThreadShell["status"];
+  modelSelection: ModelSelection;
+  runtimeMode: OrchestrationV2ThreadShell["runtimeMode"];
   readonly messages: Array<OrchestrationV2ConversationMessage>;
   pullRequestUrl: string | null;
 }
@@ -201,6 +204,8 @@ const makeHarness = Effect.gen(function* () {
   const addThread = (
     title: string,
     relationshipToParent: FakeThread["relationshipToParent"] = null,
+    threadModelSelection: ModelSelection = modelSelection,
+    runtimeMode: OrchestrationV2ThreadShell["runtimeMode"] = "full-access",
   ) => {
     const threadId = ThreadId.make(nextId("thread"));
     threads.set(threadId, {
@@ -208,6 +213,8 @@ const makeHarness = Effect.gen(function* () {
       title,
       relationshipToParent,
       status: "idle",
+      modelSelection: threadModelSelection,
+      runtimeMode,
       messages: [],
       pullRequestUrl: null,
     });
@@ -225,7 +232,9 @@ const makeHarness = Effect.gen(function* () {
               projectId: thread.projectId,
               title: thread.title,
               status: thread.status,
-              pendingRuntimeRequest: null,
+              modelSelection: thread.modelSelection,
+              runtimeMode: thread.runtimeMode,
+              pendingRequests: [],
               lineage: { relationshipToParent: thread.relationshipToParent },
             } as never);
       }),
@@ -277,6 +286,13 @@ const makeHarness = Effect.gen(function* () {
     dispatch: (command) =>
       Effect.sync(() => {
         dispatched.push(command);
+        const thread = "threadId" in command ? threads.get(command.threadId) : undefined;
+        if (command.type === "thread.model-selection.set" && thread !== undefined) {
+          thread.modelSelection = command.modelSelection;
+        }
+        if (command.type === "thread.runtime-mode.set" && thread !== undefined) {
+          thread.runtimeMode = command.runtimeMode;
+        }
         return {} as never;
       }),
     streamDomainEvents: Stream.fromQueue(events),
@@ -286,7 +302,11 @@ const makeHarness = Effect.gen(function* () {
     launch: (input) =>
       Effect.sync(() => {
         launches.push(input);
-        return { threadId: addThread(input.title), projection: {} as never, resumed: false };
+        return {
+          threadId: addThread(input.title, null, input.modelSelection, input.runtimeMode),
+          projection: {} as never,
+          resumed: false,
+        };
       }),
   });
 
@@ -626,6 +646,54 @@ it.effect(
 );
 
 it.effect(
+  "reports the model and runtime mode its thread runs on, including ones set in the Bot's chat",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const bot = (yield* bots.create({ name: "Scout", modelSelection })).bot;
+        yield* bots.startReactor();
+        const updates = yield* bots
+          .subscribeList({})
+          .pipe(Stream.toQueue({ capacity: "unbounded" }));
+        yield* Queue.take(updates);
+
+        const pickedInChat: ModelSelection = {
+          instanceId: modelSelection.instanceId,
+          model: "claude-opus-5-5",
+          options: [{ id: "effort", value: "high" }],
+        };
+        const thread = harness.threads.get(bot.threadId)!;
+        thread.modelSelection = pickedInChat;
+        thread.runtimeMode = "approval-required";
+        yield* Queue.offer(harness.events, {
+          id: EventId.make("event"),
+          threadId: bot.threadId,
+          occurredAt: at,
+          type: "thread.model-selection-updated",
+          payload: {} as never,
+        });
+
+        const reported = (yield* bots.get({ botId: bot.id })).bot;
+        assert.deepStrictEqual(reported.modelSelection, pickedInChat);
+        assert.strictEqual(reported.runtimeMode, "approval-required");
+        assert.deepStrictEqual(
+          (yield* Queue.take(updates)).bots[0]?.bot.modelSelection,
+          pickedInChat,
+        );
+
+        yield* bots.update({ botId: bot.id, runtimeMode: bot.runtimeMode });
+        assert.deepInclude(
+          harness.dispatched.map((command) => [
+            command.type,
+            "threadId" in command ? command.threadId : null,
+          ]),
+          ["thread.runtime-mode.set", bot.threadId],
+        );
+      }),
+    ),
+);
+
+it.effect(
   "stores an uploaded avatar as a file in the Bot's folder and keeps only its reference",
   () =>
     withBots((_harness, bots) =>
@@ -780,9 +848,18 @@ it.effect(
         const codingWorkLines = (
           profile.staticInstructions.split("## Coding work").at(1) ?? ""
         ).split("\n");
-        const codingRoute = codingWorkLines.find((line) => line.includes("coding work")) ?? "";
-        assert.include(codingRoute, "`delegate_task`");
+        const delegateLines = codingWorkLines.filter((line) => line.includes("`delegate_task`"));
+        assert.lengthOf(delegateLines, 1);
+        const [codingRoute = ""] = delegateLines;
+        assert.include(
+          codingRoute,
+          "Hand work that takes more than a few tool calls (research, builds, reviews, fixes) to `delegate_task` with a complete brief; tell the user in one sentence what's running, end your turn; keep this chat for decisions and short results.",
+        );
+        assert.include(codingRoute, "coding work");
+        assert.include(codingRoute, '`isolation: "shared"`');
+        assert.include(codingRoute, "`git worktree`");
         assert.notInclude(codingRoute, "t3_thread_launch");
+        assert.notInclude(profile.staticInstructions, "target.projectId");
         assert.match(
           codingWorkLines.find((line) => line.includes("t3_thread_launch")) ?? "",
           /only when the user asks/,
@@ -872,6 +949,50 @@ it.effect(
         const scout = Option.getOrThrow(yield* resolveBotHarnessProfile(scoutThreadId));
         assert.notInclude(scout.tools, "AskUserQuestion");
       }),
+    ),
+);
+
+it.effect(
+  "tells a Bot's session once when its skill names change, not when its skills relink",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const resolver = yield* BotHarnessResolver.BotHarnessResolver;
+        const skillFolder = path.join(harness.home, ".agents", "skills", "grilling");
+        yield* fileSystem.makeDirectory(skillFolder, { recursive: true });
+        const describeSkill = (description: string) =>
+          fileSystem.writeFileString(
+            path.join(skillFolder, "SKILL.md"),
+            `---\nname: grilling\ndescription: ${description}\n---\n`,
+          );
+        yield* describeSkill("Grill a plan.");
+        const bot = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const thread = { threadId: bot.threadId, cwd: bot.folderPath };
+        const turn = (skills: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            yield* bots.update({ botId: bot.id, skills });
+            yield* resolver.resolve(thread);
+            const update = Option.getOrThrow(
+              yield* resolver.pendingUpdate({ ...thread, nativeThreadId: "session" }),
+            );
+            yield* update.record("session");
+            return update.text;
+          });
+        const notice = (skills: string) =>
+          `<bot-update>\nYour Bot setup changed. Any section below replaces the one in your instructions.\n\n## Skills\n\n${skills}\n</bot-update>`;
+
+        const first = yield* turn([]);
+        const added = yield* turn(["grilling"]);
+        yield* describeSkill("Grill a plan until it holds.");
+        const relinked = yield* turn(["grilling"]);
+        const removed = yield* turn([]);
+        assert.deepStrictEqual(
+          [first, added, relinked, removed],
+          ["", notice("grilling"), "", notice("(none)")],
+        );
+      }).pipe(Effect.provide(layerBotHarnessResolver)),
     ),
 );
 
@@ -1066,41 +1187,17 @@ it.effect.each(Object.entries(humanInputs))(
     ),
 );
 
-it.effect("caps a Bot at 60 handoffs an hour, never a reply, even after a person speaks", () =>
-  withBots((harness, bots, store) =>
+it.effect("lets a Bot keep handing off after 60 handoffs in an hour, sent or received", () =>
+  withBots((harness, bots) =>
     Effect.gen(function* () {
-      yield* bots.startReactor();
       const [alpha, beta, gamma] = yield* createBots(bots, ["Alpha", "Beta", "Gamma"]);
-      const send = (from: BotRecord, to: BotRecord, message: string) =>
-        bots.sendMessage({ fromBotId: from.id, to: to.slug, message });
-      for (let index = 0; index < 60; index++) {
-        yield* send(alpha!, beta!, `Task ${index}.`);
-      }
-      const capped = (from: BotRecord, to: BotRecord) =>
-        send(from, to, "One more.").pipe(
-          Effect.flip,
-          Effect.map(({ code }) => code),
-        );
-      assert.strictEqual(yield* capped(alpha!, gamma!), "handoff_refused");
-      assert.strictEqual(yield* capped(beta!, gamma!), "handoff_refused");
+      const send = (from: BotRecord, to: BotRecord) =>
+        bots.sendMessage({ fromBotId: from.id, to: to.slug, message: "Next task." });
+      for (let index = 0; index < 60; index++) yield* send(alpha!, beta!);
 
-      yield* Queue.offer(
-        harness.events,
-        humanInputs["a typed message"](alpha!.threadId, yield* DateTime.now),
-      );
-      assert.lengthOf(yield* Queue.takeAll(harness.sent), 60);
-      yield* harness.flushReactor(alpha!);
-      assert.strictEqual(yield* capped(alpha!, gamma!), "handoff_refused");
-
-      const reply = yield* send(beta!, alpha!, "All 60 done.");
-      assert.strictEqual(reply.exchange.status, "replied");
-      assert.deepStrictEqual(yield* store.findPendingExchangesByWatchedThread(beta!.threadId), []);
-      const betaExchanges = yield* store.listExchangesForBot(beta!.id);
-      assert.isTrue(betaExchanges.every(({ status }) => status === "replied"));
-
-      yield* TestClock.adjust(61 * 60_000);
-      assert.strictEqual((yield* send(alpha!, gamma!, "One more.")).exchange.status, "pending");
-      assert.lengthOf(yield* Queue.takeAll(harness.sent), 2);
+      assert.strictEqual((yield* send(alpha!, gamma!)).exchange.status, "pending");
+      assert.strictEqual((yield* send(beta!, gamma!)).exchange.status, "pending");
+      assert.lengthOf(yield* Queue.takeAll(harness.sent), 62);
     }),
   ),
 );
@@ -1170,6 +1267,65 @@ it.effect("wakes the sender once when the peer's run ends", () =>
       yield* harness.flushReactor(alpha);
     }),
   ),
+);
+
+it.effect(
+  "acknowledges a peer's quiet reply without waking the sender, unless its run failed",
+  () =>
+    withBots((harness, bots, store) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const alpha = (yield* bots.create({ name: "Alpha", modelSelection })).bot;
+        const beta = (yield* bots.create({ name: "Beta", modelSelection })).bot;
+        const askAndEndQuietly = (status: OrchestrationV2Run["status"]) =>
+          Effect.gen(function* () {
+            const { exchange } = yield* bots.sendMessage({
+              fromBotId: alpha.id,
+              to: beta.slug,
+              message: "Review the plan.",
+            });
+            yield* Queue.take(harness.sent);
+            harness.threads.get(beta.threadId)!.messages.push(
+              message({
+                id: harness.nextId("message"),
+                threadId: beta.threadId,
+                runId: exchange.targetRunId!,
+                role: "assistant",
+                text: "NO_REPLY",
+                createdBy: "agent",
+              }),
+            );
+            yield* Queue.offer(
+              harness.events,
+              runUpdated(beta.threadId, exchange.targetRunId!, status),
+            );
+            return exchange;
+          });
+
+        const quiet = yield* askAndEndQuietly("completed");
+        yield* harness.flushReactor(alpha);
+        const acknowledged = (yield* store.listExchangesForBot(alpha.id)).find(
+          (exchange) => exchange.id === quiet.id,
+        );
+        assert.deepStrictEqual(
+          { status: acknowledged?.status, summary: acknowledged?.summary },
+          { status: "replied", summary: "Acknowledged" },
+        );
+        assert.notInclude(
+          harness.threads
+            .get(alpha.threadId)!
+            .messages.map((delivered) => delivered.text)
+            .join("\n"),
+          "[Bot reply from",
+        );
+
+        const failed = yield* askAndEndQuietly("failed");
+        const wake = yield* Queue.take(harness.sent);
+        assert.strictEqual(wake.threadId, alpha.threadId);
+        assert.strictEqual(wake.text, "[Bot reply from Beta (beta), status: failed]\n\nNO_REPLY");
+        assert.strictEqual(yield* exchangeStatus(store, alpha, failed.id), "woken");
+      }),
+    ),
 );
 
 it.live("announces a one-way message as replied only after the exchange is resolved", () =>
@@ -1577,55 +1733,6 @@ it.effect("ignores mentions of an archived Bot, of a Bot in its own thread, and 
 
       assert.deepStrictEqual(yield* store.listExchangesForBot(reviewer.id), []);
       assert.deepStrictEqual(yield* store.listExchangesForBot(retired.id), []);
-    }),
-  ),
-);
-
-it.effect("counts mentions toward a Bot's hourly cap and records one over it as cancelled", () =>
-  withBots((harness, bots, store) =>
-    Effect.gen(function* () {
-      yield* bots.startReactor();
-      const [alpha, reviewer, scribe] = yield* createBots(bots, ["Alpha", "Reviewer", "Scribe"]);
-      for (let index = 0; index < MAX_HANDOFFS_PER_HOUR - 1; index++) {
-        yield* bots.sendMessage({
-          fromBotId: alpha!.id,
-          to: reviewer!.slug,
-          message: `Task ${index}.`,
-        });
-      }
-      yield* Queue.takeN(harness.sent, MAX_HANDOFFS_PER_HOUR - 1);
-      const sourceThreadId = harness.addThread("Fix login");
-      const mention = () =>
-        Queue.offer(
-          harness.events,
-          messageUpdated(
-            mentioning(
-              {
-                id: harness.nextId("message"),
-                threadId: sourceThreadId,
-                runId: RunId.make(harness.nextId("run")),
-                role: "user",
-                text: "Ask @ to review this later.",
-                createdBy: "user",
-              },
-              reviewer!,
-            ),
-          ),
-        );
-
-      yield* mention();
-      assert.strictEqual((yield* Queue.take(harness.sent)).threadId, reviewer!.threadId);
-      yield* mention();
-      yield* harness.flushReactor(scribe!);
-
-      const [capped] = yield* store.listExchangesForBot(reviewer!.id);
-      assert.strictEqual(capped?.kind, "mention");
-      assert.strictEqual(capped?.status, "cancelled");
-      assert.include(capped?.summary, "Not delivered");
-      const refused = yield* bots
-        .sendMessage({ fromBotId: reviewer!.id, to: scribe!.slug, message: "Can you help?" })
-        .pipe(Effect.flip);
-      assert.strictEqual(refused.code, "handoff_refused");
     }),
   ),
 );

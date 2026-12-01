@@ -32,6 +32,8 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
@@ -40,6 +42,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as BotFolders from "../../bots/BotFolders.ts";
+import { layerBotHarnessResolver } from "../../bots/BotHarnessProfile.ts";
+import { primaryBot } from "../../bots/BotHeartbeat.testFixtures.ts";
+import * as BotStore from "../../bots/BotStore.ts";
+import * as ServerConfig from "../../config.ts";
 import { CommandPolicyCapabilityUnsupportedError } from "../CommandPolicy.ts";
 import {
   ClaudeAgentSdkQueryRunnerError,
@@ -109,6 +116,7 @@ function makeTestAdapter(input: {
   readonly failStartOnce?: Ref.Ref<boolean>;
   /** Like an ACP agent restarted under a loaded thread whose native session is gone. */
   readonly loseNativeSessionOnce?: Ref.Ref<boolean>;
+  readonly lostNativeSessionCause?: unknown;
   readonly refuseStarts?: Ref.Ref<number>;
   readonly refusalCause?: unknown;
   readonly failInjectionOnce?: Ref.Ref<boolean>;
@@ -318,13 +326,15 @@ function makeTestAdapter(input: {
                   threadId: turnInput.threadId,
                   providerThreadId: turnInput.providerThread.id,
                   runId: turnInput.runId,
-                  cause: EffectAcpErrors.AcpRequestError.fromProtocolError(
-                    {
-                      code: -32603,
-                      message: `Session not found: ${turnInput.providerThread.nativeThreadRef?.nativeId}`,
-                    },
-                    { method: "session/load" },
-                  ),
+                  cause:
+                    input.lostNativeSessionCause ??
+                    EffectAcpErrors.AcpRequestError.fromProtocolError(
+                      {
+                        code: -32603,
+                        message: `Session not found: ${turnInput.providerThread.nativeThreadRef?.nativeId}`,
+                      },
+                      { method: "session/load" },
+                    ),
                 });
               if (
                 input.refuseStarts !== undefined &&
@@ -1336,7 +1346,7 @@ describe("orchestration v2 provider switching", () => {
               (yield* Ref.get(injectedHistory)).slice(historyBeforeRetry),
             );
             if (failure === "large-missed-request") {
-              assert.include(delta, "omitted 1 items");
+              assert.include(delta, "omitted 1 item.");
               const missedRequest = retried.turnItems.find(
                 (item) => item.type === "user_message" && item.text === "x".repeat(7_000),
               )!;
@@ -2296,6 +2306,56 @@ describe("orchestration v2 provider switching", () => {
               responseByRunOrdinal: {},
               capturedTurns,
               loseNativeSessionOnce,
+              nativeThreadGeneration: yield* Ref.make(0),
+            }),
+          ],
+          ({ orchestrator, dispatchRequest, awaitSettled }) =>
+            Effect.gen(function* () {
+              yield* dispatchRequest(1, GROK_MODEL_SELECTION);
+              yield* awaitSettled(1);
+              yield* Ref.set(loseNativeSessionOnce, true);
+              yield* dispatchRequest(2, GROK_MODEL_SELECTION);
+              yield* awaitSettled(2);
+
+              const projection = yield* orchestrator.getThreadProjection(threadId);
+              const run2 = projection.runs.at(-1)!;
+              const failure = projection.turnItems.findLast((item) => item.type === "error");
+              assert.equal(
+                run2.status,
+                "completed",
+                `turn 2 failed: ${failure?.type === "error" ? failure.failure.message : "no error item"}`,
+              );
+              const turns = yield* Ref.get(capturedTurns);
+              assert.equal(turns.length, 2);
+              assert.notEqual(turns[1]!.nativeThreadId, turns[0]!.nativeThreadId);
+              assert.isNotEmpty(replacementRecordsFor(projection, run2.id));
+            }),
+        );
+      }),
+  );
+
+  // regression: #46045 the agent's stdout broke during session/load at turn start.
+  it.live(
+    "recovers in a fresh native session when session/load at turn start fails in transport",
+    () =>
+      Effect.gen(function* () {
+        const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const loseNativeSessionOnce = yield* Ref.make(false);
+        yield* unverifiedReplacementHarness(
+          "lost-native-session-transport",
+          [
+            makeTestAdapter({
+              instanceId: GROK_MODEL_SELECTION.instanceId,
+              driver: GROK_DRIVER,
+              capabilities: AcpProviderCapabilitiesV2,
+              modelSelection: GROK_MODEL_SELECTION,
+              responseByRunOrdinal: {},
+              capturedTurns,
+              loseNativeSessionOnce,
+              lostNativeSessionCause: new EffectAcpErrors.AcpTransportError({
+                detail: "Antigravity sent a protocol line that is too large.",
+                cause: new Error("protocol line too large"),
+              }),
               nativeThreadGeneration: yield* Ref.make(0),
             }),
           ],
@@ -4581,8 +4641,12 @@ describe("orchestration v2 provider switching", () => {
       { background: false, queued: false, sharedHistory: false },
     ],
     [
-      "refuses the hand-off while the previous instance still runs background work",
+      "keeps a busy previous session running when a hand-off starts",
       { background: true, queued: false, sharedHistory: false },
+    ],
+    [
+      "refuses an account switch while the replaced session still runs background work",
+      { background: true, queued: false, sharedHistory: true },
     ],
     [
       "keeps a busy previous session running when a queued hand-off starts",
@@ -4756,6 +4820,27 @@ describe("orchestration v2 provider switching", () => {
         );
         assert.equal(firstSession?.status, "ready");
 
+        if (background && !sharedHistory) {
+          yield* send(2, secondSelection);
+          yield* worker.drain();
+          const afterHandoff = yield* waitForIdle(handoffThreadId);
+          assert.deepEqual(
+            afterHandoff.runs.map((run) => [run.providerInstanceId, run.status]),
+            [
+              [CLAUDE_MODEL_SELECTION.instanceId, "completed"],
+              [secondSelection.instanceId, "completed"],
+            ],
+          );
+          // Detaching would end the background agents, so the busy session must stay up.
+          assert.deepEqual(yield* Ref.get(closedSessions), []);
+          assert.equal(
+            afterHandoff.providerSessions.find((session) => session.id === firstSession!.id)
+              ?.status,
+            "ready",
+          );
+          return;
+        }
+
         if (background) {
           // Native subagents live only in the adapter's roster, so the projection's
           // pendingBackgroundTasks stays empty while the probe still reports work.
@@ -4770,7 +4855,7 @@ describe("orchestration v2 provider switching", () => {
             unchanged.providerSessions.map((session) => [session.id, session.status]),
             [[firstSession!.id, "ready"]],
           );
-          yield* Ref.set(backgroundWork, false);
+          return;
         }
 
         yield* send(2, secondSelection);
@@ -7557,6 +7642,201 @@ describe("orchestration v2 provider switching", () => {
           ProviderReplayHarness.layerWithRegistry(
             {
               name: "carried-handoff-cut-by-restart",
+              runtimePolicyOverride: {
+                cwd,
+                approvalPolicy: "never",
+                sandboxPolicy: {
+                  type: "readOnly",
+                  access: { type: "fullAccess" },
+                  networkAccess: false,
+                },
+              },
+            },
+            layerRegistry,
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.live("tells a Bot once what others changed between turns, and not its own edits", () =>
+    Effect.gen(function* () {
+      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const ownEditTurn = yield* Deferred.make<void>();
+      const ownEditMade = yield* Deferred.make<void>();
+      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        makeTestAdapter({
+          instanceId: CODEX_MODEL_SELECTION.instanceId,
+          driver: CODEX_DRIVER,
+          capabilities: CodexProviderCapabilitiesV2,
+          modelSelection: CODEX_MODEL_SELECTION,
+          responseByRunOrdinal: {},
+          capturedTurns,
+          holdRunOrdinal: 3,
+          holdFirstTurn: ownEditTurn,
+          releaseFirstTurn: ownEditMade,
+        }),
+      ]);
+      const layerBots = Layer.mergeAll(
+        BotStore.layerMemory,
+        BotFolders.layer.pipe(
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-bot-update-" })),
+          Layer.provide(Layer.succeed(HostProcess.HomeDirectory, "/nonexistent-home")),
+          Layer.provide(NodeCrypto.layer),
+        ),
+      ).pipe(Layer.provideMerge(NodeServices.layer));
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const folders = yield* BotFolders.BotFolders;
+        const folderPath = yield* folders.ensure(folders.folderFor(primaryBot.id));
+        yield* (yield* BotStore.BotStore).insert({ ...primaryBot, folderPath });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("bot-setup-update:create"),
+          threadId: primaryBot.threadId,
+          projectId,
+          createdBy: "user",
+          creationSource: "web",
+          title: primaryBot.name,
+          modelSelection: CODEX_MODEL_SELECTION,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        const send = (text: string) =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`bot-setup-update:${text}`),
+            threadId: primaryBot.threadId,
+            messageId: MessageId.make(`bot-setup-update:${text}`),
+            createdBy: "user",
+            creationSource: "web",
+            text,
+            attachments: [],
+            modelSelection: CODEX_MODEL_SELECTION,
+            dispatchMode: { type: "start_immediately" },
+          });
+        const settle = worker.drain().pipe(Effect.andThen(waitForIdle(primaryBot.threadId)));
+
+        yield* send("First").pipe(Effect.andThen(settle));
+        const edits = { soul: "Speak like a pirate.", now: "- Ship the release." };
+        yield* folders.writeDocuments(folderPath, edits, "replace");
+        yield* send("Second").pipe(Effect.andThen(settle));
+        yield* send("Third");
+        yield* Deferred.await(ownEditTurn);
+        yield* folders.writeDocuments(folderPath, { now: "- Release shipped." }, "replace");
+        yield* Deferred.succeed(ownEditMade, undefined);
+        yield* settle;
+        yield* send("Fourth").pipe(Effect.andThen(settle));
+
+        assert.deepStrictEqual(
+          (yield* Ref.get(capturedTurns)).map((turn) => turn.text),
+          [
+            "First",
+            "<bot-update>\nYour Bot setup changed. Any section below replaces the one in your instructions.\n\n## SOUL.md\n\nSpeak like a pirate.\n\nNOW.md changed since your session started; re-read it before relying on it.\n</bot-update>\n\nUser message:\nSecond",
+            "Third",
+            "Fourth",
+          ],
+        );
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry({ name: "bot-setup-update" }, layerRegistry).pipe(
+            Layer.provide(layerBotHarnessResolver),
+            Layer.provideMerge(layerBots),
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect("resends every stopped request that a closed session was carrying", () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("stopped-twice-session-closed");
+      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      // The session that saw run 2's Stop carries its request into run 3. Once the session
+      // closes, neither stopped request is in the provider's history.
+      let sessionOpen = true;
+      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        makeTestAdapter({
+          instanceId: CODEX_MODEL_SELECTION.instanceId,
+          driver: CODEX_DRIVER,
+          capabilities: CodexProviderCapabilitiesV2,
+          modelSelection: CODEX_MODEL_SELECTION,
+          responseByRunOrdinal: { 1: "Morning Codex summary.", 2: "", 3: "", 4: "Recovered." },
+          capturedTurns,
+          interruptedRunOrdinals: new Set([2, 3]),
+          nativeTurnKept: (nativeTurnId) =>
+            !(nativeTurnId.endsWith(":2") || nativeTurnId.endsWith(":3")) ||
+            (sessionOpen && nativeTurnId.endsWith(":2")),
+        }),
+      ]);
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const testThreadId = ThreadId.make("thread:stopped-twice-session-closed");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:stopped-twice:create"),
+          threadId: testThreadId,
+          projectId,
+          title: "Stopped twice, session closed",
+          modelSelection: CODEX_MODEL_SELECTION,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+        });
+        let step = 0;
+        const send = (text: string) =>
+          Effect.gen(function* () {
+            step += 1;
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make(`command:stopped-twice:msg-${step}`),
+              threadId: testThreadId,
+              messageId: MessageId.make(`message:stopped-twice:${step}`),
+              text,
+              attachments: [],
+              modelSelection: CODEX_MODEL_SELECTION,
+              dispatchMode: { type: "start_immediately" },
+            });
+            yield* worker.drain();
+            yield* waitForIdle(testThreadId);
+            yield* worker.drain();
+            return yield* orchestrator.getThreadProjection(testThreadId);
+          });
+
+        yield* send("Morning task");
+        yield* send("First stopped question");
+        const afterRun3 = yield* send("Second stopped question");
+        // The live session carries run 2's request itself, so the server sends nothing extra.
+        assert.notInclude((yield* Ref.get(capturedTurns)).at(-1)!.text, "First stopped question");
+
+        sessionOpen = false;
+        const afterRun4 = yield* send("Resume");
+        const run4Turn = (yield* Ref.get(capturedTurns)).at(-1)!;
+        assert.include(run4Turn.text, "First stopped question");
+        assert.include(run4Turn.text, "Second stopped question");
+        for (const ordinal of [2, 3]) {
+          const stoppedRun = afterRun3.runs.find((run) => run.ordinal === ordinal)!;
+          assert.equal(stoppedRun.status, "interrupted");
+          const stoppedTurn = afterRun4.providerTurns.find(
+            (turn) => turn.runAttemptId === stoppedRun.activeAttemptId,
+          );
+          assert.equal(stoppedTurn?.promptDropped, true);
+        }
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry(
+            {
+              name: "stopped-twice-session-closed",
               runtimePolicyOverride: {
                 cwd,
                 approvalPolicy: "never",

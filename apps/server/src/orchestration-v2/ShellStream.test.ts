@@ -19,14 +19,17 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   activeShellRowsForSubscriber,
   bufferShellLiveStream,
+  coalesceShellApplicationEvents,
   composeShellStreamWithEnrichment,
   dedupeShellEnrichment,
   omitIdleSubagentShells,
   omitOlderSettledShells,
   shellStreamItemFromEnrichmentRefresh,
+  shellStreamItemFromThreadShell,
   shellStreamItemsFromInitialSnapshot,
   shouldPublishShellApplicationEvent,
   skipUnchangedThreadShells,
+  toShellApplicationEvent,
 } from "./ShellStream.ts";
 
 const emptyShellSnapshot = {
@@ -38,8 +41,10 @@ const emptyShellSnapshot = {
 } as OrchestrationV2ShellSnapshot;
 
 describe("subagent shell events", () => {
-  const stored = (threadId: string, type: string, itemType = "command_execution") =>
-    ({ event: { threadId, type, payload: { type: itemType } } }) as ApplicationStoredEvent;
+  const stored = (threadId: string, type: string) =>
+    ({
+      event: { threadId, type, payload: { type: "command_execution" } },
+    }) as ApplicationStoredEvent;
 
   it("keeps regular threads and subagent state changes while omitting subagent transcript updates", () => {
     const subagents = new Set(["child"]);
@@ -49,14 +54,6 @@ describe("subagent shell events", () => {
     expect(
       shouldPublishShellApplicationEvent(stored("child", "turn-item.updated"), subagents),
     ).toBe(false);
-    for (const itemType of ["secret_request", "link_request", "user_message"]) {
-      expect(
-        shouldPublishShellApplicationEvent(
-          stored("child", "turn-item.updated", itemType),
-          subagents,
-        ),
-      ).toBe(true);
-    }
     expect(shouldPublishShellApplicationEvent(stored("child", "node.updated"), subagents)).toBe(
       false,
     );
@@ -163,7 +160,7 @@ describe("omitIdleSubagentShells", () => {
       },
       status: "completed",
       activityRunStatus: null,
-      pendingRuntimeRequest: null,
+      pendingRequests: [],
       pendingBackgroundTasks: [],
       ...overrides,
     });
@@ -175,11 +172,14 @@ describe("omitIdleSubagentShells", () => {
       row("running", "root", { activityRunStatus: "running" }),
       row("queued", "root", { status: "queued" }),
       row("asking", "root", {
-        pendingRuntimeRequest: {
-          id: "request" as never,
-          kind: "user_input",
-          createdAt: DateTime.makeUnsafe(0),
-        },
+        pendingRequests: [
+          {
+            id: "request" as never,
+            kind: "user_input",
+            createdAt: DateTime.makeUnsafe(0),
+            blocking: true,
+          },
+        ],
       }),
       row("background", "root", {
         pendingBackgroundTasks: [{ kind: "subagent" } as never],
@@ -235,7 +235,7 @@ describe("omitOlderSettledShells", () => {
       },
       status: "completed",
       activityRunStatus: null,
-      pendingRuntimeRequest: null,
+      pendingRequests: [],
       pendingBackgroundTasks: [],
       settledOverride: settledDaysAgo === null ? null : "settled",
       settledAt:
@@ -327,6 +327,21 @@ describe("omitOlderSettledShells", () => {
       "side-chat",
     ]);
     expect(result.olderSettled.counts).toEqual([{ projectId: "project-a", count: 5 }]);
+  });
+
+  // Clients list a task delegated from a linked environment under its parent there, so an older
+  // one counted here and dropped from the shell is a Settled row "Show N more" never shows.
+  it("does not count an older task delegated from a linked environment as a Settled row", () => {
+    const delegated = row("delegated", 30, {
+      delegatedFrom: {
+        environmentId: "environment-a",
+        threadId: ThreadId.make("parent-elsewhere"),
+        title: "Parent",
+      },
+    } as Partial<OrchestrationV2ThreadShell>);
+    const result = omit([...newest, delegated]);
+    expect(result.olderSettled.counts).toEqual([]);
+    expect(result.threads.map((thread) => thread.id)).toContain("delegated");
   });
 });
 
@@ -650,7 +665,7 @@ describe("skipUnchangedThreadShells", () => {
     visibleItemCount: 1,
     branch: null,
     status: "running",
-    pendingRuntimeRequest: null,
+    pendingRequests: [],
     pendingBackgroundTasks: [],
     latestRunId: null,
     latestUserMessageAt: null,
@@ -693,5 +708,35 @@ describe("skipUnchangedThreadShells", () => {
       ]);
       expect(sent).toEqual([1, 2, 3]);
     }),
+  );
+
+  const projected = (events: ReadonlyArray<readonly [number, string]>) =>
+    coalesceShellApplicationEvents(
+      events.map(([sequence, type]) =>
+        toShellApplicationEvent({
+          sequence,
+          event: { threadId: ThreadId.make("a"), type },
+        } as ApplicationStoredEvent),
+      ),
+    ).map((stored) =>
+      "event" in stored
+        ? shellStreamItemFromThreadShell({ stored, shell: shell("a", { pinnedAt: null }) })
+        : updated(stored.sequence, shell("a")),
+    );
+
+  it.effect(
+    "sends a repeated no-op unpin acknowledgement coalesced with later transcript chatter",
+    () =>
+      Effect.gen(function* () {
+        const sent = yield* run([
+          ...projected([[1, "turn-item.updated"]]),
+          ...projected([
+            [2, "thread.unpinned"],
+            [3, "turn-item.updated"],
+          ]),
+          ...projected([[4, "turn-item.updated"]]),
+        ]);
+        expect(sent).toEqual([1, 3]);
+      }),
   );
 });

@@ -133,7 +133,6 @@ it.effect(
         toBotId: BotId.make("bot-designer"),
         open: kept,
         chainStartedAt: null,
-        recentHandoffs: 0,
       });
       assert.deepStrictEqual(nextFromReviewer, Result.succeed(1));
 

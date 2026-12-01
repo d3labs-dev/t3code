@@ -6,6 +6,7 @@ import {
   type ScopedCodingThreadLink,
   attentionOf,
   botKey,
+  botWaitingLabel,
   groupBotsForSidebar,
 } from "@t3tools/client-runtime/state/bots";
 import type { BotExchangeStatus, EnvironmentId } from "@t3tools/contracts";
@@ -16,6 +17,7 @@ import { useState } from "react";
 import { Platform, Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -23,7 +25,7 @@ import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import { IconButton } from "../../components/ui/IconButton";
-import { ListSection } from "../../components/ui/ListSection";
+import { CollapsibleListSection, ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -32,7 +34,12 @@ import {
   ANDROID_READING_MAX_WIDTH,
   deriveCenteredContentHorizontalPadding,
 } from "../../lib/layout";
-import { botsEnvironment, useBotAttention, useBotsIndex } from "../../state/bots";
+import {
+  botsEnvironment,
+  useBotAttention,
+  useBotsIndex,
+  useBotsRosterPending,
+} from "../../state/bots";
 import { useQuietThreadShell } from "../../state/entities";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -67,7 +74,12 @@ function matchesBotSearch(entry: ScopedBotEntry, normalizedQuery: string): boole
   );
 }
 
-function botSubtitle(entry: ScopedBotEntry, resolve: MessageResolver): string | null {
+function botSubtitle(
+  entry: ScopedBotEntry,
+  attention: BotAttention,
+  resolve: MessageResolver,
+): string | null {
+  if (attention.kind === "waiting") return botWaitingLabel(attention.waitingFor, resolve);
   const role = entry.bot.role.trim();
   if (entry.status === "idle") return role || null;
   const statusLabel = resolve(BOT_STATUS_LABEL[entry.status]);
@@ -87,6 +99,7 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
   const { state: catalogState } = useWorkspaceState();
   const connectedEnvironmentIds = useAtomValue(connectedEnvironmentIdsAtom);
   const index = useBotsIndex();
+  const rosterPending = useBotsRosterPending();
   const attention = useBotAttention();
   const [expandedBots, setExpandedBots] = useState<Readonly<Record<string, boolean>>>({});
   const [collapsedGroups, setCollapsedGroups] = useState<Readonly<Record<string, boolean>>>({});
@@ -208,6 +221,10 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
       onAction={() => openSettings(navigation, "SettingsEnvironmentNew")}
       variant="plain"
     />
+  ) : rosterPending ? (
+    <View className="items-center py-8">
+      <AppActivityIndicator colorClassName="accent-icon-muted" />
+    </View>
   ) : normalizedQuery !== "" ? (
     <EmptyState
       title={gt("No matching Bots")}
@@ -480,7 +497,7 @@ function PrimaryBotHeroCard(props: {
   const { bot, status } = props.entry;
   const gt = useGT();
   const resolve = useMessages();
-  const subtitle = botSubtitle(props.entry, resolve);
+  const subtitle = botSubtitle(props.entry, props.attention, resolve);
   const pendingCount = props.links.filter(({ link }) => link.status === "pending").length;
 
   return (
@@ -566,14 +583,14 @@ function BotListRow(props: {
   const { bot, status } = props.entry;
   const gt = useGT();
   const resolve = useMessages();
-  const subtitle = botSubtitle(props.entry, resolve);
+  const subtitle = botSubtitle(props.entry, props.attention, resolve);
   const pendingCount = props.links.filter(({ link }) => link.status === "pending").length;
 
   return (
     <View className={props.showDivider ? "border-b border-border-subtle" : undefined}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={bot.name}
+        accessibilityLabel={subtitle ? `${bot.name}, ${subtitle}` : bot.name}
         onPress={props.onOpen}
         className="flex-row items-center gap-3 px-4 py-3 active:opacity-75"
       >
@@ -716,38 +733,21 @@ function ArchivedBotsSection(props: {
   readonly onOpenThread: (entry: ScopedBotEntry) => void;
 }) {
   return (
-    <View className="gap-1.5">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: props.expanded }}
-        onPress={props.onToggle}
-        className="flex-row items-center gap-1.5 px-2 py-1 active:opacity-70"
-      >
-        <SymbolView
-          name={props.expanded ? "chevron.down" : "chevron.right"}
-          size={11}
-          tintColorClassName="accent-foreground-muted"
+    <CollapsibleListSection
+      title={<T>Archived</T>}
+      count={props.bots.length}
+      expanded={props.expanded}
+      onToggle={props.onToggle}
+    >
+      {props.bots.map((entry, idx) => (
+        <ArchivedBotRow
+          key={botKey(entry.environmentId, entry.bot.id)}
+          entry={entry}
+          showDivider={idx < props.bots.length - 1}
+          onOpenThread={() => props.onOpenThread(entry)}
         />
-        <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-          <T>Archived</T>
-        </Text>
-        <Text textRole="caption" className="tabular-nums text-foreground-muted/70">
-          {props.bots.length}
-        </Text>
-      </Pressable>
-      {props.expanded ? (
-        <ListSection>
-          {props.bots.map((entry, idx) => (
-            <ArchivedBotRow
-              key={botKey(entry.environmentId, entry.bot.id)}
-              entry={entry}
-              showDivider={idx < props.bots.length - 1}
-              onOpenThread={() => props.onOpenThread(entry)}
-            />
-          ))}
-        </ListSection>
-      ) : null}
-    </View>
+      ))}
+    </CollapsibleListSection>
   );
 }
 

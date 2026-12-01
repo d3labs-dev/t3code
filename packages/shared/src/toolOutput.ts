@@ -1,6 +1,7 @@
 import {
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+  type OrchestrationV2TurnItemStatus,
 } from "@t3tools/contracts";
 import * as Predicate from "effect/Predicate";
 
@@ -15,7 +16,7 @@ import {
   readMcpAppReference,
   type McpAppReference,
 } from "./mcpApp.ts";
-import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
+import { resolveT3McpToolId, t3McpToolNameAmong } from "./t3McpToolPresentation.ts";
 
 export const SEND_TO_USER_TOOL_NAME = "send_to_user";
 // 4,000 UTF-16 units stay inside MAX_PARSED_BYTES even as 3-byte characters.
@@ -53,7 +54,7 @@ interface CompactToolOutput {
   status?: "rolled_back";
   htmlRender?: HtmlRenderReference;
   [MCP_APP_OUTPUT_KEY]?: McpAppReference;
-  thread?: { threadId: string };
+  thread?: { threadId: string; title?: string; link?: string };
   threads?: Array<{ threadId?: string; status?: "rolled_back" }>;
   linkedCount?: number;
   unlinkedCount?: number;
@@ -147,9 +148,14 @@ function readEntries<T>(
   return entries;
 }
 
-export function compactDynamicToolOutput(value: unknown): CompactToolOutput | undefined {
+export function compactDynamicToolOutput(
+  value: unknown,
+  toolName?: string | null,
+): CompactToolOutput | undefined {
+  const readsThread = resolveT3McpToolId(toolName) === "t3_thread_read";
   const budget: ResultReadBudget = {
-    remainingBytes: MAX_PARSED_BYTES,
+    // Thread-read pages can exceed the generic envelope budget before JSON escaping.
+    remainingBytes: readsThread ? 128 * 1024 : MAX_PARSED_BYTES,
     remainingNodes: MAX_ENVELOPE_NODES,
     exceeded: false,
   };
@@ -191,10 +197,18 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
     if (htmlRender !== undefined) output.htmlRender = htmlRender;
     const mcpApp = readMcpAppReference(data[MCP_APP_OUTPUT_KEY]);
     if (mcpApp !== undefined) output[MCP_APP_OUTPUT_KEY] = mcpApp;
-    const nestedThreadId = Predicate.isObject(data.thread)
-      ? boundedId(data.thread.threadId)
-      : undefined;
-    if (nestedThreadId !== undefined) output.thread = { threadId: nestedThreadId };
+    const thread = Predicate.isObject(data.thread) ? data.thread : undefined;
+    const nestedThreadId = boundedId(thread?.threadId);
+    if (nestedThreadId !== undefined) {
+      output.thread = { threadId: nestedThreadId };
+      if (readsThread && !result.failed && thread !== undefined) {
+        const title = typeof thread.title === "string" ? thread.title.trim() : "";
+        if (title.length > 0 && title.length <= 1024) output.thread.title = title;
+        if (typeof thread.link === "string" && thread.link.length <= 2048) {
+          output.thread.link = thread.link;
+        }
+      }
+    }
 
     if (Array.isArray(data.threads)) {
       let complete = data.threads.length <= MAX_THREADS;
@@ -239,6 +253,9 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
     output[MCP_APP_OUTPUT_KEY] = rest;
   }
   if (oversized()) delete output[MCP_APP_OUTPUT_KEY];
+  if (readsThread && output.thread && oversized()) {
+    output.thread = { threadId: output.thread.threadId };
+  }
   return Object.keys(output).length === 0 ? undefined : output;
 }
 
@@ -274,6 +291,63 @@ export function sentMessageFromToolItem(item: {
   return output?.isError ? undefined : output?.sentMessage;
 }
 
+const UNSUCCESSFUL_STATUSES: ReadonlySet<OrchestrationV2TurnItemStatus> = new Set([
+  "failed",
+  "cancelled",
+  "interrupted",
+]);
+
+const endedWithoutSuccess = (item: {
+  readonly status: OrchestrationV2TurnItemStatus;
+  readonly output?: unknown;
+}) =>
+  UNSUCCESSFUL_STATUSES.has(item.status) || compactDynamicToolOutput(item.output)?.isError === true;
+
+const BOT_MESSAGE_TOOL_NAMES: ReadonlySet<string> = new Set(["bot_message"]);
+
+/**
+ * What an agent sent with a tool and to whom: a peer Bot (`bot_message`, shown from the call's
+ * start unless it fails) or the user (`send_to_user`, once it completes; `toBotSlug` is null).
+ */
+export function messageSentByToolItem(item: {
+  readonly toolName: string | null | undefined;
+  readonly status: OrchestrationV2TurnItemStatus;
+  readonly input?: unknown;
+  readonly output?: unknown;
+}): { readonly text: string; readonly toBotSlug: string | null } | undefined {
+  const { input } = item;
+  if (t3McpToolNameAmong(item.toolName, BOT_MESSAGE_TOOL_NAMES) !== null) {
+    return Predicate.isObject(input) &&
+      typeof input.to === "string" &&
+      typeof input.message === "string" &&
+      !endedWithoutSuccess(item)
+      ? { text: input.message, toBotSlug: input.to }
+      : undefined;
+  }
+  const text = item.status === "completed" ? sentMessageFromToolItem(item) : undefined;
+  return text === undefined ? undefined : { text, toBotSlug: null };
+}
+
+/** Tools whose successful call shows a card as its own turn item, and which calls show one. */
+const CARD_TOOLS: Readonly<Record<string, (input: unknown) => boolean>> = {
+  ask_user: () => true,
+  bot_create: () => true,
+  // A secret the user already pasted is saved straight to a file, with no card.
+  request_secret: (input) => !Predicate.isObject(input) || input.value === undefined,
+};
+const CARD_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(CARD_TOOLS));
+
+/** The card stands in for the call's row; a call that did not succeed keeps its row. */
+export function toolCallShowsAsCard(item: {
+  readonly toolName: string | null | undefined;
+  readonly status: OrchestrationV2TurnItemStatus;
+  readonly input?: unknown;
+  readonly output?: unknown;
+}): boolean {
+  const name = t3McpToolNameAmong(item.toolName, CARD_TOOL_NAMES);
+  return name !== null && CARD_TOOLS[name]!(item.input) && !endedWithoutSuccess(item);
+}
+
 /** The thread-owned file `preview_recording_stop` stored for the agent. */
 export function previewRecordingIdFromToolItem(item: {
   readonly toolName: string | null | undefined;
@@ -299,7 +373,7 @@ export function compactT3McpToolOutput(
 ): Record<string, unknown> | undefined {
   const resolved = resolveT3McpToolId(toolName);
   if (resolved === null) return undefined;
-  const compact = compactDynamicToolOutput(value);
+  const compact = compactDynamicToolOutput(value, resolved);
   if (resolved === "preview_recording_stop" && !compact?.isError) {
     const recordingId = previewRecordingIdFromToolItem({ toolName: resolved, output: value });
     if (recordingId !== undefined) {

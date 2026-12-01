@@ -43,6 +43,7 @@ import { Input } from "../ui/input";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { WorkLogRow } from "./WorkLog";
+import { useRuntimeRequest } from "./RequestCard";
 
 /** Whether the agent left the machine for the user to pick. */
 const picksMachine = (item: LinkRequestItem) =>
@@ -60,8 +61,10 @@ export function LinkRequestCard(props: {
 }) {
   const { item } = props;
   const messages = useMessages();
+  const request = useRuntimeRequest(props.environmentId, item.threadId, item.requestId);
   const display = linkRequestDisplay(
     item,
+    request,
     props.visibility,
     (access: AuthMcpClientAccess) => messages(accessConfig[access].label),
     messages,

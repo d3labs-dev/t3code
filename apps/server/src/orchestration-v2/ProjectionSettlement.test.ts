@@ -14,6 +14,7 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
+  headlinePendingRequest,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -192,7 +193,7 @@ it.effect.each([["sql", layerSql]] as const)(
           const shell = snapshot.threads.find((thread) => thread.id === threadId)!;
           const projection = yield* store.getThreadProjection(threadId);
           for (const candidate of [shell, ProjectionStore.threadShellFromProjection(projection)]) {
-            assert.equal(candidate.pendingRuntimeRequest?.id, expected);
+            assert.equal(headlinePendingRequest(candidate.pendingRequests)?.id, expected);
             assert.equal(isSnoozed(candidate, DateTime.toEpochMillis(now)), snoozed);
           }
         });

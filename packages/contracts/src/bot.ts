@@ -12,6 +12,7 @@ import {
 } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
+import { ServerProviderSkill } from "./server.ts";
 
 export const BotId = TrimmedNonEmptyString.pipe(Schema.brand("BotId"));
 export type BotId = typeof BotId.Type;
@@ -52,6 +53,21 @@ export const BOT_DEFAULT_TOOLS = [
 ] as const;
 export const BOT_DEFAULT_ICON = "squircle";
 export const BOT_DEFAULT_COLOR = "#6366f1";
+
+/** A Bot as `bot_create` would make it, shown as the approval card's body. */
+export const BotDesignApproval = Schema.Struct({
+  name: Schema.String,
+  role: Schema.String,
+  color: Schema.String,
+  model: Schema.String,
+  runtimeMode: RuntimeMode,
+  tools: Schema.Array(Schema.String),
+  /** Named and custom MCP servers alike. */
+  mcpServers: Schema.Array(Schema.String),
+  soul: Schema.optional(Schema.String),
+  isPrimary: Schema.optional(Schema.Boolean),
+});
+export type BotDesignApproval = typeof BotDesignApproval.Type;
 
 const BOT_AVATAR_IMAGE_TYPES = ["webp", "png", "jpeg", "gif"] as const;
 export const BotAvatarImageType = Schema.Literals(BOT_AVATAR_IMAGE_TYPES);
@@ -192,6 +208,16 @@ export const BotExchange = Schema.Struct({
 });
 export type BotExchange = typeof BotExchange.Type;
 
+export const BotSkillPlugin = Schema.Struct({
+  /** A Claude Code plugin folder that links only the Bot's chosen skills. */
+  path: TrimmedNonEmptyString,
+  /** Named as Claude Code names them, `<plugin>:<skill>`. */
+  skills: Schema.Array(ServerProviderSkill),
+  /** Real folders the links lead into. Claude Code checks reads against the real path too. */
+  readRoots: BotNames,
+});
+export type BotSkillPlugin = typeof BotSkillPlugin.Type;
+
 export const BotHarnessProfile = Schema.Struct({
   botId: BotId,
   slug: BotSlug,
@@ -201,7 +227,7 @@ export const BotHarnessProfile = Schema.Struct({
   dynamicContext: Schema.String,
   tools: BotNames,
   mcpServers: BotMcpServers,
-  skills: BotNames,
+  skillPlugin: Schema.optionalKey(BotSkillPlugin),
   additionalDirectories: BotNames,
   authSettings: Schema.optionalKey(
     Schema.Struct({

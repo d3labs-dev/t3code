@@ -126,8 +126,17 @@ function makeRun(input: {
   };
 }
 
-it("readThread preserves caller access errors and prefers activity-run status over a newer cancelled queued run", async () => {
+it("readThread preserves caller access errors and matches shell status and latestRunId", async () => {
   let callerUnavailable = false;
+  let shellState: Pick<
+    OrchestrationV2ThreadShell,
+    "status" | "latestRunId" | "activeRunId" | "activityRunStatus"
+  > = {
+    status: "running",
+    latestRunId: activeRunId,
+    activeRunId,
+    activityRunStatus: "running",
+  };
   let pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"] = [
     {
       taskId: "task-subagent",
@@ -213,6 +222,7 @@ it("readThread preserves caller access errors and prefers activity-run status ov
                   threadId === parentThreadId
                     ? ({
                         ...projection.thread,
+                        ...shellState,
                         pinnedAt: now,
                         blockedOnThreadWait: true,
                         pendingBackgroundTasks,
@@ -247,7 +257,7 @@ it("readThread preserves caller access errors and prefers activity-run status ov
     const service = yield* OrchestratorMcpService.OrchestratorMcpService;
     const result = yield* service.readThread(makeScope(), { threadId: parentThreadId });
     expect(result.thread.status).toBe("running");
-    expect(result.thread.latestRunId).toBe(cancelledRunId);
+    expect(result.thread.latestRunId).toBe(activeRunId);
     expect(result.thread.activeRunId).toBe(activeRunId);
     expect(result.thread.pinned).toBe(true);
     expect(result.thread.blockedOnThreadWait).toBe(true);
@@ -277,24 +287,67 @@ it("readThread preserves caller access errors and prefers activity-run status ov
     expect(newestPage.thread.pullRequests?.map((link) => link.number)).toEqual([2, 8, 7, 6, 5]);
 
     Object.assign(projection, {
-      runs: [makeRun({ id: activeRunId, ordinal: 1, status: "completed" })],
+      runs: [
+        makeRun({ id: activeRunId, ordinal: 1, status: "waiting" }),
+        makeRun({ id: cancelledRunId, ordinal: 2, status: "cancelled" }),
+      ],
     });
+    shellState = {
+      status: "waiting",
+      latestRunId: activeRunId,
+      activeRunId: null,
+      activityRunStatus: "waiting",
+    };
+    const waitingRun = yield* service.readThread(makeScope(), { threadId: parentThreadId });
+    expect(waitingRun.thread.status).toBe("waiting");
+    expect(waitingRun.thread.latestRunId).toBe(activeRunId);
+    expect(waitingRun.thread.activeRunId).toBe(activeRunId);
+
+    Object.assign(projection, {
+      runs: [
+        makeRun({ id: activeRunId, ordinal: 1, status: "completed" }),
+        makeRun({ id: cancelledRunId, ordinal: 2, status: "cancelled" }),
+      ],
+    });
+    shellState = {
+      status: "completed",
+      latestRunId: activeRunId,
+      activeRunId: null,
+      activityRunStatus: null,
+    };
     const awaiting = yield* service.readThread(makeScope(), { threadId: parentThreadId });
     expect(awaiting.thread.status).toBe("waiting");
+    expect(awaiting.thread.latestRunId).toBe(activeRunId);
 
     Object.assign(projection, {
       runs: [makeRun({ id: activeRunId, ordinal: 1, status: "failed" })],
     });
+    shellState = {
+      status: "failed",
+      latestRunId: activeRunId,
+      activeRunId: null,
+      activityRunStatus: null,
+    };
     const failed = yield* service.readThread(makeScope(), { threadId: parentThreadId });
     expect(failed.thread.status).toBe("failed");
 
     Object.assign(projection, {
-      runs: [makeRun({ id: activeRunId, ordinal: 1, status: "completed" })],
+      runs: [makeRun({ id: cancelledRunId, ordinal: 2, status: "cancelled" })],
     });
+    shellState = {
+      status: "completed",
+      latestRunId: activeRunId,
+      activeRunId: null,
+      activityRunStatus: null,
+    };
     // An unawaited command (a dev server) does not hold the thread once its turn ends.
     pendingBackgroundTasks = [{ taskId: "dev-server", kind: "command" }];
-    const released = yield* service.readThread(makeScope(), { threadId: parentThreadId });
+    const released = yield* service.readThread(makeScope(), {
+      threadId: parentThreadId,
+      runLimit: 1,
+    });
     expect(released.thread.status).toBe("completed");
+    expect(released.thread.latestRunId).toBe(activeRunId);
 
     callerUnavailable = true;
     const denied = yield* service
@@ -441,6 +494,19 @@ it("readThread pages cut-off text without splitting an emoji across pages", asyn
           nextTextOffset: index < expected.length - 1 ? textOffset : null,
         });
       }
+    }
+    for (const [maxCharsPerItem, expected] of [
+      [1, { text: "😀", textTruncated: true, nextTextOffset: 3 }],
+      [5, { text: "😀bc", textTruncated: false, nextTextOffset: null }],
+    ] as const) {
+      const midPair = yield* service.readThread(makeScope(), {
+        threadId: parentThreadId,
+        view: "activity",
+        itemId,
+        textOffset: 2,
+        maxCharsPerItem,
+      });
+      expect(midPair.items[0]).toMatchObject(expected);
     }
     const first = yield* service.readThread(makeScope(), {
       threadId: parentThreadId,
@@ -1488,12 +1554,12 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
 });
 
 it("requestSecret returns the unsaved note for a declined, cancelled or timed-out card", async () => {
-  const outcomes = ["declined", "cancelled", "pending"] as const;
+  const outcomes = ["dismissed", "cancelled", "pending"] as const;
   const results = await Effect.forEach(outcomes, (outcome) => {
     const dispatched: Array<{
       readonly type: string;
       readonly turnItemId?: string;
-      readonly secretStatus?: string;
+      readonly status?: string;
     }> = [];
     const projection = () => {
       const card = dispatched.find((command) => command.type === "secret_request.record");
@@ -1508,12 +1574,9 @@ it("requestSecret returns the unsaved note for a declined, cancelled or timed-ou
           { ...makeRun({ id: activeRunId, ordinal: 1, status: "running" }), rootNodeId: taskId },
         ],
         visibleTurnItems: [],
-        turnItems:
-          card === undefined
-            ? []
-            : [{ type: "secret_request", id: card.turnItemId, secretStatus: outcome }],
+        turnItems: [],
         providerTurns: [],
-        runtimeRequests: [],
+        runtimeRequests: card === undefined ? [] : [{ id: card.turnItemId, status: outcome }],
         messages: [],
         contextTransfers: [],
         subagents: [],
@@ -1554,7 +1617,7 @@ it("requestSecret returns the unsaved note for a declined, cancelled or timed-ou
         .pipe(Effect.forkChild({ startImmediately: true }));
       yield* TestClock.adjust("2 seconds");
       const result = yield* Fiber.join(request);
-      return { result, recorded: dispatched.map((command) => command.secretStatus) };
+      return { result, recorded: dispatched.map((command) => command.status) };
     }).pipe(Effect.provide(Layer.merge(layer, TestClock.layer())));
   }).pipe(Effect.runPromise);
 
@@ -1581,12 +1644,12 @@ it("requestSecret cancels its card when a steering restart supersedes the reques
     readonly type: string;
     readonly turnItemId?: TurnItemId;
     readonly nodeId?: NodeId;
-    readonly secretStatus?: string;
+    readonly status?: string;
   }> = [];
   let steered = false;
   const projection = () => {
     const card = dispatched.find(
-      (command) => command.type === "secret_request.record" && command.secretStatus === "pending",
+      (command) => command.type === "secret_request.record" && command.status === "pending",
     );
     return {
       thread: baseThread({
@@ -1606,7 +1669,7 @@ it("requestSecret cancels its card when a steering restart supersedes the reques
       turnItems:
         card === undefined
           ? []
-          : [{ type: "secret_request", id: card.turnItemId, secretStatus: "pending" }],
+          : [{ type: "secret_request", id: card.turnItemId, requestId: card.turnItemId }],
       providerTurns: [],
       runtimeRequests: [],
       messages: [],
@@ -1626,7 +1689,7 @@ it("requestSecret cancels its card when a steering restart supersedes the reques
             Effect.sync(() => {
               dispatched.push(command as (typeof dispatched)[number]);
               // The user steers right after the card opens, replacing the run's root.
-              if (command.type === "secret_request.record" && command.secretStatus === "pending") {
+              if (command.type === "secret_request.record" && command.status === "pending") {
                 steered = true;
               }
               return undefined as never;
@@ -1657,7 +1720,7 @@ it("requestSecret cancels its card when a steering restart supersedes the reques
     // the agent's turn until the timeout, and the card closed with it.
     expect(result).toEqual({ status: "cancelled", note: SECRET_REQUEST_UNSAVED_NOTE.cancelled });
     const records = dispatched.filter((command) => command.type === "secret_request.record");
-    expect(records.map((command) => command.secretStatus)).toEqual(["pending", "cancelled"]);
+    expect(records.map((command) => command.status)).toEqual(["pending", "cancelled"]);
     expect(records.every((command) => command.nodeId === originalRoot)).toBe(true);
   }).pipe(Effect.provide(layer), Effect.runPromise);
 });
@@ -1699,8 +1762,8 @@ it("requestSecret closes its card when the call is aborted while the card is bei
             dispatch: (command) =>
               Effect.gen(function* () {
                 if (command.type !== "secret_request.record") return {} as never;
-                statuses.push(command.secretStatus);
-                if (command.secretStatus === "pending") {
+                statuses.push(command.status);
+                if (command.status === "pending") {
                   yield* Deferred.succeed(recorded, undefined);
                   yield* Deferred.await(release);
                 }
@@ -1744,7 +1807,7 @@ it("requestSecret delivers a fields card as one file per field", async () => {
   const dispatched: Array<{
     readonly type: string;
     readonly turnItemId?: string;
-    readonly secretStatus?: string;
+    readonly status?: string;
   }> = [];
   const files = {
     email: "/home/user/.t3/userdata/secrets/files/0123456789abcdef0123456789abcdef",
@@ -1763,11 +1826,8 @@ it("requestSecret delivers a fields card as one file per field", async () => {
         { ...makeRun({ id: activeRunId, ordinal: 1, status: "running" }), rootNodeId: taskId },
       ],
       visibleTurnItems: [],
-      turnItems:
-        card === undefined
-          ? []
-          : [{ type: "secret_request", id: card.turnItemId, secretStatus: "saved" }],
-      runtimeRequests: [],
+      turnItems: [],
+      runtimeRequests: card === undefined ? [] : [{ id: card.turnItemId, status: "resolved" }],
       messages: [],
       contextTransfers: [],
       subagents: [],
@@ -1826,7 +1886,7 @@ it("requestSecret delivers a fields card as one file per field", async () => {
     expect(result).toEqual({ status: "saved", files });
     expect(dispatched[0]).toMatchObject({
       type: "secret_request.record",
-      secretStatus: "pending",
+      status: "pending",
       delivery: "file",
       fields,
     });

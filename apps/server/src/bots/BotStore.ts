@@ -39,6 +39,11 @@ export class BotStoreError extends Schema.TaggedError<BotStoreError>()("BotStore
 
 const BotNamesJson = Schema.fromJsonString(Schema.Array(TrimmedNonEmptyString));
 
+const BotSetupDigestsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number));
+export type BotSetupDigests = typeof BotSetupDigestsJson.Type;
+const decodeSetupDigests = Schema.decodeEffect(BotSetupDigestsJson);
+const encodeSetupDigests = Schema.encodeEffect(BotSetupDigestsJson);
+
 const BotDbRow = Schema.Struct({
   ...BotRecord.fields,
   isPrimary: Schema.BooleanFromBit,
@@ -161,15 +166,19 @@ export class BotStore extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
     /** Pending `bot_message` exchanges. */
     readonly listOpenHandoffs: () => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
-    /** `bot_message` exchanges to or from the bot and mentions of it since then, not cancelled. */
-    readonly countHandoffsSince: (input: {
-      readonly botId: BotId;
-      readonly since: IsoDateTime;
-    }) => Effect.Effect<number, BotStoreError>;
     /** The latest coding-thread exchange per bot and watched thread, newest first. */
     readonly listCodingThreadLinks: (options: {
       readonly includeArchived: boolean;
     }) => Effect.Effect<ReadonlyArray<BotCodingThreadLink>, BotStoreError>;
+    /** The setup a provider's native session last saw; none before its first prompt. */
+    readonly getSeenSetup: (
+      nativeThreadId: string,
+    ) => Effect.Effect<Option.Option<BotSetupDigests>, BotStoreError>;
+    readonly recordSeenSetup: (input: {
+      readonly botId: BotId;
+      readonly nativeThreadId: string;
+      readonly digests: BotSetupDigests;
+    }) => Effect.Effect<void, BotStoreError>;
   }
 >()("t3/bots/BotStore") {}
 
@@ -270,6 +279,13 @@ const setup = Effect.fn("BotStore.setup")(function* () {
   `;
   yield* sql`
     CREATE INDEX IF NOT EXISTS bot_creations_thread ON bot_creations (created_by_thread_id)
+  `;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS bot_session_setup (
+      native_thread_id TEXT PRIMARY KEY,
+      bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
+      digests_json TEXT NOT NULL
+    )
   `;
   yield* sql`CREATE INDEX IF NOT EXISTS bot_exchanges_from_bot ON bot_exchanges (from_bot_id)`;
   yield* sql`CREATE INDEX IF NOT EXISTS bot_exchanges_to_bot ON bot_exchanges (to_bot_id)`;
@@ -613,25 +629,35 @@ const make = Effect.gen(function* () {
     return yield* selectOpenHandoffs(undefined).pipe(NodeSqliteClient.readOnly);
   }, mapError("listOpenHandoffs"));
 
-  const countHandoffsSince: BotStore["Service"]["countHandoffsSince"] = Effect.fn(
-    "BotStore.countHandoffsSince",
-  )(function* (input) {
-    const [row] = yield* sql<{ readonly count: number }>`
-      SELECT COUNT(*) AS count
-      FROM bot_exchanges
-      WHERE kind IN ('bot_message', 'mention')
-        AND status != 'cancelled'
-        AND created_at >= ${input.since}
-        AND (from_bot_id = ${input.botId} OR to_bot_id = ${input.botId})
-    `.pipe(NodeSqliteClient.readOnly);
-    return row?.count ?? 0;
-  }, mapError("countHandoffsSince"));
-
   const listCodingThreadLinks: BotStore["Service"]["listCodingThreadLinks"] = Effect.fn(
     "BotStore.listCodingThreadLinks",
   )(function* (options) {
     return yield* selectCodingThreadLinks(options).pipe(NodeSqliteClient.readOnly);
   }, mapError("listCodingThreadLinks"));
+
+  const getSeenSetup: BotStore["Service"]["getSeenSetup"] = Effect.fn("BotStore.getSeenSetup")(
+    function* (nativeThreadId) {
+      const [row] = yield* sql<{ readonly digests: string }>`
+        SELECT digests_json AS "digests" FROM bot_session_setup
+        WHERE native_thread_id = ${nativeThreadId}
+      `.pipe(NodeSqliteClient.readOnly);
+      return row === undefined
+        ? Option.none()
+        : Option.some(yield* decodeSetupDigests(row.digests));
+    },
+    mapError("getSeenSetup"),
+  );
+
+  const recordSeenSetup: BotStore["Service"]["recordSeenSetup"] = Effect.fn(
+    "BotStore.recordSeenSetup",
+  )(function* (input) {
+    const digestsJson = yield* encodeSetupDigests(input.digests);
+    yield* sql`
+      INSERT INTO bot_session_setup (native_thread_id, bot_id, digests_json)
+      VALUES (${input.nativeThreadId}, ${input.botId}, ${digestsJson})
+      ON CONFLICT (native_thread_id) DO UPDATE SET digests_json = excluded.digests_json
+    `;
+  }, mapError("recordSeenSetup"));
 
   return BotStore.of({
     insert,
@@ -653,8 +679,9 @@ const make = Effect.gen(function* () {
     listExchangesForBot,
     findPendingExchangesByWatchedThread,
     listOpenHandoffs,
-    countHandoffsSince,
     listCodingThreadLinks,
+    getSeenSetup,
+    recordSeenSetup,
   });
 });
 

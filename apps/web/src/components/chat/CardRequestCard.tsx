@@ -1,0 +1,166 @@
+import {
+  cardAnswer,
+  cardOutcome,
+  toggleCardChoice,
+  type CardDraft,
+  type CardRequestItem,
+} from "@t3tools/client-runtime/card-request";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react";
+import { useId, useState } from "react";
+
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
+import ChatMarkdown from "../ChatMarkdown";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Textarea } from "../ui/textarea";
+import { RequestCardFrame, RequestCardOutcome, useRuntimeRequest } from "./RequestCard";
+
+export function CardRequestCard(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: CardRequestItem;
+  readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
+}) {
+  const { item, environmentId } = props;
+  const messages = useMessages();
+  const gt = useGT();
+  const request = useRuntimeRequest(environmentId, item.threadId, item.requestId);
+  const [draft, setDraft] = useState<CardDraft>({});
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fieldId = useId();
+  const setText = (name: string, value: string) =>
+    setDraft((current) => ({ ...current, [name]: value }));
+  const answer = useAtomCommand(threadEnvironment.answerCard, { reportFailure: false });
+  const dismiss = useAtomCommand(threadEnvironment.dismissRequest, { reportFailure: false });
+
+  const body =
+    item.body === undefined ? null : (
+      <ChatMarkdown text={item.body} cwd={undefined} environmentId={environmentId} />
+    );
+  const open = request?.status === "pending" && props.visibility === "local";
+  if (!open) {
+    const outcome = request === null ? null : cardOutcome(item, request, messages);
+    return (
+      <RequestCardFrame
+        environmentId={environmentId}
+        threadId={item.threadId}
+        itemType={item.type}
+        title={item.title}
+        waiting={null}
+      >
+        {body}
+        {outcome !== null && request?.status !== "pending" ? (
+          <RequestCardOutcome answered={outcome.answered}>{outcome.label}</RequestCardOutcome>
+        ) : null}
+      </RequestCardFrame>
+    );
+  }
+
+  const run = async (command: Promise<AtomCommandResult<unknown, unknown>>) => {
+    setSending(true);
+    setError(null);
+    const result = await command.finally(() => setSending(false));
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      setError(
+        errorDisplayMessage(squashAtomCommandFailure(result), messages) ??
+          gt("Could not send your answer."),
+      );
+    }
+  };
+  const input = { threadId: item.threadId, requestId: item.requestId };
+
+  return (
+    <RequestCardFrame
+      environmentId={environmentId}
+      threadId={item.threadId}
+      itemType={item.type}
+      title={item.title}
+      waiting={request.responseCapability.type === "held"}
+      hideDisabled={sending}
+      onHide={() => void run(dismiss({ environmentId, input }))}
+    >
+      {body}
+      {(item.fields ?? []).map((field, index) => {
+        const id = `${fieldId}-${index}`;
+        const value = draft[field.name];
+        return (
+          <div key={field.name} className="flex min-w-0 flex-col gap-1.5">
+            <label htmlFor={id} className="text-xs font-medium text-muted-foreground">
+              {field.label}
+            </label>
+            {field.type === "choice" ? (
+              <div id={id} role="group" className="flex min-w-0 flex-wrap gap-1.5">
+                {field.options.map((option) => {
+                  const picked = Array.isArray(value) ? value.includes(option) : value === option;
+                  return (
+                    <Button
+                      key={option}
+                      type="button"
+                      size="sm-pill"
+                      variant={picked ? "default" : "outline"}
+                      aria-pressed={picked}
+                      disabled={sending}
+                      onClick={() =>
+                        setDraft((current) => toggleCardChoice(current, field, option))
+                      }
+                    >
+                      {option}
+                    </Button>
+                  );
+                })}
+              </div>
+            ) : field.multiline === true ? (
+              <Textarea
+                id={id}
+                placeholder={field.placeholder}
+                value={typeof value === "string" ? value : ""}
+                disabled={sending}
+                onChange={(event) => setText(field.name, event.currentTarget.value)}
+              />
+            ) : (
+              <Input
+                id={id}
+                placeholder={field.placeholder}
+                value={typeof value === "string" ? value : ""}
+                disabled={sending}
+                onChange={(event) => setText(field.name, event.currentTarget.value)}
+              />
+            )}
+          </div>
+        );
+      })}
+      {error !== null ? (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex min-w-0 flex-wrap justify-end gap-2">
+        {item.actions.map((action) => {
+          const reply = cardAnswer(item, action.id, draft);
+          return (
+            <Button
+              key={action.id}
+              type="button"
+              variant={action.primary === true ? "default" : "outline"}
+              disabled={sending || reply === null}
+              onClick={() => {
+                if (reply !== null)
+                  void run(answer({ environmentId, input: { ...input, answer: reply } }));
+              }}
+            >
+              {action.label}
+            </Button>
+          );
+        })}
+      </div>
+    </RequestCardFrame>
+  );
+}

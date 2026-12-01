@@ -17,7 +17,7 @@ import type { EpubLocation, EpubNarrationCue, EpubPage } from "./officePreviewPr
 import { isPreviewError, PreviewError } from "./previewFailure";
 
 const htmlTags = new Set(
-  "a abbr acronym address article aside audio b bdi bdo big blockquote canvas caption cite code col colgroup dd del details dfn div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hgroup i ins kbd li main mark nav ol p pre q rp rt ruby s samp section small span strong sub summary sup table tbody td tfoot th thead time tr tt u ul var video".split(
+  "a abbr acronym address article aside audio b bdi bdo big blockquote canvas caption center cite code col colgroup dd del details dfn div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hgroup i ins kbd li main mark nav ol p pre q rp rt ruby s samp section small span strike strong sub summary sup table tbody td tfoot th thead time tr tt u ul var video".split(
     " ",
   ),
 );
@@ -236,6 +236,18 @@ async function readChapter(archive: JSZip, path: string, mime: string): Promise<
     ),
     text: "",
   };
+}
+
+function cssUnescape(value: string) {
+  return value.replace(
+    /\\(?:([\da-f]{1,6})(?:\r\n|[ \t\r\n\f])?|\r\n|[\r\n\f]|([\s\S]))/gi,
+    (_, hex: string | undefined, char: string | undefined) => {
+      if (!hex) return char ?? "";
+      const code = Number.parseInt(hex, 16);
+      const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+      return String.fromCodePoint(valid ? code : 0xfffd);
+    },
+  );
 }
 
 function localPath(archive: JSZip, base: string, href: string) {
@@ -658,10 +670,12 @@ export async function openEpub(archive: JSZip) {
       let result = "";
       let end = 0;
       for (const match of css.matchAll(
-        /\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]*))\s*\)/gi,
+        /\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\burl\(\s*(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|((?:\\(?:[\da-f]{6}|[\da-f]{1,5}(?![\da-f]))(?:\r\n|[ \t\r\n\f])?|\\[^\da-f]|[^\s()\\])*))\s*\)/gi,
       )) {
-        const href = match[1] ?? match[2] ?? match[3];
-        if (href === undefined || href.startsWith("#")) continue;
+        const raw = match[1] ?? match[2] ?? match[3];
+        if (raw === undefined) continue;
+        const href = /^data:/i.test(raw) ? raw : cssUnescape(raw);
+        if (href.startsWith("#")) continue;
         const data = /^data:/i.test(href)
           ? embeddedAsset(
               href.replace(/\\(?:\r\n|[\r\n\f])/g, ""),

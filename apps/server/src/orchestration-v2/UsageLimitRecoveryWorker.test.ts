@@ -85,7 +85,7 @@ const failedThread = (failedAgoMs: number, resetAgoMs: number) => {
     updatedAt: failedAt,
     archivedAt: null,
     settledOverride: null,
-    pendingRuntimeRequest: null,
+    pendingRequests: [],
     limitRecovery: null,
     snoozedUntil: null,
   };

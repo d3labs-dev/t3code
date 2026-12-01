@@ -22,7 +22,7 @@ export function androidWorkspaceTabNavigationState(
   const home = androidWorkspaceNavigationState(state);
   if (tab !== "settings") return home;
   const page = columns
-    ? rememberedSettingsPage(workspaceSelectionsIn(state.routes, {}))
+    ? rememberedSettingsPage(workspaceSelectionsIn(state.routes, {}, () => false))
     : undefined;
   const current = state.routes.find((route) => route.name === page);
   return settingsNavigationState(state, page, current?.params);

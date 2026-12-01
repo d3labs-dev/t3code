@@ -12,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as BotService from "../bots/BotService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 
 const EPOCH = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
@@ -43,7 +44,7 @@ export const liveThreadShell = (
     latestRunId: null,
     activeRunId: modes.activeRunId === undefined ? RunId.make("run:mcp-test") : modes.activeRunId,
     status: "running",
-    pendingRuntimeRequest: null,
+    pendingRequests: [],
     latestVisibleMessage: null,
     latestUserMessageAt: null,
     hasActionableProposedPlan: false,
@@ -70,7 +71,7 @@ export const idleThreadProjection = (
     status: _status,
     activeRunId: _activeRunId,
     latestRunId: _latestRunId,
-    pendingRuntimeRequest: _pendingRuntimeRequest,
+    pendingRequests: _pendingRequests,
     latestVisibleMessage: _latestVisibleMessage,
     latestUserMessageAt: _latestUserMessageAt,
     hasActionableProposedPlan: _hasActionableProposedPlan,
@@ -100,3 +101,8 @@ export const idleThreadProjection = (
     updatedAt: shell.updatedAt,
   };
 };
+
+/** No thread belongs to a Bot. */
+export const layerNoBots = Layer.mock(BotService.BotService)({
+  getByThreadId: () => Effect.succeedNone,
+});

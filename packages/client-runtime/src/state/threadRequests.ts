@@ -1,4 +1,6 @@
+import { isUserRequestKind } from "@t3tools/contracts";
 import type {
+  BotDesignApproval,
   EnvironmentId,
   ScopedThreadRef,
   ThreadId,
@@ -10,9 +12,11 @@ import type {
   ProviderApprovalPushHooks,
   ProviderApprovalDecision,
   ProviderRequestKind,
+  RuntimeMode,
   RuntimeRequestId,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { formatModelSlugName } from "@t3tools/shared/model";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import { getProjectionArrayReplacementIndex } from "./orchestrationV2Projection.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -62,6 +66,8 @@ export interface ThreadPendingApproval {
   readonly appName?: string;
   /** Set when T3 Code itself asks to run a repository's push hooks; `detail` is the same in one sentence. */
   readonly pushHooks?: ProviderApprovalPushHooks;
+  /** Set when T3 Code asks to create a Bot; `detail` is the same design as plain text. */
+  readonly botDesign?: BotDesignApproval;
   readonly options?: ReadonlyArray<ProviderApprovalOption>;
   readonly responseCapability: "live" | "not_resumable";
   readonly supportsFeedback?: boolean;
@@ -311,6 +317,44 @@ export function pushHooksApprovalRows(
   ];
 }
 
+export const BOT_CREATE_APPROVAL_LABEL = msg("Create a Bot");
+
+const RUNTIME_MODE_LABELS = {
+  "approval-required": msg("Supervised", { $context: "permission mode, agent asks before acting" }),
+  "auto-accept-edits": msg("Auto-accept edits"),
+  auto: msg("Auto", { $context: "permission mode, provider approves routine actions" }),
+  "full-access": msg("Full access"),
+} satisfies Record<RuntimeMode, string>;
+
+/** The first sentence of the SOUL's first paragraph that is not a heading: the Bot's job. */
+function botDesignJob(soul: string): string | undefined {
+  const paragraph = soul
+    .split(/\n\s*\n/)
+    .map((text) => text.replace(/\s+/g, " ").trim())
+    .find((text) => text !== "" && !text.startsWith("#"));
+  return paragraph?.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? paragraph;
+}
+
+/** What a `bot_create` approval card shows, so web and mobile render the same card. */
+export function botDesignCard(design: BotDesignApproval, resolve: MFunctionType = mFallback) {
+  const none = resolve(msg("none", { $context: "no tools or servers" }));
+  return {
+    initial: design.name.charAt(0).toUpperCase(),
+    role: design.role === "" ? resolve(msg("new Bot")) : design.role,
+    job:
+      design.soul === undefined
+        ? resolve(msg("Its SOUL will be written from its name and role."))
+        : botDesignJob(design.soul),
+    details: [
+      resolve(msg("Model: {model}", { model: formatModelSlugName(design.model) })),
+      resolve(msg("Access: {mode}", { mode: resolve(RUNTIME_MODE_LABELS[design.runtimeMode]) })),
+      resolve(msg("Tools: {tools}", { tools: design.tools.join(", ") || none })),
+      resolve(msg("MCP servers: {servers}", { servers: design.mcpServers.join(", ") || none })),
+      ...(design.isPrimary ? [resolve(msg("Replaces your primary Bot."))] : []),
+    ],
+  };
+}
+
 export const FULL_ACCESS_OVERRIDE_QUESTION = msg("Why am I being asked this?");
 
 export function fullAccessOverrideExplanation(
@@ -522,7 +566,14 @@ export function derivePendingThreadRequests(
       continue;
     }
 
-    if (request.kind === "auth_refresh" || request.kind === "dynamic_tool_call") continue;
+    // Cards T3 Code asks for are answered in the timeline, not the composer.
+    if (
+      request.kind === "auth_refresh" ||
+      request.kind === "dynamic_tool_call" ||
+      isUserRequestKind(request.kind)
+    ) {
+      continue;
+    }
     const item = projection.turnItems.findLast(
       (candidate) => candidate.type === "approval_request" && candidate.requestId === request.id,
     );
@@ -537,6 +588,7 @@ export function derivePendingThreadRequests(
         : {}),
       ...(item?.type === "approval_request" && item.appName ? { appName: item.appName } : {}),
       ...(item?.type === "approval_request" && item.pushHooks ? { pushHooks: item.pushHooks } : {}),
+      ...(item?.type === "approval_request" && item.botDesign ? { botDesign: item.botDesign } : {}),
       ...(item?.type === "approval_request" && item.options !== undefined
         ? { options: item.options }
         : {}),

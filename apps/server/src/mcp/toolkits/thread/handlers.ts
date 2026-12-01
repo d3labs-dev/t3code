@@ -6,8 +6,10 @@ import {
   type RunId,
   OrchestratorMcpFailure,
   type OrchestrationV2Command,
+  type ProviderInstanceId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
@@ -20,6 +22,7 @@ import {
   readThread,
   unavailable,
 } from "../../threadAccess.ts";
+import { botOnThread, refuseBotProviderChange } from "../../botCaller.ts";
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -46,6 +49,22 @@ function queueEntry(
     truncated: characters.length > limit,
   };
 }
+/** A Bot's thread follows its Bot record, so only the Bot itself changes its model here. */
+const refuseBotThreadChange = Effect.fn("mcp.refuseBotThreadChange")(function* (input: {
+  readonly thread: { readonly id: ThreadId; readonly providerInstanceId: ProviderInstanceId };
+  readonly next: ProviderInstanceId;
+  readonly ownThread: boolean;
+}) {
+  const bot = yield* botOnThread(input.thread.id);
+  if (Option.isNone(bot)) return;
+  yield* refuseBotProviderChange(input.thread.providerInstanceId, input.next);
+  if (input.ownThread) return;
+  return yield* new OrchestratorMcpFailure({
+    code: "capability_denied",
+    message: `Thread ${input.thread.id} belongs to the Bot @${bot.value.slug}. Change its model with bot_update.`,
+  });
+});
+
 const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
   threadId: ThreadId | undefined,
   command: (common: { commandId: CommandId; threadId: ThreadId }) => OrchestrationV2Command,
@@ -242,9 +261,16 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           threads,
           projection: { thread },
         } = yield* readThread(input.threadId);
+        const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
+        const { scope, limits } = yield* readCaller();
+        yield* refuseBotThreadChange({
+          thread,
+          next: modelSelection.instanceId,
+          ownThread: thread.id === scope.thread?.threadId,
+        });
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
         yield* refuseAgentModePick({
-          callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
+          callerRuntimeMode: limits.runtimeMode,
           picked: modelSelection.options,
           descriptors: providerOptionDescriptors(
             providers.find((provider) => provider.instanceId === modelSelection.instanceId),
@@ -254,7 +280,6 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               ? thread.modelSelection.options
               : undefined,
         });
-        const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
         const result = yield* threads
           .dispatch({ type, threadId: thread.id, commandId: yield* newCommandId(), modelSelection })
           .pipe(Effect.mapError(dispatchFailure));

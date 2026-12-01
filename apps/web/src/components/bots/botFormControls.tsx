@@ -5,6 +5,7 @@ import type {
   ModelSelection,
   ProviderInstanceId,
 } from "@t3tools/contracts";
+import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { T, useGT } from "gt-react";
 import { LockIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -14,6 +15,7 @@ import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { type ProviderInstanceEntry, providerInstanceEntriesFor } from "../../providerInstances";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { TraitsPicker } from "../chat/TraitsPicker";
 import { scheduledTaskDefaultModel } from "../settings/scheduledTasksSettings.logic";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../settings/settingsLayout";
 import { Checkbox } from "../ui/checkbox";
@@ -99,20 +101,43 @@ export function BotModelPicker(props: {
   readonly disabled?: boolean;
   readonly onChange: (selection: ModelSelection) => void;
 }) {
+  const { selection } = props;
   const fallbackInstanceId = props.instanceEntries[0]?.instanceId ?? ("" as ProviderInstanceId);
+  const activeEntry =
+    selection === null
+      ? undefined
+      : props.instanceEntries.find((entry) => entry.instanceId === selection.instanceId);
   return (
-    <ProviderModelPicker
-      environmentId={props.environmentId}
-      disabled={props.disabled === true || props.instanceEntries.length === 0}
-      activeInstanceId={props.selection?.instanceId ?? fallbackInstanceId}
-      model={props.selection?.model ?? ""}
-      lockedProvider={null}
-      instanceEntries={props.instanceEntries}
-      modelOptionsByInstance={props.modelOptionsByInstance}
-      isComposerOwned={false}
-      triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-      onInstanceModelChange={(instanceId, model) => props.onChange({ instanceId, model })}
-    />
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <ProviderModelPicker
+        environmentId={props.environmentId}
+        disabled={props.disabled === true || props.instanceEntries.length === 0}
+        activeInstanceId={selection?.instanceId ?? fallbackInstanceId}
+        model={selection?.model ?? ""}
+        lockedProvider={null}
+        instanceEntries={props.instanceEntries}
+        modelOptionsByInstance={props.modelOptionsByInstance}
+        isComposerOwned={false}
+        triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+        onInstanceModelChange={(instanceId, model) =>
+          props.onChange(pickModelSelection(selection, instanceId, model))
+        }
+      />
+      {selection !== null && activeEntry !== undefined ? (
+        <TraitsPicker
+          provider={activeEntry.driverKind}
+          models={activeEntry.models}
+          model={selection.model}
+          modelOptions={selection.options ?? []}
+          allowPromptInjectedEffort={false}
+          disabled={props.disabled === true}
+          triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+          onModelOptionsChange={(options) =>
+            props.onChange(createModelSelection(selection.instanceId, selection.model, options))
+          }
+        />
+      ) : null}
+    </div>
   );
 }
 

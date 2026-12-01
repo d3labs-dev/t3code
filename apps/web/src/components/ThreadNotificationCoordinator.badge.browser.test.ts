@@ -154,11 +154,11 @@ function toV2ThreadShell(input: typeof thread) {
         : latestTurn.state === "error" || input.session?.status === "error"
           ? "failed"
           : "running",
-    pendingRuntimeRequest: input.hasPendingUserInput
-      ? { id: input.pendingRequestId, kind: "user_input", createdAt: SHELL_NOW }
+    pendingRequests: input.hasPendingUserInput
+      ? [{ id: input.pendingRequestId, kind: "user_input", createdAt: SHELL_NOW, blocking: true }]
       : input.hasPendingApprovals
-        ? { id: input.pendingRequestId, kind: "command", createdAt: SHELL_NOW }
-        : null,
+        ? [{ id: input.pendingRequestId, kind: "command", createdAt: SHELL_NOW, blocking: true }]
+        : [],
     latestVisibleMessage: null,
     latestUserMessageAt: null,
     hasActionableProposedPlan: false,

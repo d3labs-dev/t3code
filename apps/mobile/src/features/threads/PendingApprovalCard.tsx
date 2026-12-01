@@ -7,6 +7,7 @@ import type {
 import {
   type ApprovalTextPart,
   approvalTextParts,
+  BOT_CREATE_APPROVAL_LABEL,
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
   PUSH_HOOKS_APPROVAL_QUESTION,
@@ -18,6 +19,7 @@ import { Pressable, ScrollView, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import type { PendingApproval } from "../../lib/threadActivity";
+import { BotDesignApprovalDetails } from "./BotDesignApprovalDetails";
 
 export interface PendingApprovalCardProps {
   readonly canOperateThread: boolean;
@@ -45,19 +47,21 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const disabled = !canRespond || props.respondingApprovalId === props.approval.requestId;
   const [explanationOpen, setExplanationOpen] = useState(false);
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
-  const { pushHooks } = props.approval;
+  const { pushHooks, botDesign } = props.approval;
   const detail =
-    !pushHooks && props.approval.detail ? approvalTextParts(props.approval.detail) : null;
+    !pushHooks && !botDesign && props.approval.detail
+      ? approvalTextParts(props.approval.detail)
+      : null;
   return (
     <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
-      <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
-        <T>Approval needed</T>
-      </Text>
       <Text className="font-t3-bold text-lg text-foreground">
         {pushHooks
           ? m(PUSH_HOOKS_APPROVAL_QUESTION)
-          : (props.approval.appName ?? props.approval.requestKind)}
+          : botDesign
+            ? m(BOT_CREATE_APPROVAL_LABEL)
+            : (props.approval.appName ?? props.approval.requestKind)}
       </Text>
+      {botDesign ? <BotDesignApprovalDetails design={botDesign} /> : null}
       {pushHooks ? (
         <View className="gap-1.5">
           {pushHooksApprovalRows(pushHooks, m).map((row, index) => (

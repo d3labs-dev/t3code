@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   type BotDocumentDrafts,
   type BotSettingsPatch,
@@ -12,6 +12,7 @@ import {
   type ScopedBotEntry,
   type ScopedCodingThreadLink,
   botKey,
+  listedBotExchanges,
 } from "@t3tools/client-runtime/state/bots";
 import {
   BOT_CLOCK_TIME,
@@ -20,12 +21,11 @@ import {
   type BotExchange,
   type BotProactiveConfig,
   EnvironmentId,
-  type ModelSelection,
 } from "@t3tools/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -36,7 +36,7 @@ import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { ListSection } from "../../components/ui/ListSection";
+import { CollapsibleListSection, ListSection } from "../../components/ui/ListSection";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
@@ -48,6 +48,7 @@ import { useQuietThreadShell } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BotAvatar } from "./BotAvatar";
 import {
+  botModelPicksFamily,
   reportBotCommandFailure,
   useBotModelChoice,
   useBotVisualStyle,
@@ -139,16 +140,20 @@ function BotSettingsSheetBody(props: {
 
   const detail = useBotDetail(environmentId, bot.id);
   const exchanges = useBotExchanges(environmentId, bot.id);
+  const listedExchanges = listedBotExchanges(exchanges.data?.exchanges ?? []);
 
   const [tab, setTab] = useState<BotSettingsTab>(props.initialTab);
   const [patch, setPatch] = useState<BotSettingsPatch>({});
   const [documentDrafts, setDocumentDrafts] = useState<BotDocumentDrafts>({});
-  const [showModelList, setShowModelList] = useState(false);
+  const formKey = useId();
+  const [modelPicks, setModelPicks] = useAtom(botModelPicksFamily(formKey));
   const [busy, setBusy] = useState(false);
+  const [codingThreadsExpanded, setCodingThreadsExpanded] = useState(false);
+  const [exchangesExpanded, setExchangesExpanded] = useState(false);
 
   const savedDocuments = detail.data?.documents ?? null;
   const { shown, nameMissing, changeCount, dirtyDocuments, pendingDrafts, saveInput } =
-    botSettingsForm(bot, patch, savedDocuments, documentDrafts);
+    botSettingsForm(bot, { ...patch, ...modelPicks }, savedDocuments, documentDrafts);
   if (pendingDrafts !== documentDrafts) setDocumentDrafts(pendingDrafts);
   const editable = canUpdate && !busy;
 
@@ -183,6 +188,7 @@ function BotSettingsSheetBody(props: {
     }
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setPatch({});
+    setModelPicks({});
   };
 
   const handleToggleArchive = async () => {
@@ -389,11 +395,15 @@ function BotSettingsSheetBody(props: {
               <ListSection title={gt("Model")}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityState={{ expanded: showModelList }}
                   disabled={!editable || model.options.length === 0}
                   onPress={() => {
                     void Haptics.selectionAsync();
-                    setShowModelList((value) => !value);
+                    navigation.navigate("BotModel", {
+                      formKey,
+                      environmentId: String(environmentId),
+                      modelSelection: shown.modelSelection,
+                      runtimeMode: shown.runtimeMode,
+                    });
                   }}
                   className="flex-row items-center justify-between gap-2 px-4 py-3 active:opacity-75"
                 >
@@ -401,47 +411,11 @@ function BotSettingsSheetBody(props: {
                     {model.label ?? shown.modelSelection.model}
                   </Text>
                   <SymbolView
-                    name={showModelList ? "chevron.up" : "chevron.down"}
+                    name="chevron.right"
                     size={12}
                     tintColorClassName="accent-foreground-muted"
                   />
                 </Pressable>
-                {showModelList
-                  ? model.options.map((option) => {
-                      const selected =
-                        shown.modelSelection.instanceId === option.selection.instanceId &&
-                        shown.modelSelection.model === option.selection.model;
-                      return (
-                        <Pressable
-                          key={option.key}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected }}
-                          onPress={() => {
-                            void Haptics.selectionAsync();
-                            setField({ modelSelection: option.selection as ModelSelection });
-                            setShowModelList(false);
-                          }}
-                          className="flex-row items-center justify-between gap-2 border-t border-border-subtle px-4 py-2.5 active:opacity-75"
-                        >
-                          <View className="min-w-0 flex-1">
-                            <Text className="text-sm text-foreground" numberOfLines={1}>
-                              {option.label}
-                            </Text>
-                            <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
-                              {option.providerLabel}
-                            </Text>
-                          </View>
-                          {selected ? (
-                            <SymbolView
-                              name="checkmark"
-                              size={14}
-                              tintColorClassName="accent-primary-text"
-                            />
-                          ) : null}
-                        </Pressable>
-                      );
-                    })
-                  : null}
               </ListSection>
 
               <ListSection title={gt("Behavior")}>
@@ -560,7 +534,12 @@ function BotSettingsSheetBody(props: {
             </View>
           ) : (
             <View className="gap-5">
-              <ListSection title={gt("Coding threads ({count})", { count: props.links.length })}>
+              <CollapsibleListSection
+                title={gt("Coding threads")}
+                count={props.links.length}
+                expanded={codingThreadsExpanded}
+                onToggle={() => setCodingThreadsExpanded((value) => !value)}
+              >
                 {props.links.length === 0 ? (
                   <View className="px-4 py-4">
                     <Text className="text-sm text-foreground-muted">
@@ -577,9 +556,14 @@ function BotSettingsSheetBody(props: {
                     />
                   ))
                 )}
-              </ListSection>
+              </CollapsibleListSection>
 
-              <ListSection title={gt("Exchanges")}>
+              <CollapsibleListSection
+                title={gt("Exchanges")}
+                count={listedExchanges.length}
+                expanded={exchangesExpanded}
+                onToggle={() => setExchangesExpanded((value) => !value)}
+              >
                 {exchanges.isPending && exchanges.data === null ? (
                   <View className="items-center py-5">
                     <AppActivityIndicator colorClassName="accent-foreground-muted" />
@@ -588,14 +572,14 @@ function BotSettingsSheetBody(props: {
                   <View className="px-4 py-4">
                     <Text className="text-sm text-danger-foreground">{exchanges.error}</Text>
                   </View>
-                ) : (exchanges.data?.exchanges.length ?? 0) === 0 ? (
+                ) : listedExchanges.length === 0 ? (
                   <View className="px-4 py-4">
                     <Text className="text-sm text-foreground-muted">
                       <T>No exchanges yet.</T>
                     </Text>
                   </View>
                 ) : (
-                  exchanges.data!.exchanges.map((exchange, idx, list) => (
+                  listedExchanges.map((exchange, idx, list) => (
                     <BotExchangeRow
                       key={exchange.id}
                       exchange={exchange}
@@ -604,7 +588,7 @@ function BotSettingsSheetBody(props: {
                     />
                   ))
                 )}
-              </ListSection>
+              </CollapsibleListSection>
             </View>
           )}
         </ScrollView>

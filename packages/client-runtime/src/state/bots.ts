@@ -1,24 +1,33 @@
 import {
   type BotAvailableMcpServer,
   type BotCodingThreadLink,
+  type BotExchange,
   type BotExchangeKind,
   type BotExchangeStatus,
   type BotId,
-  type BotListResult,
+  BotListResult,
   type BotRecord,
   type BotStatus,
   type EnvironmentId,
+  headlinePendingRequest,
+  type OrchestrationV2PendingRequestSummary,
   type OrchestrationV2ThreadShell,
   type ProjectId,
+  type ScopedThreadRef,
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { isBotNoReplyMessage } from "@t3tools/shared/botProactive";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
+import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
+import { persistQuery } from "./queryPersistence.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -32,9 +41,11 @@ export function createBotsEnvironmentAtoms<R, E>(
     label: "environment-data:bots:detail",
     tag: WS_METHODS.botsGet,
   });
+  // Saved so a relaunch can tell Bot chats from threads before the environment reconnects.
   const botsLive = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "environment-data:bots:live",
     tag: WS_METHODS.botsSubscribe,
+    persistence: persistQuery(BotListResult),
   });
   const botExchanges = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:bots:exchanges",
@@ -105,6 +116,16 @@ export const BOT_EXCHANGE_STATUS_LABEL: {
     cancelled: "Not delivered",
   },
 };
+
+const LISTED_BOT_EXCHANGES = 12;
+
+/** A Bot panel's latest exchange rows, without the ones whose only news is a peer staying quiet. */
+export const listedBotExchanges = (
+  exchanges: ReadonlyArray<BotExchange>,
+): ReadonlyArray<BotExchange> =>
+  exchanges
+    .filter((exchange) => exchange.summary === null || !isBotNoReplyMessage(exchange.summary))
+    .slice(0, LISTED_BOT_EXCHANGES);
 
 export interface BotsIndex {
   readonly bots: ReadonlyArray<ScopedBotEntry>;
@@ -214,65 +235,125 @@ export function withoutBotsModeThreads<
   return kept.length === threads.length ? threads : kept;
 }
 
-type AttentionShell = Pick<
-  OrchestrationV2ThreadShell,
-  | "pendingRuntimeRequest"
-  | "pendingLinkRequestIds"
-  | "status"
-  | "latestRunCompletedAt"
-  | "lastVisitedAt"
->;
+/** What a Bot's row says it waits on the user for. */
+export type BotWaitingFor = "approval" | "question" | "secret" | "card";
 
-/** A Bot waits on the user while any card in its thread or coding threads is open; otherwise a result it finished since the last visit is unread. */
+/** Null where no thread shows the request as waiting on the user. */
+const WAITING_FOR: {
+  readonly [Kind in OrchestrationV2PendingRequestSummary["kind"]]: BotWaitingFor | null;
+} = {
+  command: "approval",
+  "file-read": "approval",
+  "file-change": "approval",
+  "mcp-elicitation": "approval",
+  permission: "approval",
+  dynamic_tool_call: "approval",
+  auth_refresh: null,
+  user_input: "question",
+  secret: "secret",
+  card: "card",
+  link: "card",
+  feedback: "card",
+};
+
+const WAITING_LABEL: { readonly [For in BotWaitingFor]: string } = {
+  approval: msg("Waiting on you: approval"),
+  question: msg("Waiting on you: question"),
+  secret: msg("Waiting on you: secret"),
+  card: msg("Waiting on you: card"),
+};
+
+export const botWaitingLabel = (
+  waitingFor: BotWaitingFor,
+  resolve: MFunctionType = mFallback,
+): string => resolve(WAITING_LABEL[waitingFor]);
+
+/** A subagent's questions go to the agent that started it, so only its cards roll up as input. */
+const SUBAGENT_WAITING_FOR: { readonly [Request in PendingSubagentRequest]: BotWaitingFor } = {
+  approval: "approval",
+  user_input: "card",
+};
+
+type AttentionThread = Pick<EnvironmentThreadShell, "pendingSubagentRequest"> & {
+  readonly source: Pick<
+    OrchestrationV2ThreadShell,
+    "pendingRequests" | "status" | "latestRunCompletedAt" | "lastVisitedAt"
+  >;
+};
+
+/**
+ * A Bot waits on the user while a request in its thread, its subagents or its coding threads
+ * holds its asker. The row names the first such request, the Bot's own before a coding thread's.
+ * A card it asked without waiting, or a result it finished since the last visit, is unread.
+ */
 export type BotAttention =
-  | { readonly kind: "waiting"; readonly count: number }
+  | { readonly kind: "waiting"; readonly count: number; readonly waitingFor: BotWaitingFor }
   | { readonly kind: "unread" }
   | { readonly kind: "none" };
 
 const NO_ATTENTION: BotAttention = { kind: "none" };
+const UNREAD: BotAttention = { kind: "unread" };
 
-const openCardCount = (shell: AttentionShell | null): number => {
-  if (shell === null) return 0;
-  const ids = new Set<string>(shell.pendingLinkRequestIds ?? []);
-  if (shell.pendingRuntimeRequest !== null) ids.add(shell.pendingRuntimeRequest.id);
-  return ids.size;
-};
+/** A waiting subagent counts once, as its parent's row in the thread list does. */
+function waitingIn(thread: AttentionThread) {
+  const requests = thread.source.pendingRequests.filter(
+    (request) => request.blocking && WAITING_FOR[request.kind] !== null,
+  );
+  const subagent = thread.pendingSubagentRequest ?? null;
+  const headline = headlinePendingRequest(requests);
+  return {
+    count: requests.length + (subagent === null ? 0 : 1),
+    waitingFor:
+      headline !== undefined
+        ? WAITING_FOR[headline.kind]
+        : subagent === null
+          ? null
+          : SUBAGENT_WAITING_FOR[subagent],
+  };
+}
 
-const hasUnreadResult = (shell: AttentionShell | null): boolean => {
-  if (shell === null || shell.status === "interrupted" || shell.status === "cancelled") {
-    return false;
-  }
-  const completedAt = shell.latestRunCompletedAt ?? null;
-  const visitedAt = shell.lastVisitedAt ?? null;
+const hasOpenCard = (thread: AttentionThread): boolean =>
+  thread.source.pendingRequests.some((request) => !request.blocking);
+
+const hasUnreadResult = ({ source }: AttentionThread): boolean => {
+  if (source.status === "interrupted" || source.status === "cancelled") return false;
+  const completedAt = source.latestRunCompletedAt ?? null;
+  const visitedAt = source.lastVisitedAt ?? null;
   return (
     completedAt !== null && visitedAt !== null && DateTime.isGreaterThan(completedAt, visitedAt)
   );
 };
 
 export function botAttention(
-  botThread: AttentionShell | null,
-  codingThreads: ReadonlyArray<AttentionShell | null>,
+  botThread: AttentionThread | null,
+  codingThreads: ReadonlyArray<AttentionThread | null>,
 ): BotAttention {
-  const count = [botThread, ...codingThreads].reduce(
-    (total, shell) => total + openCardCount(shell),
-    0,
-  );
-  if (count > 0) return { kind: "waiting", count };
-  return hasUnreadResult(botThread) ? { kind: "unread" } : NO_ATTENTION;
+  const threads = [botThread, ...codingThreads].filter((thread) => thread !== null);
+  let count = 0;
+  let waitingFor: BotWaitingFor | null = null;
+  for (const thread of threads) {
+    const waiting = waitingIn(thread);
+    count += waiting.count;
+    waitingFor ??= waiting.waitingFor;
+  }
+  if (waitingFor !== null) return { kind: "waiting", count, waitingFor };
+  return threads.some(hasOpenCard) || (botThread !== null && hasUnreadResult(botThread))
+    ? UNREAD
+    : NO_ATTENTION;
 }
 
 /** Keyed by `botKey`. */
 export function botAttentionByKey(
   index: BotsIndex,
-  shellOf: (environmentId: EnvironmentId, threadId: ThreadId) => AttentionShell | null,
+  threadOf: (thread: ScopedThreadRef) => AttentionThread | null,
 ): Readonly<Record<string, BotAttention>> {
   const attention: Record<string, BotAttention> = {};
   for (const { environmentId, bot } of index.bots) {
     const key = botKey(environmentId, bot.id);
     attention[key] = botAttention(
-      shellOf(environmentId, bot.threadId),
+      threadOf({ environmentId, threadId: bot.threadId }),
       (index.codingThreadsByBotKey.get(key) ?? []).map((scoped) =>
-        shellOf(scoped.environmentId, scoped.link.threadId),
+        threadOf({ environmentId: scoped.environmentId, threadId: scoped.link.threadId }),
       ),
     );
   }

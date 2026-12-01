@@ -6,27 +6,34 @@ import {
   BotSlug,
   DEFAULT_BOT_PROACTIVE_CONFIG,
   EnvironmentId,
+  NodeId,
+  type OrchestrationV2RuntimeRequest,
+  pendingRequestSummaries,
   ProjectId,
   ProviderInstanceId,
+  ProviderSessionId,
   RuntimeRequestId,
   ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { scopedThreadKey } from "../environment/scoped.ts";
-import type { RpcSession } from "../rpc/session.ts";
+import type * as RpcSession from "../rpc/session.ts";
+import { EnvironmentQueryStore } from "./queryPersistence.ts";
 import {
   type BotAttention,
   botAttention,
@@ -201,6 +208,87 @@ describe("indexBotsAcrossEnvironments", () => {
   });
 });
 
+describe("botsLive", () => {
+  // One app launch against an environment that stays unreachable until `connect`, sharing the
+  // device's query store with every other launch.
+  const launch = Effect.fn("TestBots.launch")(function* (
+    deviceStore: Map<string, string>,
+    serverRoster: BotListResult,
+  ) {
+    const session = yield* SubscriptionRef.make(Option.none<RpcSession.RpcSession>());
+    const supervisor = {
+      target: { environmentId: local },
+      session,
+    } as unknown as EnvironmentSupervisor.EnvironmentSupervisor["Service"];
+    const registry = {
+      followStream: (_environmentId: EnvironmentId, stream: Stream.Stream<unknown>) =>
+        Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+    } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"];
+    const runtime = Atom.runtime(
+      Layer.mergeAll(
+        Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registry),
+        Layer.succeed(EnvironmentQueryStore, {
+          load: (environmentId, key) =>
+            Effect.sync(() => Option.fromUndefinedOr(deviceStore.get(`${environmentId}:${key}`))),
+          save: (environmentId, key, payload) =>
+            Effect.sync(() => {
+              deviceStore.set(`${environmentId}:${key}`, payload);
+            }),
+        }),
+      ),
+    );
+    const roster = createBotsEnvironmentAtoms(runtime).botsLive({
+      environmentId: local,
+      input: { includeArchived: true },
+    });
+    const atomRegistry = AtomRegistry.make();
+    const shown: Array<BotListResult> = [];
+    const serverAnswered = yield* Deferred.make<void>();
+    const unsubscribe = atomRegistry.subscribe(
+      roster,
+      (result) => {
+        if (!AsyncResult.isSuccess(result)) return;
+        shown.push(result.value);
+        if (result.value.bots[0]?.status === serverRoster.bots[0]?.status) {
+          Deferred.doneUnsafe(serverAnswered, Exit.void);
+        }
+      },
+      { immediate: true },
+    );
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        unsubscribe();
+        atomRegistry.dispose();
+      }),
+    );
+    const client = {
+      [WS_METHODS.botsSubscribe]: () => Stream.concat(Stream.succeed(serverRoster), Stream.never),
+    };
+    return {
+      shown,
+      connect: SubscriptionRef.set(
+        session,
+        Option.some({ client } as unknown as RpcSession.RpcSession),
+      ).pipe(Effect.andThen(Deferred.await(serverAnswered))),
+    };
+  });
+
+  it.effect("shows the roster an environment last reported before it reconnects", () =>
+    Effect.gen(function* () {
+      const deviceStore = new Map<string, string>();
+      const lastSeen = listResult({ bots: [{ bot: bot("scout"), status: "idle" }] });
+      const reconnected = listResult({ bots: [{ bot: bot("scout"), status: "working" }] });
+
+      const first = yield* launch(deviceStore, lastSeen);
+      yield* first.connect;
+
+      const relaunch = yield* launch(deviceStore, reconnected);
+      yield* relaunch.connect;
+      expect(relaunch.shown).toEqual([lastSeen, reconnected]);
+    }),
+  );
+});
+
 describe("mentionableBotItems", () => {
   it("offers the environment's live Bots whose slug or name matches, except the composer's own", () => {
     const entry = (environmentId: EnvironmentId, record: BotRecord): ScopedBotEntry => ({
@@ -308,9 +396,10 @@ describe("groupBotsForSidebar", () => {
     const writer = entry(local, bot("writer"));
     const reviewer = entry(local, bot("reviewer"));
     const reader = entry(local, bot("reader"));
+    const waiting = { kind: "waiting", waitingFor: "approval" } as const;
     const attention: Record<string, BotAttention> = {
-      [botKey(local, chief.bot.id)]: { kind: "waiting", count: 1 },
-      [botKey(local, reviewer.bot.id)]: { kind: "waiting", count: 3 },
+      [botKey(local, chief.bot.id)]: { ...waiting, count: 1 },
+      [botKey(local, reviewer.bot.id)]: { ...waiting, count: 3 },
       [botKey(local, reader.bot.id)]: { kind: "unread" },
     };
 
@@ -324,30 +413,63 @@ describe("groupBotsForSidebar", () => {
 
 describe("botAttention", () => {
   const at = (minute: number) => DateTime.makeUnsafe(`2026-11-26T00:${minute}:00.000Z`);
-  const card = (id: string, kind: "user_input" | "command" = "user_input") => ({
-    id: RuntimeRequestId.make(id),
+  const record = (
+    kind: OrchestrationV2RuntimeRequest["kind"],
+    responseCapability: OrchestrationV2RuntimeRequest["responseCapability"] = { type: "held" },
+  ): OrchestrationV2RuntimeRequest => ({
+    id: RuntimeRequestId.make(kind),
+    nodeId: NodeId.make(kind),
+    providerTurnId: null,
+    nativeRequestRef: null,
     kind,
+    status: "pending",
+    responseCapability,
     createdAt: at(10),
+    resolvedAt: null,
   });
-  const shell = (overrides: Partial<Parameters<typeof botAttention>[0] & object> = {}) => ({
-    pendingRuntimeRequest: null,
-    status: "idle" as const,
-    latestRunCompletedAt: at(15),
-    lastVisitedAt: at(20),
-    ...overrides,
+  const shell = (
+    overrides: Partial<NonNullable<Parameters<typeof botAttention>[0]>["source"]> = {},
+  ) => ({
+    source: {
+      pendingRequests: [],
+      status: "idle" as const,
+      latestRunCompletedAt: at(15),
+      lastVisitedAt: at(20),
+      ...overrides,
+    },
   });
-  const links = (...ids: Array<string>) => ids.map((id) => RuntimeRequestId.make(id));
 
-  it("counts open cards across the Bot thread and its coding threads, each card once", () => {
-    expect(
-      botAttention(shell({ pendingRuntimeRequest: card("question") }), [
-        shell({ pendingRuntimeRequest: card("approval", "command") }),
-        shell({ pendingRuntimeRequest: card("link"), pendingLinkRequestIds: links("link") }),
-        shell({ pendingLinkRequestIds: links("link-the-shell-moved-past") }),
-        shell(),
+  it("counts a pending card, approval and secret, and drops them once answered or hidden", () => {
+    const live = { type: "live", providerSessionId: ProviderSessionId.make("session") } as const;
+    const own = [record("card"), record("secret")];
+    const coding = [record("command", live)];
+    const attentionFor = (
+      ownRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
+      codingRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
+    ) =>
+      botAttention(shell({ pendingRequests: pendingRequestSummaries(ownRequests) }), [
+        shell({ pendingRequests: pendingRequestSummaries(codingRequests) }),
         null,
-      ]),
-    ).toEqual({ kind: "waiting", count: 4 });
+      ]);
+    const answered = (requests: ReadonlyArray<OrchestrationV2RuntimeRequest>) =>
+      requests.map((request) => ({
+        ...request,
+        status: request.kind === "card" ? ("dismissed" as const) : ("resolved" as const),
+      }));
+
+    expect(attentionFor(own, coding)).toEqual({ kind: "waiting", count: 3, waitingFor: "secret" });
+    expect(attentionFor(answered(own), answered(coding))).toEqual({ kind: "none" });
+  });
+
+  it("keeps the dot for a card nobody waits on, after visits, until it is answered", () => {
+    const visited = { latestRunCompletedAt: at(15), lastVisitedAt: at(40) };
+    const offer = shell({
+      ...visited,
+      pendingRequests: pendingRequestSummaries([record("card", { type: "message" })]),
+    });
+    expect(botAttention(offer, [])).toEqual({ kind: "unread" });
+    expect(botAttention(shell(visited), [offer])).toEqual({ kind: "unread" });
+    expect(botAttention(shell(visited), [shell(visited)])).toEqual({ kind: "none" });
   });
 
   it("shows a dot only for a Bot thread run finished since the last visit", () => {
@@ -361,9 +483,6 @@ describe("botAttention", () => {
       kind: "none",
     });
     expect(botAttention(shell(), [shell(finishedLater)])).toEqual({ kind: "none" });
-    expect(
-      botAttention(shell(finishedLater), [shell({ pendingLinkRequestIds: links("link") })]),
-    ).toEqual({ kind: "waiting", count: 1 });
   });
 });
 
@@ -387,7 +506,7 @@ describe("botExchanges", () => {
               [WS_METHODS.botsListExchanges]: () =>
                 Effect.sync(() => ({ exchanges: [{ status }] })),
             },
-          } as unknown as RpcSession),
+          } as unknown as RpcSession.RpcSession),
         ),
         state: yield* SubscriptionRef.make({
           ...AVAILABLE_CONNECTION_STATE,

@@ -352,7 +352,7 @@ it.effect.each([
           : name === "failed child"
             ? "failed"
             : "completed",
-      pendingRuntimeRequest: null,
+      pendingRequests: [],
       pendingBackgroundTasks: [],
       lineage: {
         parentThreadId:
