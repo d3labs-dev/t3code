@@ -873,6 +873,10 @@ it.effect(
         assert.isEmpty(otherSubagentRoutes);
         assert.include(threadRoute, "`environmentId`");
         assert.include(threadRoute, "`[Coding thread update: ...]`");
+        assert.include(
+          threadRoute,
+          "The user has asked you to launch one whenever your work needs it.",
+        );
         assert.include(subagentRoute, "in your folder");
         assert.notInclude(codingWorkLines.join("\n"), "target.environmentId");
         assert.notInclude(codingWorkLines.join("\n"), "git worktree");
