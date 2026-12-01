@@ -24,6 +24,7 @@ import { CollapsibleListSection, ListSection } from "../../components/ui/ListSec
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { SearchField } from "../../components/ui/SearchField";
 import { SheetHeader } from "../../components/ui/SheetHeader";
+import { useBarOverlap } from "../../components/ui/useBarInset";
 import { useBotSkillLibrary } from "../../state/bots";
 import { botSheetPicksFamily } from "./botFormHelpers";
 
@@ -39,6 +40,7 @@ export function BotSkillsSheet(
   const navigation = useNavigation();
   const gt = useGT();
   const insets = useSafeAreaInsets();
+  const barOverlap = useBarOverlap();
   const { formKey, botName, editable } = props.route.params;
   const environmentId = EnvironmentId.make(props.route.params.environmentId);
   const [picks, setPicks] = useAtom(botSheetPicksFamily(formKey));
@@ -101,7 +103,7 @@ export function BotSkillsSheet(
         subtitle={gt("{name} · {count} on", { name: botName, count: selected.length })}
         onClose={() => navigation.goBack()}
       />
-      <View className="flex-row px-5 pt-2 pb-3">
+      <View className="flex-row px-5 pb-3" style={{ paddingTop: barOverlap + 8 }}>
         <SearchField
           inputRef={searchRef}
           autoFocus={false}
