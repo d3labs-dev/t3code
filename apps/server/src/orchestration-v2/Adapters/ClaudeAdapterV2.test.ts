@@ -801,7 +801,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
         readOnlySandbox: false,
       }),
     );
-    assert.notEqual(rotatedKey, initialKey);
+    assert.notDeepEqual(rotatedKey, initialKey);
     // A query fixes its directories at start, so a changed folder list needs a new one too.
     const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
       mcpSession,
@@ -817,10 +817,10 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
         overrides,
         path === undefined ? undefined : workspace(path),
       );
-    assert.equal(keyFor(), initialKey);
-    assert.notEqual(keyFor("/repos/api"), initialKey);
-    assert.notEqual(keyFor("/repos/api"), keyFor("/repos/api-moved"));
-    assert.equal(keyFor("/repos/api"), keyFor("/repos/api"));
+    assert.deepEqual(keyFor(), initialKey);
+    assert.notDeepEqual(keyFor("/repos/api"), initialKey);
+    assert.notDeepEqual(keyFor("/repos/api"), keyFor("/repos/api-moved"));
+    assert.deepEqual(keyFor("/repos/api"), keyFor("/repos/api"));
   });
 
   it("adds the user's servers and skill switches next to t3-code, and reopens when they change", () => {
@@ -898,7 +898,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
         readOnlySandbox: false,
       }),
     );
-    assert.notEqual(clearedKey, initialKey);
+    assert.notDeepEqual(clearedKey, initialKey);
   });
 
   it("matches the read-only allowlist to the orchestrator toolkit annotations", () => {

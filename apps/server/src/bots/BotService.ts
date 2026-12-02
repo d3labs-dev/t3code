@@ -1244,7 +1244,9 @@ const make = Effect.gen(function* () {
     input: BotSkillLibraryInput,
   ) {
     const bot = yield* requireBot(input.botId);
-    return yield* folders.listSkillLibrary(bot.folderPath);
+    return yield* folders
+      .listSkillLibrary(bot.folderPath)
+      .pipe(Effect.mapError(failed("Couldn't list the skills library.")));
   });
 
   return BotService.of({

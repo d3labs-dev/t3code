@@ -150,41 +150,6 @@ it.layer(NodeServices.layer)("materializeBotSkills", (it) => {
   );
 
   it.effect(
-    "links into .linked-skills and removes the old .skills links, never the Bot's own skills",
-    () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-link-folder-" });
-        const storeRoot = path.join(root, "store");
-        const folderPath = path.join(root, "bot");
-        yield* writeSkill(storeRoot, "grilling");
-        yield* writeSkill(folderPath, "house-style");
-        const oldLinks = path.join(folderPath, ".skills", "agents", "skills");
-        yield* fileSystem.makeDirectory(oldLinks, { recursive: true });
-        yield* fileSystem.symlink(
-          path.join(storeRoot, "skills", "grilling"),
-          path.join(oldLinks, "grilling"),
-        );
-
-        const plugin = yield* materializeBotSkills({ folderPath, names: ["grilling"], storeRoot });
-        assert.equal(plugin?.path, path.join(folderPath, ".linked-skills", "agents"));
-        assert.isFalse(yield* fileSystem.exists(path.join(folderPath, ".skills")));
-        assert.isTrue(
-          yield* fileSystem.exists(path.join(storeRoot, "skills", "grilling", "SKILL.md")),
-        );
-        assert.isTrue(
-          yield* fileSystem.exists(path.join(folderPath, "skills", "house-style", "SKILL.md")),
-        );
-
-        const fresh = path.join(root, "fresh-bot");
-        assert.isUndefined(
-          yield* materializeBotSkills({ folderPath: fresh, names: [], storeRoot }),
-        );
-      }),
-  );
-
-  it.effect(
     "lists the shared library, each skill in the pack the installer's lock file names",
     () =>
       Effect.gen(function* () {
@@ -262,12 +227,6 @@ it.layer(NodeServices.layer)("the skills library folder setting", (it) => {
           libraryPath: path.join(missingRoot, "skills"),
         });
         assert.isUndefined(yield* folders.linkSkills(folderPath, ["grilling"]));
-
-        yield* settings.updateSettings({ botSkillsLibrary: "relative/library" });
-        assert.equal(
-          (yield* folders.listSkillLibrary(folderPath)).libraryPath,
-          path.join(root, ".agents", "skills"),
-        );
       }).pipe(
         Effect.provide(
           BotFolders.layer.pipe(

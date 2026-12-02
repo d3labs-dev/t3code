@@ -222,6 +222,16 @@ export const EnvironmentIdentificationMode = Schema.Literals([
 export type EnvironmentIdentificationMode = typeof EnvironmentIdentificationMode.Type;
 export const DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE: EnvironmentIdentificationMode = "artwork";
 
+/** Empty means `~/.agents`. A relative path would resolve against the server's working directory. */
+export const BotSkillsLibraryFolder = TrimmedString.check(
+  Schema.makeFilter(
+    (folder) =>
+      folder === "" ||
+      /^(\/|~[/\\]|[a-zA-Z]:[/\\]|\\\\)/.test(folder) ||
+      "Use an absolute folder or one starting with ~/.",
+  ),
+);
+
 export const SnapShotKeyChord = KeybindingShortcut.check(
   Schema.makeFilter(
     (shortcut) =>
@@ -1466,7 +1476,7 @@ export const ServerSettings = Schema.Struct({
   ),
 
   worktreesDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  /** Holds the `skills/` folder Bots pick from. Empty, or neither absolute nor `~/`, means `~/.agents`. */
+  /** Holds the `skills/` folder Bots pick from. */
   botSkillsLibrary: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** macOS only, Labs beta: clone new worktrees from a cached checkout instead of writing every file. */
   fastWorktreeCheckout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -1961,7 +1971,7 @@ export const ServerSettingsPatch = Schema.Struct({
     }),
   ),
   worktreesDirectory: Schema.optionalKey(TrimmedString),
-  botSkillsLibrary: Schema.optionalKey(TrimmedString),
+  botSkillsLibrary: Schema.optionalKey(BotSkillsLibraryFolder),
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
   agentFeedback: Schema.optionalKey(Schema.Struct({ mode: AgentFeedbackMode })),

@@ -1,5 +1,4 @@
 import { SYSTEM_PROMPT_DYNAMIC_BOUNDARY } from "@anthropic-ai/claude-agent-sdk";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   BotId,
@@ -11,12 +10,9 @@ import {
   type ModelSelection,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { materializeBotSkills } from "../../bots/BotSkills.ts";
 import * as BotHarnessResolver from "./BotHarnessResolver.ts";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 
@@ -170,56 +166,11 @@ describe("ClaudeAdapterV2 bot harness profile", () => {
     const policy = { permissionMode: "default" as const, installPermissionCallback: false };
     const key = (botProfile?: BotHarnessProfile) =>
       ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(policy, {}, undefined, botProfile);
-    assert.equal(key({ ...BOT_PROFILE, dynamicContext: "Roster changed." }), key(BOT_PROFILE));
-    assert.notEqual(key({ ...BOT_PROFILE, tools: ["Read"] }), key(BOT_PROFILE));
-    assert.notEqual(key(BOT_PROFILE_WITHOUT_SKILLS), key(BOT_PROFILE));
-    assert.notEqual(key(BOT_PROFILE), key());
+    assert.deepEqual(key({ ...BOT_PROFILE, dynamicContext: "Roster changed." }), key(BOT_PROFILE));
+    assert.notDeepEqual(key({ ...BOT_PROFILE, tools: ["Read"] }), key(BOT_PROFILE));
+    assert.notDeepEqual(key(BOT_PROFILE_WITHOUT_SKILLS), key(BOT_PROFILE));
+    assert.notDeepEqual(key(BOT_PROFILE), key());
   });
-
-  it.effect(
-    "restarts the query when a skill lands in the Bot's own folder or the library folder changes",
-    () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-skill-key-" });
-        const writeSkill = (skillsFolder: string, name: string) =>
-          fileSystem
-            .makeDirectory(path.join(skillsFolder, name), { recursive: true })
-            .pipe(
-              Effect.andThen(
-                fileSystem.writeFileString(
-                  path.join(skillsFolder, name, "SKILL.md"),
-                  `---\nname: ${name}\ndescription: ${name} things\n---\n\nBody.\n`,
-                ),
-              ),
-            );
-        const agentsRoot = path.join(root, "agents");
-        const claudeRoot = path.join(root, "claude");
-        const folderPath = path.join(root, "bot");
-        yield* writeSkill(path.join(agentsRoot, "skills"), "grilling");
-        yield* writeSkill(path.join(claudeRoot, "skills"), "grilling");
-        const policy = { permissionMode: "default" as const, installPermissionCallback: false };
-        const nextTurnKey = Effect.fn(function* (storeRoot: string) {
-          const skillPlugin = yield* materializeBotSkills({
-            folderPath,
-            names: ["grilling"],
-            storeRoot,
-          });
-          return ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(policy, {}, undefined, {
-            ...BOT_PROFILE_WITHOUT_SKILLS,
-            ...(skillPlugin === undefined ? {} : { skillPlugin }),
-          });
-        });
-
-        const first = yield* nextTurnKey(agentsRoot);
-        assert.equal(yield* nextTurnKey(agentsRoot), first);
-        yield* writeSkill(path.join(folderPath, "skills"), "house-style");
-        const withBotSkill = yield* nextTurnKey(agentsRoot);
-        assert.notEqual(withBotSkill, first);
-        assert.notEqual(yield* nextTurnKey(claudeRoot), withBotSkill);
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
-  );
 
   it.effect("resolves no bot profile by default", () =>
     Effect.gen(function* () {

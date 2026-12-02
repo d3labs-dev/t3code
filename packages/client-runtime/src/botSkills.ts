@@ -1,7 +1,5 @@
 import type { BotLibrarySkill, BotSkillLibraryResult } from "@t3tools/contracts";
 
-const USER_ONLY_SKILLS: "tag" | "hide" = "tag";
-
 export interface BotSkillRow {
   readonly name: string;
   readonly listing:
@@ -56,16 +54,12 @@ export function botSkillPicker(input: {
   const shared = input.library?.skills ?? [];
   const botSkills = input.library?.botSkills ?? [];
   const botSkillNames = new Set(botSkills.map((skill) => skill.name));
-  const library = shared.filter(
-    (skill) =>
-      !botSkillNames.has(skill.name) &&
-      (USER_ONLY_SKILLS === "tag" || skill.userInvocationOnly !== true || enabled.has(skill.name)),
-  );
+  const library = shared.filter((skill) => !botSkillNames.has(skill.name));
   const listed = (skill: BotLibrarySkill): BotSkillRow => ({
     name: skill.name,
     listing: { kind: "listed", skill },
     enabled: enabled.has(skill.name),
-    userOnlyTag: USER_ONLY_SKILLS === "tag" && skill.userInvocationOnly === true,
+    userOnlyTag: skill.userInvocationOnly === true,
   });
   const skillMatches = (skill: BotLibrarySkill) =>
     matches(query, skill.name, skill.description, skill.pack);

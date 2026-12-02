@@ -16,7 +16,6 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import { isHostPath } from "@t3tools/shared/path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -52,6 +51,7 @@ export class BotFolderError extends Schema.TaggedError<BotFolderError>()("BotFol
     "write-avatar",
     "remove-avatar",
     "link-skills",
+    "list-skills",
   ]),
   path: Schema.String,
   cause: Schema.Defect(),
@@ -106,7 +106,9 @@ export class BotFolders extends Context.Service<
     ) => Effect.Effect<BotMcpServers>;
     readonly readAuthSettings: Effect.Effect<BotAuthSettings | undefined>;
     /** The shared library the server settings name, and the skills in the Bot's own folder. */
-    readonly listSkillLibrary: (folderPath: string) => Effect.Effect<BotSkillLibraryResult>;
+    readonly listSkillLibrary: (
+      folderPath: string,
+    ) => Effect.Effect<BotSkillLibraryResult, BotFolderError>;
     /** Links the named library skills and the Bot's own into its folder; none when it has none. */
     readonly linkSkills: (
       folderPath: string,
@@ -357,14 +359,8 @@ const make = Effect.gen(function* () {
   }).pipe(Effect.withSpan("BotFolders.readAuthSettings"));
 
   const skillStoreRoot = serverSettings.getSettings.pipe(
-    Effect.orElseSucceed(() => ({ botSkillsLibrary: "" })),
     Effect.map(({ botSkillsLibrary }) =>
-      path.resolve(
-        expandHomePath(
-          isHostPath(botSkillsLibrary) ? botSkillsLibrary : "~/.agents",
-          homeDirectory,
-        ),
-      ),
+      path.resolve(expandHomePath(botSkillsLibrary || "~/.agents", homeDirectory)),
     ),
   );
 
@@ -384,6 +380,11 @@ const make = Effect.gen(function* () {
     },
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provideService(Path.Path, path),
+    (effect, folderPath) =>
+      Effect.mapError(
+        effect,
+        (cause) => new BotFolderError({ operation: "list-skills", path: folderPath, cause }),
+      ),
   );
 
   const linkSkills: BotFolders["Service"]["linkSkills"] = (folderPath, names) =>

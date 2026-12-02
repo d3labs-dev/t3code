@@ -1,4 +1,6 @@
-import { isHostPath, resolvePastedPath } from "@t3tools/shared/path";
+import { BotSkillsLibraryFolder } from "@t3tools/contracts/settings";
+import { resolvePastedPath } from "@t3tools/shared/path";
+import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";
 
@@ -11,6 +13,8 @@ import {
   useScopedSettingsMixed,
   useUpdateScopedSettings,
 } from "./useScopedSettings";
+
+const isBotSkillsLibraryFolder = Schema.is(BotSkillsLibraryFolder);
 
 export function BotSkillsLibrarySection() {
   const setting = useSearchableSetting();
@@ -78,7 +82,7 @@ export function BotSkillsLibrarySection() {
             }}
             onBlur={(event) => {
               const value = event.target.value.trim();
-              const valid = value === "" || isHostPath(value);
+              const valid = isBotSkillsLibraryFolder(value);
               setInvalid(!valid);
               if (valid && edited.current && (mixed || value !== settings.botSkillsLibrary))
                 updateSettings({ botSkillsLibrary: value });

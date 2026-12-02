@@ -32,11 +32,6 @@ export const materializeBotSkills = Effect.fn("BotSkills.materialize")(function*
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const pluginPath = path.join(input.folderPath, ".linked-skills", PLUGIN_NAME);
-  // Links lived in `.skills` before the Bot's own skills took `skills/`; only that link folder goes.
-  yield* fileSystem.remove(path.join(input.folderPath, ".skills"), {
-    recursive: true,
-    force: true,
-  });
   const linksPath = path.join(pluginPath, "skills");
   const storeSkills = path.join(input.storeRoot, "skills");
   const storeDocs = path.join(input.storeRoot, "docs");
@@ -73,7 +68,6 @@ export const materializeBotSkills = Effect.fn("BotSkills.materialize")(function*
     yield* syncLink(path.join(linksPath, name), targets.get(name));
   }
   const hasDocs = yield* fileSystem.exists(storeDocs);
-  const sharedRoots = chosen.size === 0 ? [] : hasDocs ? [storeSkills, storeDocs] : [storeSkills];
   yield* syncLink(path.join(pluginPath, "docs"), hasDocs ? storeDocs : undefined);
 
   const plugin: BotSkillPlugin = {
@@ -82,7 +76,11 @@ export const materializeBotSkills = Effect.fn("BotSkills.materialize")(function*
     readRoots: [
       pluginPath,
       ...(yield* Effect.forEach(
-        [...sharedRoots, ...(own.length === 0 ? [] : [ownSkills])],
+        [
+          ...(chosen.size === 0 ? [] : [storeSkills]),
+          ...(hasDocs ? [storeDocs] : []),
+          ...(own.length === 0 ? [] : [ownSkills]),
+        ],
         (folder) => fileSystem.realPath(folder),
       )),
     ],
