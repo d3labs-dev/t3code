@@ -25,14 +25,18 @@ const BOT_BUILTIN_MCP_SERVER = "t3-code";
 export function BotField(props: {
   readonly label: string;
   readonly htmlFor?: string;
+  readonly trailing?: ReactNode;
   readonly hint?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <label htmlFor={props.htmlFor} className="text-xs font-medium text-muted-foreground">
-        {props.label}
-      </label>
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={props.htmlFor} className="text-xs font-medium text-muted-foreground">
+          {props.label}
+        </label>
+        {props.trailing}
+      </div>
       {props.children}
       {props.hint ? <p className="text-2xs text-muted-foreground">{props.hint}</p> : null}
     </div>

@@ -30,6 +30,7 @@ import * as BotHarnessProfile from "../../../bots/BotHarnessProfile.ts";
 import * as BotService from "../../../bots/BotService.ts";
 import * as BotStore from "../../../bots/BotStore.ts";
 import * as ServerConfig from "../../../config.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
@@ -162,6 +163,7 @@ const withBotTools = <A, E>(
             Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
             Layer.provide(Layer.succeed(HostProcess.HomeDirectory, baseDir)),
             Layer.provide(NodeCrypto.layer),
+            Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
           ),
           Layer.mock(ThreadManagement.ThreadManagementService)({
             getThreadShell: (threadId) =>
