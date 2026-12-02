@@ -6073,5 +6073,11 @@
   "f8cfb0a4af931a49": "Ulubione",
   "47d674b1232b75b5": "{count, plural, =1 {Wyszukano pull requesty} other {Wyszukano pull requesty {count} razy}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Podjęto próbę wyszukania pull requestów} few {Podjęto {count} próby wyszukania pull requestów} other {Podjęto {count} prób wyszukania pull requestów}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Wyszukiwanie pull requestów} completed {Wyszukano pull requesty} failed {Nie udało się wyszukać pull requestów} declined {Odrzucono wyszukiwanie pull requestów} stopped {Przerwano wyszukiwanie pull requestów} other {Wyszukiwanie pull requestów}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Wyszukiwanie pull requestów} completed {Wyszukano pull requesty} failed {Nie udało się wyszukać pull requestów} declined {Odrzucono wyszukiwanie pull requestów} stopped {Przerwano wyszukiwanie pull requestów} other {Wyszukiwanie pull requestów}}",
+  "330964421d39305d": "Boty",
+  "4e476c5bb205957c": "{count, plural, one {{count} wątek uruchomiony przez bota} few {{count} wątki uruchomione przez boty} many {{count} wątków uruchomionych przez boty} other {{count} wątku uruchomionego przez boty}}",
+  "4af0606b7c0e8e3c": "Zwija wątki uruchomione przez boty.",
+  "39ee21d9beae8e32": "Rozwija wątki uruchomione przez boty.",
+  "43acfc82011a8fc2": "{count, plural, one {Pokaż {count} więcej} few {Pokaż {count} więcej} many {Pokaż {count} więcej} other {Pokaż {count} więcej}}",
+  "dbd0196aa02da67a": "{count, plural, one {{name}, {count} wątek} few {{name}, {count} wątki} many {{name}, {count} wątków} other {{name}, {count} wątku}}"
 }

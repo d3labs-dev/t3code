@@ -29,6 +29,7 @@ import {
   SettingsIcon,
   StarIcon,
 } from "lucide-react";
+import { useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { botsEnvironment, useBotExchanges, useBotsIndex } from "../../state/bots";
@@ -38,7 +39,12 @@ import { ThreadAutomationsPanel } from "../chat/ThreadAutomationsPanel";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import { ThreadDetailsDisclosure } from "../chat/ThreadDetailsDisclosure";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
-import { ThreadRelationshipsPanel } from "../chat/ThreadRelationshipsControl";
+import {
+  resolveThreadLineageWindow,
+  THREAD_LINEAGE_PAGE_COUNT,
+  ThreadLineageRowList,
+  ThreadRelationshipsPanel,
+} from "../chat/ThreadRelationshipsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
@@ -116,27 +122,6 @@ export function BotDetailsPanel({
           </ThreadDetailsControl>
         </div>
       </ThreadDetailsSection>
-      {links.length > 0 ? (
-        <ThreadDetailsSection
-          headingId="bot-details-coding-threads-heading"
-          title={gt("Coding threads")}
-          showHeading={false}
-        >
-          <ThreadDetailsDisclosure
-            icon={CodeXmlIcon}
-            label={gt("Coding threads")}
-            count={links.length}
-          >
-            <ul className="m-0 max-h-56 list-none overflow-y-auto p-0">
-              {links.map((scoped) => (
-                <li key={`${scoped.environmentId}:${scoped.link.threadId}`}>
-                  <CodingThreadLinkRow scoped={scoped} />
-                </li>
-              ))}
-            </ul>
-          </ThreadDetailsDisclosure>
-        </ThreadDetailsSection>
-      ) : null}
       <BotExchangesSection entry={entry} />
       <ThreadAutomationsPanel environmentId={entry.environmentId} threadId={entry.bot.threadId} />
       <ThreadRelationshipsPanel
@@ -144,6 +129,7 @@ export function BotDetailsPanel({
         threadId={entry.bot.threadId}
         showLineage
         showSideChats
+        launchedThreads={links.length > 0 ? <CodingThreadsDisclosure links={links} /> : null}
       />
     </div>
   );
@@ -259,6 +245,32 @@ function BotDetailsHeader(props: {
         </TooltipPopup>
       </Tooltip>
     </div>
+  );
+}
+
+const CODING_THREADS_INITIAL_COUNT = 5;
+
+function CodingThreadsDisclosure(props: { readonly links: ReadonlyArray<ScopedCodingThreadLink> }) {
+  const gt = useGT();
+  const [visibleCount, setVisibleCount] = useState(CODING_THREADS_INITIAL_COUNT);
+  const { visibleRows, hiddenCount } = resolveThreadLineageWindow(props.links, visibleCount);
+  return (
+    <ThreadDetailsDisclosure
+      icon={CodeXmlIcon}
+      label={gt("Coding threads")}
+      count={props.links.length}
+    >
+      <ThreadLineageRowList
+        hiddenCount={hiddenCount}
+        onShowMore={() => setVisibleCount((count) => count + THREAD_LINEAGE_PAGE_COUNT)}
+      >
+        {visibleRows.map((scoped) => (
+          <li key={`${scoped.environmentId}:${scoped.link.threadId}`}>
+            <CodingThreadLinkRow scoped={scoped} />
+          </li>
+        ))}
+      </ThreadLineageRowList>
+    </ThreadDetailsDisclosure>
   );
 }
 

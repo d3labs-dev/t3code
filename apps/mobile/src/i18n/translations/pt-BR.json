@@ -6064,5 +6064,11 @@
   "f8cfb0a4af931a49": "Favoritos",
   "47d674b1232b75b5": "{count, plural, =1 {Pull requests buscados} other {Pull requests buscados {count} vezes}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Tentou buscar pull requests} other {Tentou buscar pull requests {count} vezes}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Pull requests buscados} failed {Falha ao buscar pull requests} declined {Busca de pull requests recusada} stopped {Busca de pull requests interrompida} other {Buscando pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Pull requests buscados} failed {Falha ao buscar pull requests} declined {Busca de pull requests recusada} stopped {Busca de pull requests interrompida} other {Buscando pull requests}}",
+  "330964421d39305d": "Bots",
+  "4e476c5bb205957c": "{count, plural, one {{count} conversa iniciada por um bot} other {{count} conversas iniciadas por bots}}",
+  "4af0606b7c0e8e3c": "Recolhe as conversas iniciadas por bots.",
+  "39ee21d9beae8e32": "Expande as conversas iniciadas por bots.",
+  "43acfc82011a8fc2": "{count, plural, one {Mostrar mais {count}} other {Mostrar mais {count}}}",
+  "dbd0196aa02da67a": "{count, plural, one {{name}, {count} conversa} other {{name}, {count} conversas}}"
 }
