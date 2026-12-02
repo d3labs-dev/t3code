@@ -9,10 +9,11 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2RuntimeRequest,
+import {
+  BOT_DEFAULT_COLOR,
+  type EnvironmentId,
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -21,9 +22,12 @@ import { Pressable, View, type ColorValue } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { useControlTheme } from "../../components/ui/useControlTheme";
 import { cn } from "../../lib/cn";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
+import { useServerConfigs } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
+import { resolveBotAccentColor } from "../bots/botAvatarPaint";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { useRuntimeRequest } from "./RequestCard";
@@ -42,6 +46,7 @@ export function BotProposalCard(props: {
   if (state.type !== "waiting") {
     return (
       <AnsweredBotProposal
+        environmentId={environmentId}
         item={item}
         created={state.type === "created"}
         iconColor={props.iconColor}
@@ -65,13 +70,16 @@ function BotInitial(props: {
   readonly initial: string;
   readonly small?: boolean;
 }) {
+  const { colors } = useControlTheme();
   return (
     <View
-      className={cn(
-        "items-center justify-center rounded-full bg-primary",
-        props.small ? "size-7" : "size-10",
-      )}
-      style={props.color === undefined ? undefined : { backgroundColor: props.color }}
+      className={cn("items-center justify-center rounded-full", props.small ? "size-7" : "size-10")}
+      style={{
+        backgroundColor: resolveBotAccentColor(
+          props.color ?? BOT_DEFAULT_COLOR,
+          colors["--color-primary"],
+        ),
+      }}
     >
       <Text className={cn("font-t3-bold text-white", props.small ? "text-xs" : "text-base")}>
         {props.initial}
@@ -81,13 +89,15 @@ function BotInitial(props: {
 }
 
 function AnsweredBotProposal(props: {
+  readonly environmentId: EnvironmentId;
   readonly item: BotProposalItem;
   readonly created: boolean;
   readonly iconColor: ColorValue;
 }) {
   const m = useMessages();
   const { design } = props.item;
-  const card = botProposalCard(design, m);
+  const providers = useServerConfigs().get(props.environmentId)?.providers;
+  const card = botProposalCard(design, m, providers);
   return (
     <View className="mb-3 flex-row items-center gap-2.5 rounded-[20px] border border-border bg-subtle px-3 py-3">
       <BotInitial color={design.color} initial={card.initial} small />
@@ -135,7 +145,8 @@ function WaitingBotProposal(props: {
   const create = useAtomCommand(threadEnvironment.createProposedBot, { reportFailure: false });
   const dismiss = useAtomCommand(threadEnvironment.dismissRequest, { reportFailure: false });
   const { design } = item;
-  const card = botProposalCard(design, m);
+  const providers = useServerConfigs().get(props.environmentId)?.providers;
+  const card = botProposalCard(design, m, providers);
   const changes = botProposalChanges(item.changedFields, m);
   const creating = createdFrom !== null && createdFrom.outcome === request.botDesign;
   const busy = sending || creating;

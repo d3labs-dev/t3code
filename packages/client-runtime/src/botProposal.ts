@@ -3,11 +3,13 @@ import type {
   OrchestrationV2BotDesignField,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItem,
+  ServerProvider,
 } from "@t3tools/contracts";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
+import { formatModelSelectionEffort, readSelectedEffortValue } from "./state/threadExecution.ts";
 import { RUNTIME_MODE_LABELS } from "./state/threadRequests.ts";
 
 export type BotProposalItem = Extract<
@@ -60,14 +62,25 @@ function soulRest(soul: string): string {
 }
 
 /** What a proposed Bot's card says, so web and mobile draw the same card. */
-export function botProposalCard(design: BotCreateInput, resolve: MFunctionType = mFallback) {
+export function botProposalCard(
+  design: BotCreateInput,
+  resolve: MFunctionType = mFallback,
+  providers: ReadonlyArray<ServerProvider> = [],
+) {
   const soul = design.documents?.soul;
+  const selection = design.modelSelection;
+  const model = formatModelSlugName(selection.model);
+  const effort =
+    formatModelSelectionEffort(
+      selection,
+      providers.find((provider) => provider.instanceId === selection.instanceId)?.models,
+    ) ?? readSelectedEffortValue(selection);
   const mcpServers = [
     ...(design.mcpServerNames ?? []),
     ...Object.keys(design.customMcpServers ?? {}),
   ];
   const facts = [
-    { label: resolve(msg("Model")), value: formatModelSlugName(design.modelSelection.model) },
+    { label: resolve(msg("Model")), value: effort === null ? model : `${model} · ${effort}` },
     ...(design.runtimeMode === undefined
       ? []
       : [

@@ -15,13 +15,16 @@ import type {
   OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
+import { BOT_DEFAULT_COLOR } from "@t3tools/contracts";
 import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { useEnvironmentProviders } from "../../state/environments";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import ChatMarkdown from "../ChatMarkdown";
+import { resolveBotAccentColor } from "../bots/botAvatarPaint";
 import { Button } from "../ui/button";
 import { useRuntimeRequest } from "./RequestCard";
 
@@ -50,8 +53,8 @@ function BotInitial(props: { readonly color: string | undefined; readonly initia
   return (
     <span
       aria-hidden
-      className="flex size-full items-center justify-center rounded-full bg-primary font-semibold text-white"
-      style={props.color === undefined ? undefined : { backgroundColor: props.color }}
+      className="flex size-full items-center justify-center rounded-full font-semibold text-white"
+      style={{ backgroundColor: resolveBotAccentColor(props.color ?? BOT_DEFAULT_COLOR) }}
     >
       {props.initial}
     </span>
@@ -68,7 +71,13 @@ function BotProposalCard(props: {
   const state = botProposalState(request);
   if (state === null || request === null) return null;
   if (state.type !== "waiting") {
-    return <AnsweredBotProposal item={item} created={state.type === "created"} />;
+    return (
+      <AnsweredBotProposal
+        environmentId={environmentId}
+        item={item}
+        created={state.type === "created"}
+      />
+    );
   }
   return (
     <WaitingBotProposal
@@ -81,15 +90,17 @@ function BotProposalCard(props: {
   );
 }
 
-function AnsweredBotProposal(props: { readonly item: BotProposalItem; readonly created: boolean }) {
+function AnsweredBotProposal(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: BotProposalItem;
+  readonly created: boolean;
+}) {
   const m = useMessages();
   const { design } = props.item;
-  const card = botProposalCard(design, m);
+  const providers = useEnvironmentProviders().get(props.environmentId);
+  const card = botProposalCard(design, m, providers);
   return (
-    <div
-      data-bot-proposal={design.name}
-      className="flex min-w-0 items-center gap-2.5 self-start rounded-xl border border-border/60 bg-muted/40 px-3 py-2.5 text-sm"
-    >
+    <div className="flex min-w-0 items-center gap-2.5 self-start rounded-xl border border-border/60 bg-muted/40 px-3 py-2.5 text-sm">
       <span className="size-6 shrink-0 text-xs">
         <BotInitial color={design.color} initial={card.initial} />
       </span>
@@ -133,7 +144,8 @@ function WaitingBotProposal(props: {
   const create = useAtomCommand(threadEnvironment.createProposedBot, { reportFailure: false });
   const dismiss = useAtomCommand(threadEnvironment.dismissRequest, { reportFailure: false });
   const { design } = item;
-  const card = botProposalCard(design, m);
+  const providers = useEnvironmentProviders().get(props.environmentId);
+  const card = botProposalCard(design, m, providers);
   const changes = botProposalChanges(item.changedFields, m);
   const creating = createdFrom !== null && createdFrom.outcome === request.botDesign;
   const busy = sending || creating;
@@ -161,7 +173,6 @@ function WaitingBotProposal(props: {
 
   return (
     <section
-      data-bot-proposal={design.name}
       className={cn(
         "flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4",
         open && "col-span-full",
