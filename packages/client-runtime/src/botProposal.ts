@@ -4,6 +4,7 @@ import {
   type OrchestrationV2BotDesignField,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
+  type RuntimeMode,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { formatModelSlugName } from "@t3tools/shared/model";
@@ -11,7 +12,13 @@ import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
 import { formatModelSelectionEffort, readSelectedEffortValue } from "./state/threadExecution.ts";
-import { RUNTIME_MODE_LABELS } from "./state/threadRequests.ts";
+
+const RUNTIME_MODE_LABELS = {
+  "approval-required": msg("Supervised", { $context: "permission mode, agent asks before acting" }),
+  "auto-accept-edits": msg("Auto-accept edits"),
+  auto: msg("Auto", { $context: "permission mode, provider approves routine actions" }),
+  "full-access": msg("Full access"),
+} satisfies Record<RuntimeMode, string>;
 
 export type BotProposalItem = Extract<
   OrchestrationV2TurnItem,

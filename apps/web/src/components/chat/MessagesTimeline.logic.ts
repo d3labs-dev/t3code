@@ -1695,7 +1695,55 @@ function timelineRowEntries(
         entry.kind !== "work" || !workEntryHiddenByToolCallVisibility(entry.entry, visibility),
     );
   }
-  return withoutSubagentDelegationRows(settleSupersededReasoning(shown));
+  return withBotProposalsUnderReply(
+    withoutSubagentDelegationRows(settleSupersededReasoning(shown)),
+  );
+}
+
+function botProposalRunId(entry: TimelineEntry): RunId | null {
+  return entry.kind === "event" && entry.projectedItem.item.type === "bot_design_request"
+    ? entry.projectedItem.item.runId
+    : null;
+}
+
+/**
+ * A Bot calls `bot_create` before it writes the reply that presents the cards, so each run's cards
+ * move, in call order, to just under that run's last reply before the next user message. A run with
+ * no reply yet keeps its cards where they are.
+ */
+function withBotProposalsUnderReply(entries: ReadonlyArray<TimelineEntry>): TimelineEntry[] {
+  const result: TimelineEntry[] = [];
+  let exchange: TimelineEntry[] = [];
+  const placeExchange = () => {
+    const lastReplyByRun = new Map<RunId, TimelineEntry>();
+    for (const entry of exchange) {
+      if (entry.kind === "message" && entry.message.role === "assistant" && entry.message.runId) {
+        lastReplyByRun.set(entry.message.runId, entry);
+      }
+    }
+    const moved = (entry: TimelineEntry) => {
+      const runId = botProposalRunId(entry);
+      return runId !== null && lastReplyByRun.has(runId);
+    };
+    for (const entry of exchange) {
+      if (moved(entry)) continue;
+      result.push(entry);
+      const runId = entry.kind === "message" ? entry.message.runId : null;
+      if (!runId || lastReplyByRun.get(runId) !== entry) continue;
+      result.push(...exchange.filter((card) => moved(card) && botProposalRunId(card) === runId));
+    }
+    exchange = [];
+  };
+  for (const entry of entries) {
+    if (entry.kind === "message" && entry.message.role === "user") {
+      placeExchange();
+      result.push(entry);
+    } else {
+      exchange.push(entry);
+    }
+  }
+  placeExchange();
+  return result;
 }
 
 function deriveTimelineTurnFolds(
