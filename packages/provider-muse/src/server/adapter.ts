@@ -864,6 +864,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         } else if (item.kind === "reasoning") {
           turnItem = { ...base, type: "reasoning", text, streaming };
         } else if (item.kind === "compaction") {
+          botProfileSessionId = undefined;
           turnItem = {
             ...base,
             type: "compaction",
@@ -2204,7 +2205,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             );
             if (declined !== undefined)
               yield* eventPermit.withPermits(1)(finish(turn, "failed", declined));
-            else botProfileSessionId = undefined;
           } else {
             const extraWorkspaceRoots = yield* Effect.forEach(
               turnInput.runtimePolicy.workspace?.extraRoots ?? [],

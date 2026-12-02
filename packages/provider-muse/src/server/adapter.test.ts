@@ -268,22 +268,34 @@ describe("MuseAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
-  it.effect("sends a Bot's profile only on its native session's first turn", () =>
+  it.effect("sends a Bot's profile on a session's first turn and after Muse compacts it", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakeMuse();
       const harness = yield* makeHarness(fake);
-      const inputTexts: Array<ReadonlyArray<string>> = [];
-      for (const ordinal of [1, 2]) {
+      const sentProfile: Array<boolean> = [];
+      for (const ordinal of [1, 2, 3]) {
         const { nativeId } = yield* startConversation(harness, fake, ordinal);
         const call = fake.calls.findLast((entry) => entry.method === "turn/start");
         const input = call?.params.input as ReadonlyArray<{ readonly text?: string }> | undefined;
-        inputTexts.push((input ?? []).map((part) => part.text ?? ""));
+        sentProfile.push(
+          (input ?? []).some((part) => part.text === "You are Scout.\n\nRoster: scout, builder."),
+        );
+        if (ordinal === 2) {
+          yield* fake.emit("item/completed", {
+            item: {
+              itemId: "auto-compact",
+              kind: "compaction",
+              revision: 1,
+              status: "completed",
+              turnId: nativeId,
+              outcome: "compacted",
+            },
+          });
+        }
         yield* fake.emit("turn/completed", { turnId: nativeId, terminal: "completed" });
         yield* harness.takeEvent("turn.terminal");
       }
-      const [first = [], second = []] = inputTexts;
-      assert.include(first, "You are Scout.\n\nRoster: scout, builder.");
-      assert.isFalse(second.some((text) => text.includes("You are Scout.")));
+      assert.deepStrictEqual(sentProfile, [true, false, true]);
     }).pipe(
       Effect.scoped,
       Effect.provideService(BotHarnessResolver.BotHarnessResolver, {

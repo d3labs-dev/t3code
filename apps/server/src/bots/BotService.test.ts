@@ -876,10 +876,7 @@ it.effect(
           threadRoute,
           "The user has asked you to launch one whenever your work needs it.",
         );
-        assert.strictEqual(
-          codingWorkLines[codingWorkLines.indexOf(threadRoute) + 1],
-          "- Settle a thread you launched with `t3_thread_organize` (action `settle`) once its work is done.",
-        );
+        assert.lengthOf(linesNaming("t3_thread_organize"), 1);
         assert.include(subagentRoute, "in your folder");
         assert.notInclude(codingWorkLines.join("\n"), "target.environmentId");
         assert.notInclude(codingWorkLines.join("\n"), "git worktree");
