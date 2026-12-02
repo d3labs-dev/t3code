@@ -38,6 +38,7 @@ import { normalizeAntigravitySessionUpdate } from "./AntigravityProtocol.ts";
 
 export interface AntigravityAcpRuntimeInput extends Omit<
   AcpSessionRuntime.AcpSessionRuntimeOptions,
+  | "acceptsUnadvertisedHttpMcp"
   | "authMethodId"
   | "authenticateEagerly"
   | "cancelBehavior"
@@ -122,6 +123,8 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
       ...input,
       authMethodId: input.authMethod ?? "oauth-personal",
       authenticateEagerly: true,
+      // agy accepts http MCP servers over ACP but does not advertise it (verified on 1.5.17).
+      acceptsUnadvertisedHttpMcp: true,
       resumeMethod: "resume",
       cancelBehavior: "wait-for-prompt",
       clientInfo: { name: "t3-code", title: "T3 Code", version: packageJson.version },
