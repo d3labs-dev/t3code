@@ -1141,6 +1141,47 @@ it.effect(
     ),
 );
 
+const taskStatus = (bots: BotService.BotService["Service"], bot: BotRecord, taskId: string) =>
+  bots
+    .listTasks({ botId: bot.id })
+    .pipe(Effect.map(({ tasks }) => tasks.find(({ id }) => id === taskId)?.status));
+
+/** The Bot's final message in a run. */
+const reply = (harness: Harness, bot: BotRecord, runId: RunId, text: string) =>
+  harness.threads.get(bot.threadId)!.messages.push(
+    message({
+      id: harness.nextId("message"),
+      threadId: bot.threadId,
+      runId,
+      role: "assistant",
+      text,
+      createdBy: "agent",
+    }),
+  );
+
+it.effect("leaves the requester asleep when the target's run completes", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const [alpha, beta, scribe] = yield* createBots(bots, ["Alpha", "Beta", "Scribe"]);
+      const { task } = yield* bots.createTask({
+        fromBotId: alpha!.id,
+        to: beta!.slug,
+        brief: "Review the plan.",
+      });
+      yield* Queue.take(harness.sent);
+      reply(harness, beta!, task.carrierRunId!, "On it; I'll report back.");
+      yield* Queue.offer(
+        harness.events,
+        runUpdated(beta!.threadId, task.carrierRunId!, "completed"),
+      );
+
+      assert.deepStrictEqual(yield* harness.sentUntilFlushed(scribe!), []);
+      assert.strictEqual(yield* taskStatus(bots, alpha!, task.id), "open");
+    }),
+  ),
+);
+
 it.effect("keeps the heartbeat thread across Bot edits", () =>
   withBots((_harness, bots, store) =>
     Effect.gen(function* () {

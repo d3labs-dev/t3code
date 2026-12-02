@@ -890,11 +890,20 @@ const make = Effect.gen(function* () {
   const codingThreadUpdate = (threadId: ThreadId, status: string, outcome: Outcome) =>
     `[Coding thread update: ${outcome.title} (${threadId}), status: ${status}]\n\n${outcomeBody(outcome, "(No final message.)")}`;
 
-  /** Which run carries a bot task's brief: one still to end, or null once its target holds it. */
+  /**
+   * The run carrying a bot task's brief until it ends, or null once the target holds the task.
+   * The brief's message is the truth after a steer; `runId` carried it even before it was recorded.
+   */
   const taskCarrier = (
     task: Extract<BotTask, { readonly kind: "bot" }>,
     messageRunIds: ReadonlyMap<MessageId, RunId | null>,
-  ) => messageRunIds.get(taskMessageId(task.id)) ?? task.carrierRunId;
+    runId: RunId,
+  ) => {
+    const messageRunId = messageRunIds.get(taskMessageId(task.id)) ?? null;
+    return task.carrierRunId === null && messageRunId !== runId
+      ? null
+      : (messageRunId ?? task.carrierRunId);
+  };
 
   const loadMessageRunIds = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -1098,15 +1107,20 @@ const make = Effect.gen(function* () {
         if (task.carrierRunId === run.id) yield* closeThreadTask(task, run);
         continue;
       }
-      const carrier = taskCarrier(task, messageRunIds);
-      if (carrier !== run.id) {
+      const carrier = taskCarrier(task, messageRunIds, run.id);
+      if (carrier !== null && carrier !== run.id) {
         // A steer moved the brief into another run; wait for that run instead.
-        if (carrier !== null && carrier !== task.carrierRunId) {
+        if (carrier !== task.carrierRunId) {
           yield* store.setTaskCarrier({ taskId: task.id, carrierRunId: carrier });
         }
         continue;
       }
-      yield* closeBotTaskOnRunEnd(task, run);
+      // Finishing a turn is not finishing the task: only the target's bot_done closes it.
+      if (run.status === "completed") {
+        if (carrier !== null) yield* store.setTaskCarrier({ taskId: task.id, carrierRunId: null });
+        continue;
+      }
+      if (carrier === run.id) yield* closeBotTaskOnRunEnd(task, run);
     }
   });
 
@@ -1117,7 +1131,8 @@ const make = Effect.gen(function* () {
     if (open.length === 0) return;
     const messageRunIds = yield* loadMessageRunIds(threadId, open);
     for (const task of open) {
-      const carrier = task.kind === "thread" ? task.carrierRunId : taskCarrier(task, messageRunIds);
+      const carrier =
+        task.kind === "thread" ? task.carrierRunId : taskCarrier(task, messageRunIds, runId);
       if (carrier === runId) yield* wakeForRequest(task, runId, asked);
     }
   });
