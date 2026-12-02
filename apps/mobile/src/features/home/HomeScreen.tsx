@@ -77,6 +77,9 @@ import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { useThreadRowLayout } from "../threads/thread-row-layout";
 import {
+  ThreadListV2BotGroupHeader,
+  ThreadListV2BotGroupMoreRow,
+  ThreadListV2BotsShelfHeader,
   ThreadListV2PendingRow,
   ThreadListV2Row,
   ThreadListV2SettledShelfHeader,
@@ -117,7 +120,7 @@ interface HomeScreenProps {
   readonly visible: boolean;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
-  readonly supervisorByThreadKey?: ReadonlyMap<string, ScopedCodingThreadSupervisor>;
+  readonly supervisorByThreadKey: ReadonlyMap<string, ScopedCodingThreadSupervisor>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly catalogState: WorkspaceState;
   readonly savedConnectionsById: Readonly<Record<string, SavedRemoteConnection>>;
@@ -399,6 +402,9 @@ export function HomeScreen(props: HomeScreenProps) {
     setSettledVisibleCount((count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT);
   const {
     loaded: shelfPreferencesLoaded,
+    botsShelfExpanded,
+    collapsedBotKeys,
+    toggleBotCollapsed,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
@@ -406,6 +412,7 @@ export function HomeScreen(props: HomeScreenProps) {
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
+    toggleBotsShelf,
   } = useThreadListV2ShelfPreferences();
   const now = useThreadListNow(props.threads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
@@ -431,6 +438,7 @@ export function HomeScreen(props: HomeScreenProps) {
     items: threadListV2Items,
     contentOnlyThreadKeys,
     olderSettledShelf,
+    toggleBotGroupShowAll,
   } = useThreadListV2({
     threads: props.threads,
     pendingTasks: props.pendingTasks,
@@ -451,6 +459,9 @@ export function HomeScreen(props: HomeScreenProps) {
     workingShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
+    botsShelfExpanded,
+    collapsedBotKeys,
+    supervisorByCodingThreadKey: props.supervisorByThreadKey,
     selectedThreadKey,
   });
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
@@ -520,6 +531,36 @@ export function HomeScreen(props: HomeScreenProps) {
         />
       );
     }
+    if (item.type === "v2-bots-shelf") {
+      return (
+        <ThreadListV2BotsShelfHeader
+          count={item.count}
+          dot={item.dot}
+          disabled={item.disabled}
+          expanded={item.expanded}
+          onToggle={toggleBotsShelf}
+        />
+      );
+    }
+    if (item.type === "v2-bot-group") {
+      return (
+        <ThreadListV2BotGroupHeader
+          botEntry={item.botEntry}
+          count={item.count}
+          collapsed={item.collapsed}
+          onToggle={() => toggleBotCollapsed(item.botKey)}
+        />
+      );
+    }
+    if (item.type === "v2-bot-group-more") {
+      return (
+        <ThreadListV2BotGroupMoreRow
+          hiddenCount={item.hiddenCount}
+          canShowLess={item.canShowLess}
+          onPress={() => toggleBotGroupShowAll(item.botKey)}
+        />
+      );
+    }
     if (item.type === "v2-snoozed-shelf") {
       return (
         <ThreadListV2SnoozedShelfHeader
@@ -566,8 +607,10 @@ export function HomeScreen(props: HomeScreenProps) {
         timeLabel={item.timeLabel}
         showTrailingDivider={item.showTrailingDivider}
         supervisedByBot={
-          props.supervisorByThreadKey?.get(scopedThreadKey(thread.environmentId, thread.id))
-            ?.botEntry ?? null
+          item.item.inBotsShelf
+            ? null
+            : (props.supervisorByThreadKey.get(scopedThreadKey(thread.environmentId, thread.id))
+                ?.botEntry ?? null)
         }
         project={projectByKey.get(scopedProjectKey(thread.environmentId, thread.projectId)) ?? null}
         providerInstance={resolveProviderInstance(thread)}
