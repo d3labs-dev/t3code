@@ -44,6 +44,7 @@ import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import { museModelCapabilities, resolveMuseReasoningEffort } from "./modelCatalog.ts";
 import {
   MuseApproval,
@@ -297,6 +298,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
   const providerHost = yield* ProviderHost.ProviderHost;
   const fileSystem = yield* FileSystem.FileSystem;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const botHarness = yield* BotHarnessResolver.BotHarnessResolver;
   const agentScope = yield* AgentScope;
 
   const protocolError = (detail: string, payload?: unknown) =>
@@ -356,6 +358,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       // Only idle host failures can be retried on this runtime.
       let relaunchable = false;
       let nativeSessionId: string | undefined;
+      // Muse keeps each turn's input in history, so the profile goes once per session and compaction.
+      let botProfileSessionId: string | undefined;
       let thread: OrchestrationV2ProviderThread | undefined;
       let hasT3Mcp = false;
       let active: ActiveTurn | undefined;
@@ -2200,11 +2204,20 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             );
             if (declined !== undefined)
               yield* eventPermit.withPermits(1)(finish(turn, "failed", declined));
+            else botProfileSessionId = undefined;
           } else {
             const extraWorkspaceRoots = yield* Effect.forEach(
               turnInput.runtimePolicy.workspace?.extraRoots ?? [],
               (root) => museCanonicalPath(root).pipe(Effect.flatMap(museWorkspaceRoot)),
             );
+            const profileSessionId = nativeSessionId;
+            const botInstructions =
+              profileSessionId !== undefined && botProfileSessionId === profileSessionId
+                ? ""
+                : yield* BotHarnessResolver.readBotInstructions(botHarness, MUSE_PROVIDER, {
+                    threadId: turnInput.threadId,
+                    cwd: turnInput.runtimePolicy.cwd,
+                  });
             const result = yield* request(
               "turn/start",
               {
@@ -2219,6 +2232,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                       runtimePolicy: turnInput.runtimePolicy,
                     }),
                   },
+                  ...(botInstructions === "" ? [] : [{ type: "text", text: botInstructions }]),
                   ...parts,
                 ],
                 displayText: turnInput.message.text || "Image attachment",
@@ -2236,6 +2250,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               );
               return yield* protocolError("Muse admitted the turn under an unexpected identity");
             }
+            if (botInstructions !== "") botProfileSessionId = profileSessionId;
           }
         }).pipe(
           Effect.onError((cause) => {

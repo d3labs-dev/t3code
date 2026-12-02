@@ -6,6 +6,9 @@ import { assert, describe, it } from "@effect/vitest";
 import type { InteractionUpdate } from "@cursor/sdk";
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import {
+  BotId,
+  type BotHarnessProfile,
+  BotSlug,
   CheckpointId,
   EnvironmentId,
   MessageId,
@@ -35,6 +38,7 @@ import { vi } from "vite-plus/test";
 
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -66,7 +70,150 @@ const cursorBackendUrl = await vi.hoisted(async () => {
 
 const { Agent, ConfigurationError } = loadCursorSdk();
 
+const BOT_PROFILE: BotHarnessProfile = {
+  botId: BotId.make("bot-scout"),
+  slug: BotSlug.make("scout"),
+  name: "Scout",
+  systemPromptMode: "custom",
+  staticInstructions: "You are Scout.",
+  dynamicContext: "Roster: scout, builder.",
+  tools: [],
+  mcpServers: {},
+  additionalDirectories: [],
+};
+
 describe("CursorAdapterV2", () => {
+  it.effect.each([
+    { name: "a Bot's thread", bot: true },
+    { name: "a plain thread", bot: false },
+  ])("gives the Bot profile only to a Bot's thread, once: $name", ({ bot }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-v2-bot-" });
+      const sentMessages: Array<string> = [];
+      const instanceId = ProviderInstanceId.make("cursor");
+      const threadId = ThreadId.make("cursor-bot-thread");
+      const modelSelection = { instanceId, model: "composer-2.5" };
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: workspace,
+      });
+      const adapter = yield* makeCursorAdapterV2({
+        instanceId,
+        environment: { HOME: workspace },
+      }).pipe(
+        Effect.provideService(CursorAgentSdk.CursorAgentSdkRunner, {
+          assertComplete: Effect.void,
+          open: () =>
+            Effect.succeed({
+              agentId: "native-cursor-bot",
+              listMessages: Effect.succeed([]),
+              close: Effect.void,
+              send: (input) =>
+                Effect.sync(() => {
+                  sentMessages.push(
+                    typeof input.message === "string" ? input.message : input.message.text,
+                  );
+                  const runId = `native-cursor-bot-run-${sentMessages.length}`;
+                  return {
+                    agentId: "native-cursor-bot",
+                    runId,
+                    wait: Effect.succeed({
+                      id: runId,
+                      requestId: `native-request-${sentMessages.length}`,
+                      status: "finished" as const,
+                      model: { id: "composer-2.5" },
+                      durationMs: 1,
+                    }),
+                    cancel: Effect.void,
+                  };
+                }),
+            }),
+        }),
+        Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+          resolve: () => (bot ? Effect.succeedSome(BOT_PROFILE) : Effect.succeedNone),
+          pendingUpdate: () => Effect.succeedNone,
+        }),
+        Effect.provide(TestProviderHost.layer({ cwd: workspace })),
+      );
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("cursor-bot-session"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const now = yield* DateTime.now;
+      for (const runOrdinal of [1, 2]) {
+        yield* runtime.startTurn({
+          threadId,
+          providerThread,
+          modelSelection,
+          runtimePolicy,
+          runId: RunId.make(`cursor-bot-run-${runOrdinal}`),
+          runOrdinal,
+          providerTurnOrdinal: runOrdinal,
+          attemptId: RunAttemptId.make(`cursor-bot-attempt-${runOrdinal}`),
+          rootNodeId: NodeId.make(`cursor-bot-root-${runOrdinal}`),
+          appThread: {
+            id: threadId,
+            projectId: ProjectId.make("cursor-bot-project"),
+            createdBy: "user",
+            creationSource: "web",
+            title: "Cursor Bot",
+            providerInstanceId: instanceId,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: providerThread.id,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+          message: {
+            messageId: MessageId.make(`cursor-bot-message-${runOrdinal}`),
+            createdBy: "user",
+            creationSource: "web",
+            text: "Plan the week.",
+            attachments: [],
+          },
+        });
+        yield* runtime.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runDrain,
+        );
+      }
+      const [first = "", second = ""] = sentMessages;
+      assert.include(first, "<runtime_info>");
+      assert.isTrue(
+        first.endsWith(
+          bot
+            ? "</pull_request_linking>\n\nYou are Scout.\n\nRoster: scout, builder."
+            : "</pull_request_linking>",
+        ),
+      );
+      assert.notInclude(second, "You are Scout.");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(NodeServices.layer, IdAllocator.layer, McpProviderSessions.layer),
+      ),
+    ),
+  );
+
   it.effect.each([
     { status: "finished", model: undefined, lateModel: undefined },
     { status: "cancelled", model: "claude-opus-4-6", lateModel: undefined },

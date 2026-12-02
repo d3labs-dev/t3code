@@ -1,6 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  BotId,
+  type BotHarnessProfile,
+  BotSlug,
   CheckpointId,
   ChatAttachmentId,
   EnvironmentId,
@@ -43,6 +46,7 @@ import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { handoffBudget } from "@t3tools/provider-core/server/handoffBudget";
@@ -2273,6 +2277,51 @@ describe("PiAdapterV2", () => {
       assert.equal(spawn.env.T3_PI_RUNTIME_MODE, "full-access");
       assert.equal(spawn.env.T3CODE_THREAD_ID, THREAD_ID);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect.each([
+    { name: "a Bot's thread", bot: true },
+    { name: "a plain thread", bot: false },
+  ])("hands the Bot profile to the T3 extension only for a Bot's thread: $name", ({ bot }) =>
+    Effect.gen(function* () {
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-pi-bot"),
+        threadId: THREAD_ID,
+        providerSessionId: "mcp-session-pi-bot",
+        providerInstanceId: PI_INSTANCE_ID,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer secret-pi-token",
+        browserToolsAvailable: true,
+      });
+      const fake = yield* makeFakePi;
+      yield* openRuntime(fake);
+      const env = fake.lastSpawn().env;
+      if (bot) {
+        assert.equal(env.T3_PI_BOT_INSTRUCTIONS, "You are Scout.\n\nRoster: scout, builder.");
+      } else {
+        assert.notProperty(env, "T3_PI_BOT_INSTRUCTIONS");
+      }
+    }).pipe(
+      Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+        resolve: () =>
+          bot
+            ? Effect.succeedSome<BotHarnessProfile>({
+                botId: BotId.make("bot-scout"),
+                slug: BotSlug.make("scout"),
+                name: "Scout",
+                systemPromptMode: "custom",
+                staticInstructions: "You are Scout.",
+                dynamicContext: "Roster: scout, builder.",
+                tools: [],
+                mcpServers: {},
+                additionalDirectories: [],
+              })
+            : Effect.succeedNone,
+        pendingUpdate: () => Effect.succeedNone,
+      }),
+      Effect.scoped,
+      Effect.provide(layerTest),
+    ),
   );
 
   it.effect(

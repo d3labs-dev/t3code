@@ -2241,14 +2241,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   const readBotInstructions = (threadId: ThreadId | null, cwd: string | null | undefined) =>
     threadId === null
       ? Effect.succeed({})
-      : botHarness.resolve({ threadId, cwd: cwd ?? null }).pipe(
-          Effect.map(
-            Option.match({
-              onNone: () => ({}),
-              onSome: (profile) => ({
-                developerInstructions: BotHarnessResolver.botProfileInstructions(profile),
-              }),
-            }),
+      : BotHarnessResolver.readBotInstructions(botHarness, CODEX_DRIVER_KIND, {
+          threadId,
+          cwd: cwd ?? null,
+        }).pipe(
+          Effect.map((instructions) =>
+            instructions === "" ? {} : { developerInstructions: instructions },
           ),
         );
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;

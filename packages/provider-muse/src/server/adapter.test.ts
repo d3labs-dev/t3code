@@ -5,6 +5,9 @@ import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { MspError } from "@muse-code/sdk";
 import {
+  BotId,
+  type BotHarnessProfile,
+  BotSlug,
   MUSE_DEFAULT_MODEL,
   EnvironmentId,
   MessageId,
@@ -40,6 +43,7 @@ import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type { MuseItem, MuseSubscriptionUsage } from "./protocol.ts";
 import type { MuseSdkHost, MuseSdkHostOptions } from "./sdk.ts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type { ProviderUsageLimitsReport } from "@t3tools/provider-core/server/snapshot";
@@ -547,6 +551,52 @@ describe("MuseAdapterV2", () => {
       assert.strictEqual(fake.closeCount(), 0);
       yield* startConversation(harness, fake);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect.each([
+    { name: "a Bot's thread", bot: true },
+    { name: "a plain thread", bot: false },
+  ])("sends the Bot profile once, only to a Bot's thread: $name", ({ bot }) =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeMuse();
+      const harness = yield* makeHarness(fake);
+      const inputTexts: Array<ReadonlyArray<string>> = [];
+      for (const ordinal of [1, 2]) {
+        const { nativeId } = yield* startConversation(harness, fake, ordinal);
+        const call = fake.calls.findLast((entry) => entry.method === "turn/start");
+        const input = call?.params.input as ReadonlyArray<{ readonly text?: string }> | undefined;
+        inputTexts.push((input ?? []).map((part) => part.text ?? ""));
+        yield* fake.emit("turn/completed", { turnId: nativeId, terminal: "completed" });
+        yield* harness.takeEvent("turn.terminal");
+      }
+      const [first = [], second = []] = inputTexts;
+      assert.include(first[0] ?? "", "<runtime_info>");
+      assert.deepStrictEqual(
+        first.slice(1, -1),
+        bot ? ["You are Scout.\n\nRoster: scout, builder."] : [],
+      );
+      assert.isFalse(second.some((text) => text.includes("You are Scout.")));
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+        resolve: () =>
+          bot
+            ? Effect.succeedSome<BotHarnessProfile>({
+                botId: BotId.make("bot-scout"),
+                slug: BotSlug.make("scout"),
+                name: "Scout",
+                systemPromptMode: "custom",
+                staticInstructions: "You are Scout.",
+                dynamicContext: "Roster: scout, builder.",
+                tools: [],
+                mcpServers: {},
+                additionalDirectories: [],
+              })
+            : Effect.succeedNone,
+        pendingUpdate: () => Effect.succeedNone,
+      }),
+      Effect.provide(testLayer),
+    ),
   );
 
   it.effect("pins Windows turns to Muse's verbatim root and starts Muse in the plain path", () =>

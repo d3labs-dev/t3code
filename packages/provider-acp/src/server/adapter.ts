@@ -10474,26 +10474,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (sendRuntimeInstructions) {
             prompt.push({ type: "text", text: runtimeInstructions });
             // Rides with the runtime notes, so once per session; later edits arrive as `<bot-update>`.
-            const botProfile = sessionAppendsSystemPrompt
-              ? Option.none()
-              : yield* botHarness
-                  .resolve({ threadId: turnInput.threadId, cwd: turnInput.runtimePolicy.cwd })
-                  .pipe(
-                    Effect.mapError(
-                      (cause) =>
-                        new ProviderAdapter.ProviderAdapterProtocolError({
-                          driver,
-                          detail: cause.message,
-                          payload: cause,
-                        }),
-                    ),
-                  );
-            if (Option.isSome(botProfile)) {
-              prompt.push({
-                type: "text",
-                text: BotHarnessResolver.botProfileInstructions(botProfile.value),
-              });
-            }
+            const botInstructions = sessionAppendsSystemPrompt
+              ? ""
+              : yield* BotHarnessResolver.readBotInstructions(botHarness, driver, {
+                  threadId: turnInput.threadId,
+                  cwd: turnInput.runtimePolicy.cwd,
+                });
+            if (botInstructions !== "") prompt.push({ type: "text", text: botInstructions });
           }
           return {
             prompt,

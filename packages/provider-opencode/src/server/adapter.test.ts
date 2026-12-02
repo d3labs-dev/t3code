@@ -8,6 +8,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { OpencodeClient, ToolPart } from "@opencode-ai/sdk/v2";
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import {
+  BotId,
+  type BotHarnessProfile,
+  BotSlug,
   CheckpointId,
   EnvironmentId,
   NodeId,
@@ -43,6 +46,7 @@ import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import type * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -3856,6 +3860,59 @@ describe("OpenCodeAdapterV2", () => {
         ["user-kept", "assistant-kept"],
       );
       assert.equal(snapshot.providerThread.nativeConversationHeadRef?.nativeId, "user-kept");
+    }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
+  it.effect.each([
+    { name: "a Bot's thread", bot: true },
+    { name: "a plain thread", bot: false },
+  ])("puts the Bot profile in the system prompt only for a Bot's thread: $name", ({ bot }) =>
+    Effect.gen(function* () {
+      const nativeEvents = asyncEventStream();
+      const systems: Array<string | undefined> = [];
+      const harness = yield* makeOpenCodeRuntimeHarness("bot-profile", "root", {
+        event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+        session: {
+          create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+          get: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+          messages: async () => ({ data: [] }),
+          promptAsync: async (input: { system?: string }) => {
+            systems.push(input.system);
+            return { data: true };
+          },
+          abort: async () => ({ data: true }),
+          children: async () => ({ data: [] }),
+        },
+      }).pipe(
+        Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+          resolve: () =>
+            bot
+              ? Effect.succeedSome<BotHarnessProfile>({
+                  botId: BotId.make("bot-scout"),
+                  slug: BotSlug.make("scout"),
+                  name: "Scout",
+                  systemPromptMode: "custom",
+                  staticInstructions: "You are Scout.",
+                  dynamicContext: "Roster: scout, builder.",
+                  tools: [],
+                  mcpServers: {},
+                  additionalDirectories: [],
+                })
+              : Effect.succeedNone,
+          pendingUpdate: () => Effect.succeedNone,
+        }),
+      );
+      yield* harness.startTurn();
+      yield* harness.awaitLatestTurn();
+      const [system = ""] = systems;
+      assert.include(system, "OpenCode");
+      assert.isTrue(
+        system.endsWith(
+          bot
+            ? "</pull_request_linking>\n\nYou are Scout.\n\nRoster: scout, builder."
+            : "</pull_request_linking>",
+        ),
+      );
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );
 

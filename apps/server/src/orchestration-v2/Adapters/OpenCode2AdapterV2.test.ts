@@ -4,6 +4,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  BotId,
+  type BotHarnessProfile,
+  BotSlug,
   ChatAttachmentId,
   ChatFileAttachment,
   ChatImageAttachment,
@@ -44,6 +47,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
@@ -345,6 +349,7 @@ const resumed = (
     readonly resolveExtractedTextPath?: (path: string) => Effect.Effect<string | undefined>;
     readonly fileSystem?: FileSystem.FileSystem;
     readonly onPrompt?: (input: unknown) => void;
+    readonly onInstructions?: (input: unknown) => void;
   },
 ) =>
   Effect.gen(function* () {
@@ -382,6 +387,9 @@ const resumed = (
         ...(options?.borrowers === undefined ? {} : { borrowers: options.borrowers }),
         ...(options?.fileSystem === undefined ? {} : { fileSystem: options.fileSystem }),
         ...(options?.onPrompt === undefined ? {} : { onPrompt: options.onPrompt }),
+        ...(options?.onInstructions === undefined
+          ? {}
+          : { onInstructions: options.onInstructions }),
         ...(options?.external === undefined ? {} : { external: options.external }),
         ...(options?.processExit === undefined ? {} : { processExit: options.processExit }),
         ...(options?.beforeResponse === undefined
@@ -848,6 +856,54 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
       yield* runtime.startTurn(turnInput(thread));
       assert.equal((yield* Fiber.join(terminal))?.status, "interrupted");
+    }),
+  );
+
+  it.effect.each([
+    { name: "a Bot's thread", bot: true },
+    { name: "a plain thread", bot: false },
+  ])("adds the Bot profile to the session instructions only for a Bot's thread: $name", ({ bot }) =>
+    Effect.gen(function* () {
+      const instructions: Array<unknown> = [];
+      const { runtime, thread } = yield* resumed(
+        [
+          out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+          promptAccepted,
+          event("session.execution.succeeded", { sessionID: SESSION }),
+        ],
+        { onInstructions: (input) => instructions.push(input) },
+      ).pipe(
+        Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+          resolve: () =>
+            bot
+              ? Effect.succeedSome<BotHarnessProfile>({
+                  botId: BotId.make("bot-scout"),
+                  slug: BotSlug.make("scout"),
+                  name: "Scout",
+                  systemPromptMode: "custom",
+                  staticInstructions: "You are Scout.",
+                  dynamicContext: "Roster: scout, builder.",
+                  tools: [],
+                  mcpServers: {},
+                  additionalDirectories: [],
+                })
+              : Effect.succeedNone,
+          pendingUpdate: () => Effect.succeedNone,
+        }),
+      );
+      const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+      yield* runtime.startTurn(turnInput(thread));
+      yield* Fiber.join(terminal);
+      assert.lengthOf(instructions, 1);
+      const value = String(Reflect.get(instructions[0] as object, "value"));
+      assert.include(value, "<runtime_info>");
+      assert.isTrue(
+        value.endsWith(
+          bot
+            ? "</pull_request_linking>\n\nYou are Scout.\n\nRoster: scout, builder."
+            : "</pull_request_linking>",
+        ),
+      );
     }),
   );
 

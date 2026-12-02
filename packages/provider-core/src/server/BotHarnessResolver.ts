@@ -1,8 +1,10 @@
-import { ThreadId, type BotHarnessProfile } from "@t3tools/contracts";
+import { ThreadId, type BotHarnessProfile, type ProviderDriverKind } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
+import { ProviderAdapterProtocolError } from "./ProviderAdapter.ts";
 
 export class BotHarnessUnavailableError extends Schema.TaggedError<BotHarnessUnavailableError>()(
   "BotHarnessUnavailableError",
@@ -45,3 +47,17 @@ export class BotHarnessResolver extends Context.Reference<{
 }>("t3/orchestration-v2/BotHarnessResolver", {
   defaultValue: () => ({ resolve: none, pendingUpdate: none }),
 }) {}
+
+/** A Bot thread's profile as instruction text, empty for any other thread. */
+export const readBotInstructions = (
+  resolver: Effect.Success<typeof BotHarnessResolver>,
+  driver: ProviderDriverKind,
+  thread: BotHarnessThread,
+) =>
+  resolver.resolve(thread).pipe(
+    Effect.map(Option.match({ onNone: () => "", onSome: botProfileInstructions })),
+    Effect.mapError(
+      (cause) =>
+        new ProviderAdapterProtocolError({ driver, detail: cause.message, payload: cause }),
+    ),
+  );
