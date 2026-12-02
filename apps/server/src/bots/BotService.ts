@@ -688,6 +688,22 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(failed(`Couldn't deliver the message to Bot "${input.bot.slug}".`)));
   });
 
+  const wakeRequester = Effect.fnUntraced(function* (
+    task: BotTask,
+    wake: { readonly key: string; readonly text: string },
+  ) {
+    const requester = yield* store.get(task.requesterBotId);
+    if (Option.isNone(requester)) return;
+    yield* sendToBotThread({
+      bot: requester.value,
+      commandId: CommandId.make(wake.key),
+      messageId: MessageId.make(wake.key),
+      senderThreadId: task.targetThreadId,
+      text: wake.text,
+      creationSource: "server",
+    });
+  });
+
   const requirePeers = Effect.fn("BotService.requirePeers")(function* (
     fromBotId: BotId,
     to: BotSlug,
@@ -764,9 +780,16 @@ const make = Effect.gen(function* () {
   );
 
   const done: BotService["Service"]["done"] = Effect.fn("BotService.done")(function* (input) {
+    const target = yield* requireBot(input.fromBotId);
+    const task = Option.getOrUndefined(
+      yield* store.getTask(input.taskId).pipe(Effect.mapError(failed("Couldn't read the task."))),
+    );
+    if (task?.kind !== "bot" || task.targetBotId !== target.id) {
+      return yield* invalidRequest(`Task ${input.taskId} isn't one you received.`);
+    }
     const closed = yield* store
       .closeTask({
-        taskId: input.taskId,
+        taskId: task.id,
         from: ["open", "blocked"],
         status: "done",
         result: input.result,
@@ -774,9 +797,20 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(failed("Couldn't close the task.")));
     if (Option.isNone(closed)) {
-      return yield* invalidRequest(`Task ${input.taskId} is not open.`);
+      return yield* invalidRequest(`Task ${task.id} is already closed.`);
     }
     yield* notifyChanged;
+    if (input.notify === "requester") {
+      // The task is closed either way; a requester that misses this wake reads it next turn.
+      yield* wakeRequester(task, {
+        key: `bot-task-update:${task.id}:done`,
+        text: taskUpdate(target, task.id, "done", input.result),
+      }).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Couldn't wake a task's requester.", { taskId: task.id, cause }),
+        ),
+      );
+    }
     return { task: closed.value };
   });
 
@@ -898,7 +932,7 @@ const make = Effect.gen(function* () {
     task: Extract<BotTask, { readonly kind: "bot" }>,
     messageRunIds: ReadonlyMap<MessageId, RunId | null>,
     runId: RunId,
-  ) => {
+  ): RunId | null => {
     const messageRunId = messageRunIds.get(taskMessageId(task.id)) ?? null;
     return task.carrierRunId === null && messageRunId !== runId
       ? null
@@ -915,22 +949,6 @@ const make = Effect.gen(function* () {
       messageIds: botTasks.map((task) => taskMessageId(task.id)),
     });
     return new Map(messages.map((message) => [message.id, message.runId] as const));
-  });
-
-  const wakeRequester = Effect.fnUntraced(function* (
-    task: BotTask,
-    wake: { readonly key: string; readonly text: string },
-  ) {
-    const requester = yield* store.get(task.requesterBotId);
-    if (Option.isNone(requester)) return;
-    yield* sendToBotThread({
-      bot: requester.value,
-      commandId: CommandId.make(wake.key),
-      messageId: MessageId.make(wake.key),
-      senderThreadId: task.targetThreadId,
-      text: wake.text,
-      creationSource: "server",
-    });
   });
 
   const closeBotTaskOnRunEnd = Effect.fnUntraced(function* (
@@ -1131,7 +1149,7 @@ const make = Effect.gen(function* () {
     if (open.length === 0) return;
     const messageRunIds = yield* loadMessageRunIds(threadId, open);
     for (const task of open) {
-      const carrier =
+      const carrier: RunId | null =
         task.kind === "thread" ? task.carrierRunId : taskCarrier(task, messageRunIds, runId);
       if (carrier === runId) yield* wakeForRequest(task, runId, asked);
     }

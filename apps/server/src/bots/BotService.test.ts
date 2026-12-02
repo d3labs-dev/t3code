@@ -1182,6 +1182,93 @@ it.effect("leaves the requester asleep when the target's run completes", () =>
   ),
 );
 
+it.effect(
+  "lets an engineer Bot hold a task across a coding thread and close it once with bot_done",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const [lead, engineer, scribe] = yield* createBots(bots, ["Lead", "Engineer", "Scribe"]);
+        const { task } = yield* bots.createTask({
+          fromBotId: lead!.id,
+          to: engineer!.slug,
+          brief: "Fix the login redirect.",
+        });
+        yield* Queue.take(harness.sent);
+
+        const codingThreadId = harness.addThread("Fix login");
+        const codingRunId = RunId.make(harness.nextId("run"));
+        yield* Queue.offer(
+          harness.events,
+          messageUpdated(
+            message({
+              id: harness.nextId("message"),
+              threadId: codingThreadId,
+              runId: codingRunId,
+              role: "user",
+              text: "Fix the login redirect and open a PR.",
+              createdBy: "agent",
+              senderThreadId: engineer!.threadId,
+            }),
+          ),
+        );
+        reply(harness, engineer!, task.carrierRunId!, "Started a coding thread.");
+        yield* Queue.offer(
+          harness.events,
+          runUpdated(engineer!.threadId, task.carrierRunId!, "completed"),
+        );
+        assert.deepStrictEqual(yield* harness.sentUntilFlushed(scribe!), []);
+
+        yield* Queue.offer(harness.events, runUpdated(codingThreadId, codingRunId, "completed"));
+        const codingUpdates = yield* harness.sentUntilFlushed(scribe!);
+        assert.deepStrictEqual(
+          codingUpdates.map(({ threadId, text }) => [
+            threadId,
+            text.startsWith(
+              `[Coding thread update: Fix login (${codingThreadId}), status: completed]`,
+            ),
+          ]),
+          [[engineer!.threadId, true]],
+        );
+
+        const closed = yield* bots.done({
+          fromBotId: engineer!.id,
+          taskId: task.id,
+          result: "Fixed in PR 7.",
+          notify: "requester",
+        });
+        assert.strictEqual(closed.task.status, "done");
+        const results = yield* harness.sentUntilFlushed(scribe!);
+        assert.deepStrictEqual(
+          results.map(({ threadId, senderThreadId, text }) => ({ threadId, senderThreadId, text })),
+          [
+            {
+              threadId: lead!.threadId,
+              senderThreadId: engineer!.threadId,
+              text: `[Task update from Bot: Engineer (engineer), task ${task.id}, status: done]\n\nFixed in PR 7.`,
+            },
+          ],
+        );
+
+        const again = yield* bots
+          .done({
+            fromBotId: engineer!.id,
+            taskId: task.id,
+            result: "Fixed in PR 7.",
+            notify: "requester",
+          })
+          .pipe(Effect.match({ onFailure: ({ code }) => code, onSuccess: () => "closed again" }));
+        assert.strictEqual(again, "invalid_request");
+        const byRequester = yield* bots
+          .done({ fromBotId: lead!.id, taskId: task.id, result: "Done.", notify: "none" })
+          .pipe(Effect.match({ onFailure: ({ code }) => code, onSuccess: () => "closed" }));
+        assert.strictEqual(byRequester, "invalid_request");
+        yield* harness.flushReactor(scribe!);
+        assert.strictEqual(yield* taskStatus(bots, lead!, task.id), "done");
+      }),
+    ),
+);
+
 it.effect("keeps the heartbeat thread across Bot edits", () =>
   withBots((_harness, bots, store) =>
     Effect.gen(function* () {
