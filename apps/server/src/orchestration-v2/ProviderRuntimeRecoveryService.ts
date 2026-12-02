@@ -801,6 +801,7 @@ export const make = Effect.gen(function* () {
             candidate.type !== "feedback_request" &&
             // A card outlives its run; its answer comes as a message.
             candidate.type !== "card_request" &&
+            candidate.type !== "bot_design_request" &&
             candidate.type !== "handoff_request" &&
             // The orchestrator queues a steer the provider never reported reading.
             !(

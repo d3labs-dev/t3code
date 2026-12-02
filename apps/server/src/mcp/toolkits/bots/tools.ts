@@ -99,16 +99,21 @@ const BotMessageTool = Tool.make("bot_message", {
 const BotCreateTool = Tool.make("bot_create", {
   ...shared,
   description:
-    "Create a Bot. Its thread starts idle until messaged. `modelSelection` defaults to this thread's. `soul`, `now`, `memory` and `heartbeat` seed its SOUL.md, NOW.md, MEMORY.md and HEARTBEAT.md.",
+    "Propose a Bot from a Bot's thread. It posts a card and returns at once; the user creates the Bot from it, and you get a message. A user message withdraws waiting proposals, so propose again. Its thread starts idle until messaged. `modelSelection` defaults to this thread's. `soul`, `now`, `memory` and `heartbeat` seed its SOUL.md, NOW.md, MEMORY.md and HEARTBEAT.md.",
   parameters: Schema.Struct({
     name: BotCreateInput.fields.name,
     slug: BotCreateInput.fields.slug,
     ...Struct.omit(botSettings, ["name", "muted", "archived"]),
     ...BotDocumentsPatch.fields,
   }),
-  success: BotSaved,
+  success: Schema.Struct({
+    status: Schema.Literal("proposed"),
+    name: BotRecord.fields.name,
+    slug: Schema.NullOr(BotSlug),
+    note: Schema.String,
+  }),
 })
-  .annotate(Tool.Title, "Create a Bot")
+  .annotate(Tool.Title, "Propose a Bot")
   .annotate(Tool.Destructive, false);
 
 const BotUpdateTool = Tool.make("bot_update", {

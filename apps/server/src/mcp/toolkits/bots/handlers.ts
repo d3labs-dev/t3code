@@ -1,8 +1,5 @@
 import {
-  BOT_DEFAULT_COLOR,
   BOT_DEFAULT_TOOLS,
-  BotCreateInput,
-  type BotDesignApproval,
   type BotError,
   type BotId,
   type BotMcpServerConfig,
@@ -93,9 +90,7 @@ const callingBot = Effect.fn("mcp.callingBot")(function* (tool: string) {
 // apps/server/src/mcp/toolkits/bots/factory.ts and bots/BotFactoryPolicy.ts.
 type BotCreateParams = Tool.Parameters<(typeof BotsToolkit.tools)["bot_create"]>;
 
-const BOT_CREATE_APPROVAL = "bot-create";
 const BOT_GRANTS_APPROVAL = "bot-grants";
-const SOUL_SUMMARY_LENGTH = 280;
 
 const capabilityDenied = (message: string) =>
   new OrchestratorMcpFailure({ code: "capability_denied", message });
@@ -158,8 +153,6 @@ const designBot = Effect.fn("mcp.designBot")(function* (
   };
 });
 
-type BotDesign = Effect.Success<ReturnType<typeof designBot>>;
-
 /**
  * The request's state fingerprints the exact change, so an answer covers only that change. It is
  * a hash because a sessionless client gets the state back, and the change can carry secrets.
@@ -175,15 +168,7 @@ const approvalState = Effect.fn("mcp.approvalState")(
     (error) => new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
   ),
 );
-const encodeDesign = Schema.encodeEffect(Schema.fromJsonString(BotCreateInput));
 const encodeUpdate = Schema.encodeEffect(Schema.fromJsonString(BotUpdateInput));
-
-const excerpt = (text: string) => {
-  const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length <= SOUL_SUMMARY_LENGTH
-    ? flat
-    : `${flat.slice(0, SOUL_SUMMARY_LENGTH - 1).trimEnd()}…`;
-};
 
 const listed = (names: ReadonlyArray<string>) => (names.length === 0 ? "none" : names.join(", "));
 
@@ -204,33 +189,6 @@ const customMcpServerLines = (servers: Readonly<Record<string, BotMcpServerConfi
         : [`  ${secretsLabel}: ${keys.map((key) => `${key}=${MASKED}`).join(", ")}`]),
     ];
   });
-
-const approvalCard = (design: BotDesign): BotDesignApproval => ({
-  name: design.name,
-  role: design.role?.trim() ?? "",
-  color: design.color ?? BOT_DEFAULT_COLOR,
-  model: design.modelSelection.model,
-  runtimeMode: design.runtimeMode,
-  tools: design.tools,
-  mcpServers: [...design.mcpServerNames, ...Object.keys(design.customMcpServers ?? {})],
-  ...(design.documents.soul === undefined ? {} : { soul: design.documents.soul }),
-  ...(design.isPrimary === true ? { isPrimary: true } : {}),
-});
-
-const approvalQuestion = (design: BotDesign) =>
-  [
-    `Create the Bot "${design.name}"${design.slug === undefined ? "" : ` (@${design.slug})`}?`,
-    `Role: ${design.role?.trim() || "none"}`,
-    `Model: ${design.modelSelection.model} (${design.modelSelection.instanceId})`,
-    `Runtime mode: ${design.runtimeMode}`,
-    `Tools: ${listed(design.tools)}`,
-    `MCP servers: ${listed(design.mcpServerNames)}`,
-    ...(design.customMcpServers === undefined || Object.keys(design.customMcpServers).length === 0
-      ? []
-      : ["Custom MCP servers:", ...customMcpServerLines(design.customMcpServers)]),
-    ...(design.isPrimary === true ? ["Primary Bot: yes, replacing the current one"] : []),
-    `SOUL: ${design.documents.soul === undefined ? "default, written from the name and role" : excerpt(design.documents.soul)}`,
-  ].join("\n");
 
 type GrantChange = Pick<
   BotUpdateInput,
@@ -328,21 +286,11 @@ const grantChangeQuestion = (
 };
 
 /** The user's answer to `message`: one this call brings back for the same `state`, else a new ask. */
-const approval = Effect.fn("mcp.approval")(function* (
-  key: string,
-  state: string,
-  message: string,
-  botDesign?: BotDesignApproval,
-) {
+const approval = Effect.fn("mcp.approval")(function* (key: string, state: string, message: string) {
   const reply = yield* McpClientInput.answered(key);
   return reply !== undefined && reply.state === state
     ? reply.answer
-    : yield* McpClientInput.askApproval({
-        key,
-        state,
-        message,
-        ...(botDesign === undefined ? {} : { botDesign }),
-      });
+    : yield* McpClientInput.askApproval({ key, state, message });
 });
 
 const approvalRefused = (
@@ -359,11 +307,6 @@ const approvalRefused = (
           : "Waiting for the user's approval.",
   );
 
-const BOT_CREATE_REFUSAL = {
-  asking: "Creating a Bot",
-  fallback: "Share the design so the user can create the Bot from the Bots screen.",
-  unchanged: "No Bot was created.",
-};
 const BOT_GRANTS_REFUSAL = {
   asking: "Widening what a Bot can use",
   fallback: "Share the change so the user can make it from a client that shows approvals.",
@@ -424,28 +367,21 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
       };
     }),
   ),
+  // Whatever the caller's runtime mode, a new Bot is the user's call, made from the card.
   bot_create: McpToolAccess.writesEnvironment((input, check) =>
     Effect.gen(function* () {
       const asked = yield* check;
+      const { bot: proposer } = yield* callingBot("bot_create");
       const bots = yield* BotService.BotService;
-      const design = yield* designBot(input, asked);
-      if (asked.caller !== undefined) {
-        yield* bots.assertCanCreateFrom(asked.caller.id).pipe(Effect.mapError(toMcpFailure));
-      }
-      // Whatever the caller's runtime mode, a new Bot is the user's call.
-      const answer = yield* approval(
-        BOT_CREATE_APPROVAL,
-        yield* approvalState(encodeDesign(design)),
-        approvalQuestion(design),
-        approvalCard(design),
-      );
-      if (answer !== "accepted") return yield* approvalRefused(answer, BOT_CREATE_REFUSAL);
-
-      const approved = yield* check;
-      const { bot } = yield* bots
-        .create(design, approved.caller?.id)
+      const { design } = yield* bots
+        .propose({ proposer, design: yield* designBot(input, asked) })
         .pipe(Effect.mapError(toMcpFailure));
-      return savedBot(approved.scope, bot);
+      return {
+        status: "proposed" as const,
+        name: design.name,
+        slug: design.slug ?? null,
+        note: "Waiting for the user to create it from the card. You'll get a message once they do.",
+      };
     }),
   ),
   bot_update: McpToolAccess.writesEnvironment(

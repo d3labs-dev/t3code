@@ -140,7 +140,6 @@ import {
   ProviderMcpSignInError,
   type ProviderApprovalOption,
   type ProviderApprovalPushHooks,
-  type BotDesignApproval,
   ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderRuntimeModeLimitReason,
@@ -10134,7 +10133,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           readonly prompt?: string;
           readonly appName?: string;
           readonly pushHooks?: ProviderApprovalPushHooks | undefined;
-          readonly botDesign?: BotDesignApproval | undefined;
           readonly options?: ReadonlyArray<ProviderApprovalOption>;
           readonly presentation?: ReturnType<typeof claudeApprovalPresentation>;
 
@@ -10229,7 +10227,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
                   ...(input.appName === undefined ? {} : { appName: input.appName }),
                   ...(input.pushHooks === undefined ? {} : { pushHooks: input.pushHooks }),
-                  ...(input.botDesign === undefined ? {} : { botDesign: input.botDesign }),
                   ...(input.options === undefined ? {} : { options: input.options }),
                   ...input.presentation,
                 }
@@ -14103,7 +14100,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             // T3 Code asking is the app itself, so there is no other app to name.
             ...(ownRequest === undefined
               ? { appName: request.displayName ?? request.title ?? request.serverName }
-              : { pushHooks: ownRequest.pushHooks, botDesign: ownRequest.botDesign }),
+              : { pushHooks: ownRequest.pushHooks }),
             options:
               ownRequest === undefined
                 ? CLAUDE_MCP_ELICITATION_OPTIONS

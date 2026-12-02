@@ -68,6 +68,7 @@ import {
   type OrchestrationV2TurnItem,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2UserRequestKind,
+  type OrchestrationV2BotDesignOutcome,
   type OrchestrationV2CardAnswer,
   RuntimeRequestId,
   cardAnswerProblem,
@@ -766,6 +767,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "feedback_request.record":
     case "card_request.record":
     case "card_request.release":
+    case "bot_design_request.record":
     case "handoff_request.record":
       return command.threadId;
     case "thread.fork":
@@ -902,6 +904,20 @@ const isAnswered = (
   );
 
 type CardRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "card_request" }>;
+type BotDesignRequestItem = Extract<
+  OrchestrationV2TurnItem,
+  { readonly type: "bot_design_request" }
+>;
+
+/** A person typed it: not a Bot, a server prompt, a schedule or a compaction. */
+const isHumanMessage = (
+  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+) =>
+  command.createdBy === "user" &&
+  command.senderThreadId === undefined &&
+  command.scheduledTaskId === undefined &&
+  command.notification === undefined &&
+  !isCompactionCommandMessage({ role: "user", ...command });
 
 /** The message that brings a later answer to the agent that asked without waiting. */
 function cardAnswerText(card: CardRequestItem, answer: OrchestrationV2CardAnswer): string {
@@ -7922,6 +7938,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       projection = applyToProjection(projection, event);
     }
+    if (isHumanMessage(command)) {
+      yield* withdrawWaitingBotProposals(command, events, projection.runtimeRequests);
+    }
     let modelSelection = command.modelSelection ?? projection.thread.modelSelection;
     // Native goal commands must not steer an existing turn.
     const parsedGoalCommand = parseGoalCommand(command);
@@ -11970,6 +11989,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       | "feedback_request.record"
       | "link_request.record"
       | "card_request.record"
+      | "bot_design_request.record"
     >,
     projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">,
     itemType: OrchestrationV2TurnItem["type"],
@@ -12006,6 +12026,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       | "feedback_request.record"
       | "link_request.record"
       | "card_request.record"
+      | "bot_design_request.record"
     >;
     readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
     readonly projection: Pick<
@@ -12022,7 +12043,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     /** The answer wakes a snoozed thread: what the user gave is ready to use. */
     readonly unsnoozes?: boolean;
     readonly item: (frame: UserRequestItemFrame) => OrchestrationV2TurnItem;
-    readonly answer?: Pick<OrchestrationV2RuntimeRequest, "link">;
+    readonly answer?: Pick<OrchestrationV2RuntimeRequest, "link" | "botDesign">;
   }) {
     const { command, existing, now, run } = input;
     const { thread } = input.projection;
@@ -12134,6 +12155,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly status: OrchestrationV2RuntimeRequest["status"];
     readonly now: DateTime.Utc;
     readonly card?: OrchestrationV2CardAnswer;
+    readonly botDesign?: OrchestrationV2BotDesignOutcome;
   }) {
     for (const item of input.items) {
       if (!("requestId" in item)) continue;
@@ -12171,6 +12193,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           status: input.status,
           resolvedAt: input.now,
           ...(input.card === undefined ? {} : { card: input.card }),
+          ...(input.botDesign === undefined ? {} : { botDesign: input.botDesign }),
         },
       });
     }
@@ -12211,6 +12234,127 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /**
+   * Posts a proposed Bot's card, or records how creating it went. A Bot made is final whatever
+   * closed its card meanwhile, and tells the proposer once; a failure leaves the card waiting.
+   */
+  const dispatchBotDesignRequestRecord = Effect.fn(
+    "orchestrationV2.dispatch.botDesignRequestRecord",
+  )(function* (
+    command: RecordCommand<"bot_design_request.record">,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    const projection = yield* projectionStore
+      .getRunCardRecords(command.threadId, command.runId, command.nodeId, "bot_design_request")
+      .pipe(mapDispatchError(command));
+    const { run, existing } = yield* userRequestTarget(command, projection, "bot_design_request");
+    const { botDesign } = command;
+    if (botDesign === undefined) {
+      if (existing !== undefined) return;
+    } else {
+      const record = projection.runtimeRequests.find(
+        (request) => request.id === RuntimeRequestId.make(command.turnItemId),
+      );
+      if (existing === undefined || record === undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Bot proposal ${command.turnItemId} was not found.`,
+        });
+      }
+      if (
+        record.botDesign?.type === "created" ||
+        (botDesign.type === "failed" && record.status !== "pending")
+      ) {
+        return;
+      }
+    }
+    const created = botDesign?.type === "created" ? botDesign : undefined;
+    yield* recordUserRequest({
+      command,
+      events,
+      projection,
+      run,
+      existing,
+      unchanged: false,
+      now: yield* DateTime.now,
+      kind: "bot_design",
+      status: created === undefined ? "pending" : "resolved",
+      held: false,
+      item: (frame): BotDesignRequestItem => ({
+        ...frame,
+        type: "bot_design_request",
+        title: command.design.name,
+        proposerBotId: command.proposerBotId,
+        design: command.design,
+        ...(command.changedFields === undefined ? {} : { changedFields: command.changedFields }),
+      }),
+      answer: botDesign === undefined ? {} : { botDesign },
+    });
+    if (
+      created === undefined ||
+      projection.thread.archivedAt !== null ||
+      projection.thread.deletedAt !== null
+    ) {
+      return;
+    }
+    yield* dispatchMessage(
+      {
+        type: "message.dispatch",
+        commandId: command.commandId,
+        threadId: command.threadId,
+        messageId: MessageId.make(`bot-created:${command.turnItemId}`),
+        text: `The user created @${created.slug} from your proposal. Brief it with bot_message.`,
+        notification: {
+          source: { kind: "background_task" },
+          outcome: "completed",
+          summary: `Created @${created.slug}`,
+        },
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+      },
+      events,
+      effects,
+    );
+  });
+
+  /** A person's message withdraws the Bot proposals still waiting; created, hidden and failed ones stay. */
+  const withdrawWaitingBotProposals = Effect.fn("orchestrationV2.withdrawWaitingBotProposals")(
+    function* (
+      command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      pendingRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
+    ) {
+      const waiting = pendingRequests.filter(
+        (request) =>
+          request.kind === "bot_design" &&
+          request.status === "pending" &&
+          request.botDesign?.type !== "failed",
+      );
+      if (waiting.length === 0) return;
+      const { turnItems } = yield* projectionStore
+        .getThreadRecords(command.threadId, ["turnItems"], {
+          turnItemTypes: ["bot_design_request"],
+          turnItemStatuses: ["waiting"],
+          messageRoles: [],
+        })
+        .pipe(mapDispatchError(command));
+      yield* settleUserRequests({
+        command,
+        events,
+        threadId: command.threadId,
+        items: turnItems,
+        records: waiting,
+        status: "cancelled",
+        now: yield* DateTime.now,
+        botDesign: { type: "superseded" },
+      });
+    },
+  );
+
   const dispatchCardRequestRelease = Effect.fn("orchestrationV2.dispatch.cardRequestRelease")(
     function* (
       command: RecordCommand<"card_request.release">,
@@ -12233,19 +12377,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
-  const loadCardRequest = Effect.fn("orchestrationV2.loadCardRequest")(function* (
+  const loadRequestItem = Effect.fn("orchestrationV2.loadRequestItem")(function* <
+    Type extends (CardRequestItem | BotDesignRequestItem)["type"],
+  >(
     command: OrchestrationV2ServerCommand & { readonly threadId: ThreadId },
     request: OrchestrationV2RuntimeRequest,
+    type: Type,
   ) {
     const { turnItems } = yield* projectionStore
       .getThreadRecords(command.threadId, ["turnItems"], {
-        turnItemTypes: ["card_request"],
+        turnItemTypes: [type],
         messageRoles: [],
       })
       .pipe(mapDispatchError(command));
     const item = turnItems.find(
-      (candidate): candidate is CardRequestItem =>
-        candidate.type === "card_request" && candidate.requestId === request.id,
+      (candidate): candidate is Extract<OrchestrationV2TurnItem, { readonly type: Type }> =>
+        candidate.type === type && "requestId" in candidate && candidate.requestId === request.id,
     );
     if (item !== undefined) return item;
     return yield* new OrchestratorDispatchError({
@@ -12275,7 +12422,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* fail("Answer this request in its own card.");
     }
     const answer = command.card;
-    const item = yield* loadCardRequest(command, request);
+    const item = yield* loadRequestItem(command, request, "card_request");
     const problem = cardAnswerProblem(item, answer);
     if (problem !== undefined) return yield* fail(problem);
     const now = yield* DateTime.now;
@@ -12802,10 +12949,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command,
           events,
           threadId: command.threadId,
-          items: [yield* loadCardRequest(command, request)],
+          items: [yield* loadRequestItem(command, request, "card_request")],
           records: [request],
           status: "dismissed",
           now: yield* DateTime.now,
+        });
+      }
+      if (request.kind === "bot_design") {
+        return yield* settleUserRequests({
+          command,
+          events,
+          threadId: command.threadId,
+          items: [yield* loadRequestItem(command, request, "bot_design_request")],
+          records: [request],
+          status: "dismissed",
+          now: yield* DateTime.now,
+          botDesign: { type: "hidden" },
         });
       }
       if (request.kind !== "user_input" || request.responseCapability.type !== "message") {
@@ -17351,6 +17510,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "card_request.release":
         yield* dispatchCardRequestRelease(command, events);
+        break;
+      case "bot_design_request.record":
+        yield* dispatchBotDesignRequestRecord(command, events, effects);
         break;
       default:
         return yield* dispatchUnsupported(command);

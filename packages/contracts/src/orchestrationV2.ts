@@ -1569,11 +1569,20 @@ export type OrchestrationV2LinkOutcome = typeof OrchestrationV2LinkOutcome.Type;
  * How a proposed Bot ended. `failed` leaves the request pending so the user can retry;
  * `superseded` means a later user message withdrew the proposal.
  */
+const OrchestrationV2BotDesignCreated = Schema.Struct({
+  type: Schema.Literal("created"),
+  botId: BotId,
+  slug: BotSlug,
+});
+const OrchestrationV2BotDesignFailed = Schema.Struct({
+  type: Schema.Literal("failed"),
+  error: Schema.String,
+});
 export const OrchestrationV2BotDesignOutcome = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("created"), botId: BotId, slug: BotSlug }),
+  OrchestrationV2BotDesignCreated,
   Schema.Struct({ type: Schema.Literal("hidden") }),
   Schema.Struct({ type: Schema.Literal("superseded") }),
-  Schema.Struct({ type: Schema.Literal("failed"), error: Schema.String }),
+  OrchestrationV2BotDesignFailed,
 ]);
 export type OrchestrationV2BotDesignOutcome = typeof OrchestrationV2BotDesignOutcome.Type;
 
@@ -4454,6 +4463,25 @@ const OrchestrationV2InternalCommand = Schema.Union([
     actions: OrchestrationV2CardRequestFields.actions,
     /** The agent's tool call waits on the answer. */
     held: Schema.Boolean,
+  }),
+  /**
+   * Proposes a Bot, or records how creating it went. Internal so only `bot_create` can propose
+   * and only the server's own create can mark a proposal created.
+   */
+  Schema.Struct({
+    type: Schema.Literal("bot_design_request.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    turnItemId: TurnItemId,
+    proposerBotId: OrchestrationV2BotDesignRequestFields.proposerBotId,
+    design: OrchestrationV2BotDesignRequestFields.design,
+    changedFields: OrchestrationV2BotDesignRequestFields.changedFields,
+    /** Absent for a new proposal. */
+    botDesign: Schema.optional(
+      Schema.Union([OrchestrationV2BotDesignCreated, OrchestrationV2BotDesignFailed]),
+    ),
   }),
   /** The tool call that waited on a card stopped waiting, so its answer comes as a message. */
   Schema.Struct({
