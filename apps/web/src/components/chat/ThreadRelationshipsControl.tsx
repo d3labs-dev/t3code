@@ -58,7 +58,7 @@ import {
   UnplugIcon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { MessageResolver } from "~/i18n/messages";
 
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
@@ -103,9 +103,9 @@ import {
 } from "./threadDetailsPanelStyles";
 
 const THREAD_LINEAGE_INITIAL_COUNT = 6;
-const THREAD_LINEAGE_PAGE_COUNT = 12;
+export const THREAD_LINEAGE_PAGE_COUNT = 12;
 
-function resolveThreadLineageWindow<Row>(
+export function resolveThreadLineageWindow<Row>(
   rows: ReadonlyArray<Row>,
   visibleCount: number,
 ): { readonly visibleRows: ReadonlyArray<Row>; readonly hiddenCount: number } {
@@ -113,7 +113,7 @@ function resolveThreadLineageWindow<Row>(
   return { visibleRows, hiddenCount: rows.length - visibleRows.length };
 }
 
-function ThreadLineageRowList(props: {
+export function ThreadLineageRowList(props: {
   readonly hiddenCount: number;
   readonly onShowMore: () => void;
   readonly children: ReactNode;
@@ -514,6 +514,8 @@ export function ThreadRelationshipsPanel(props: {
   readonly threadId: ThreadId;
   readonly showLineage: boolean;
   readonly showSideChats: boolean;
+  /** Threads this one started outside its lineage, listed above Previous agents. */
+  readonly launchedThreads?: ReactNode;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -705,7 +707,8 @@ export function ThreadRelationshipsPanel(props: {
 
   const lineageVisible =
     props.showLineage &&
-    (related.length > 0 ||
+    (props.launchedThreads != null ||
+      related.length > 0 ||
       active.length > 0 ||
       previous.length > 0 ||
       runningCount > 0 ||
@@ -1140,26 +1143,29 @@ export function ThreadRelationshipsPanel(props: {
             </ThreadLineageRowList>
           )}
           {groups.map((group) => (
-            <ThreadLineageGroup key={`${scopedThreadKey(ref)}:${group.id}`} {...group}>
-              {(visibleRows) =>
-                visibleRows.map((row) =>
-                  "remote" in row ? (
-                    <RemoteSubagentRow
-                      key={row.remote.id}
-                      agent={row.remote}
-                      parentRef={ref}
-                      // Its provider instance belongs to the environment it runs in.
-                      provider={providersByEnvironment
-                        .get(row.remote.remoteChild.environmentId)
-                        ?.find((entry) => entry.instanceId === row.remote.providerInstanceId)}
-                      anyInstanceBadge={hasInstanceBadge(providerEntries)}
-                    />
-                  ) : (
-                    renderRelationshipRow(row)
-                  ),
-                )
-              }
-            </ThreadLineageGroup>
+            <Fragment key={`${scopedThreadKey(ref)}:${group.id}`}>
+              {group.id === "previous" ? props.launchedThreads : null}
+              <ThreadLineageGroup {...group}>
+                {(visibleRows) =>
+                  visibleRows.map((row) =>
+                    "remote" in row ? (
+                      <RemoteSubagentRow
+                        key={row.remote.id}
+                        agent={row.remote}
+                        parentRef={ref}
+                        // Its provider instance belongs to the environment it runs in.
+                        provider={providersByEnvironment
+                          .get(row.remote.remoteChild.environmentId)
+                          ?.find((entry) => entry.instanceId === row.remote.providerInstanceId)}
+                        anyInstanceBadge={hasInstanceBadge(providerEntries)}
+                      />
+                    ) : (
+                      renderRelationshipRow(row)
+                    ),
+                  )
+                }
+              </ThreadLineageGroup>
+            </Fragment>
           ))}
         </ThreadDetailsSection>
       ) : null}

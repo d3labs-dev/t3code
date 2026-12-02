@@ -295,20 +295,22 @@ export function threadDropLifecycle(
   };
 }
 
-export type ThreadDragSection = "pinned" | "active" | "snoozed" | "settled";
+export type ThreadDragSection = "pinned" | "active" | "bots" | "snoozed" | "settled";
 
 export function threadDragAction(
   source: ThreadDragSection,
   destination: ThreadDragSection,
   resolve: MessageResolver = m,
 ) {
-  if (destination === "snoozed") return null;
+  if (destination === "snoozed" || destination === "bots") return null;
   if (destination === "settled")
     return source === "settled"
       ? null
       : resolve(msg("Settle", { $context: "verb, thread action" }));
   if (source === destination) return resolve(msg("Reorder", { $context: "verb, thread action" }));
   if (destination === "pinned") return resolve(msg("Pin", { $context: "verb, thread action" }));
+  // A thread a Bot started returns to the Bots shelf unless it is pinned or settled.
+  if (source === "bots") return null;
   if (source === "pinned") return resolve(msg("Unpin", { $context: "verb, thread action" }));
   if (source === "settled") return resolve(msg("Unsettle", { $context: "verb, thread action" }));
   return resolve(msg("Unsnooze", { $context: "verb, thread action" }));
