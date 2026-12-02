@@ -6,7 +6,7 @@ import { buildModelOptions, groupByProvider } from "../../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { ThreadSettingsPickerScreen } from "../threads/ThreadSettingsSheet";
-import { botModelPicksFamily } from "./botFormHelpers";
+import { botSheetPicksFamily } from "./botFormHelpers";
 
 /** The composer's model, reasoning and runtime picker, editing a Bot form's picks. */
 export function BotModelSheet(
@@ -20,7 +20,7 @@ export function BotModelSheet(
   const navigation = useNavigation();
   const { formKey, modelSelection, runtimeMode } = props.route.params;
   const environmentId = EnvironmentId.make(props.route.params.environmentId);
-  const [picks, setPicks] = useAtom(botModelPicksFamily(formKey));
+  const [picks, setPicks] = useAtom(botSheetPicksFamily(formKey));
   const config = useEnvironmentServerConfig(environmentId);
   const selectedModel = picks.modelSelection ?? modelSelection;
   const models = buildModelOptions(config, selectedModel, undefined, null);

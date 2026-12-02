@@ -285,6 +285,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "bots-skills-library",
+    title: msg("Skills library folder"),
+    to: "/settings/chat",
+    scope: "environment-defaults",
+    searchTerms: [msg("bots skills library folder agents claude path")],
+  },
+  {
     id: "storage-worktrees-location",
     title: msg("Worktree location"),
     to: "/settings/worktrees",

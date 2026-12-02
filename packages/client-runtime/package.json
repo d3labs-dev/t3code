@@ -119,6 +119,10 @@
       "types": "./src/botForm.ts",
       "default": "./src/botForm.ts"
     },
+    "./bot-skills": {
+      "types": "./src/botSkills.ts",
+      "default": "./src/botSkills.ts"
+    },
     "./bot-handoff-message": {
       "types": "./src/botHandoffMessage.ts",
       "default": "./src/botHandoffMessage.ts"

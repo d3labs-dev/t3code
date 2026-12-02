@@ -7,6 +7,7 @@ import {
   type BotHarnessProfile,
   type BotId,
   BotMcpServerConfig,
+  type BotSkillLibraryResult,
   type BotRecord,
   type BotSkillPlugin,
   botAvatarFileName,
@@ -28,8 +29,11 @@ import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+
 import * as ServerConfig from "../config.ts";
-import { materializeBotSkills } from "./BotSkills.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { listBotSkillLibrary, materializeBotSkills } from "./BotSkills.ts";
 
 export type BotAuthSettings = NonNullable<BotHarnessProfile["authSettings"]>;
 export interface BotAvatarImage {
@@ -47,6 +51,7 @@ export class BotFolderError extends Schema.TaggedError<BotFolderError>()("BotFol
     "write-avatar",
     "remove-avatar",
     "link-skills",
+    "list-skills",
   ]),
   path: Schema.String,
   cause: Schema.Defect(),
@@ -100,7 +105,11 @@ export class BotFolders extends Context.Service<
       custom: BotMcpServers,
     ) => Effect.Effect<BotMcpServers>;
     readonly readAuthSettings: Effect.Effect<BotAuthSettings | undefined>;
-    /** Links the named skills from `~/.agents` into the Bot's folder; none when it has none. */
+    /** The shared library the server settings name, and the skills in the Bot's own folder. */
+    readonly listSkillLibrary: (
+      folderPath: string,
+    ) => Effect.Effect<BotSkillLibraryResult, BotFolderError>;
+    /** Links the named library skills and the Bot's own into its folder; none when it has none. */
     readonly linkSkills: (
       folderPath: string,
       names: ReadonlyArray<string>,
@@ -129,6 +138,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
   const homeDirectory = yield* HostProcess.HomeDirectory;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
 
   const root = path.resolve(config.baseDir, "bots");
   const sharedDir = path.join(root, "_shared");
@@ -336,12 +346,39 @@ const make = Effect.gen(function* () {
     return authSettings;
   }).pipe(Effect.withSpan("BotFolders.readAuthSettings"));
 
+  const skillStoreRoot = serverSettings.getSettings.pipe(
+    Effect.map(({ botSkillsLibrary }) =>
+      path.resolve(expandHomePath(botSkillsLibrary || "~/.agents", homeDirectory)),
+    ),
+  );
+
+  const listSkillLibrary: BotFolders["Service"]["listSkillLibrary"] = Effect.fn(
+    "BotFolders.listSkillLibrary",
+  )(
+    function* (folderPath) {
+      const storeRoot = yield* skillStoreRoot;
+      return yield* Effect.all(
+        {
+          libraryPath: Effect.succeed(TrimmedNonEmptyString.make(path.join(storeRoot, "skills"))),
+          skills: listBotSkillLibrary(storeRoot),
+          botSkills: listBotSkillLibrary(folderPath),
+        },
+        { concurrency: "unbounded" },
+      );
+    },
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(Path.Path, path),
+    (effect, folderPath) =>
+      Effect.mapError(
+        effect,
+        (cause) => new BotFolderError({ operation: "list-skills", path: folderPath, cause }),
+      ),
+  );
+
   const linkSkills: BotFolders["Service"]["linkSkills"] = (folderPath, names) =>
-    materializeBotSkills({
-      folderPath,
-      names,
-      storeRoot: path.join(homeDirectory, ".agents"),
-    }).pipe(
+    Effect.flatMap(skillStoreRoot, (storeRoot) =>
+      materializeBotSkills({ folderPath, names, storeRoot }),
+    ).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
       Effect.mapError(
@@ -363,6 +400,7 @@ const make = Effect.gen(function* () {
     listAvailableMcpServers,
     resolveMcpServers,
     readAuthSettings,
+    listSkillLibrary,
     linkSkills,
   });
 });
