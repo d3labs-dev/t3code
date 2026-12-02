@@ -46,7 +46,6 @@ export function BotProposalCard(props: {
   if (state.type !== "waiting") {
     return (
       <AnsweredBotProposal
-        environmentId={environmentId}
         item={item}
         created={state.type === "created"}
         iconColor={props.iconColor}
@@ -89,25 +88,23 @@ function BotInitial(props: {
 }
 
 function AnsweredBotProposal(props: {
-  readonly environmentId: EnvironmentId;
   readonly item: BotProposalItem;
   readonly created: boolean;
   readonly iconColor: ColorValue;
 }) {
   const m = useMessages();
   const { design } = props.item;
-  const providers = useServerConfigs().get(props.environmentId)?.providers;
-  const card = botProposalCard(design, m, providers);
+  const card = botProposalCard(design, m);
   return (
     <View className="mb-3 flex-row items-center gap-2.5 rounded-[20px] border border-border bg-subtle px-3 py-3">
       <BotInitial color={design.color} initial={card.initial} small />
-      <Text className="font-t3-bold text-sm text-foreground" numberOfLines={1}>
+      <Text className="shrink font-t3-bold text-sm text-foreground" numberOfLines={1}>
         {design.name}
       </Text>
-      <Text className="shrink font-sans text-sm text-foreground-muted" numberOfLines={1}>
+      <Text className="shrink-2 font-sans text-sm text-foreground-muted" numberOfLines={1}>
         {card.role}
       </Text>
-      <View className="ml-auto flex-row items-center gap-1">
+      <View className="ml-auto shrink-0 flex-row items-center gap-1">
         {props.created ? (
           <SymbolView name="checkmark" size={12} tintColor={props.iconColor} type="monochrome" />
         ) : null}

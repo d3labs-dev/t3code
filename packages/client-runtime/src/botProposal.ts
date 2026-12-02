@@ -1,9 +1,10 @@
-import type {
-  BotCreateInput,
-  OrchestrationV2BotDesignField,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2TurnItem,
-  ServerProvider,
+import {
+  BOT_DEFAULT_TOOLS,
+  type BotCreateInput,
+  type OrchestrationV2BotDesignField,
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2TurnItem,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { mFallback, msg } from "gt-i18n";
@@ -26,7 +27,7 @@ export type BotProposalState =
 export function botProposalState(
   request: Pick<OrchestrationV2RuntimeRequest, "status" | "botDesign"> | null,
 ): BotProposalState | null {
-  if (request === null) return null;
+  if (request === null || request.botDesign?.type === "superseded") return null;
   if (request.status === "pending") {
     return {
       type: "waiting",
@@ -104,7 +105,7 @@ export function botProposalCard(
     tools: {
       label: resolve(msg("Tools")),
       value:
-        (design.tools ?? []).join(", ") ||
+        (design.tools ?? BOT_DEFAULT_TOOLS).join(", ") ||
         resolve(msg("none", { $context: "no tools or servers" })),
     },
     soul: soul === undefined ? "" : soulRest(soul),

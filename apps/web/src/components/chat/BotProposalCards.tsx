@@ -71,13 +71,7 @@ function BotProposalCard(props: {
   const state = botProposalState(request);
   if (state === null || request === null) return null;
   if (state.type !== "waiting") {
-    return (
-      <AnsweredBotProposal
-        environmentId={environmentId}
-        item={item}
-        created={state.type === "created"}
-      />
-    );
+    return <AnsweredBotProposal item={item} created={state.type === "created"} />;
   }
   return (
     <WaitingBotProposal
@@ -90,22 +84,17 @@ function BotProposalCard(props: {
   );
 }
 
-function AnsweredBotProposal(props: {
-  readonly environmentId: EnvironmentId;
-  readonly item: BotProposalItem;
-  readonly created: boolean;
-}) {
+function AnsweredBotProposal(props: { readonly item: BotProposalItem; readonly created: boolean }) {
   const m = useMessages();
   const { design } = props.item;
-  const providers = useEnvironmentProviders().get(props.environmentId);
-  const card = botProposalCard(design, m, providers);
+  const card = botProposalCard(design, m);
   return (
     <div className="flex min-w-0 items-center gap-2.5 self-start rounded-xl border border-border/60 bg-muted/40 px-3 py-2.5 text-sm">
       <span className="size-6 shrink-0 text-xs">
         <BotInitial color={design.color} initial={card.initial} />
       </span>
-      <span className="shrink-0 font-semibold text-foreground">{design.name}</span>
-      <span className="min-w-0 truncate text-muted-foreground">{card.role}</span>
+      <span className="min-w-0 shrink truncate font-semibold text-foreground">{design.name}</span>
+      <span className="min-w-0 shrink-2 truncate text-muted-foreground">{card.role}</span>
       <span className="ms-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
         {props.created ? (
           <>
