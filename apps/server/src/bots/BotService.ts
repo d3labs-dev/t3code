@@ -143,6 +143,11 @@ const WAKING_RUN_STATUSES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
   "cancelled",
 ]);
 const MAX_WAKE_TEXT_LENGTH = 4000;
+const RUN_STOPPED: Partial<Record<OrchestrationV2Run["status"], string>> = {
+  failed: "failed",
+  interrupted: "was interrupted",
+  cancelled: "was cancelled",
+};
 /**
  * How many Bots one thread may make. Each needs the user's approval, so this only stops an agent
  * that loops from burying the user in approval cards. More come from the Bots screen.
@@ -951,24 +956,32 @@ const make = Effect.gen(function* () {
     return new Map(messages.map((message) => [message.id, message.runId] as const));
   });
 
-  const closeBotTaskOnRunEnd = Effect.fnUntraced(function* (
+  // The target can't speak once its run stops short, so its task is blocked for it.
+  const blockTask = Effect.fnUntraced(function* (
     task: Extract<BotTask, { readonly kind: "bot" }>,
     run: OrchestrationV2Run,
   ) {
     const outcome = yield* readOutcome(run.threadId, run.id, run);
+    const body = [
+      `The run ${RUN_STOPPED[run.status] ?? `ended ${run.status}`}.`,
+      outcome.error === null ? null : `Error: ${outcome.error}`,
+      outcome.finalMessage === null ? null : `Its last message:\n\n${outcome.finalMessage}`,
+    ]
+      .filter((part) => part !== null)
+      .join("\n\n");
     const closed = yield* store.closeTask({
       taskId: task.id,
       from: ["open"],
-      status: "done",
-      result: outcome.finalMessage,
+      status: "blocked",
+      result: body,
       closedAt: yield* nowIso,
     });
     const target = yield* store.get(task.targetBotId);
     if (Option.isNone(closed) || Option.isNone(target)) return;
     yield* notifyChanged;
     yield* wakeRequester(task, {
-      key: `bot-task-update:${task.id}`,
-      text: taskUpdate(target.value, task.id, run.status, outcomeBody(outcome, "(No reply text.)")),
+      key: `bot-task-update:${task.id}:blocked`,
+      text: taskUpdate(target.value, task.id, "blocked", body),
     });
   });
 
@@ -1138,7 +1151,9 @@ const make = Effect.gen(function* () {
         if (carrier !== null) yield* store.setTaskCarrier({ taskId: task.id, carrierRunId: null });
         continue;
       }
-      if (carrier === run.id) yield* closeBotTaskOnRunEnd(task, run);
+      // A queued run that never started, such as one a steer emptied, stopped nothing it held.
+      if (carrier === null && run.startedAt === null) continue;
+      yield* blockTask(task, run);
     }
   });
 

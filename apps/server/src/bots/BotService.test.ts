@@ -1318,6 +1318,39 @@ it.effect(
     ),
 );
 
+it.effect("blocks a task once when the target's run fails or is interrupted", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const [lead, engineer, scribe] = yield* createBots(bots, ["Lead", "Engineer", "Scribe"]);
+      for (const status of ["failed", "interrupted"] as const) {
+        const { task } = yield* bots.createTask({
+          fromBotId: lead!.id,
+          to: engineer!.slug,
+          brief: "Run the migration.",
+        });
+        yield* Queue.take(harness.sent);
+        reply(harness, engineer!, task.carrierRunId!, "Halfway through the migration.");
+        const ended = runUpdated(engineer!.threadId, task.carrierRunId!, status);
+        yield* Queue.offer(harness.events, ended);
+        yield* Queue.offer(harness.events, ended);
+
+        const wakes = yield* harness.sentUntilFlushed(scribe!);
+        assert.deepStrictEqual(
+          wakes.map(({ threadId, text }) => ({ threadId, text })),
+          [
+            {
+              threadId: lead!.threadId,
+              text: `[Task update from Bot: Engineer (engineer), task ${task.id}, status: blocked]\n\nThe run ${status === "failed" ? "failed" : "was interrupted"}.\n\nIts last message:\n\nHalfway through the migration.`,
+            },
+          ],
+        );
+        assert.strictEqual(yield* taskStatus(bots, lead!, task.id), "blocked");
+      }
+    }),
+  ),
+);
+
 it.effect("keeps the heartbeat thread across Bot edits", () =>
   withBots((_harness, bots, store) =>
     Effect.gen(function* () {
