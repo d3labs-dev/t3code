@@ -1590,67 +1590,101 @@ it.effect(
     ),
 );
 
-it.effect("wakes the Bot on every request a coding thread's run raises, with what it asks", () =>
-  withBots((harness, bots) =>
-    Effect.gen(function* () {
-      yield* bots.startReactor();
-      const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
-      const codingThreadId = harness.addThread("Fix login");
-      const runId = RunId.make(harness.nextId("run"));
-      yield* Queue.offer(
-        harness.events,
-        messageUpdated(
-          message({
-            id: harness.nextId("message"),
-            threadId: codingThreadId,
-            runId,
-            role: "user",
-            text: "Fix the login redirect.",
-            createdBy: "agent",
-            senderThreadId: engineer.threadId,
+it.effect(
+  "wakes the requester on every request the work it waits on raises, with what it asks",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const codingThreadId = harness.addThread("Fix login");
+        const runId = RunId.make(harness.nextId("run"));
+        yield* Queue.offer(
+          harness.events,
+          messageUpdated(
+            message({
+              id: harness.nextId("message"),
+              threadId: codingThreadId,
+              runId,
+              role: "user",
+              text: "Fix the login redirect.",
+              createdBy: "agent",
+              senderThreadId: engineer.threadId,
+            }),
+          ),
+        );
+
+        yield* Queue.offerAll(
+          harness.events,
+          askInThread(codingThreadId, runId, "request:test", {
+            type: "approval_request",
+            requestKind: "command",
+            prompt: "pnpm test",
           }),
-        ),
-      );
+        );
+        yield* Queue.offerAll(
+          harness.events,
+          askInThread(codingThreadId, runId, "request:db", {
+            type: "user_input_request",
+            questions: [
+              {
+                id: "db",
+                header: "Database",
+                question: "Which database should the session store use?",
+                options: [
+                  { label: "Postgres", description: "The app database" },
+                  { label: "Redis", description: "A cache" },
+                ],
+              },
+            ],
+          }),
+        );
 
-      yield* Queue.offerAll(
-        harness.events,
-        askInThread(codingThreadId, runId, "request:test", {
-          type: "approval_request",
-          requestKind: "command",
-          prompt: "pnpm test",
-        }),
-      );
-      yield* Queue.offerAll(
-        harness.events,
-        askInThread(codingThreadId, runId, "request:db", {
-          type: "user_input_request",
-          questions: [
-            {
-              id: "db",
-              header: "Database",
-              question: "Which database should the session store use?",
-              options: [
-                { label: "Postgres", description: "The app database" },
-                { label: "Redis", description: "A cache" },
-              ],
-            },
-          ],
-        }),
-      );
+        const wakes = yield* harness.sentUntilFlushed(engineer);
+        assert.deepStrictEqual(
+          wakes.map(({ threadId }) => threadId),
+          [engineer.threadId, engineer.threadId],
+        );
+        assert.include(wakes[0]!.text, "pnpm test");
+        assert.include(wakes[1]!.text, `Fix login (${codingThreadId}), status: waiting`);
+        assert.include(wakes[1]!.text, "Which database should the session store use?");
+        assert.include(wakes[1]!.text, "Postgres");
+        assert.include(wakes[1]!.text, "Redis");
+        assert.include(wakes[1]!.text, "request:db");
 
-      const wakes = yield* harness.sentUntilFlushed(engineer);
-      assert.deepStrictEqual(
-        wakes.map(({ threadId }) => threadId),
-        [engineer.threadId, engineer.threadId],
-      );
-      assert.include(wakes[0]!.text, "pnpm test");
-      assert.include(wakes[1]!.text, `Fix login (${codingThreadId}), status: waiting`);
-      assert.include(wakes[1]!.text, "Which database should the session store use?");
-      assert.include(wakes[1]!.text, "Postgres");
-      assert.include(wakes[1]!.text, "Redis");
-      assert.include(wakes[1]!.text, "request:db");
-    }),
-  ),
+        const lead = (yield* bots.create({ name: "Lead", modelSelection })).bot;
+        const { task } = yield* bots.createTask({
+          fromBotId: lead.id,
+          to: engineer.slug,
+          brief: "Ship the login fix.",
+        });
+        yield* Queue.take(harness.sent);
+        yield* Queue.offer(
+          harness.events,
+          runUpdated(engineer.threadId, task.carrierRunId!, "completed"),
+        );
+        const laterRunId = RunId.make(harness.nextId("run"));
+        yield* Queue.offerAll(
+          harness.events,
+          askInThread(engineer.threadId, laterRunId, "request:deploy", {
+            type: "approval_request",
+            requestKind: "command",
+            prompt: "pnpm deploy",
+          }),
+        );
+        const held = yield* harness.sentUntilFlushed(engineer);
+        assert.deepStrictEqual(
+          held.map(({ threadId, text }) => [
+            threadId,
+            text.startsWith(
+              `[Task update from Bot: Engineer (engineer), task ${task.id}, status: waiting]`,
+            ),
+            text.includes("pnpm deploy"),
+          ]),
+          [[lead.threadId, true, true]],
+        );
+      }),
+    ),
 );
 
 const mentioning = (

@@ -1164,9 +1164,12 @@ const make = Effect.gen(function* () {
     if (open.length === 0) return;
     const messageRunIds = yield* loadMessageRunIds(threadId, open);
     for (const task of open) {
-      const carrier: RunId | null =
-        task.kind === "thread" ? task.carrierRunId : taskCarrier(task, messageRunIds, runId);
-      if (carrier === runId) yield* wakeForRequest(task, runId, asked);
+      // A thread task waits on its watched run; a held bot task waits on whatever its target asks.
+      const asksForTask =
+        task.kind === "thread"
+          ? task.carrierRunId === runId
+          : [runId, null].includes(taskCarrier(task, messageRunIds, runId));
+      if (asksForTask) yield* wakeForRequest(task, runId, asked);
     }
   });
 
