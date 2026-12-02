@@ -30,6 +30,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as BotFolders from "./BotFolders.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
@@ -79,6 +80,7 @@ const withLead = <A, E>(
             Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
             Layer.provide(Layer.succeed(HostProcess.HomeDirectory, baseDir)),
             Layer.provide(NodeCrypto.layer),
+            Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
           ),
           Layer.mock(ThreadManagement.ThreadManagementService)({
             getThreadRecords: (threadId, fields, filter) =>
