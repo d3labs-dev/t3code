@@ -107,6 +107,12 @@ const EXCHANGE_COLUMNS = `
 const RECENT_EXCHANGE_LIMIT = 50;
 const CODING_THREAD_LINK_LIMIT = 200;
 
+/** A run watched in a linked environment. */
+export type LinkedExchange = BotExchange & {
+  readonly watchedEnvironmentId: EnvironmentId;
+  readonly targetRunId: RunId;
+};
+
 export class BotStore extends Context.Service<
   BotStore,
   {
@@ -165,10 +171,9 @@ export class BotStore extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
     /** Coding threads Bots watch in linked environments, which no run here ends. */
     readonly listPendingLinkedCodingThreads: () => Effect.Effect<
-      ReadonlyArray<BotExchange & { readonly watchedEnvironmentId: EnvironmentId }>,
+      ReadonlyArray<LinkedExchange>,
       BotStoreError
     >;
-    /** Pending exchanges on a thread here. */
     readonly findPendingExchangesByWatchedThread: (
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
@@ -371,11 +376,7 @@ const make = Effect.gen(function* () {
           : [sql`(from_bot_id = ${request.botId} OR to_bot_id = ${request.botId})`]),
         ...(request.pendingWatchedThreadId === undefined
           ? []
-          : [
-              sql`watched_thread_id = ${request.pendingWatchedThreadId}`,
-              sql`watched_environment_id IS NULL`,
-              sql`status = 'pending'`,
-            ]),
+          : [sql`watched_thread_id = ${request.pendingWatchedThreadId}`, sql`status = 'pending'`]),
         ...(request.pendingLinkedCodingThreads === undefined
           ? []
           : [
@@ -654,8 +655,10 @@ const make = Effect.gen(function* () {
       const exchanges = yield* selectExchanges({ pendingLinkedCodingThreads: true }).pipe(
         NodeSqliteClient.readOnly,
       );
-      return exchanges.flatMap(({ watchedEnvironmentId, ...exchange }) =>
-        watchedEnvironmentId === null ? [] : [{ ...exchange, watchedEnvironmentId }],
+      return exchanges.flatMap(({ watchedEnvironmentId, targetRunId, ...exchange }) =>
+        watchedEnvironmentId === null || targetRunId === null
+          ? []
+          : [{ ...exchange, watchedEnvironmentId, targetRunId }],
       );
     }, mapError("listPendingLinkedCodingThreads"));
 

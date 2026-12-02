@@ -1,4 +1,3 @@
-import * as BotService from "../bots/BotService.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -764,7 +763,6 @@ const makeLaptop = (
   kept?: Context.Context<Layer.Success<ReturnType<typeof layerLinkingEnvironment>>>,
   /** Runs as each follow attempt here starts, on its follower's fiber. */
   beforeFollow: Effect.Effect<void, Orchestrator.OrchestratorV2Error> = Effect.void,
-  bots: typeof layerNoBots = layerNoBots,
 ) =>
   Effect.gen(function* () {
     const linking = kept ?? (yield* layerLinkingEnvironment(laptop).pipe(Layer.build));
@@ -790,7 +788,7 @@ const makeLaptop = (
       Layer.provideMerge(Layer.merge(layerOrchestrator, ServerSettings.layerTest())),
     );
     const layerHere = McpHttpServer.layerOrchestratorToolkit.pipe(
-      Layer.provide(bots),
+      Layer.provide(layerNoBots),
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(
         RemoteDelegation.layer.pipe(
@@ -2529,55 +2527,6 @@ it.effect("a follower that keeps hitting defects leaves a stop it owes owed", ()
         result: "All green.",
         remoteChild: { stoppedThere: false, stopCount: 1 },
       });
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
-);
-
-it.effect("a send there hands the run it started to the Bots service as the caller's", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const thread = yield* makeBoxThread;
-      const b = yield* serveBox(thread);
-      const offers = yield* SubscriptionRef.make<
-        ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
-      >([]);
-      const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
-      const supervised: Array<
-        Parameters<BotService.BotService["Service"]["superviseLinkedRun"]>[0]
-      > = [];
-      const a = yield* makeLaptop(
-        database,
-        offers,
-        undefined,
-        undefined,
-        Layer.mock(BotService.BotService)({
-          getByThreadId: () => Effect.succeedNone,
-          superviseLinkedRun: (input) => Effect.sync(() => void supervised.push(input)),
-        }),
-      );
-      yield* a.remote.start();
-      yield* linkTo(a.links, b, "full-access");
-      yield* seedParent(a);
-      const delegated = yield* delegateToBox(a);
-      yield* Ref.set(thread.reply, "All green.");
-      yield* Ref.set(thread.status, "completed");
-      yield* Deferred.succeed(thread.finished, undefined);
-      yield* taskResult(a, delegated.taskId);
-
-      const sent = yield* a.call("t3_thread_send", {
-        environmentId: box.environmentId,
-        threadId: delegated.remoteChild.threadId,
-        message: "Now run the slow suite too.",
-      });
-      expect(sent.isError, JSON.stringify(sent.content)).toBe(false);
-      expect(supervised).toEqual([
-        {
-          botThreadId: parentThreadId,
-          environmentId: box.environmentId,
-          threadId: delegated.remoteChild.threadId,
-          runId: (sent.structuredContent as { runId: RunId }).runId,
-        },
-      ]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

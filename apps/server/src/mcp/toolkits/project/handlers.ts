@@ -17,7 +17,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as BotService from "../../../bots/BotService.ts";
+import * as LinkedRunFollower from "../../../peer/LinkedRunFollower.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -776,6 +776,6 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   t3_thread_launch: McpToolAccess.afterForwarding(
     handlers.t3_thread_launch,
     (_input, environmentId, launched) =>
-      BotService.superviseForwardedRun(environmentId, launched).pipe(Effect.as(launched)),
+      LinkedRunFollower.afterForwarded(environmentId, launched).pipe(Effect.as(launched)),
   ),
 });

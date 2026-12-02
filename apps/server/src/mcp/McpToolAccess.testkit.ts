@@ -105,5 +105,4 @@ export const idleThreadProjection = (
 /** No thread belongs to a Bot. */
 export const layerNoBots = Layer.mock(BotService.BotService)({
   getByThreadId: () => Effect.succeedNone,
-  superviseLinkedRun: () => Effect.void,
 });

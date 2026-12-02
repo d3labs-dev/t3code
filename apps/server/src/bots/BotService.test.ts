@@ -39,6 +39,7 @@ import {
   botContextRecord,
   formatComposerContextReference,
 } from "@t3tools/shared/composerContextReferences";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -59,6 +60,8 @@ import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapt
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as LinkedRunFollower from "../peer/LinkedRunFollower.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as BotFolders from "./BotFolders.ts";
@@ -83,6 +86,11 @@ interface FakeThread {
   runtimeMode: OrchestrationV2ThreadShell["runtimeMode"];
   readonly messages: Array<OrchestrationV2ConversationMessage>;
   pullRequestUrl: string | null;
+  /** Threads in linked environments that tasks this thread delegated run in. */
+  readonly remoteChildren: Array<{
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+  }>;
 }
 
 const message = (input: {
@@ -264,6 +272,7 @@ const makeHarness = Effect.gen(function* () {
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
   let backingProjectId: ProjectId | null = null;
   let heldThreadReads: Deferred.Deferred<void> | null = null;
+  const accepted = new Map<string, RunId>();
   let counter = 0;
   const nextId = (prefix: string) => `${prefix}:${++counter}`;
 
@@ -284,6 +293,7 @@ const makeHarness = Effect.gen(function* () {
       runtimeMode,
       messages: [],
       pullRequestUrl: null,
+      remoteChildren: [],
     });
     return threadId;
   };
@@ -334,12 +344,16 @@ const makeHarness = Effect.gen(function* () {
               : thread.messages.filter((candidate) => messageIds.includes(candidate.id)),
           turnItems: [],
           runtimeRequests: [],
-          subagents: [],
+          subagents: thread.remoteChildren.map((remoteChild) => ({ remoteChild })),
         } as never;
       }),
     sendToThread: (input) =>
       Effect.gen(function* () {
+        // A command sent again replays its receipt: no second message or run.
+        const replayed = accepted.get(input.commandId);
+        if (replayed !== undefined) return { run: { id: replayed } } as never;
         const runId = RunId.make(nextId("run"));
+        accepted.set(input.commandId, runId);
         threads.get(input.threadId)?.messages.push(
           message({
             id: input.messageId,
@@ -1749,120 +1763,200 @@ it.effect("wakes the Bot on every request a coding thread's run raises, with wha
   ),
 );
 
-/** A thread in a linked environment whose run ends when `end` is called. */
-const linkedThread = Effect.gen(function* () {
-  const environmentId = EnvironmentId.make("environment:mac");
-  const threadId = ThreadId.make("thread:on-mac");
-  const runId = RunId.make("run:on-mac");
-  const restartedRunId = RunId.make("run:on-mac:restarted");
-  const ended = yield* Deferred.make<void>();
-  let waits = 0;
-  const waited = (input: Partial<OrchestratorMcpThreadWaitResult>) =>
-    ({ threadId, runId, status: "running", timedOut: true, ...input }) as const;
-  const forwarding = Layer.mock(PeerForwarding.PeerForwarding)({
-    waitForThread: (_scope, target, input) =>
-      Effect.gen(function* () {
-        assert.deepStrictEqual(
-          [target, input.threadId, input.runId],
-          [environmentId, threadId, runId],
-        );
-        // The first wait runs out before the run ends there, as a long run's do.
-        if (++waits === 1) return waited({});
-        yield* Deferred.await(ended);
-        // The run restarted there, and its restart holds the answer.
-        return waited({
-          status: "interrupted",
-          timedOut: false,
-          resultRun: { runId: restartedRunId, status: "completed" },
-        });
-      }),
-    readThread: () =>
-      Effect.succeed({
-        thread: { title: "Fix login on the Mac", linkedPullRequest: null },
-        recentRuns: [],
-        items: [
-          { type: "assistant_message", runId: RunId.make("run:earlier"), text: "Earlier." },
-          { type: "assistant_message", runId, text: "Starting.", textTruncated: false },
-          {
-            type: "assistant_message",
-            runId: restartedRunId,
-            text: "Fixed it.",
-            textTruncated: false,
-          },
-        ],
-        nextPosition: null,
-        hasMore: false,
-      } as never),
-  });
-  const services = Layer.merge(
-    forwarding,
-    Layer.mock(ServerEnvironment.ServerEnvironment)({
-      getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:omarchy")),
+const mac = EnvironmentId.make("environment:mac");
+
+/** The follower here, with the other machine played by `there`. */
+const linkedRuns = (
+  bots: BotService.BotService["Service"],
+  store: BotStore.BotStore["Service"],
+  there: Partial<PeerForwarding.PeerForwarding["Service"]>,
+) =>
+  Layer.build(
+    LinkedRunFollower.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(PeerForwarding.PeerForwarding)(there),
+          Layer.mock(ServerEnvironment.ServerEnvironment)({
+            getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:omarchy")),
+          }),
+          Layer.succeed(BotService.BotService, bots),
+          Layer.succeed(BotStore.BotStore, store),
+        ),
+      ),
+    ),
+  ).pipe(Effect.map((context) => Context.get(context, LinkedRunFollower.LinkedRunFollower)));
+
+/** A `t3_thread_launch` or `t3_thread_send` the Bot's thread made there, answered with `runId`. */
+const forwardedBy = (
+  follower: LinkedRunFollower.LinkedRunFollower["Service"],
+  bot: BotRecord,
+  threadId: ThreadId,
+  runId: RunId,
+) =>
+  follower.forwarded(mac, { threadId, runId }).pipe(
+    Effect.provideService(McpInvocationContext.McpInvocationContext, {
+      environmentId: EnvironmentId.make("environment:omarchy"),
+      requestNamespace: "provider-session:bot",
+      thread: {
+        threadId: bot.threadId,
+        providerSessionId: "provider-session:bot",
+        providerInstanceId: modelSelection.instanceId,
+      },
+      client: undefined,
+      capabilities: new Set(["orchestration" as const]),
+      issuedAt: 0,
     }),
   );
-  return {
-    environmentId,
-    threadId,
-    runId,
-    end: Deferred.succeed(ended, undefined),
-    provide: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provide(effect, services),
-  };
-});
+
+/**
+ * A run there that ends when `end` is called, having said `items`. Until then its first `waits`
+ * waits run out as `waiting`, or every one when `waits` is "until it ends".
+ */
+const runThere = (input: {
+  readonly threadId: ThreadId;
+  readonly runId: RunId;
+  readonly title: string;
+  readonly waiting: OrchestratorMcpThreadWaitResult["status"];
+  readonly waits: number | "until it ends";
+  readonly items: ReadonlyArray<object>;
+}) =>
+  Effect.gen(function* () {
+    const ended = yield* Deferred.make<void>();
+    let waits = 0;
+    const there: Partial<PeerForwarding.PeerForwarding["Service"]> = {
+      waitForThread: (_scope, environmentId, wait) =>
+        Effect.gen(function* () {
+          assert.deepStrictEqual(
+            [environmentId, wait.threadId, wait.runId],
+            [mac, input.threadId, input.runId],
+          );
+          const base = { threadId: input.threadId, runId: input.runId };
+          const runsOut =
+            input.waits === "until it ends"
+              ? !(yield* Deferred.isDone(ended))
+              : ++waits <= input.waits;
+          if (runsOut) {
+            yield* Effect.yieldNow;
+            return { ...base, status: input.waiting, timedOut: true };
+          }
+          yield* Deferred.await(ended);
+          return { ...base, status: "completed", timedOut: false };
+        }),
+      readThread: () =>
+        Effect.succeed({
+          thread: { title: input.title, linkedPullRequest: null },
+          recentRuns: [],
+          items: input.items,
+          nextPosition: null,
+          hasMore: false,
+        } as never),
+    };
+    return { there, end: Deferred.succeed(ended, undefined) };
+  });
 
 it.effect(
   "wakes a Bot once when the run it started in a linked environment ends, and shows it supervising that thread",
   () =>
-    withBots((harness, bots) =>
+    withBots((harness, bots, store) =>
       Effect.gen(function* () {
         yield* bots.startReactor();
         const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
-        const mac = yield* linkedThread;
-        const launched = {
-          botThreadId: engineer.threadId,
-          environmentId: mac.environmentId,
-          threadId: mac.threadId,
-          runId: mac.runId,
-        };
-        // A forwarded call retried with the same key returns the same run.
-        yield* mac.provide(bots.superviseLinkedRun(launched));
-        yield* mac.provide(bots.superviseLinkedRun(launched));
-
+        const threadId = ThreadId.make("thread:on-mac");
+        const runId = RunId.make("run:on-mac");
+        const run = yield* runThere({
+          threadId,
+          runId,
+          title: "Fix login on the Mac",
+          waiting: "running",
+          waits: 1,
+          items: [
+            { type: "assistant_message", runId: RunId.make("run:earlier"), text: "Earlier." },
+            { type: "assistant_message", runId, text: "Fixed it." },
+          ],
+        });
+        const follower = yield* linkedRuns(bots, store, run.there);
+        yield* forwardedBy(follower, engineer, threadId, runId);
         assert.deepStrictEqual(
-          (yield* bots.list({})).codingThreads.map(({ botId, threadId, environmentId, status }) => [
+          (yield* bots.list({})).codingThreads.map(({ botId, environmentId, status }) => [
             botId,
-            threadId,
             environmentId,
             status,
           ]),
-          [[engineer.id, mac.threadId, mac.environmentId, "pending"]],
+          [[engineer.id, mac, "pending"]],
         );
 
-        // A run here that happens to share the ids is not the linked one.
-        yield* Queue.offer(harness.events, runUpdated(mac.threadId, mac.runId, "completed"));
-        yield* harness.flushReactor(engineer);
-
-        yield* mac.end;
+        yield* run.end;
         const wake = yield* Queue.take(harness.sent);
         assert.strictEqual(wake.threadId, engineer.threadId);
         assert.strictEqual(
           wake.text,
-          `[Coding thread update: Fix login on the Mac (${mac.threadId} in environment ${mac.environmentId}), status: completed]\n\nFixed it.`,
+          `[Coding thread update: Fix login on the Mac (${threadId} in environment ${mac}), status: completed]\n\nFixed it.`,
         );
         assert.deepStrictEqual(wake.linkedSender, {
-          environmentId: mac.environmentId,
-          threadId: mac.threadId,
+          environmentId: mac,
+          threadId,
           title: "Fix login on the Mac",
         });
         assert.isUndefined(wake.senderThreadId);
-
-        // Resuming after the wake follows nothing again: the next wake is the sentinel's.
-        yield* mac.provide(bots.resumeLinkedRuns());
         yield* harness.flushReactor(engineer);
-        assert.strictEqual(
-          (yield* bots.list({})).codingThreads.find(({ threadId }) => threadId === mac.threadId)
-            ?.status,
-          "woken",
+        assert.strictEqual((yield* bots.list({})).codingThreads[0]?.status, "woken");
+      }),
+    ),
+);
+
+const questionCard = (runId: RunId) => ({
+  type: "user_input_request",
+  itemId: "item:db",
+  runId,
+  status: "waiting",
+  title: "Which database should the session store use?",
+  text: null,
+});
+
+it.effect.each([
+  ["a peer that shows the question", true],
+  ["an older peer that shows no card", false],
+] as const)(
+  "wakes a Bot once for each question its linked run asks and once when the run ends, from %s",
+  ([, showsCard]) =>
+    withBots((harness, bots, store) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const threadId = ThreadId.make("thread:asking-on-mac");
+        const runId = RunId.make("run:asking-on-mac");
+        // Every wait runs out while the question is open, as a slow answer's do.
+        const run = yield* runThere({
+          threadId,
+          runId,
+          title: "Pick a database",
+          waiting: "waiting",
+          waits: "until it ends",
+          items: [
+            ...(showsCard ? [questionCard(runId)] : []),
+            { type: "assistant_message", runId, text: "Used Postgres." },
+          ],
+        });
+        const follower = yield* linkedRuns(bots, store, run.there);
+        // A forwarded call retried with the same key returns the same run.
+        yield* forwardedBy(follower, engineer, threadId, runId);
+        yield* forwardedBy(follower, engineer, threadId, runId);
+
+        const asked = yield* Queue.take(harness.sent);
+        assert.include(
+          asked.text,
+          `[Coding thread update: Pick a database (${threadId} in environment ${mac}), status: waiting]`,
         );
+        assert.include(asked.text, `t3_pending_request, environmentId ${mac}`);
+        if (showsCard) assert.include(asked.text, "Which database should the session store use?");
+
+        yield* run.end;
+        const ended = yield* Queue.take(harness.sent);
+        assert.strictEqual(
+          ended.text,
+          `[Coding thread update: Pick a database (${threadId} in environment ${mac}), status: completed]\n\nUsed Postgres.`,
+        );
+        yield* harness.flushReactor(engineer);
       }),
     ),
 );
@@ -1871,35 +1965,22 @@ it.effect("wakes a Bot once with its linked run unavailable when the thread ther
   withBots((harness, bots, store) =>
     Effect.gen(function* () {
       const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
-      const environmentId = EnvironmentId.make("environment:mac");
       const threadId = ThreadId.make("thread:deleted-on-mac");
-      const gone = Layer.merge(
-        Layer.mock(PeerForwarding.PeerForwarding)({
-          waitForThread: () =>
-            Effect.fail(
-              new OrchestratorMcpFailure({
-                code: "thread_not_found",
-                message: "Thread thread:deleted-on-mac was not found.",
-              }),
-            ),
-        }),
-        Layer.mock(ServerEnvironment.ServerEnvironment)({
-          getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:omarchy")),
-        }),
-      );
-      yield* bots
-        .superviseLinkedRun({
-          botThreadId: engineer.threadId,
-          environmentId,
-          threadId,
-          runId: RunId.make("run:deleted-on-mac"),
-        })
-        .pipe(Effect.provide(gone));
+      const follower = yield* linkedRuns(bots, store, {
+        waitForThread: () =>
+          Effect.fail(
+            new OrchestratorMcpFailure({
+              code: "thread_not_found",
+              message: "Thread thread:deleted-on-mac was not found.",
+            }),
+          ),
+      });
+      yield* forwardedBy(follower, engineer, threadId, RunId.make("run:deleted-on-mac"));
 
       const wake = yield* Queue.take(harness.sent);
       assert.strictEqual(
         wake.text,
-        `[Coding thread update: Unreadable thread (${threadId} in environment ${environmentId}), status: unavailable]\n\n(No final message.)\n\nError: Thread thread:deleted-on-mac was not found.`,
+        `[Coding thread update: Unreadable thread (${threadId} in environment ${mac}), status: unavailable]\n\n(No final message.)\n\nError: Thread thread:deleted-on-mac was not found.`,
       );
       assert.deepStrictEqual(
         (yield* store.listExchangesForBot(engineer.id)).map(({ watchedThreadId, status }) => [
@@ -1912,98 +1993,53 @@ it.effect("wakes a Bot once with its linked run unavailable when the thread ther
   ),
 );
 
-it.effect(
-  "wakes a Bot once for each question its linked run asks and once when it ends, and no local request wake doubles them",
-  () =>
-    withBots((harness, bots) =>
-      Effect.gen(function* () {
-        yield* bots.startReactor();
-        const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
-        const environmentId = EnvironmentId.make("environment:mac");
-        const threadId = ThreadId.make("thread:asking-on-mac");
-        const runId = RunId.make("run:asking-on-mac");
-        const answered = yield* Deferred.make<void>();
-        let waits = 0;
-        const forwarding = Layer.merge(
-          Layer.mock(PeerForwarding.PeerForwarding)({
-            waitForThread: () =>
-              Effect.gen(function* () {
-                // Two waits run out while the question is open, as a slow answer's do.
-                if (++waits <= 2) return { threadId, runId, status: "waiting", timedOut: true };
-                yield* Deferred.await(answered);
-                return { threadId, runId, status: "completed", timedOut: false };
-              }),
-            readThread: () =>
-              Effect.succeed({
-                thread: { title: "Pick a database", linkedPullRequest: null },
-                recentRuns: [],
-                items: [
-                  {
-                    type: "user_input_request",
-                    itemId: "item:db",
-                    runId,
-                    status: "waiting",
-                    title: "Which database should the session store use?",
-                    text: null,
-                  },
-                  { type: "assistant_message", runId, text: "Used Postgres." },
-                ],
-                nextPosition: null,
-                hasMore: false,
-              } as never),
-          }),
-          Layer.mock(ServerEnvironment.ServerEnvironment)({
-            getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:omarchy")),
-          }),
-        );
-        yield* bots
-          .superviseLinkedRun({ botThreadId: engineer.threadId, environmentId, threadId, runId })
-          .pipe(Effect.provide(forwarding));
+it.effect("leaves a task a Bot delegated to a linked environment to wake the Bot itself", () =>
+  withBots((harness, bots, store) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+      const threadId = ThreadId.make("thread:delegated-on-mac");
+      const runId = RunId.make("run:delegated-on-mac");
+      harness.threads.get(engineer.threadId)!.remoteChildren.push({ environmentId: mac, threadId });
+      const run = yield* runThere({
+        threadId,
+        runId,
+        title: "Delegated fix",
+        waiting: "running",
+        waits: 0,
+        items: [{ type: "assistant_message", runId, text: "Done." }],
+      });
+      yield* run.end;
+      const follower = yield* linkedRuns(bots, store, run.there);
+      // A send to that thread is a follow-up task there, whose end RemoteDelegation reports.
+      yield* forwardedBy(follower, engineer, threadId, runId);
 
-        const asked = yield* Queue.take(harness.sent);
-        assert.include(
-          asked.text,
-          `[Coding thread update: Pick a database (${threadId} in environment ${environmentId}), status: waiting]`,
-        );
-        assert.include(asked.text, "Which database should the session store use?");
-        assert.include(asked.text, `t3_pending_request, environmentId ${environmentId}`);
-
-        // The same ids raising a request here belong to no linked watch, so nothing wakes.
-        yield* Queue.offerAll(
-          harness.events,
-          askInThread(threadId, runId, "request:db", {
-            type: "approval_request",
-            requestKind: "command",
-            prompt: "pnpm test",
-          }),
-        );
-        yield* harness.flushReactor(engineer);
-
-        yield* Deferred.succeed(answered, undefined);
-        const ended = yield* Queue.take(harness.sent);
-        assert.strictEqual(
-          ended.text,
-          `[Coding thread update: Pick a database (${threadId} in environment ${environmentId}), status: completed]\n\nUsed Postgres.`,
-        );
-        yield* harness.flushReactor(engineer);
-      }),
-    ),
+      yield* harness.flushReactor(engineer);
+      assert.notInclude(
+        (yield* store.listExchangesForBot(engineer.id)).map(
+          ({ watchedThreadId }) => watchedThreadId,
+        ),
+        threadId,
+      );
+    }),
+  ),
 );
 
 it.effect("follows a Bot's linked run again after a restart", () =>
   withBots((harness, bots, store) =>
     Effect.gen(function* () {
       const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
-      const mac = yield* linkedThread;
+      const threadId = ThreadId.make("thread:on-mac");
+      const runId = RunId.make("run:on-mac");
       yield* store.insertExchange({
         id: BotExchangeId.make("exchange:before-restart"),
         kind: "coding_thread",
         fromBotId: engineer.id,
         toBotId: null,
-        watchedThreadId: mac.threadId,
-        watchedEnvironmentId: mac.environmentId,
+        watchedThreadId: threadId,
+        watchedEnvironmentId: mac,
         sourceThreadId: null,
-        targetRunId: mac.runId,
+        targetRunId: runId,
         depth: 0,
         expectReply: true,
         status: "pending",
@@ -2011,12 +2047,20 @@ it.effect("follows a Bot's linked run again after a restart", () =>
         createdAt: DateTime.formatIso(at),
         resolvedAt: null,
       });
+      const run = yield* runThere({
+        threadId,
+        runId,
+        title: "Fix login on the Mac",
+        waiting: "running",
+        waits: 0,
+        items: [{ type: "assistant_message", runId, text: "Fixed it." }],
+      });
 
-      yield* mac.provide(bots.resumeLinkedRuns());
-      yield* mac.end;
+      yield* (yield* linkedRuns(bots, store, run.there)).start();
+      yield* run.end;
       const wake = yield* Queue.take(harness.sent);
       assert.strictEqual(wake.threadId, engineer.threadId);
-      assert.include(wake.text, `(${mac.threadId} in environment ${mac.environmentId})`);
+      assert.include(wake.text, `(${threadId} in environment ${mac})`);
       assert.strictEqual(
         yield* exchangeStatus(store, engineer, "exchange:before-restart"),
         "woken",

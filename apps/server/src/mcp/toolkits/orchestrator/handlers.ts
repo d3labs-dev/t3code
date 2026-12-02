@@ -2,7 +2,7 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
-import * as BotService from "../../../bots/BotService.ts";
+import * as LinkedRunFollower from "../../../peer/LinkedRunFollower.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
@@ -199,7 +199,7 @@ const handlers = {
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const remote = yield* RemoteDelegation.RemoteDelegation;
         const followed = yield* remote.followUp(scope, environmentId, input, sent);
-        yield* BotService.superviseForwardedRun(environmentId, followed);
+        yield* LinkedRunFollower.afterForwarded(environmentId, followed);
         return followed;
       }),
   ),

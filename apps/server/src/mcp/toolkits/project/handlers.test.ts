@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - a directory junction needs no privilege on Windows.
 import * as NodeFSP from "node:fs/promises";
-import * as BotService from "../../../bots/BotService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
@@ -39,12 +38,12 @@ import * as ThreadImportService from "../../../orchestration-v2/ThreadImportServ
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerConfig from "../../../config.ts";
-import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
+import * as LinkedRunFollower from "../../../peer/LinkedRunFollower.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SourceControlProviderRegistry from "../../../sourceControl/SourceControlProviderRegistry.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
@@ -459,8 +458,9 @@ it.effect("a thread's launch in a linked environment is supervised as its own la
   Effect.gen(function* () {
     const mac = EnvironmentId.make("environment:mac");
     const botThreadId = ThreadId.make("thread:bot");
-    const supervised: Array<Parameters<BotService.BotService["Service"]["superviseLinkedRun"]>[0]> =
-      [];
+    const forwarded: Array<
+      Parameters<LinkedRunFollower.LinkedRunFollower["Service"]["forwarded"]>
+    > = [];
     const { dependencies } = clientLaunchHarness({
       runtimeModeCeiling: "full-access",
       launched: [],
@@ -481,12 +481,8 @@ it.effect("a thread's launch in a linked environment is supervised as its own la
             status: "running",
           } as never),
       }),
-      Layer.mock(ServerEnvironment.ServerEnvironment)({
-        getEnvironmentId: Effect.succeed(EnvironmentId.make("environment")),
-      }),
-      Layer.mock(BotService.BotService)({
-        getByThreadId: () => Effect.succeedNone,
-        superviseLinkedRun: (input) => Effect.sync(() => void supervised.push(input)),
+      Layer.mock(LinkedRunFollower.LinkedRunFollower)({
+        forwarded: (...args) => Effect.sync(() => void forwarded.push(args)),
       }),
     );
     const toolkit = yield* ProjectToolkit.pipe(
@@ -498,14 +494,9 @@ it.effect("a thread's launch in a linked environment is supervised as its own la
       .handle("t3_thread_launch", { environmentId: mac, title: "Fix login", message: "Fix it" })
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(linked));
 
-    expect(supervised).toEqual([
-      {
-        botThreadId,
-        environmentId: mac,
-        threadId: ThreadId.make("thread:on-mac"),
-        runId: RunId.make("run:on-mac"),
-      },
-    ]);
+    expect(
+      forwarded.map(([environmentId, { threadId, runId }]) => [environmentId, threadId, runId]),
+    ).toEqual([[mac, ThreadId.make("thread:on-mac"), RunId.make("run:on-mac")]]);
   }),
 );
 

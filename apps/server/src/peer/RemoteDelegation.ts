@@ -28,6 +28,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Tool from "effect/ai/Tool";
@@ -150,13 +151,12 @@ const isModeRefusal = (error: OrchestratorMcpFailure) =>
  * or forgotten, or the thread or run there is gone. Anything else (the other
  * machine asleep, a dropped route) is worth retrying.
  */
-const isFinal = (error: OrchestratorMcpFailure) =>
+export const isFinal = (error: OrchestratorMcpFailure) =>
   error.code === "capability_denied" ||
   error.code === "thread_not_found" ||
   error.code === "run_not_found";
 
 const make = Effect.gen(function* () {
-  const followRetry = yield* FollowRetrySchedule;
   const forwarding = yield* PeerForwarding.PeerForwarding;
   const links = yield* PeerLinks.PeerLinks;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
@@ -170,6 +170,7 @@ const make = Effect.gen(function* () {
   );
   // Followers live as long as this service, so shutting down stops them.
   const followers = yield* Scope.Scope;
+  const followRetry = yield* FollowRetrySchedule;
 
   // One follower runs per open task and holds what it read across a wait of
   // up to FOLLOW_WAIT_MS, so it reads its own task, never the parent's whole
@@ -434,7 +435,7 @@ const make = Effect.gen(function* () {
           // A crash between the launch and this record still leaves it running there
           // until a retry with the same clientRequestId records it.
           Effect.tapError(() =>
-            stopThere(followScope(scope.thread, remoteChild), remoteChild, "stop").pipe(
+            stopThere(taskScope(scope.thread, remoteChild), remoteChild, "stop").pipe(
               Effect.ignoreCause({ log: true }),
             ),
           ),
@@ -585,26 +586,10 @@ const make = Effect.gen(function* () {
       );
   });
 
-  /**
-   * How this environment reaches a task's thread there: as the parent
-   * thread, under one namespace per parent, so a stop sent again after a
-   * restart or a dropped route is recorded there once.
-   */
-  const followScope = (
+  const taskScope = (
     parent: { readonly threadId: ThreadId; readonly providerInstanceId: ProviderInstanceId },
     remote: OrchestrationV2RemoteTaskChild,
-  ): ThreadScope => ({
-    environmentId: hereId,
-    requestNamespace: `remote-task:${parent.threadId}`,
-    thread: {
-      threadId: parent.threadId,
-      providerSessionId: `remote-task:${remote.threadId}`,
-      providerInstanceId: parent.providerInstanceId,
-    },
-    client: undefined,
-    capabilities: new Set(["orchestration"]),
-    issuedAt: 0,
-  });
+  ) => followScope(hereId, parent, "remote-task", remote.threadId);
 
   /**
    * Stops the task's own thread there as its Stop button does: its running turn, queued
@@ -779,53 +764,28 @@ const make = Effect.gen(function* () {
   /**
    * Waits for the task's run there to end, completes the task here, and stops it there if it
    * ended here first. A revoked, expired or forgotten link, or a thread or run gone there,
-   * fails the task with nothing left to stop; repeated defects here fail it too. Anything else
-   * (the other machine asleep, a dropped route) is retried with back-off, and so is completing.
+   * fails the task with nothing left to stop; repeated defects here fail it too.
    */
-  const follow = (parentThreadId: ThreadId, taskId: NodeId): Effect.Effect<void> =>
-    Effect.suspend(() => {
-      let defects = 0;
-      const noDefect = Effect.sync(() => {
-        defects = 0;
-      });
-      return followOnce(parentThreadId, taskId).pipe(
-        Effect.tap(noDefect),
-        // `false` means it is still running there: follow again straight away.
-        Effect.repeat({ while: (done) => !done }),
-        Effect.catchTags({
-          OrchestratorMcpFailure: Effect.fn("RemoteDelegation.followFailed")(function* (error) {
-            const reason = yield* finalReason(parentThreadId, taskId, error);
-            if (reason === undefined) return yield* error;
-            // Gone there, or no link to reach it by: nothing left to stop there.
-            const { task } = yield* readTask(parentThreadId, taskId);
-            const stopCount = task?.remoteChild?.stopCount;
-            yield* complete(parentThreadId, taskId, "failed", reason, "stopped", stopCount);
-          }),
-        }),
-        Effect.tapError(() => noDefect),
-        Effect.tapDefect(() =>
-          Effect.sync(() => {
-            defects += 1;
-          }),
-        ),
-        failOnDefect,
-        Effect.retry({ schedule: followRetry, while: () => defects < FOLLOW_MAX_DEFECTS }),
-        Effect.catch(
-          Effect.fn("RemoteDelegation.followGaveUp")(
-            function* () {
-              const { task } = yield* readTask(parentThreadId, taskId);
-              const remote = task?.remoteChild;
-              // A task with its result keeps it; completing it again would owe another stop there.
-              if (remote === undefined || task?.result !== null) return;
-              const result = `Following the thread ${remote.threadId} in ${remote.label} failed repeatedly, so it may still run there (task_cancel stops it).`;
-              yield* complete(parentThreadId, taskId, "failed", result, undefined);
-            },
-            failOnDefect,
-            Effect.retry(followRetry),
-          ),
-        ),
-        Effect.ignoreCause({ log: true }),
-      );
+  const followTask = (parentThreadId: ThreadId, taskId: NodeId): Effect.Effect<void> =>
+    follow({
+      retry: followRetry,
+      lookOnce: followOnce(parentThreadId, taskId),
+      onRefused: Effect.fn("RemoteDelegation.followFailed")(function* (error) {
+        const reason = yield* finalReason(parentThreadId, taskId, error);
+        if (reason === undefined) return yield* error;
+        // Gone there, or no link to reach it by: nothing left to stop there.
+        const { task } = yield* readTask(parentThreadId, taskId);
+        const stopCount = task?.remoteChild?.stopCount;
+        yield* complete(parentThreadId, taskId, "failed", reason, "stopped", stopCount);
+      }),
+      onGaveUp: Effect.gen(function* () {
+        const { task } = yield* readTask(parentThreadId, taskId);
+        const remote = task?.remoteChild;
+        // A task with its result keeps it; completing it again would owe another stop there.
+        if (remote === undefined || task?.result !== null) return;
+        const result = `Following the thread ${remote.threadId} in ${remote.label} failed repeatedly, so it may still run there (task_cancel stops it).`;
+        yield* complete(parentThreadId, taskId, "failed", result, undefined);
+      }).pipe(Effect.withSpan("RemoteDelegation.followGaveUp")),
     });
 
   /**
@@ -841,7 +801,7 @@ const make = Effect.gen(function* () {
     const { thread, task } = yield* readTask(parentThreadId, taskId);
     if (task?.remoteChild === undefined) return true;
     const remote = task.remoteChild;
-    const scope = followScope(
+    const scope = taskScope(
       { threadId: parentThreadId, providerInstanceId: thread.providerInstanceId },
       remote,
     );
@@ -980,41 +940,9 @@ const make = Effect.gen(function* () {
       Effect.map(({ task }) => task?.remoteChild?.stoppedThere === true),
     );
 
-  const following = new Map<NodeId, { again: boolean }>();
-
-  /**
-   * `follow`, at most once per task. Asked again while it runs, say by a
-   * Stop here on a task that already has its result, it looks once more
-   * before it ends, so that stop is not missed.
-   */
+  const followOneTask = makeFollowOne<NodeId>();
   const followOne = (parentThreadId: ThreadId, taskId: NodeId) =>
-    Effect.suspend(() => {
-      const running = following.get(taskId);
-      if (running !== undefined) {
-        running.again = true;
-        return Effect.void;
-      }
-      const state = { again: false };
-      following.set(taskId, state);
-      return follow(parentThreadId, taskId).pipe(
-        // Checked and released in one step, so a request between them is never lost.
-        Effect.repeat({
-          while: () => {
-            if (state.again) {
-              state.again = false;
-              return true;
-            }
-            following.delete(taskId);
-            return false;
-          },
-        }),
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (following.get(taskId) === state) following.delete(taskId);
-          }),
-        ),
-      );
-    });
+    followOneTask(taskId, followTask(parentThreadId, taskId));
 
   const cancel: RemoteDelegation["Service"]["cancel"] = Effect.fn("RemoteDelegation.cancel")(
     function* (scope, task, input) {
@@ -1026,7 +954,7 @@ const make = Effect.gen(function* () {
         });
       }
       const { reason } = input;
-      const there = followScope(scope.thread, remote);
+      const there = taskScope(scope.thread, remote);
       // A later cancel stops what started there since; a retry of this one, nothing new.
       const key = `cancel:${encodeURIComponent(scope.requestNamespace)}:${
         input.clientRequestId ?? (yield* random.uuidV4())
@@ -1094,7 +1022,7 @@ const make = Effect.gen(function* () {
       const remote = task.remoteChild;
       if (remote?.runId === undefined) return null;
       const read = yield* forwarding.readThread(
-        followScope(scope.thread, remote),
+        taskScope(scope.thread, remote),
         remote.environmentId,
         { threadId: remote.threadId, limit: 1, runLimit: 50 },
       );
@@ -1131,6 +1059,108 @@ const make = Effect.gen(function* () {
 
   return RemoteDelegation.of({ delegate, followUp, cancel, runStatus, start });
 });
+
+/**
+ * How this environment reaches a thread there for `caller`, a thread here: as that thread,
+ * under one namespace per caller, so a stop sent again after a restart or a dropped route is
+ * recorded there once.
+ */
+export const followScope = (
+  hereId: EnvironmentId,
+  caller: { readonly threadId: ThreadId; readonly providerInstanceId: ProviderInstanceId },
+  namespace: string,
+  followedThreadId: ThreadId,
+): ThreadScope => ({
+  environmentId: hereId,
+  requestNamespace: `${namespace}:${caller.threadId}`,
+  thread: {
+    threadId: caller.threadId,
+    providerSessionId: `${namespace}:${followedThreadId}`,
+    providerInstanceId: caller.providerInstanceId,
+  },
+  client: undefined,
+  capabilities: new Set(["orchestration"]),
+  issuedAt: 0,
+});
+
+/**
+ * Repeats `lookOnce` until it reports done. `onRefused` settles a refusal following again
+ * cannot change and fails again with any other; those (the other machine asleep, a dropped
+ * route) retry on `retry`, a FollowRetrySchedule. FOLLOW_MAX_DEFECTS defects in a row end it
+ * with `onGaveUp`.
+ */
+export const follow = <E, EGaveUp>(input: {
+  readonly retry: Schedule.Schedule<unknown>;
+  readonly lookOnce: Effect.Effect<boolean, OrchestratorMcpFailure | E>;
+  readonly onRefused: (
+    error: OrchestratorMcpFailure,
+  ) => Effect.Effect<void, OrchestratorMcpFailure | E>;
+  readonly onGaveUp: Effect.Effect<void, EGaveUp>;
+}): Effect.Effect<void> =>
+  Effect.suspend(() => {
+    const followRetry = input.retry;
+    let defects = 0;
+    const noDefect = Effect.sync(() => {
+      defects = 0;
+    });
+    return input.lookOnce.pipe(
+      Effect.tap(noDefect),
+      // `false` means it is still running there: follow again straight away.
+      Effect.repeat({ while: (done) => !done }),
+      Effect.catchIf(
+        (error): error is OrchestratorMcpFailure => isOrchestratorMcpFailure(error),
+        input.onRefused,
+      ),
+      Effect.tapError(() => noDefect),
+      Effect.tapDefect(() =>
+        Effect.sync(() => {
+          defects += 1;
+        }),
+      ),
+      failOnDefect,
+      Effect.retry({ schedule: followRetry, while: () => defects < FOLLOW_MAX_DEFECTS }),
+      Effect.catch(() => input.onGaveUp.pipe(failOnDefect, Effect.retry(followRetry))),
+      Effect.ignoreCause({ log: true }),
+    );
+  });
+
+/**
+ * `follow` at most once per key. Asked again while it runs, say by a Stop here on a task that
+ * already has its result, it looks once more before it ends, so that request is not missed.
+ */
+export const makeFollowOne = <Key>() => {
+  const following = new Map<Key, { again: boolean }>();
+  return (key: Key, followed: Effect.Effect<void>) =>
+    Effect.suspend(() => {
+      const running = following.get(key);
+      if (running !== undefined) {
+        running.again = true;
+        return Effect.void;
+      }
+      const state = { again: false };
+      following.set(key, state);
+      return followed.pipe(
+        // Checked and released in one step, so a request between them is never lost.
+        Effect.repeat({
+          while: () => {
+            if (state.again) {
+              state.again = false;
+              return true;
+            }
+            following.delete(key);
+            return false;
+          },
+        }),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (following.get(key) === state) following.delete(key);
+          }),
+        ),
+      );
+    });
+};
+
+const isOrchestratorMcpFailure = Schema.is(OrchestratorMcpFailure);
 
 /** A defect, logged, as a failure, so a retry covers it. */
 const failOnDefect = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
