@@ -51,7 +51,7 @@ import { useQuietThreadShell } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BotAvatar } from "./BotAvatar";
 import {
-  botModelPicksFamily,
+  botSheetPicksFamily,
   reportBotCommandFailure,
   useBotModelChoice,
   useBotVisualStyle,
@@ -149,14 +149,14 @@ function BotSettingsSheetBody(props: {
   const [patch, setPatch] = useState<BotSettingsPatch>({});
   const [documentDrafts, setDocumentDrafts] = useState<BotDocumentDrafts>({});
   const formKey = useId();
-  const [modelPicks, setModelPicks] = useAtom(botModelPicksFamily(formKey));
+  const [sheetPicks, setSheetPicks] = useAtom(botSheetPicksFamily(formKey));
   const [busy, setBusy] = useState(false);
   const [codingThreadsExpanded, setCodingThreadsExpanded] = useState(false);
   const [tasksExpanded, setTasksExpanded] = useState(false);
 
   const savedDocuments = detail.data?.documents ?? null;
   const { shown, nameMissing, changeCount, dirtyDocuments, pendingDrafts, saveInput } =
-    botSettingsForm(bot, { ...patch, ...modelPicks }, savedDocuments, documentDrafts);
+    botSettingsForm(bot, { ...patch, ...sheetPicks }, savedDocuments, documentDrafts);
   if (pendingDrafts !== documentDrafts) setDocumentDrafts(pendingDrafts);
   const editable = canUpdate && !busy;
 
@@ -191,7 +191,7 @@ function BotSettingsSheetBody(props: {
     }
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setPatch({});
-    setModelPicks({});
+    setSheetPicks({});
   };
 
   const handleToggleArchive = async () => {
@@ -413,6 +413,40 @@ function BotSettingsSheetBody(props: {
                   <Text className="min-w-0 flex-1 text-sm text-foreground" numberOfLines={1}>
                     {model.label ?? shown.modelSelection.model}
                   </Text>
+                  <SymbolView
+                    name="chevron.right"
+                    size={12}
+                    tintColorClassName="accent-foreground-muted"
+                  />
+                </Pressable>
+              </ListSection>
+
+              <ListSection title={gt("Skills")}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    navigation.navigate("BotSkills", {
+                      formKey,
+                      environmentId: String(environmentId),
+                      botId: String(bot.id),
+                      botName: shown.name.trim() || bot.name,
+                      skills: shown.skills,
+                      editable,
+                    });
+                  }}
+                  className="flex-row items-center justify-between gap-2 px-4 py-3 active:opacity-75"
+                >
+                  <View className="min-w-0 flex-1 gap-1">
+                    <Text className="text-sm text-foreground">
+                      {gt("{count} on", { count: shown.skills.length })}
+                    </Text>
+                    {shown.skills.length > 0 ? (
+                      <Text className="text-xs text-foreground-muted" numberOfLines={2}>
+                        {shown.skills.join(" · ")}
+                      </Text>
+                    ) : null}
+                  </View>
                   <SymbolView
                     name="chevron.right"
                     size={12}

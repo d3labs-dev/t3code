@@ -52,10 +52,15 @@ export function createBotsEnvironmentAtoms<R, E>(
     refreshTrigger: ({ environmentId }) =>
       botsLive({ environmentId, input: { includeArchived: true } }),
   });
+  const botSkillLibrary = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:bots:skill-library",
+    tag: WS_METHODS.botsListSkillLibrary,
+  });
   return {
     botsLive,
     botDetail,
     botTasks,
+    botSkillLibrary,
     createBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:bots:create",
       tag: WS_METHODS.botsCreate,

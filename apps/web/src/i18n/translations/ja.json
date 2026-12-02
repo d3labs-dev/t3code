@@ -3587,8 +3587,6 @@
   "13087312bc6a0b45": "プルリクエスト",
   "0e83c3bf28f8958e": "コマンド",
   "75d18dac06f4f037": "スキル",
-  "6093fd5b0b137709": "スキルを追加",
-  "42bad9eeca3e8bd7": "名前でスキルを追加",
   "05340d7dfcc34edf": "アプリ",
   "3178258413d56e4c": "アプリのスキル",
   "7c85ea41b98b622d": "リポジトリ",
@@ -11493,7 +11491,6 @@
     " は T3 Code の組み込み MCP サーバー用に予約されています。"
   ],
   "62c6fff87f8a6306": "有効な http:// または https:// の URL を入力してください。",
-  "0e86ab5f827f0b68": "スキルはまだありません。",
   "0cc687eea7d65447": [
     {
       "t": "span",
@@ -13501,5 +13498,30 @@
   "fe58cbefbe807434": "このプロンプトを一時保存する前に、失敗したファイルのアップロードを再試行するか削除してください",
   "987dc6b9898eff50": "ワークフローの実行",
   "cc33fdbe7deb587e": "先に実行を選択してください",
-  "12fd17a688866ea2": "Bot"
+  "12fd17a688866ea2": "Bot",
+  "b4ee15bf634274c7": "local",
+  "8a98398878132403": "Loading skills…",
+  "c355eb6b87b75f78": "No skills in {folder} on this environment.",
+  "c681f6c40281920e": "No skills match “{query}”.",
+  "c3400c2635753608": "{on} on · {total} in library",
+  "176c4dcfef55f4a3": "From {folder} on this environment. {name} can use only the skills on.",
+  "bdf6c42581fca429": "Search skills",
+  "701964090d7b3438": "Clear search",
+  "f19c22fc3481b804": "On for {name} · {count}",
+  "cc97edd60957f3bf": "Not in library",
+  "7e9866a07820718a": "Library · {count}",
+  "aa9aea00a6d093b2": "{on} of {total} on",
+  "c934a3b8c0d90ce4": "Turn all off",
+  "badcf96050ff5350": "Turn all on",
+  "08b14c060bee99af": "Runs only when someone types /{name} in the Bot's thread.",
+  "106bbc59541b374d": "user-only",
+  "de241b98977f163c": "Search {count, plural, one {{count} skill} other {{count} skills}} by name, description or pack",
+  "39450bc2fb4c6a52": "{name} 専用",
+  "1fc9ad6b59af7af2": "この Bot 専用",
+  "be4898935b8f0fd9": "共有スキルを置き換え",
+  "aa6b5058f694ad47": "Bot がスキルを選ぶ skills/ フォルダーを含むフォルダー（例: ~/.agents、~/.claude）。空のままにすると ~/.agents を使います。",
+  "3a502c7b3e7d6abd": "スキルライブラリのフォルダーを既定に戻す",
+  "dd5e7495ea6f8f93": "スキルライブラリのフォルダー",
+  "0e51068172a4812b": "bot スキル ライブラリ フォルダー agents claude パス",
+  "0c32cedaa91062d8": "絶対パスか ~/ で始まるフォルダーを指定してください（例: ~/.claude）。"
 }
