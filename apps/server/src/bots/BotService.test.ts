@@ -1324,6 +1324,7 @@ it.effect("blocks a task once when the target's run fails or is interrupted", ()
     Effect.gen(function* () {
       yield* bots.startReactor();
       const [lead, engineer, scribe] = yield* createBots(bots, ["Lead", "Engineer", "Scribe"]);
+      yield* nextPrompt(engineer!);
       for (const status of ["failed", "interrupted"] as const) {
         const { task } = yield* bots.createTask({
           fromBotId: lead!.id,
@@ -1347,8 +1348,12 @@ it.effect("blocks a task once when the target's run fails or is interrupted", ()
           ],
         );
         assert.strictEqual(yield* taskStatus(bots, lead!, task.id), "blocked");
+        assert.include(
+          promptSection(yield* nextPrompt(engineer!), "Open tasks"),
+          `Task ${task.id} from lead, blocked`,
+        );
       }
-    }),
+    }).pipe(Effect.provide(layerBotHarnessResolver)),
   ),
 );
 

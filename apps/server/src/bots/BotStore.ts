@@ -181,7 +181,7 @@ export class BotStore extends Context.Service<
     readonly findOpenTasksByTargetThread: (
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<BotTask>, BotStoreError>;
-    /** Open tasks the Bot requested or received, oldest first. */
+    /** Open tasks the Bot requested, and open or blocked ones it received, oldest first. */
     readonly listOpenTasksForBot: (
       botId: BotId,
     ) => Effect.Effect<ReadonlyArray<BotTask>, BotStoreError>;
@@ -443,8 +443,11 @@ const make = Effect.gen(function* () {
         ...(request.openForBotId === undefined
           ? []
           : [
-              sql`(requester_bot_id = ${request.openForBotId} OR target_bot_id = ${request.openForBotId})`,
-              sql`status = 'open'`,
+              // A blocked task still waits on its target's bot_done.
+              sql`(
+                (status = 'open' AND requester_bot_id = ${request.openForBotId})
+                OR (status IN ('open', 'blocked') AND target_bot_id = ${request.openForBotId})
+              )`,
             ]),
         ...(request.openTargetThreadId === undefined
           ? []

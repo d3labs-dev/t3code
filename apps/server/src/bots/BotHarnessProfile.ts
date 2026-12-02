@@ -181,7 +181,7 @@ const openTasksSection = (
                 : task.requesterBotId === bot.id
                   ? `to ${peerSlug(peers, task.targetBotId)}`
                   : `from ${peerSlug(peers, task.requesterBotId)}`;
-            return `- Task ${task.id} ${peer}, opened ${task.createdAt}: ${firstLine(task.brief)}`;
+            return `- Task ${task.id} ${peer}${task.status === "blocked" ? ", blocked" : ""}, opened ${task.createdAt}: ${firstLine(task.brief)}`;
           })
           .join("\n"),
   ].join("\n");
