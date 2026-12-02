@@ -859,6 +859,24 @@ const make = Effect.gen(function* () {
     function* (input) {
       const { sender, target } = yield* requirePeers(input.fromBotId, input.to);
       const id = yield* randomUuidV4;
+      const createdAt = yield* nowIso;
+      if (input.wake !== true) {
+        yield* store
+          .insertPeerMessage({
+            id,
+            fromBotId: sender.id,
+            toBotId: target.id,
+            text: input.message,
+            wakeDepth: null,
+            createdAt,
+          })
+          .pipe(Effect.mapError(failed("Couldn't keep the message.")));
+        return {
+          botId: target.id,
+          threadId: target.threadId,
+          delivery: { when: "next_turn", reason: "quiet" },
+        };
+      }
       const sent = yield* sendToBotThread({
         bot: target,
         commandId: CommandId.make(`bot-msg:${id}`),

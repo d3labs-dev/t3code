@@ -1455,6 +1455,29 @@ it.effect(
     ),
 );
 
+it.effect("keeps a quiet peer message for the target's next turn, once, without starting one", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const [lead, engineer, scribe] = yield* createBots(bots, ["Lead", "Engineer", "Scribe"]);
+      yield* nextPrompt(engineer!);
+      const sent = yield* bots.sendMessage({
+        fromBotId: lead!.id,
+        to: engineer!.slug,
+        message: "FYI, staging is back up.",
+      });
+      assert.deepStrictEqual(sent.delivery, { when: "next_turn", reason: "quiet" });
+      assert.deepStrictEqual(yield* harness.sentUntilFlushed(scribe!), []);
+      assert.deepStrictEqual(harness.threads.get(engineer!.threadId)!.messages, []);
+
+      const told = yield* nextPrompt(engineer!);
+      assert.strictEqual(occurrences(told, "FYI, staging is back up."), 1);
+      assert.include(told, "Message from lead:");
+      assert.notInclude(yield* nextPrompt(engineer!), "FYI, staging is back up.");
+    }).pipe(Effect.provide(layerBotHarnessResolver)),
+  ),
+);
+
 it.effect("keeps the heartbeat thread across Bot edits", () =>
   withBots((_harness, bots, store) =>
     Effect.gen(function* () {

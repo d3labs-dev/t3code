@@ -279,44 +279,58 @@ it.effect("creates a Bot on the calling thread's model, lists it, and updates it
   ),
 );
 
-it.effect("hands a peer a task and closes it, only as a Bot", () =>
-  withBotTools(({ toolkit, bots, sent }) =>
-    Effect.gen(function* () {
-      const alpha = (yield* bots.create({ name: "Alpha", modelSelection: botModel })).bot;
-      const beta = (yield* bots.create({ name: "Beta", modelSelection: botModel })).bot;
-      const handOff = (caller: ThreadId, to: string, brief: string) =>
-        toolkit.handle("bot_task", { to, brief }).pipe(lastResult, asCaller(caller));
+it.effect(
+  "hands a peer a task and closes it only as a Bot, and messages it without waking it",
+  () =>
+    withBotTools(({ toolkit, bots, sent }) =>
+      Effect.gen(function* () {
+        const alpha = (yield* bots.create({ name: "Alpha", modelSelection: botModel })).bot;
+        const beta = (yield* bots.create({ name: "Beta", modelSelection: botModel })).bot;
+        const handOff = (caller: ThreadId, to: string, brief: string) =>
+          toolkit.handle("bot_task", { to, brief }).pipe(lastResult, asCaller(caller));
 
-      expect(yield* handOff(userThreadId, "beta", "Review the plan.")).toMatchObject({
-        code: "invalid_request",
-      });
-      expect(sent).toHaveLength(0);
+        expect(yield* handOff(userThreadId, "beta", "Review the plan.")).toMatchObject({
+          code: "invalid_request",
+        });
+        expect(sent).toHaveLength(0);
 
-      const opened = yield* handOff(alpha.threadId, "beta", "Review the plan.");
-      expect(opened).toMatchObject({
-        targetSlug: "beta",
-        targetThreadId: beta.threadId,
-        runId: "run:1",
-      });
-      expect(sent.map(({ threadId, senderThreadId }) => ({ threadId, senderThreadId }))).toEqual([
-        { threadId: beta.threadId, senderThreadId: alpha.threadId },
-      ]);
-      const taskId = (opened as { readonly taskId: string }).taskId;
-      const loop = yield* toolkit
-        .handle("bot_task", { to: "alpha", brief: "Check it for me.", parentTaskId: taskId })
-        .pipe(lastResult, asCaller(beta.threadId));
-      expect(loop).toMatchObject({ code: "invalid_request" });
-      expect(loop).toHaveProperty(
-        "message",
-        expect.stringContaining("Summarize for the user and wait."),
-      );
-      expect(
-        yield* toolkit
-          .handle("bot_done", { taskId, result: "Approved.", notify: "none" })
-          .pipe(lastResult, asCaller(beta.threadId)),
-      ).toEqual({ taskId, status: "done" });
-    }),
-  ),
+        const opened = yield* handOff(alpha.threadId, "beta", "Review the plan.");
+        expect(opened).toMatchObject({
+          targetSlug: "beta",
+          targetThreadId: beta.threadId,
+          runId: "run:1",
+        });
+        expect(sent.map(({ threadId, senderThreadId }) => ({ threadId, senderThreadId }))).toEqual([
+          { threadId: beta.threadId, senderThreadId: alpha.threadId },
+        ]);
+        const taskId = (opened as { readonly taskId: string }).taskId;
+        const loop = yield* toolkit
+          .handle("bot_task", { to: "alpha", brief: "Check it for me.", parentTaskId: taskId })
+          .pipe(lastResult, asCaller(beta.threadId));
+        expect(loop).toMatchObject({ code: "invalid_request" });
+        expect(loop).toHaveProperty(
+          "message",
+          expect.stringContaining("Summarize for the user and wait."),
+        );
+        expect(
+          yield* toolkit
+            .handle("bot_done", { taskId, result: "Approved.", notify: "none" })
+            .pipe(lastResult, asCaller(beta.threadId)),
+        ).toEqual({ taskId, status: "done" });
+
+        expect(
+          yield* toolkit
+            .handle("bot_message", { to: "beta", message: "FYI, it shipped." })
+            .pipe(lastResult, asCaller(alpha.threadId)),
+        ).toMatchObject({
+          targetSlug: "beta",
+          targetThreadId: beta.threadId,
+          delivered: "next_turn",
+          note: "Stored for beta's next turn; nothing woke it.",
+        });
+        expect(sent).toHaveLength(1);
+      }),
+    ),
 );
 
 it.effect("searches a Bot's own thread and the coding threads it messaged, only from a Bot", () =>
