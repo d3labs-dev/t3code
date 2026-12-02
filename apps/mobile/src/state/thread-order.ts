@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { botsIndexAtom } from "./bots";
 import { deadlineStore, minuteTick } from "@t3tools/client-runtime/clock";
 import { Atom } from "effect/reactivity";
 
@@ -73,6 +74,7 @@ export function beginPendingThreadOrder(pending: PendingThreadOrder) {
       queuedThreadKeys: appAtomRegistry.get(queuedThreadKeysAtom),
       settlementEnvironmentIds: new Set(configs.keys()),
       snoozeEnvironmentIds: new Set(configs.keys()),
+      supervisorByCodingThreadKey: appAtomRegistry.get(botsIndexAtom).supervisorByCodingThreadKey,
     });
     const next = reconcilePendingThreadOrder(current, ordered);
     if (next === null) {
