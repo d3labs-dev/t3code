@@ -80,6 +80,43 @@ describe("parseBotHandoffMessage", () => {
     });
   });
 
+  it("parses the task briefs, task updates and messages Bots send now", () => {
+    expect(
+      parseBotHandoffMessage({
+        createdBy: "agent",
+        text: "[From Bot: Kelsier (kelsier)]\n\nThe deploy is green.",
+      }),
+    ).toEqual({
+      kind: "from_bot",
+      botName: "Kelsier",
+      botSlug: "kelsier",
+      body: "The deploy is green.",
+    });
+    expect(
+      parseBotHandoffMessage({
+        createdBy: "agent",
+        text: "[Task from Bot: Kelsier (kelsier), task task-42]\n\nReview the login fix.",
+      }),
+    ).toEqual({
+      kind: "from_bot",
+      botName: "Kelsier",
+      botSlug: "kelsier",
+      body: "Review the login fix.",
+    });
+    expect(
+      parseBotHandoffMessage({
+        createdBy: "agent",
+        text: "[Task update from Bot: Navani (navani), task task-42, status: blocked]\n\nI need the staging password.",
+      }),
+    ).toEqual({
+      kind: "bot_reply",
+      botName: "Navani",
+      botSlug: "navani",
+      status: "blocked",
+      body: "I need the staging password.",
+    });
+  });
+
   it("extracts the first non-empty preview line", () => {
     expect(botHandoffPreviewLine("\n\n  First line  \nSecond line")).toBe("First line");
     expect(botHandoffPreviewLine("   ")).toBe("");
@@ -95,6 +132,8 @@ describe("parseBotHandoffMessage", () => {
     } as const;
     expect(botHandoffStatusLabel({ ...reply, status: "completed" })).toBeNull();
     expect(botHandoffStatusLabel({ ...reply, status: "replied" })).toBeNull();
+    expect(botHandoffStatusLabel({ ...reply, status: "done" })).toBeNull();
+    expect(botHandoffStatusLabel({ ...reply, status: "blocked" })).toBe("Blocked");
     expect(botHandoffStatusLabel({ ...reply, status: "waiting" })).toBe("Needs input");
     expect(botHandoffStatusLabel({ ...update, status: "completed" })).toBe("Completed");
     expect(botHandoffStatusLabel({ ...update, status: "paused" })).toBe("paused");

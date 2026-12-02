@@ -9,7 +9,7 @@ import {
   botWaitingLabel,
   groupBotsForSidebar,
 } from "@t3tools/client-runtime/state/bots";
-import type { BotExchangeStatus, EnvironmentId } from "@t3tools/contracts";
+import type { BotTaskStatus, EnvironmentId } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
@@ -57,10 +57,10 @@ import { reportBotCommandFailure } from "./botFormHelpers";
 
 const MAX_LISTED_CODING_THREADS = 8;
 
-const CODING_STATUS_DOT_CLASS: Record<BotExchangeStatus, string> = {
-  pending: "bg-primary",
-  woken: "bg-success",
-  replied: "bg-success",
+const CODING_STATUS_DOT_CLASS: Record<BotTaskStatus, string> = {
+  open: "bg-primary",
+  done: "bg-success",
+  blocked: "bg-warning",
   cancelled: "bg-foreground-muted/40",
 };
 
@@ -498,7 +498,7 @@ function PrimaryBotHeroCard(props: {
   const gt = useGT();
   const resolve = useMessages();
   const subtitle = botSubtitle(props.entry, props.attention, resolve);
-  const pendingCount = props.links.filter(({ link }) => link.status === "pending").length;
+  const pendingCount = props.links.filter(({ link }) => link.status === "open").length;
 
   return (
     <View className="overflow-hidden rounded-[22px] border border-border bg-card">
@@ -584,7 +584,7 @@ function BotListRow(props: {
   const gt = useGT();
   const resolve = useMessages();
   const subtitle = botSubtitle(props.entry, props.attention, resolve);
-  const pendingCount = props.links.filter(({ link }) => link.status === "pending").length;
+  const pendingCount = props.links.filter(({ link }) => link.status === "open").length;
 
   return (
     <View className={props.showDivider ? "border-b border-border-subtle" : undefined}>

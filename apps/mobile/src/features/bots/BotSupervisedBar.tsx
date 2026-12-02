@@ -1,5 +1,5 @@
 import {
-  BOT_EXCHANGE_STATUS_LABEL,
+  BOT_TASK_STATUS_LABEL,
   type ScopedCodingThreadSupervisor,
 } from "@t3tools/client-runtime/state/bots";
 import * as Haptics from "expo-haptics";
@@ -17,7 +17,7 @@ export function BotSupervisedBar(props: {
 }) {
   const { botEntry, link } = props.supervisor;
   const { bot } = botEntry;
-  const watching = link.status === "pending";
+  const watching = link.status === "open";
   const gt = useGT();
   const resolve = useMessages();
 
@@ -65,7 +65,7 @@ export function BotSupervisedBar(props: {
               watching ? "text-primary-text" : "text-foreground-muted",
             )}
           >
-            {resolve(BOT_EXCHANGE_STATUS_LABEL.coding_thread[link.status])}
+            {resolve(BOT_TASK_STATUS_LABEL.thread[link.status])}
           </Text>
         </View>
         <SymbolView name="arrow.up.right" size={12} tintColorClassName="accent-foreground-muted" />

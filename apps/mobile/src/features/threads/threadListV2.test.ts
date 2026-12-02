@@ -2122,9 +2122,9 @@ describe("Bots shelf", () => {
     const link = (owner: typeof manet, threadId: string) => ({
       botId: owner.id,
       threadId: ThreadId.make(threadId),
-      status: "pending" as const,
+      status: "open" as const,
       createdAt: NOW,
-      resolvedAt: null,
+      closedAt: null,
     });
     const index = indexBotsAcrossEnvironments([
       [

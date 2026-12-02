@@ -1,11 +1,11 @@
 import "~/index.css";
-import { BotExchangeId, BotId, EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts";
+import { BotId, BotTaskId, EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
   projection: null as unknown,
   codingThreads: [] as ReadonlyArray<unknown>,
-  exchanges: [] as ReadonlyArray<unknown>,
+  tasks: [] as ReadonlyArray<unknown>,
 }));
 
 vi.mock(import("../../state/query"), async (original) => ({
@@ -25,8 +25,8 @@ vi.mock(import("../../state/bots"), async (original) => ({
     bots: [],
     codingThreadsByBotKey: { get: () => state.codingThreads },
   })) as never,
-  useBotExchanges: (() => ({
-    data: { exchanges: state.exchanges },
+  useBotTasks: (() => ({
+    data: { tasks: state.tasks },
     error: null,
     isPending: false,
     refresh: () => {},
@@ -60,7 +60,7 @@ import { BotDetailsPanel } from "./BotDetailsPanel";
 const setup = (projection: unknown) => {
   state.projection = projection;
   state.codingThreads = [];
-  state.exchanges = [];
+  state.tasks = [];
 };
 
 const environmentId = EnvironmentId.make("local");
@@ -130,7 +130,7 @@ it("lists the Bot's subagents and pages the rest behind Show more", async () => 
   await expect.element(screen.getByRole("button", { name: /Agent 6/ })).toBeVisible();
 });
 
-it("collapses coding threads and Bot exchanges to counted rows that open on click", async () => {
+it("collapses coding threads and Bot tasks to counted rows that open on click", async () => {
   const projection = makeThreadProjectionFixture();
   const { updatedAt } = projection.thread;
   setup(projection);
@@ -139,41 +139,37 @@ it("collapses coding threads and Bot exchanges to counted rows that open on clic
     link: {
       botId,
       threadId: ThreadId.make(threadId),
-      status: "pending",
+      status: "open",
       createdAt: updatedAt,
-      resolvedAt: null,
+      closedAt: null,
     },
   }));
-  state.exchanges = [
+  state.tasks = [
     {
-      id: BotExchangeId.make("exchange-1"),
-      kind: "bot_message",
-      fromBotId: botId,
-      toBotId: null,
-      watchedThreadId: projection.thread.id,
-      sourceThreadId: null,
-      targetRunId: null,
-      depth: 0,
-      expectReply: false,
-      status: "replied",
-      summary: "Shipped the fix",
+      kind: "bot",
+      id: BotTaskId.make("task-1"),
+      requesterBotId: botId,
+      targetBotId: BotId.make("peer"),
+      parentTaskId: null,
+      targetThreadId: ThreadId.make("peer-thread"),
+      brief: "Fix the login bug\nThe session cookie expires early.",
+      status: "done",
+      result: "Shipped the fix\nPR is merged.",
+      carrierRunId: null,
       createdAt: updatedAt,
-      resolvedAt: null,
+      closedAt: updatedAt,
     },
     {
-      id: BotExchangeId.make("exchange-quiet"),
-      kind: "bot_message",
-      fromBotId: botId,
-      toBotId: null,
-      watchedThreadId: projection.thread.id,
-      sourceThreadId: null,
-      targetRunId: null,
-      depth: 0,
-      expectReply: true,
-      status: "woken",
-      summary: "NO_REPLY",
+      kind: "thread",
+      id: BotTaskId.make("task-2"),
+      requesterBotId: botId,
+      targetThreadId: ThreadId.make("coding-1"),
+      brief: "Run the test suite",
+      status: "open",
+      result: null,
+      carrierRunId: null,
       createdAt: updatedAt,
-      resolvedAt: updatedAt,
+      closedAt: null,
     },
   ];
 
@@ -182,9 +178,14 @@ it("collapses coding threads and Bot exchanges to counted rows that open on clic
   await expect.element(screen.getByText("Shipped the fix")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Thread not loaded").first()).not.toBeInTheDocument();
   await screen.getByRole("button", { name: /Coding threads\s*2/ }).click();
-  await screen.getByRole("button", { name: /Bot exchanges\s*1/ }).click();
+  await screen.getByRole("button", { name: /^Tasks\s*2/ }).click();
   await expect.element(screen.getByText("Thread not loaded").nth(1)).toBeVisible();
+  await expect.element(screen.getByText("To another Bot")).toBeVisible();
+  await expect.element(screen.getByText("Fix the login bug")).toBeVisible();
   await expect.element(screen.getByText("Shipped the fix")).toBeVisible();
-  await expect.element(screen.getByText("NO_REPLY")).not.toBeInTheDocument();
-  await expect.element(screen.getByRole("button", { name: "Refresh exchanges" })).toBeVisible();
+  await expect.element(screen.getByText("PR is merged.")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Done", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Coding thread", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Run the test suite")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Refresh tasks" })).toBeVisible();
 });
