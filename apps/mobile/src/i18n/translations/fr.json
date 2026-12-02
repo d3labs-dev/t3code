@@ -6070,5 +6070,22 @@
   "4af0606b7c0e8e3c": "Replie les fils lancés par les bots.",
   "39ee21d9beae8e32": "Déplie les fils lancés par les bots.",
   "43acfc82011a8fc2": "{count, plural, one {Afficher {count} de plus} other {Afficher {count} de plus}}",
-  "dbd0196aa02da67a": "{count, plural, one {{name}, {count} fil} other {{name}, {count} fils}}"
+  "dbd0196aa02da67a": "{count, plural, one {{name}, {count} fil} other {{name}, {count} fils}}",
+  "2993108082b71939": "{count} on",
+  "b4ee15bf634274c7": "local",
+  "cc97edd60957f3bf": "Not in library",
+  "8a98398878132403": "Loading skills…",
+  "c355eb6b87b75f78": "No skills in {folder} on this environment.",
+  "c681f6c40281920e": "No skills match “{query}”.",
+  "421a535de8a8918f": "{name} · {count} on",
+  "bdf6c42581fca429": "Search skills",
+  "f19c22fc3481b804": "On for {name} · {count}",
+  "aa9aea00a6d093b2": "{on} of {total} on",
+  "c934a3b8c0d90ce4": "Turn all off",
+  "badcf96050ff5350": "Turn all on",
+  "106bbc59541b374d": "user-only",
+  "3515607f4b12d7b0": "Search {count, plural, one {{count} skill} other {{count} skills}}",
+  "39450bc2fb4c6a52": "Uniquement {name}",
+  "be4898935b8f0fd9": "Remplace le skill partagé",
+  "1fc9ad6b59af7af2": "Ce bot uniquement"
 }

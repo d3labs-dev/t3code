@@ -62,6 +62,7 @@ import {
   useBotModelChoice,
 } from "./botFormControls";
 import { BotIdentityPicker } from "./BotIdentityPicker";
+import { BotSkillsField } from "./BotSkillsField";
 import { type BotSettingsTab, useBotsUiStore } from "./botsUiStore";
 
 const TABS = [
@@ -1080,6 +1081,14 @@ function CapabilitiesSection(props: {
           onChange={(mcpServerNames) => set({ mcpServerNames })}
         />
       </BotField>
+      <BotSkillsField
+        environmentId={environmentId}
+        botId={props.entry.bot.id}
+        botName={shown.name}
+        selected={shown.skills}
+        disabled={!editable}
+        onChange={(skills) => set({ skills })}
+      />
       <BotField
         label={gt("Custom MCP servers")}
         hint={gt("Attach scoped MCP server URLs directly to this Bot.")}
@@ -1089,40 +1098,6 @@ function CapabilitiesSection(props: {
           disabled={!editable}
           onChange={(customMcpServers) => set({ customMcpServers })}
         />
-      </BotField>
-      <BotField label={gt("Skills")}>
-        <div className="flex flex-col gap-2">
-          {shown.skills.length > 0 ? (
-            <div className="flex flex-wrap gap-1">
-              {shown.skills.map((skill) => (
-                <Badge key={skill} variant="outline" size="lg">
-                  {skill}
-                  <Button
-                    size="icon-tiny"
-                    variant="ghost-muted"
-                    aria-label={gt("Remove {name}", { name: skill })}
-                    disabled={!editable}
-                    onClick={() => set({ skills: shown.skills.filter((name) => name !== skill) })}
-                  >
-                    <XIcon aria-hidden />
-                  </Button>
-                </Badge>
-              ))}
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              <T>No skills yet.</T>
-            </p>
-          )}
-          <ChipInput
-            label={gt("Add skill")}
-            placeholder={gt("Add a skill by name")}
-            disabled={!editable}
-            onAdd={(skill) =>
-              set({ skills: [...shown.skills.filter((name) => name !== skill), skill] })
-            }
-          />
-        </div>
       </BotField>
     </div>
   );

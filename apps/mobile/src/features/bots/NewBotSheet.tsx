@@ -33,7 +33,7 @@ import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BotAvatar } from "./BotAvatar";
 import {
-  botModelPicksFamily,
+  botSheetPicksFamily,
   reportBotCommandFailure,
   useBotModelChoice,
   useBotVisualStyle,
@@ -71,7 +71,7 @@ export function NewBotSheet(
   const [icon, setIcon] = useState<string>(DEFAULT_BOT_AVATAR_SHAPE.id);
   const [color, setColor] = useState<string>(BOT_THEME_COLOR);
   const formKey = useId();
-  const [modelPicks, setModelPicks] = useAtom(botModelPicksFamily(formKey));
+  const [sheetPicks, setSheetPicks] = useAtom(botSheetPicksFamily(formKey));
   const [soul, setSoul] = useState("");
   const [showMore, setShowMore] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -87,8 +87,8 @@ export function NewBotSheet(
     reportFailure: false,
   });
 
-  const model = useBotModelChoice(environmentId, modelPicks.modelSelection ?? null);
-  const runtimeMode = modelPicks.runtimeMode ?? DEFAULT_RUNTIME_MODE;
+  const model = useBotModelChoice(environmentId, sheetPicks.modelSelection ?? null);
+  const runtimeMode = sheetPicks.runtimeMode ?? DEFAULT_RUNTIME_MODE;
   const trimmedName = name.trim();
   const canSubmit =
     environmentId !== null &&
@@ -325,7 +325,7 @@ export function NewBotSheet(
                           onPress={() => {
                             void Haptics.selectionAsync();
                             setChosenEnvironmentId(id);
-                            setModelPicks({});
+                            setSheetPicks({});
                           }}
                           className={cn(
                             "flex-row items-center justify-between px-4 py-3 active:opacity-75",
