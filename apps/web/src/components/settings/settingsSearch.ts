@@ -345,10 +345,12 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "custom-background",
-    title: "Custom background",
+    title: msg("Custom background"),
     to: "/settings/appearance",
     searchTerms: [
-      "image wallpaper dithering photo shader filter rotation slideshow customize toggle show hide",
+      msg(
+        "image wallpaper dithering photo shader filter rotation slideshow customize toggle show hide",
+      ),
     ],
   },
   {
@@ -367,27 +369,31 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "background-dynamic-theme",
-    title: "Picture colors theme",
+    title: msg("Picture colors theme"),
     to: "/settings/appearance",
     searchTerms: [
-      "theme from image colors material you dynamic color wallpaper palette accent tint background",
+      msg(
+        "theme from image colors material you dynamic color wallpaper palette accent tint background",
+      ),
     ],
     targetId: "appearance",
   },
   {
     id: "background-bubbles",
-    title: "Message bubbles",
+    title: msg("Message bubbles"),
     to: "/settings/appearance",
     searchTerms: [
-      "readability card assistant response your user sent message wallpaper background blur opacity padding spacing",
+      msg(
+        "readability card assistant response your user sent message wallpaper background blur opacity padding spacing",
+      ),
     ],
     targetId: "custom-background",
   },
   {
     id: "background-reply-text",
-    title: "Reply text readability",
+    title: msg("Reply text readability"),
     to: "/settings/appearance",
-    searchTerms: ["background wallpaper shadow bolder brighter emphasis readability contrast"],
+    searchTerms: [msg("background wallpaper shadow bolder brighter emphasis readability contrast")],
     targetId: "custom-background",
   },
   {
@@ -696,6 +702,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/voice",
     scope: "project-defaults",
     searchTerms: [
+      msg("Shared dictionary"),
       msg("speech voice transcription vocabulary shared dictionary team environment glossary"),
     ],
   },

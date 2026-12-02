@@ -1,10 +1,11 @@
 import { BOT_THEME_COLOR, DEFAULT_BOT_AVATAR_SHAPE } from "@t3tools/client-runtime/bot-avatar";
 import {
-  type BotHandoffMessage,
+  type BotPeerMessage,
   botHandoffPreviewLine,
   botHandoffStatusLabel,
 } from "@t3tools/client-runtime/bot-handoff-message";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ThreadId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { ArrowUpRightIcon, AtSignIcon, ChevronDownIcon, CodeXmlIcon } from "lucide-react";
 import { use, useState } from "react";
@@ -14,7 +15,7 @@ import { useBotsIndex } from "../../state/bots";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
 import { findRevealRef } from "../chat/markdownFindContext";
-import { TimelineRowCtx, type TimelineRow } from "../chat/timelineRowContext";
+import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -30,11 +31,13 @@ const STATUS_BADGE_VARIANT: Readonly<
 };
 
 export function BotHandoffMessageCard({
-  row,
   handoff,
+  createdAt,
+  senderThreadId,
 }: {
-  readonly row: Extract<TimelineRow, { kind: "message" }>;
-  readonly handoff: BotHandoffMessage;
+  readonly handoff: BotPeerMessage;
+  readonly createdAt: string;
+  readonly senderThreadId?: ThreadId | undefined;
 }) {
   const gt = useGT();
   const ctx = use(TimelineRowCtx);
@@ -44,7 +47,6 @@ export function BotHandoffMessageCard({
   const revealRef = findRevealRef(() => setExpanded(true));
 
   const environmentId = ctx.activeThreadEnvironmentId;
-  const senderThreadId = row.message.senderThreadId;
   const peerBot =
     handoff.kind === "coding_thread_update" || handoff.kind === "mention"
       ? null
@@ -64,31 +66,35 @@ export function BotHandoffMessageCard({
       ? handoff.threadId
       : (peerBot?.bot.threadId ?? senderThreadId ?? null);
 
+  const peerName =
+    handoff.kind === "coding_thread_update" || handoff.kind === "mention"
+      ? handoff.title
+      : (peerBot?.bot.name ?? (handoff.kind === "to_bot" ? handoff.botSlug : handoff.botName));
   const heading =
     handoff.kind === "from_bot"
-      ? gt("From {name}", { name: peerBot?.bot.name ?? handoff.botName })
-      : handoff.kind === "bot_reply"
-        ? gt("Reply from {name}", { name: peerBot?.bot.name ?? handoff.botName })
-        : handoff.kind === "mention"
-          ? gt("Mentioned in {title}", { title: handoff.title })
-          : handoff.title;
+      ? gt("From {name}", { name: peerName })
+      : handoff.kind === "to_bot"
+        ? gt("To {name}", { name: peerName })
+        : handoff.kind === "bot_reply"
+          ? gt("Reply from {name}", { name: peerName })
+          : handoff.kind === "mention"
+            ? gt("Mentioned in {title}", { title: handoff.title })
+            : handoff.title;
   const openLabel =
     handoff.kind === "coding_thread_update"
       ? gt("Open coding thread {title}", { title: handoff.title })
-      : gt("Open {name}", {
-          name: handoff.kind === "mention" ? handoff.title : (peerBot?.bot.name ?? handoff.botName),
-        });
+      : gt("Open {name}", { name: peerName });
 
   const statusLabel = botHandoffStatusLabel(handoff);
   const statusVariant =
-    handoff.kind === "from_bot" || handoff.kind === "mention"
-      ? "secondary"
-      : (STATUS_BADGE_VARIANT[handoff.status] ?? "secondary");
+    handoff.kind === "bot_reply" || handoff.kind === "coding_thread_update"
+      ? (STATUS_BADGE_VARIANT[handoff.status] ?? "secondary")
+      : "secondary";
 
   const preview = botHandoffPreviewLine(handoff.body);
   const hasMultipleLines = handoff.body.includes("\n") || handoff.body.length > 110;
-  const timestamp = formatDayAwareTimestamp(row.message.createdAt, ctx.timestampFormat);
-  const timestampTooltip = formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat);
+  const timestamp = formatDayAwareTimestamp(createdAt, ctx.timestampFormat);
+  const timestampTooltip = formatChatTimestampTooltip(createdAt, ctx.timestampFormat);
 
   return (
     <div

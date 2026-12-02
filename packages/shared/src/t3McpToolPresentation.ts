@@ -480,8 +480,11 @@ function resolveT3McpToolName(value: string): string | null {
   return name;
 }
 
-// ACP tool prefixes vary; match loosely but require a known display-name entry.
-function parseT3McpToolName(value: string): string | null {
+// ACP tool prefixes vary; match loosely but require a known tool name.
+function parseT3McpToolName(
+  value: string,
+  known: ReadonlySet<string> = T3_MCP_TOOL_NAMES,
+): string | null {
   const label = normalizeT3McpToolLabel(value);
   const mcpMatch = /^mcp__(?<server>.+?)__(?<tool>.+)$/i.exec(label);
   if (mcpMatch?.groups) {
@@ -503,14 +506,23 @@ function parseT3McpToolName(value: string): string | null {
 
   const prefixed = /^(?:mcp[-_]{1,2})?t3[-_ ]?code(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
   const candidate = prefixed?.groups?.tool ?? label;
-  if (Object.hasOwn(T3_MCP_TOOLS, candidate)) return candidate;
+  if (known.has(candidate)) return candidate;
   // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.
   if (!/^t3-code-/i.test(label)) return null;
   let longest: string | null = null;
-  for (const tool of Object.keys(T3_MCP_TOOLS)) {
+  for (const tool of known) {
     if (label.endsWith(`_${tool}`) && tool.length > (longest?.length ?? 0)) longest = tool;
   }
   return longest;
+}
+
+/** Which of `names` a T3 tool call refers to, however its provider prefixes T3 tool names. */
+export function t3McpToolNameAmong(
+  toolName: string | null | undefined,
+  names: ReadonlySet<string>,
+): string | null {
+  const name = toolName == null ? null : parseT3McpToolName(toolName, names);
+  return name !== null && names.has(name) ? name : null;
 }
 
 export function resolveT3McpToolId(toolName: string | null | undefined): string | null {

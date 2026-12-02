@@ -1,4 +1,5 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
+import { botsIndexAtom } from "../../state/bots";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomValue } from "@effect/atom-react";
@@ -45,7 +46,7 @@ import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-pref
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 
 const keyOf = (thread: EnvironmentThreadShell) => scopedThreadKey(thread.environmentId, thread.id);
-type Section = "pinned" | "active" | "snoozed" | "settled";
+type Section = "pinned" | "active" | "bots" | "snoozed" | "settled";
 type Destination = Exclude<ThreadMoveDestination, string>;
 type Row = {
   key: string;
@@ -68,6 +69,7 @@ type Drag = {
 const SECTION_LABELS = {
   pinned: msg("Pinned", { $context: "thread list section" }),
   active: msg("Active", { $context: "thread list section" }),
+  bots: msg("Bots", { $context: "thread list section" }),
   snoozed: msg("Snoozed", { $context: "thread list section" }),
   settled: msg("Settled", { $context: "thread list section" }),
 } as const;
@@ -187,13 +189,14 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   const configs = useAtomValue(environmentServerConfigsAtom);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const queuedThreadKeys = useAtomValue(queuedThreadKeysAtom);
+  const { supervisorByCodingThreadKey } = useAtomValue(botsIndexAtom);
   const pendingOrder = useAtomValue(pendingThreadOrderAtom);
   const dropBusy = useAtomValue(threadDropBusyAtom);
   const holdingRows = useAtomValue(steadyShellsHoldingAtom);
   const { moveThread } = useThreadListActions();
   const { workingShelfEnabled } = useThreadListV2ShelfPreferences();
   const now = useThreadListNow(threads);
-  const [expanded, setExpanded] = useState({ snoozed: false, settled: false });
+  const [expanded, setExpanded] = useState({ bots: false, snoozed: false, settled: false });
   const [settledVisibleCount, setSettledVisibleCount] = useState(
     THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
   );
@@ -211,6 +214,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
       pendingOrder,
       settlementEnvironmentIds: new Set(configs.keys()),
       snoozeEnvironmentIds: new Set(configs.keys()),
+      supervisorByCodingThreadKey,
     };
     const pinned = getThreadListV2OrderedSection({ ...shared, section: "pinned" });
     const active = getThreadListV2OrderedSection({ ...shared, section: "active" });
@@ -218,15 +222,37 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     const parked = threads.filter(
       (thread) => thread.archivedAt === null && !visible.has(keyOf(thread)),
     );
+    const isSettled = (thread: (typeof threads)[number]) =>
+      configs.has(thread.environmentId) && thread.settledOverride === "settled";
+    const bots = parked.filter(
+      (thread) =>
+        supervisorByCodingThreadKey.has(keyOf(thread)) &&
+        !effectiveSnoozed(thread, { now }) &&
+        !isSettled(thread),
+    );
+    const botKeys = new Set(bots.map(keyOf));
     return {
       pinned,
       active: workingShelfEnabled
         ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt)
         : active,
+      bots,
       snoozed: parked.filter((thread) => effectiveSnoozed(thread, { now })),
-      settled: sortSettledThreads(parked.filter((thread) => !effectiveSnoozed(thread, { now }))),
+      settled: sortSettledThreads(
+        parked.filter(
+          (thread) => !effectiveSnoozed(thread, { now }) && !botKeys.has(keyOf(thread)),
+        ),
+      ),
     };
-  }, [threads, configs, now, queuedThreadKeys, pendingOrder, workingShelfEnabled]);
+  }, [
+    threads,
+    configs,
+    now,
+    queuedThreadKeys,
+    pendingOrder,
+    workingShelfEnabled,
+    supervisorByCodingThreadKey,
+  ]);
   const listedSettled = sections.settled.filter(olderSettledShelf.isListed);
   useOlderSettledShelfGrowth(olderSettledShelf, listedSettled);
   const visibleSettled = listedSettled.slice(0, settledVisibleCount);
@@ -249,11 +275,15 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   const rows = useMemo(() => {
     const result: Row[] = [];
     let offset = 0;
-    for (const section of ["pinned", "active", "snoozed", "settled"] as const) {
-      if (section === "snoozed" && sections[section].length === 0) continue;
+    for (const section of ["pinned", "active", "bots", "snoozed", "settled"] as const) {
+      if ((section === "bots" || section === "snoozed") && sections[section].length === 0) continue;
       result.push({ key: section, section, offset, height: headerHeight });
       offset += headerHeight;
-      if ((section === "snoozed" || section === "settled") && !expanded[section]) continue;
+      if (
+        (section === "bots" || section === "snoozed" || section === "settled") &&
+        !expanded[section]
+      )
+        continue;
       for (const thread of section === "settled" ? visibleSettled : sections[section]) {
         result.push({ key: keyOf(thread), section, thread, offset, height: rowHeight });
         offset += rowHeight;
@@ -315,7 +345,10 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
       target &&
       y >= 0 &&
       y <= height &&
-      (target.section === "pinned" || target.section === "active" || target.section === "settled")
+      (target.section === "pinned" ||
+        target.section === "active" ||
+        target.section === "settled") &&
+      threadDragAction(current.sourceSection, target.section) !== null
     ) {
       const candidate: Destination = {
         section: target.section,
@@ -569,7 +602,11 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                             className="flex-1 justify-center self-stretch"
                             onPress={() => {
                               const section = item.section;
-                              if (section === "snoozed" || section === "settled")
+                              if (
+                                section === "bots" ||
+                                section === "snoozed" ||
+                                section === "settled"
+                              )
                                 setExpanded((value) => ({ ...value, [section]: !value[section] }));
                             }}
                           >

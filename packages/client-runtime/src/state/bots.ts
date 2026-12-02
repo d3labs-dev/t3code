@@ -28,6 +28,7 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { persistQuery } from "./queryPersistence.ts";
+import { resolveThreadActivityTimestamp } from "./threadSort.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -238,6 +239,40 @@ export function withoutBotsModeThreads<
       ),
   );
   return kept.length === threads.length ? threads : kept;
+}
+
+/** A Bot's block in the Bots shelf: the threads it started, newest activity first. */
+export interface BotShelfGroup<T> {
+  readonly key: string;
+  readonly botEntry: ScopedBotEntry;
+  readonly threads: ReadonlyArray<T>;
+}
+
+export const BOT_SHELF_PREVIEW_COUNT = 3;
+
+/** Groups threads by the Bot that started them, Bots with the newest activity first. */
+export function groupBotShelfThreads<
+  T extends Parameters<typeof resolveThreadActivityTimestamp>[0] & {
+    readonly environmentId: EnvironmentId;
+    readonly id: ThreadId;
+  },
+>(
+  threads: ReadonlyArray<T>,
+  supervisorByCodingThreadKey: BotsIndex["supervisorByCodingThreadKey"],
+): ReadonlyArray<BotShelfGroup<T>> {
+  const activityMs = (thread: T) => Date.parse(resolveThreadActivityTimestamp(thread) ?? "") || 0;
+  const groups = new Map<string, { botEntry: ScopedBotEntry; threads: T[] }>();
+  for (const thread of [...threads].sort((left, right) => activityMs(right) - activityMs(left))) {
+    const supervisor = supervisorByCodingThreadKey.get(
+      scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+    );
+    if (supervisor === undefined) continue;
+    const key = botKey(supervisor.botEntry.environmentId, supervisor.botEntry.bot.id);
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, { botEntry: supervisor.botEntry, threads: [thread] });
+    else group.threads.push(thread);
+  }
+  return [...groups].map(([key, group]) => ({ key, ...group }));
 }
 
 /** What a Bot's row says it waits on the user for. */

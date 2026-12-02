@@ -1,14 +1,26 @@
 import appCss from "../index.css?inline";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import * as shelfHooks from "../state/olderSettledShelf";
 import { createWorkspaceFocusController, workspaceAreaProps } from "../lib/workspaceFocus";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
+  BotId,
+  BotSlug,
+  DEFAULT_BOT_PROACTIVE_CONFIG,
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   IssueTrackerKind,
@@ -20,6 +32,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -31,7 +44,15 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
-import { useProjects, useServerConfigs, useQuietThreadShells } from "../state/entities";
+import { settleAndAdvance } from "../settleAndAdvance";
+import {
+  readEnvironmentServerConfigLoaded,
+  readThreadShell,
+  useDelegatedUnderParent,
+  useProjects,
+  useQuietThreadShells,
+  useServerConfigs,
+} from "../state/entities";
 import {
   useConnectedEnvironmentIds,
   useEnvironmentIdentities,
@@ -43,6 +64,8 @@ import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { readLocalApi } from "../localApi";
+import { useBotsIndex } from "../state/bots";
+import { indexBotsAcrossEnvironments } from "@t3tools/client-runtime/state/bots";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
@@ -63,6 +86,7 @@ vi.mock("../state/session", { spy: true });
 vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../localApi", { spy: true });
 vi.mock("../state/terminalSessions", { spy: true });
+vi.mock("../state/bots", { spy: true });
 vi.mock(import("../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
@@ -501,6 +525,87 @@ describe("sidebar thread click", () => {
 
     expect(navigate).toHaveBeenCalledWith(
       expect.objectContaining({ params: expect.objectContaining({ threadId: "thread-1" }) }),
+    );
+  });
+});
+
+describe("sidebar settle and advance", () => {
+  it("advances from the parent row when settling an open linked delegated task", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+
+    const local = project("local-work");
+    const linked = { ...project("linked-work"), environmentId: EnvironmentId.make("linked") };
+    const first = { ...threadShell(local.id, 0), activeOrderKey: "aa" };
+    const parent = { ...threadShell(local.id, 1), activeOrderKey: "ba" };
+    const next = { ...threadShell(local.id, 2), activeOrderKey: "ca" };
+    const parentRef = scopeThreadRef(parent.environmentId, parent.id);
+    const child = makeThreadFixture({
+      environmentId: linked.environmentId,
+      projectId: linked.id,
+      id: ThreadId.make("delegated-task"),
+      delegatedFrom: { ...parentRef, title: parent.title },
+    });
+    const childRef = scopeThreadRef(child.environmentId, child.id);
+    stack.defer(() => ThreadUndo.invalidate("settle", scopedThreadKey(childRef)));
+
+    vi.mocked(useProjects).mockReturnValue([local, linked]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([first, parent, next, child]);
+    vi.mocked(useDelegatedUnderParent).mockReturnValue(new Set([threadKey(childRef)]));
+    vi.mocked(useThreadRouteTarget).mockReset();
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    let childShell = child;
+    vi.mocked(readThreadShell).mockImplementation((ref) =>
+      scopedThreadKey(ref) === scopedThreadKey(childRef) ? childShell : null,
+    );
+    const settle = vi.fn().mockImplementation(() => {
+      childShell = { ...child, settledOverride: "settled", settledAt: child.createdAt };
+      return Promise.resolve(AsyncResult.success(undefined));
+    });
+    vi.mocked(useOrchestrationCommand).mockReturnValue(settle);
+    stack.defer(() => {
+      vi.mocked(useProjects).mockReset();
+      vi.mocked(useQuietThreadShells).mockReset();
+      vi.mocked(useDelegatedUnderParent).mockReset();
+      vi.mocked(readEnvironmentServerConfigLoaded).mockReset();
+      vi.mocked(readThreadShell).mockReset();
+      vi.mocked(useOrchestrationCommand).mockReset();
+    });
+
+    const root = createRootRoute({
+      component: () => (
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      ),
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([
+        createRoute({ getParentRoute: () => root, path: "/" }),
+        createRoute({ getParentRoute: () => root, path: "/$environmentId/$threadId" }),
+      ]),
+      history: createMemoryHistory({ initialEntries: [`/${linked.environmentId}/${child.id}`] }),
+      disableGlobalCatchBoundary: true,
+    });
+    await using screen = await render(<RouterProvider router={router} />, {
+      // The sidebar reads the thread params from this router.
+      router: false,
+    });
+    const row = (ref: ScopedThreadRef) =>
+      screen.container.querySelector(`[data-sidebar-row="${scopedThreadKey(ref)}"]`);
+    expect(row(parentRef)).toHaveAttribute("aria-current", "page");
+    expect(row(childRef)).toBeNull();
+
+    await act(() => expect(settleAndAdvance(childRef)).toBe(true));
+
+    expect(settle).toHaveBeenCalledExactlyOnceWith({
+      environmentId: linked.environmentId,
+      input: { threadId: child.id },
+    });
+    await vi.waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/${local.environmentId}/${next.id}`),
     );
   });
 });
@@ -1188,5 +1293,98 @@ describe("sidebar thread card layout", () => {
       await userEvent.hover(card);
       expect(overflowingParts(card), `${state} hovered`).toEqual([]);
     }
+  });
+});
+
+describe("sidebar Bots shelf", () => {
+  it("lists a thread a Bot started in the Bots shelf, not in the main list", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    const web = project("web");
+    const own = makeThreadFixture({
+      environmentId: web.environmentId,
+      id: ThreadId.make("own-thread"),
+      projectId: web.id,
+      title: "My own work",
+    });
+    const botStarted = makeThreadFixture({
+      environmentId: web.environmentId,
+      id: ThreadId.make("bot-started-thread"),
+      projectId: web.id,
+      title: "Work a Bot started",
+    });
+    vi.mocked(useProjects).mockReturnValue([web]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([own, botStarted]);
+    const threadRef = scopeThreadRef(own.environmentId, own.id);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: null,
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn(),
+      routeDraftId: null,
+      routeThreadRef: threadRef,
+    });
+    const manet = {
+      id: BotId.make("bot-manet"),
+      slug: BotSlug.make("manet"),
+      name: "Manet",
+      role: "",
+      groupName: null,
+      icon: "bot",
+      color: "#6366f1",
+      isPrimary: false,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      runtimeMode: "full-access" as const,
+      tools: [],
+      mcpServerNames: [],
+      customMcpServers: {},
+      skills: [],
+      systemPromptMode: "custom" as const,
+      proactive: DEFAULT_BOT_PROACTIVE_CONFIG,
+      muted: false,
+      threadId: ThreadId.make("manet-chat"),
+      folderPath: "/bots/manet",
+      archivedAt: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    vi.mocked(useBotsIndex).mockReturnValue(
+      indexBotsAcrossEnvironments([
+        [
+          web.environmentId,
+          {
+            bots: [{ bot: manet, status: "idle" }],
+            availableMcpServers: [],
+            backingProjectId: null,
+            codingThreads: [
+              {
+                botId: manet.id,
+                threadId: botStarted.id,
+                status: "pending",
+                createdAt: "2026-01-01T00:00:00.000Z",
+                resolvedAt: null,
+              },
+            ],
+          },
+        ],
+      ]),
+    );
+    stack.defer(() => vi.mocked(useBotsIndex).mockReset());
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    await expect.element(screen.getByText("My own work").first()).toBeVisible();
+    await expect.element(screen.getByText("Work a Bot started")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Bots/ }));
+    await expect.element(screen.getByText("Manet")).toBeVisible();
+    await expect.element(screen.getByText("Work a Bot started")).toBeVisible();
   });
 });

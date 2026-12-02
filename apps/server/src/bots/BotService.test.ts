@@ -21,12 +21,14 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2TurnItem,
   ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
   RunId,
   RuntimeRequestId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
@@ -47,13 +49,14 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import * as BotHarnessResolver from "../orchestration-v2/Adapters/BotHarnessResolver.ts";
 import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as BotFolders from "./BotFolders.ts";
-import { resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
+import { layerBotHarnessResolver, resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
@@ -68,6 +71,7 @@ interface FakeThread {
   readonly projectId: ProjectId;
   readonly title: string;
   readonly relationshipToParent: OrchestrationV2ThreadShell["lineage"]["relationshipToParent"];
+  parentThreadId: ThreadId | null;
   status: OrchestrationV2ThreadShell["status"];
   modelSelection: ModelSelection;
   runtimeMode: OrchestrationV2ThreadShell["runtimeMode"];
@@ -137,6 +141,63 @@ const runUpdated = (
     contextHandoffId: null,
   },
 });
+
+type RequestDetail =
+  | Pick<
+      Extract<OrchestrationV2TurnItem, { type: "approval_request" }>,
+      "type" | "requestKind" | "prompt" | "reason"
+    >
+  | Pick<Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>, "type" | "questions">;
+
+/** A provider asks in `threadId`: its request goes pending, and the card the user sees. */
+const askInThread = (
+  threadId: ThreadId,
+  runId: RunId,
+  requestId: string,
+  detail: RequestDetail,
+): ReadonlyArray<OrchestrationV2DomainEvent> => {
+  const id = RuntimeRequestId.make(requestId);
+  const base = { id: EventId.make("event"), threadId, runId, occurredAt: at };
+  return [
+    {
+      ...base,
+      type: "runtime-request.updated",
+      payload: {
+        id,
+        nodeId: NodeId.make(`node:${requestId}`),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: detail.type === "approval_request" ? detail.requestKind : "user_input",
+        status: "pending",
+        responseCapability: { type: "live", providerSessionId: ProviderSessionId.make("session") },
+        createdAt: at,
+        resolvedAt: null,
+      },
+    },
+    {
+      ...base,
+      type: "turn-item.updated",
+      payload: {
+        ...detail,
+        id: TurnItemId.make(`item:${requestId}`),
+        threadId,
+        runId,
+        nodeId: NodeId.make(`node:${requestId}`),
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "waiting",
+        title: null,
+        startedAt: at,
+        completedAt: null,
+        updatedAt: at,
+        requestId: id,
+      },
+    },
+  ];
+};
 
 /** The ways a person answers in a Bot's thread, as the reactor sees them. */
 const humanInputs = {
@@ -211,6 +272,7 @@ const makeHarness = Effect.gen(function* () {
       projectId: backingProjectId ?? ProjectId.make("project:repo"),
       title,
       relationshipToParent,
+      parentThreadId: null,
       status: "idle",
       modelSelection: threadModelSelection,
       runtimeMode,
@@ -234,7 +296,10 @@ const makeHarness = Effect.gen(function* () {
               modelSelection: thread.modelSelection,
               runtimeMode: thread.runtimeMode,
               pendingRequests: [],
-              lineage: { relationshipToParent: thread.relationshipToParent },
+              lineage: {
+                relationshipToParent: thread.relationshipToParent,
+                parentThreadId: thread.parentThreadId,
+              },
             } as never);
       }),
     getThreadTitles: (threadIds) =>
@@ -340,8 +405,11 @@ const makeHarness = Effect.gen(function* () {
     Layer.provide(NodeServices.layer),
   );
 
-  /** Events are handled in order, so once this sentinel's wake arrives every earlier event is done. */
-  const flushReactor = (bot: BotRecord) =>
+  /**
+   * Events are handled in order, so once this sentinel's wake arrives every earlier event is done.
+   * Returns what reached Bots before it.
+   */
+  const sentUntilFlushed = (bot: BotRecord) =>
     Effect.gen(function* () {
       const codingThreadId = addThread("Sentinel");
       const runId = RunId.make(nextId("run"));
@@ -360,10 +428,17 @@ const makeHarness = Effect.gen(function* () {
         ),
       );
       yield* Queue.offer(events, runUpdated(codingThreadId, runId, "completed"));
-      const wake = yield* Queue.take(sent);
-      assert.strictEqual(wake.threadId, bot.threadId);
-      assert.include(wake.text, `(${codingThreadId})`);
+      const earlier: Array<ThreadManagement.ThreadManagementSendInput> = [];
+      for (;;) {
+        const wake = yield* Queue.take(sent);
+        if (wake.threadId === bot.threadId && wake.text.includes(`(${codingThreadId})`)) {
+          return earlier;
+        }
+        earlier.push(wake);
+      }
     });
+  const flushReactor = (bot: BotRecord) =>
+    sentUntilFlushed(bot).pipe(Effect.map((earlier) => assert.deepStrictEqual(earlier, [])));
 
   return {
     baseDir,
@@ -376,6 +451,7 @@ const makeHarness = Effect.gen(function* () {
     dispatched,
     addThread,
     nextId,
+    sentUntilFlushed,
     flushReactor,
     holdThreadReads: Effect.fn(function* () {
       const gate = yield* Deferred.make<void>();
@@ -518,6 +594,7 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       assert.include(agentsFile, "`SOUL.md`");
       assert.include(agentsFile, "`NOW.md`");
       assert.include(agentsFile, "`notes/`");
+      assert.include(agentsFile, "If `delegate_task` started you, you are a worker");
       assert.isTrue(yield* fileSystem.exists(path.join(engineerFolder, "notes")));
       assert.isTrue(yield* fileSystem.exists(path.join(harness.baseDir, "bots", "_shared")));
       // Empty, so a fresh primary Bot doesn't start background check-ins.
@@ -843,7 +920,29 @@ it.effect(
         ]);
         assert.include(profile.staticInstructions, "bot_message");
         assert.include(profile.staticInstructions, "[From Bot: ...]");
-        assert.include(profile.staticInstructions, "t3_thread_launch");
+        const codingWorkLines = (
+          profile.staticInstructions.split("## Coding work").at(1) ?? ""
+        ).split("\n");
+        const linesNaming = (tool: string) =>
+          codingWorkLines.filter((line) => line.includes(`\`${tool}\``));
+        const [threadRoute = "", ...otherThreadRoutes] = linesNaming("t3_thread_launch");
+        const [subagentRoute = "", ...otherSubagentRoutes] = linesNaming("delegate_task");
+        assert.isEmpty(otherThreadRoutes);
+        assert.isEmpty(otherSubagentRoutes);
+        assert.include(threadRoute, "`environmentId`");
+        assert.include(threadRoute, "`[Coding thread update: ...]`");
+        assert.include(
+          threadRoute,
+          "The user has asked you to launch one whenever your work needs it.",
+        );
+        assert.include(subagentRoute, "in your folder");
+        assert.notInclude(codingWorkLines.join("\n"), "target.environmentId");
+        assert.notInclude(codingWorkLines.join("\n"), "git worktree");
+        assert.isTrue(
+          codingWorkLines.some(
+            (line) => line.includes("complete brief") && line.includes("end your turn"),
+          ),
+        );
         assert.include(profile.staticInstructions, "notes/<topic>.md");
         assert.include(profile.staticInstructions, "bot_search_history");
         assert.include(profile.dynamicContext, `- Folder: ${engineer.folderPath}`);
@@ -929,6 +1028,50 @@ it.effect(
         const scout = Option.getOrThrow(yield* resolveBotHarnessProfile(scoutThreadId));
         assert.notInclude(scout.tools, "AskUserQuestion");
       }),
+    ),
+);
+
+it.effect(
+  "tells a Bot's session once when its skill names change, not when its skills relink",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const resolver = yield* BotHarnessResolver.BotHarnessResolver;
+        const skillFolder = path.join(harness.home, ".agents", "skills", "grilling");
+        yield* fileSystem.makeDirectory(skillFolder, { recursive: true });
+        const describeSkill = (description: string) =>
+          fileSystem.writeFileString(
+            path.join(skillFolder, "SKILL.md"),
+            `---\nname: grilling\ndescription: ${description}\n---\n`,
+          );
+        yield* describeSkill("Grill a plan.");
+        const bot = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const thread = { threadId: bot.threadId, cwd: bot.folderPath };
+        const turn = (skills: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            yield* bots.update({ botId: bot.id, skills });
+            yield* resolver.resolve(thread);
+            const update = Option.getOrThrow(
+              yield* resolver.pendingUpdate({ ...thread, nativeThreadId: "session" }),
+            );
+            yield* update.record("session");
+            return update.text;
+          });
+        const notice = (skills: string) =>
+          `<bot-update>\nYour Bot setup changed. Any section below replaces the one in your instructions.\n\n## Skills\n\n${skills}\n</bot-update>`;
+
+        const first = yield* turn([]);
+        const added = yield* turn(["grilling"]);
+        yield* describeSkill("Grill a plan until it holds.");
+        const relinked = yield* turn(["grilling"]);
+        const removed = yield* turn([]);
+        assert.deepStrictEqual(
+          [first, added, relinked, removed],
+          ["", notice("grilling"), "", notice("(none)")],
+        );
+      }).pipe(Effect.provide(layerBotHarnessResolver)),
     ),
 );
 
@@ -1481,6 +1624,120 @@ it.effect("leaves a delegate_task child to wake its parent itself", () =>
         exchanges.map(({ watchedThreadId }) => watchedThreadId),
         childThreadId,
       );
+    }),
+  ),
+);
+
+it.effect(
+  "wakes the parent Bot with what a delegate_task child asks approval for, and leaves its questions to delegate_task",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const childThreadId = harness.addThread("Delegated fix", "subagent");
+        harness.threads.get(childThreadId)!.parentThreadId = engineer.threadId;
+        const runId = RunId.make(harness.nextId("run"));
+
+        yield* Queue.offerAll(
+          harness.events,
+          askInThread(childThreadId, runId, "request:pick", {
+            type: "user_input_request",
+            questions: [
+              {
+                id: "pick",
+                header: "Pick",
+                question: "Pick A or B?",
+                options: [
+                  { label: "A", description: "Option A" },
+                  { label: "B", description: "Option B" },
+                ],
+              },
+            ],
+          }),
+        );
+        yield* Queue.offerAll(
+          harness.events,
+          askInThread(childThreadId, runId, "request:write", {
+            type: "approval_request",
+            requestKind: "file-change",
+            prompt: "Write /tmp/outside.txt",
+            reason: "Path is outside allowed working directories",
+          }),
+        );
+
+        const wakes = yield* harness.sentUntilFlushed(engineer);
+        assert.deepStrictEqual(
+          wakes.map(({ threadId }) => threadId),
+          [engineer.threadId],
+        );
+        assert.include(wakes[0]!.text, `Delegated fix (${childThreadId})`);
+        assert.include(wakes[0]!.text, "Write /tmp/outside.txt");
+        assert.include(wakes[0]!.text, "Path is outside allowed working directories");
+        assert.notInclude(wakes[0]!.text, "Pick A or B?");
+      }),
+    ),
+);
+
+it.effect("wakes the Bot on every request a coding thread's run raises, with what it asks", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      yield* bots.startReactor();
+      const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+      const codingThreadId = harness.addThread("Fix login");
+      const runId = RunId.make(harness.nextId("run"));
+      yield* Queue.offer(
+        harness.events,
+        messageUpdated(
+          message({
+            id: harness.nextId("message"),
+            threadId: codingThreadId,
+            runId,
+            role: "user",
+            text: "Fix the login redirect.",
+            createdBy: "agent",
+            senderThreadId: engineer.threadId,
+          }),
+        ),
+      );
+
+      yield* Queue.offerAll(
+        harness.events,
+        askInThread(codingThreadId, runId, "request:test", {
+          type: "approval_request",
+          requestKind: "command",
+          prompt: "pnpm test",
+        }),
+      );
+      yield* Queue.offerAll(
+        harness.events,
+        askInThread(codingThreadId, runId, "request:db", {
+          type: "user_input_request",
+          questions: [
+            {
+              id: "db",
+              header: "Database",
+              question: "Which database should the session store use?",
+              options: [
+                { label: "Postgres", description: "The app database" },
+                { label: "Redis", description: "A cache" },
+              ],
+            },
+          ],
+        }),
+      );
+
+      const wakes = yield* harness.sentUntilFlushed(engineer);
+      assert.deepStrictEqual(
+        wakes.map(({ threadId }) => threadId),
+        [engineer.threadId, engineer.threadId],
+      );
+      assert.include(wakes[0]!.text, "pnpm test");
+      assert.include(wakes[1]!.text, `Fix login (${codingThreadId}), status: waiting`);
+      assert.include(wakes[1]!.text, "Which database should the session store use?");
+      assert.include(wakes[1]!.text, "Postgres");
+      assert.include(wakes[1]!.text, "Redis");
+      assert.include(wakes[1]!.text, "request:db");
     }),
   ),
 );
