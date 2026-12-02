@@ -77,7 +77,7 @@ import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as BotFolders from "./BotFolders.ts";
-import { checkTaskChain, MAX_HANDOFF_DEPTH } from "./BotHandoff.ts";
+import { checkTaskChain, MAX_HANDOFF_DEPTH, MAX_WAKE_DEPTH } from "./BotHandoff.ts";
 import * as BotStore from "./BotStore.ts";
 
 export type BotHistoryMatch = Omit<ThreadSearch.ThreadMessageHit, "quality"> & {
@@ -213,6 +213,9 @@ const askedByCard = (card: RequestCard): AskedRequest => ({
 
 // A delivered brief keeps this id, so the run that carries it can be found after a steer moves it.
 const taskMessageId = (taskId: BotTaskId) => MessageId.make(`bot-task:${taskId}`);
+
+// A woken peer message keeps this id, so the turn it starts can find how deep its wake was.
+const PEER_MESSAGE_PREFIX = "bot-msg:";
 
 const botLabel = (bot: Pick<BotRecord, "name" | "slug">) => `${bot.name} (${bot.slug})`;
 
@@ -855,32 +858,52 @@ const make = Effect.gen(function* () {
     return { task: closed.value };
   });
 
+  /** How deep a `bot_message` wake started the sender's current turn; 0 when none did. */
+  const currentWakeDepth = Effect.fn("BotService.currentWakeDepth")(
+    function* (sender: BotRecord) {
+      const runId = (yield* threads.getThreadShell(sender.threadId))?.activeRunId ?? null;
+      if (runId === null) return 0;
+      const { messages } = yield* threads.getThreadRecords(sender.threadId, ["messages"], {
+        messageRunIds: [runId],
+        messageRoles: ["user"],
+      });
+      return yield* store.maxWakeDepth(
+        messages.flatMap(({ id }) =>
+          id.startsWith(PEER_MESSAGE_PREFIX) ? [id.slice(PEER_MESSAGE_PREFIX.length)] : [],
+        ),
+      );
+    },
+    Effect.mapError(failed("Couldn't read the sender's turn.")),
+  );
+
   const sendMessage: BotService["Service"]["sendMessage"] = Effect.fn("BotService.sendMessage")(
     function* (input) {
       const { sender, target } = yield* requirePeers(input.fromBotId, input.to);
       const id = yield* randomUuidV4;
-      const createdAt = yield* nowIso;
-      if (input.wake !== true) {
-        yield* store
-          .insertPeerMessage({
-            id,
-            fromBotId: sender.id,
-            toBotId: target.id,
-            text: input.message,
-            wakeDepth: null,
-            createdAt,
-          })
-          .pipe(Effect.mapError(failed("Couldn't keep the message.")));
+      const wakeDepth = input.wake === true ? (yield* currentWakeDepth(sender)) + 1 : null;
+      const wakes = wakeDepth !== null && wakeDepth <= MAX_WAKE_DEPTH;
+      // Recorded before delivery so the turn it starts can read its wake depth.
+      yield* store
+        .insertPeerMessage({
+          id,
+          fromBotId: sender.id,
+          toBotId: target.id,
+          text: input.message,
+          wakeDepth: wakes ? wakeDepth : null,
+          createdAt: yield* nowIso,
+        })
+        .pipe(Effect.mapError(failed("Couldn't keep the message.")));
+      if (!wakes) {
         return {
           botId: target.id,
           threadId: target.threadId,
-          delivery: { when: "next_turn", reason: "quiet" },
+          delivery: { when: "next_turn", reason: wakeDepth === null ? "quiet" : "too_deep" },
         };
       }
       const sent = yield* sendToBotThread({
         bot: target,
-        commandId: CommandId.make(`bot-msg:${id}`),
-        messageId: MessageId.make(`bot-msg:${id}`),
+        commandId: CommandId.make(`${PEER_MESSAGE_PREFIX}${id}`),
+        messageId: MessageId.make(`${PEER_MESSAGE_PREFIX}${id}`),
         senderThreadId: sender.threadId,
         text: `[From Bot: ${botLabel(sender)}]\n\n${input.message}`,
         creationSource: "mcp",

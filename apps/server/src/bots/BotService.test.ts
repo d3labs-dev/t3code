@@ -1478,6 +1478,43 @@ it.effect("keeps a quiet peer message for the target's next turn, once, without 
   ),
 );
 
+it.effect(
+  "wakes a peer for a question and its answer, then holds a third wake for the next turn",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const [alpha, beta, scribe] = yield* createBots(bots, ["Alpha", "Beta", "Scribe"]);
+        yield* nextPrompt(beta!);
+        const wake = (from: BotRecord, to: BotRecord, text: string) =>
+          bots.sendMessage({ fromBotId: from.id, to: to.slug, message: text, wake: true });
+        /** The woken Bot's turn is the run that carries the message. */
+        const turnStarted = (bot: BotRecord, runId: RunId) => {
+          harness.threads.get(bot.threadId)!.activeRunId = runId;
+        };
+
+        const question = yield* wake(alpha!, beta!, "Which branch should I test?");
+        assert.strictEqual(question.delivery.when, "now");
+        if (question.delivery.when === "now") turnStarted(beta!, question.delivery.runId);
+        const answer = yield* wake(beta!, alpha!, "Test main.");
+        assert.strictEqual(answer.delivery.when, "now");
+        if (answer.delivery.when === "now") turnStarted(alpha!, answer.delivery.runId);
+        const followUp = yield* wake(alpha!, beta!, "Thanks, and one more question.");
+        assert.deepStrictEqual(followUp.delivery, { when: "next_turn", reason: "too_deep" });
+
+        const woken = yield* harness.sentUntilFlushed(scribe!);
+        assert.deepStrictEqual(
+          woken.map(({ threadId }) => threadId),
+          [beta!.threadId, alpha!.threadId],
+        );
+        const told = yield* nextPrompt(beta!);
+        assert.strictEqual(occurrences(told, "Thanks, and one more question."), 1);
+        assert.notInclude(told, "Which branch should I test?");
+        assert.notInclude(yield* nextPrompt(beta!), "Thanks, and one more question.");
+      }).pipe(Effect.provide(layerBotHarnessResolver)),
+    ),
+);
+
 it.effect("keeps the heartbeat thread across Bot edits", () =>
   withBots((_harness, bots, store) =>
     Effect.gen(function* () {
