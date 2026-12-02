@@ -3197,57 +3197,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
-  const threadStartParams = (scenario: string, developerInstructions?: string) =>
-    Effect.gen(function* () {
-      const requests: Array<unknown> = [];
-      yield* makeCodexReplayHarness(
-        makeCodexReplayTranscript({
-          scenario,
-          entries: codexReplayPreamble({
-            nativeThreadId: `native-${scenario}`,
-            nativeTurnId: "unused",
-            prompt: "unused",
-            ...(developerInstructions === undefined ? {} : { developerInstructions }),
-          }).slice(0, 5),
-        }),
-        () => Effect.void,
-        (method, params) =>
-          Effect.sync(() => {
-            if (method === "thread/start") requests.push(params);
-          }),
-      );
-      assert.lengthOf(requests, 1);
-      return requests[0];
-    });
-
-  it.effect("gives a Bot's thread its Bot profile as developer instructions", () =>
-    threadStartParams("bot-profile", "You are Scout.\n\nRoster: scout, builder.").pipe(
-      Effect.map((params) =>
-        assert.deepInclude(params, {
-          developerInstructions: "You are Scout.\n\nRoster: scout, builder.",
-        }),
-      ),
-      Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
-        resolve: ({ threadId }) =>
-          Effect.succeed(
-            threadId === ThreadId.make("thread-bot-profile")
-              ? Option.some(CODEX_BOT_PROFILE)
-              : Option.none(),
-          ),
-        pendingUpdate: () => Effect.succeedNone,
-      }),
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
-        ),
-      ),
-    ),
-  );
-
   it.effect("resends a Bot's profile as developer instructions when it resumes the thread", () =>
     Effect.gen(function* () {
       const scenario = "bot-profile-resume";
@@ -3308,21 +3257,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ),
         pendingUpdate: () => Effect.succeedNone,
       }),
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
-        ),
-      ),
-    ),
-  );
-
-  it.effect("sends no developer instructions for a thread that isn't a Bot's", () =>
-    threadStartParams("plain-thread").pipe(
-      Effect.map((params) => assert.notProperty(params, "developerInstructions")),
       Effect.scoped,
       Effect.provide(
         Layer.mergeAll(

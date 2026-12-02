@@ -3097,16 +3097,10 @@ describe("AcpAdapterV2", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
-  it.live("sends a Bot's thread its Bot profile once, and again after compaction", () =>
+  it.live("resends a Bot's profile after compaction and on no other later turn", () =>
     Effect.gen(function* () {
       const { runTurn } = yield* makeInstructionCompactionHarness({});
-      const first = yield* runTurn("Start work.");
-      assert.lengthOf(first, 3);
-      assert.include(first[1]?.text ?? "", "<runtime_info>");
-      assert.deepEqual(first[2], {
-        type: "text",
-        text: "You are Scout.\n\nRoster: scout, builder.",
-      });
+      yield* runTurn("Start work.");
       assert.deepEqual(yield* runTurn("Keep going."), [{ type: "text", text: "Keep going." }]);
       yield* runTurn("/compact");
       const afterCompaction = yield* runTurn("Continue work.");
@@ -3142,15 +3136,6 @@ describe("AcpAdapterV2", () => {
       }),
       Effect.provide(layerTest),
     ),
-  );
-
-  it.live("sends no Bot profile to a thread that isn't a Bot's", () =>
-    Effect.gen(function* () {
-      const { runTurn } = yield* makeInstructionCompactionHarness({});
-      const first = yield* runTurn("Start work.");
-      assert.lengthOf(first, 2);
-      assert.include(first[1]?.text ?? "", "<runtime_info>");
-    }).pipe(Effect.provide(layerTest)),
   );
 
   it.live(

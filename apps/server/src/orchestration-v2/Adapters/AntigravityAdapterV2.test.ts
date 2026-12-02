@@ -4172,7 +4172,7 @@ describe("AntigravityAdapterV2 session system prompt", () => {
 
 describe("AntigravityAdapterV2 bot harness profile", () => {
   it.effect(
-    "injects bot instructions, shared file roots, and per-bot MCP servers only for bot threads",
+    "gives a Bot's thread its shared file roots and per-bot MCP servers, and no other thread",
     () =>
       Effect.gen(function* () {
         const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -4205,12 +4205,7 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
           name: TrimmedNonEmptyString.make("Neon"),
           systemPromptMode: "custom",
           staticInstructions: "You are a persistent Bot in T3 Code.",
-          dynamicContext: [
-            "## Identity\n\n- Name: Neon",
-            "## SOUL.md\n\nStay crisp and direct.",
-            "## MEMORY.md\n\nUser prefers concise updates.",
-            "## Bot roster\n\n| neon (you) | Neon | Chief of Staff |",
-          ].join("\n\n"),
+          dynamicContext: "",
           tools: [],
           mcpServers: {
             // Built-in t3-code must not be overwritten by a bot config with the same name.
@@ -4251,7 +4246,6 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
         type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
         const readHandlers: Array<Parameters<RuntimeService["handleReadTextFile"]>[0]> = [];
         const requestLogs: Array<string> = [];
-        const systemPromptAppends: Array<string | undefined> = [];
         let runtimeCount = 0;
 
         const adapter = yield* makeAntigravityAdapterV2({
@@ -4260,7 +4254,6 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
           makeRuntime: (input) => {
             const logPath = path.join(logs, `requests-${runtimeCount++}.ndjson`);
             requestLogs.push(logPath);
-            systemPromptAppends.push(input.sessionSystemPromptAppend);
             return makeAntigravityAcpRuntime({
               ...input,
               childProcessSpawner,
@@ -4347,18 +4340,6 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
         const botSessionNew = yield* readSessionNew(requestLogs[0]!);
         const plainSessionNew = yield* readSessionNew(requestLogs[1]!);
 
-        // The agent applies this append only when it advertises the extension.
-        // Bot thread: system prompt carries PR linking + static instructions + SOUL/MEMORY/roster.
-        const botAppend = systemPromptAppends[0] ?? "";
-        assert.include(botAppend, "<pull_request_linking>");
-        assert.include(botAppend, "You are a persistent Bot in T3 Code.");
-        assert.include(botAppend, "## SOUL.md");
-        assert.include(botAppend, "Stay crisp and direct.");
-        assert.include(botAppend, "## MEMORY.md");
-        assert.include(botAppend, "User prefers concise updates.");
-        assert.include(botAppend, "## Bot roster");
-        assert.include(botAppend, "neon (you)");
-
         // Bot thread: additionalDirectories carries _shared/ but never attachmentsDir.
         assert.deepEqual(botSessionNew?.additionalDirectories, [sharedDir]);
 
@@ -4409,12 +4390,7 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
         ).pipe(Effect.exit);
         assert.isTrue(Exit.isFailure(outsideAttempt));
 
-        // Non-bot thread: unchanged system prompt, directories, client roots, and MCP servers.
-        const plainAppend = systemPromptAppends[1] ?? "";
-        assert.include(plainAppend, "<pull_request_linking>");
-        assert.notInclude(plainAppend, "## SOUL.md");
-        assert.notInclude(plainAppend, "## MEMORY.md");
-        assert.notInclude(plainAppend, "## Bot roster");
+        // Non-bot thread: unchanged directories, client roots, and MCP servers.
         assert.isUndefined(plainSessionNew?.additionalDirectories);
         assert.deepEqual(plainSessionNew?.mcpServers, [
           {

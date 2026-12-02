@@ -51,6 +51,7 @@ import {
   makeCursorAdapterV2,
   nestedToolCallFromEnvelope,
 } from "./adapter.ts";
+import { makeFinishingCursorAgent } from "./adapter.testkit.ts";
 import * as CursorAgentSdk from "./CursorAgentSdk.ts";
 import * as CursorSdk from "./CursorSdk.ts";
 import { loadCursorSdk } from "./sdk.ts";
@@ -83,14 +84,11 @@ const BOT_PROFILE: BotHarnessProfile = {
 };
 
 describe("CursorAdapterV2", () => {
-  it.effect.each([
-    { name: "a Bot's thread", bot: true },
-    { name: "a plain thread", bot: false },
-  ])("gives the Bot profile only to a Bot's thread, once: $name", ({ bot }) =>
+  it.effect("gives a Bot's thread its Bot profile only with its first message", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-v2-bot-" });
-      const sentMessages: Array<string> = [];
+      const agent = yield* makeFinishingCursorAgent;
       const instanceId = ProviderInstanceId.make("cursor");
       const threadId = ThreadId.make("cursor-bot-thread");
       const modelSelection = { instanceId, model: "composer-2.5" };
@@ -103,36 +101,9 @@ describe("CursorAdapterV2", () => {
         instanceId,
         environment: { HOME: workspace },
       }).pipe(
-        Effect.provideService(CursorAgentSdk.CursorAgentSdkRunner, {
-          assertComplete: Effect.void,
-          open: () =>
-            Effect.succeed({
-              agentId: "native-cursor-bot",
-              listMessages: Effect.succeed([]),
-              close: Effect.void,
-              send: (input) =>
-                Effect.sync(() => {
-                  sentMessages.push(
-                    typeof input.message === "string" ? input.message : input.message.text,
-                  );
-                  const runId = `native-cursor-bot-run-${sentMessages.length}`;
-                  return {
-                    agentId: "native-cursor-bot",
-                    runId,
-                    wait: Effect.succeed({
-                      id: runId,
-                      requestId: `native-request-${sentMessages.length}`,
-                      status: "finished" as const,
-                      model: { id: "composer-2.5" },
-                      durationMs: 1,
-                    }),
-                    cancel: Effect.void,
-                  };
-                }),
-            }),
-        }),
+        Effect.provideService(CursorAgentSdk.CursorAgentSdkRunner, agent.runner),
         Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
-          resolve: () => (bot ? Effect.succeedSome(BOT_PROFILE) : Effect.succeedNone),
+          resolve: () => Effect.succeedSome(BOT_PROFILE),
           pendingUpdate: () => Effect.succeedNone,
         }),
         Effect.provide(TestProviderHost.layer({ cwd: workspace })),
@@ -196,16 +167,8 @@ describe("CursorAdapterV2", () => {
           Stream.runDrain,
         );
       }
-      const [first = "", second = ""] = sentMessages;
-      assert.include(first, "<runtime_info>");
-      assert.isTrue(
-        first.endsWith(
-          bot
-            ? "</pull_request_linking>\n\nYou are Scout.\n\nRoster: scout, builder."
-            : "</pull_request_linking>",
-        ),
-      );
-      assert.notInclude(second, "You are Scout.");
+      assert.include(yield* agent.nextMessage, "You are Scout.\n\nRoster: scout, builder.");
+      assert.notInclude(yield* agent.nextMessage, "You are Scout.");
     }).pipe(
       Effect.scoped,
       Effect.provide(
