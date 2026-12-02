@@ -7,6 +7,7 @@ import {
   type BotMcpServerConfig,
   type BotRecord,
   type BotSkillPlugin,
+  type BotTask,
   type ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -148,6 +149,42 @@ const indented = (text: string) =>
 const peerSlug = (peers: ReadonlyMap<BotId, BotRecord>, botId: BotId) =>
   peers.get(botId)?.slug ?? "a deleted Bot";
 
+const MAX_BRIEF_LINE_LENGTH = 160;
+
+const firstLine = (text: string) => {
+  const line =
+    text
+      .split(/\r?\n/)
+      .find((candidate) => candidate.trim() !== "")
+      ?.trim() ?? "";
+  return line.length <= MAX_BRIEF_LINE_LENGTH
+    ? line
+    : `${line.slice(0, MAX_BRIEF_LINE_LENGTH).trimEnd()}…`;
+};
+
+const openTasksSection = (
+  bot: BotRecord,
+  tasks: ReadonlyArray<BotTask>,
+  peers: ReadonlyMap<BotId, BotRecord>,
+) =>
+  [
+    "## Open tasks",
+    "",
+    tasks.length === 0
+      ? "(none)"
+      : tasks
+          .map((task) => {
+            const peer =
+              task.kind === "thread"
+                ? `on coding thread ${task.targetThreadId}`
+                : task.requesterBotId === bot.id
+                  ? `to ${peerSlug(peers, task.targetBotId)}`
+                  : `from ${peerSlug(peers, task.requesterBotId)}`;
+            return `- Task ${task.id} ${peer}, opened ${task.createdAt}: ${firstLine(task.brief)}`;
+          })
+          .join("\n"),
+  ].join("\n");
+
 /** What reached the Bot without waking it. Only a prompt carries it, never the system prompt. */
 const newsSection = ({ items, olderCount }: BotInbox, peers: ReadonlyMap<BotId, BotRecord>) =>
   items.length === 0
@@ -175,19 +212,20 @@ const newsSection = ({ items, olderCount }: BotInbox, peers: ReadonlyMap<BotId, 
       ].join("\n");
 
 /** The sections a changed setup sends in full. */
-const setupSections = ({ bot, documents, roster, sharedDir }: BotSetup) => ({
+const setupSections = ({ bot, documents, roster, peers, openTasks, sharedDir }: BotSetup) => ({
   identity: identitySection(bot, [`- Shared folder: ${sharedDir}`]),
   soul: documentSection("SOUL.md", documents.soul),
   ...(bot.isPrimary ? { heartbeat: documentSection("HEARTBEAT.md", documents.heartbeat) } : {}),
   roster: rosterSection(bot, roster),
   skills: ["## Skills", "", bot.skills.length === 0 ? "(none)" : bot.skills.join(", ")].join("\n"),
+  tasks: openTasksSection(bot, openTasks, peers),
 });
 
 const buildBotHarnessProfile = (
   input: BotSetup & { readonly skillPlugin: BotSkillPlugin | undefined },
 ): BotHarnessProfile => {
   const { bot } = input;
-  const { identity, soul, roster } = setupSections(input);
+  const { identity, soul, roster, tasks } = setupSections(input);
   return {
     botId: bot.id,
     slug: bot.slug,
@@ -204,6 +242,7 @@ const buildBotHarnessProfile = (
         : []),
       ...housekeepingSection(bot, input.documents),
       roster,
+      tasks,
     ].join("\n\n"),
     tools: bot.tools,
     mcpServers: input.mcpServers,
@@ -286,12 +325,15 @@ export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(f
 const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: BotRecord) {
   const store = yield* BotStore.BotStore;
   const folders = yield* BotFolders.BotFolders;
-  const [documents, bots, mcpServers, authSettings] = yield* Effect.all(
+  const [documents, bots, openTasks, mcpServers, authSettings] = yield* Effect.all(
     [
       folders
         .readDocuments(bot.folderPath)
         .pipe(Effect.mapError(failed("Couldn't read the Bot's documents."))),
       store.list({ includeArchived: true }).pipe(Effect.mapError(failed("Couldn't list Bots."))),
+      store
+        .listOpenTasksForBot(bot.id)
+        .pipe(Effect.mapError(failed("Couldn't list the Bot's tasks."))),
       folders.resolveMcpServers(bot.mcpServerNames, bot.customMcpServers),
       folders.readAuthSettings,
     ],
@@ -302,6 +344,7 @@ const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: Bo
     documents,
     roster: bots.filter((peer) => peer.archivedAt === null),
     peers: new Map(bots.map((peer) => [peer.id, peer] as const)),
+    openTasks,
     mcpServers,
     sharedDir: folders.sharedDir,
     authSettings,

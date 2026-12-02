@@ -1402,6 +1402,59 @@ it.effect(
     ),
 );
 
+/** One `## ` section of a prompt, up to the next section or tag. */
+const promptSection = (text: string, heading: string) => {
+  const start = text.indexOf(`## ${heading}\n`);
+  if (start === -1) return `(no ${heading} section)`;
+  const rest = text.slice(start);
+  const end = rest.slice(1).search(/\n(## |<\/)/);
+  return end === -1 ? rest : rest.slice(0, end + 1);
+};
+
+it.effect(
+  "lists a supervised coding thread in the Bot's open tasks until its run ends, then closes it",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const [engineer, scribe] = yield* createBots(bots, ["Engineer", "Scribe"]);
+        yield* nextPrompt(engineer!);
+        const codingThreadId = harness.addThread("Fix login");
+        const runId = RunId.make(harness.nextId("run"));
+        yield* Queue.offer(
+          harness.events,
+          messageUpdated(
+            message({
+              id: harness.nextId("message"),
+              threadId: codingThreadId,
+              runId,
+              role: "user",
+              text: "Fix the login redirect.\n\nThe callback drops the next param.",
+              createdBy: "agent",
+              senderThreadId: engineer!.threadId,
+            }),
+          ),
+        );
+        yield* harness.flushReactor(scribe!);
+
+        const watching = promptSection(yield* nextPrompt(engineer!), "Open tasks");
+        assert.include(watching, `coding thread ${codingThreadId}`);
+        assert.include(watching, "Fix the login redirect.");
+        assert.notInclude(watching, "The callback drops the next param.");
+
+        yield* Queue.offer(harness.events, runUpdated(codingThreadId, runId, "completed"));
+        yield* harness.sentUntilFlushed(scribe!);
+        const closed = promptSection(yield* nextPrompt(engineer!), "Open tasks");
+        assert.strictEqual(closed, "## Open tasks\n\n(none)");
+        const { tasks } = yield* bots.listTasks({ botId: engineer!.id });
+        assert.deepStrictEqual(
+          tasks.map(({ targetThreadId, status }) => [targetThreadId, status]),
+          [[codingThreadId, "done"]],
+        );
+      }).pipe(Effect.provide(layerBotHarnessResolver)),
+    ),
+);
+
 it.effect("keeps the heartbeat thread across Bot edits", () =>
   withBots((_harness, bots, store) =>
     Effect.gen(function* () {
