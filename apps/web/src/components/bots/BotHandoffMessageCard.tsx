@@ -27,6 +27,7 @@ const STATUS_BADGE_VARIANT: Readonly<
 > = {
   completed: "success",
   waiting: "warning",
+  blocked: "warning",
   failed: "error",
 };
 
