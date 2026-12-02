@@ -4,6 +4,10 @@ import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setu
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
 import {
+  placeBotProposalsUnderReply,
+  type BotProposalOrderRole,
+} from "@t3tools/client-runtime/bot-proposal";
+import {
   isLiveSubagentTurnItem,
   waitingOnSubagentsLabel,
 } from "@t3tools/client-runtime/state/subagentRuntime";
@@ -1695,55 +1699,21 @@ function timelineRowEntries(
         entry.kind !== "work" || !workEntryHiddenByToolCallVisibility(entry.entry, visibility),
     );
   }
-  return withBotProposalsUnderReply(
+  return placeBotProposalsUnderReply(
     withoutSubagentDelegationRows(settleSupersededReasoning(shown)),
+    botProposalOrderRole,
   );
 }
 
-function botProposalRunId(entry: TimelineEntry): RunId | null {
-  return entry.kind === "event" && entry.projectedItem.item.type === "bot_design_request"
-    ? entry.projectedItem.item.runId
-    : null;
-}
-
-/**
- * A Bot calls `bot_create` before it writes the reply that presents the cards, so each run's cards
- * move, in call order, to just under that run's last reply before the next user message. A run with
- * no reply yet keeps its cards where they are.
- */
-function withBotProposalsUnderReply(entries: ReadonlyArray<TimelineEntry>): TimelineEntry[] {
-  const result: TimelineEntry[] = [];
-  let exchange: TimelineEntry[] = [];
-  const placeExchange = () => {
-    const lastReplyByRun = new Map<RunId, TimelineEntry>();
-    for (const entry of exchange) {
-      if (entry.kind === "message" && entry.message.role === "assistant" && entry.message.runId) {
-        lastReplyByRun.set(entry.message.runId, entry);
-      }
-    }
-    const moved = (entry: TimelineEntry) => {
-      const runId = botProposalRunId(entry);
-      return runId !== null && lastReplyByRun.has(runId);
-    };
-    for (const entry of exchange) {
-      if (moved(entry)) continue;
-      result.push(entry);
-      const runId = entry.kind === "message" ? entry.message.runId : null;
-      if (!runId || lastReplyByRun.get(runId) !== entry) continue;
-      result.push(...exchange.filter((card) => moved(card) && botProposalRunId(card) === runId));
-    }
-    exchange = [];
-  };
-  for (const entry of entries) {
-    if (entry.kind === "message" && entry.message.role === "user") {
-      placeExchange();
-      result.push(entry);
-    } else {
-      exchange.push(entry);
-    }
+function botProposalOrderRole(entry: TimelineEntry): BotProposalOrderRole {
+  if (entry.kind === "message") {
+    if (entry.message.role === "user") return { role: "user" };
+    return entry.message.runId ? { role: "reply", runId: entry.message.runId } : null;
   }
-  placeExchange();
-  return result;
+  const item = entry.kind === "event" ? entry.projectedItem.item : null;
+  return item?.type === "bot_design_request" && item.runId !== null
+    ? { role: "proposal", runId: item.runId }
+    : null;
 }
 
 function deriveTimelineTurnFolds(
@@ -2585,7 +2555,10 @@ export function deriveMessagesTimelineRows(
     }
   }
 
-  const latestTimelineEntry = timelineEntries.at(-1);
+  // Proposal cards sit under the reply, so the reply may stream above them.
+  const latestTimelineEntry = timelineEntries.findLast(
+    (entry) => botProposalOrderRole(entry)?.role !== "proposal",
+  );
   const replyIsStreaming =
     latestTimelineEntry?.kind === "message" &&
     latestTimelineEntry.message.role === "assistant" &&

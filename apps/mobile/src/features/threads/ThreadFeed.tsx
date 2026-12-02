@@ -48,6 +48,7 @@ import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
 import { BotProposalCard } from "./BotProposalCard";
+import { placeBotProposalsUnderReply } from "@t3tools/client-runtime/bot-proposal";
 import { CardRequestCard } from "./CardRequestCard";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import {
@@ -258,6 +259,7 @@ import {
 } from "../../lib/markdownLinks";
 import {
   createThreadFeedCache,
+  feedBotProposalOrderRole,
   feedEntryHistoryEndOrdinal,
   threadFeedCompactionLabels,
   failedFeedRunIds,
@@ -3317,7 +3319,7 @@ function useThreadFeedPresentation(
   const locale = useLocale();
   return appendPendingThreadMessages(
     deriveThreadFeedPresentation(
-      props.feed,
+      placeBotProposalsUnderReply(props.feed, feedBotProposalOrderRole),
       props.latestRun,
       expandedTurnIds,
       new Set(

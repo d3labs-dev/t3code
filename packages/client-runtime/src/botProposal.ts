@@ -4,6 +4,7 @@ import {
   type OrchestrationV2BotDesignField,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
+  type RunId,
   type RuntimeMode,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -146,4 +147,57 @@ export function botProposalChanges(
   if (fields === undefined || fields.length === 0) return null;
   const labels = [...new Set(fields.map((field) => resolve(BOT_DESIGN_FIELD_LABELS[field])))];
   return resolve(msg("Changed: {fields}", { fields: labels.join(", ") }));
+}
+
+/** What an entry is to the ordering of proposal cards; null for anything else. */
+export type BotProposalOrderRole =
+  | { readonly role: "user" }
+  | { readonly role: "reply"; readonly runId: RunId }
+  | { readonly role: "proposal"; readonly runId: RunId }
+  | null;
+
+/**
+ * A Bot calls `bot_create` before it writes the reply that presents the cards, so each run's cards
+ * move, in call order, to just under that run's last reply before the next user message. A run
+ * with no reply yet keeps its cards where they are.
+ */
+export function placeBotProposalsUnderReply<Entry>(
+  entries: ReadonlyArray<Entry>,
+  roleOf: (entry: Entry) => BotProposalOrderRole,
+): ReadonlyArray<Entry> {
+  const roles = entries.map(roleOf);
+  if (!roles.some((role) => role?.role === "proposal")) return entries;
+  const result: Entry[] = [];
+  let exchangeStart = 0;
+  const placeExchange = (end: number) => {
+    const lastReplyByRun = new Map<RunId, number>();
+    for (let index = exchangeStart; index < end; index += 1) {
+      const role = roles[index];
+      if (role?.role === "reply") lastReplyByRun.set(role.runId, index);
+    }
+    const moves = (index: number) => {
+      const role = roles[index];
+      return role?.role === "proposal" && lastReplyByRun.has(role.runId);
+    };
+    for (let index = exchangeStart; index < end; index += 1) {
+      if (moves(index)) continue;
+      result.push(entries[index]!);
+      const role = roles[index];
+      if (role?.role !== "reply" || lastReplyByRun.get(role.runId) !== index) continue;
+      for (let card = exchangeStart; card < end; card += 1) {
+        const cardRole = roles[card];
+        if (moves(card) && cardRole?.role === "proposal" && cardRole.runId === role.runId) {
+          result.push(entries[card]!);
+        }
+      }
+    }
+  };
+  roles.forEach((role, index) => {
+    if (role?.role !== "user") return;
+    placeExchange(index);
+    result.push(entries[index]!);
+    exchangeStart = index + 1;
+  });
+  placeExchange(entries.length);
+  return result;
 }

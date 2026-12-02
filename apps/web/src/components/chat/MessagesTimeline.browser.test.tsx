@@ -3657,11 +3657,12 @@ describe("MessagesTimeline Bot proposals", () => {
               botDesign: { type: "superseded" },
             },
             { id: RuntimeRequestId.make("request-Warden"), status: "pending" },
+            { id: RuntimeRequestId.make("request-Scout"), status: "pending" },
           ],
         },
       }) as never,
     );
-    // The Bot calls bot_create first and writes its reply after.
+    // The Bot calls bot_create before its reply. After a steer it proposes again, with no reply yet.
     await using screen = await renderTimeline([
       ...deriveTimelineEntriesFromVisibleTurnItems({
         visibleTurnItems: [proposal("Writer", "Guild Scribe"), proposal("Warden", "Reviewer")],
@@ -3672,17 +3673,21 @@ describe("MessagesTimeline Bot proposals", () => {
         { role: "assistant", runId: RunId.make("run-1") },
         "reply",
       ),
+      message("Make the Warden stricter.", { runId: RunId.make("run-1") }, "steer"),
+      ...deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [proposal("Scout", "Researcher")],
+        optimisticMessages: [],
+      }),
     ]);
     await expect.element(screen.getByText("Warden")).toBeVisible();
-    expect(screen.buttons("Create")).toHaveLength(1);
+    expect(screen.buttons("Create")).toHaveLength(2);
     expect(screen.text()).not.toContain("Writer");
     expect(screen.text()).not.toContain("Guild Scribe");
-    const reply = screen.getByText("Here's the crew I'd start with.").element();
-    const card = screen.getByText("Warden").element();
-    await vi.waitFor(() =>
-      expect(card.getBoundingClientRect().top).toBeGreaterThan(
-        reply.getBoundingClientRect().bottom,
-      ),
-    );
+    const top = (text: string) => screen.getByText(text).element().getBoundingClientRect().top;
+    await vi.waitFor(() => {
+      expect(top("Warden")).toBeGreaterThan(top("Here's the crew I'd start with."));
+      expect(top("Warden")).toBeLessThan(top("Make the Warden stricter."));
+      expect(top("Scout")).toBeGreaterThan(top("Make the Warden stricter."));
+    });
   });
 });
