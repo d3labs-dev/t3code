@@ -13591,5 +13591,6 @@
   "aa6b5058f694ad47": "Folder whose skills/ folder Bots pick skills from, such as ~/.agents or ~/.claude. Leave empty to use ~/.agents.",
   "3a502c7b3e7d6abd": "Reset skills library folder to default",
   "dd5e7495ea6f8f93": "Skills library folder",
-  "0e51068172a4812b": "bots skills library folder agents claude path"
+  "0e51068172a4812b": "bots skills library folder agents claude path",
+  "0c32cedaa91062d8": "Use an absolute folder or one starting with ~/, such as ~/.claude."
 }

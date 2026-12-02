@@ -1,6 +1,6 @@
-import { resolvePastedPath } from "@t3tools/shared/path";
+import { isHostPath, resolvePastedPath } from "@t3tools/shared/path";
 import { useGT } from "gt-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import { Input } from "../ui/input";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -21,6 +21,7 @@ export function BotSkillsLibrarySection() {
   const mixed = useScopedSettingsMixed(["botSkillsLibrary"]);
   const edited = useRef(false);
   const draft = useRef("");
+  const [invalid, setInvalid] = useState(false);
   if (
     scope.kind === "project" ||
     scope.kind === "checkout" ||
@@ -38,13 +39,23 @@ export function BotSkillsLibrarySection() {
         description={gt(
           "Folder whose skills/ folder Bots pick skills from, such as ~/.agents or ~/.claude. Leave empty to use ~/.agents.",
         )}
+        status={
+          invalid ? (
+            <span className="text-destructive">
+              {gt("Use an absolute folder or one starting with ~/, such as ~/.claude.")}
+            </span>
+          ) : undefined
+        }
         serverScoped
         settingKeys={["botSkillsLibrary"]}
         resetAction={
           mixed || settings.botSkillsLibrary !== "" ? (
             <SettingResetButton
               ariaLabel={gt("Reset skills library folder to default")}
-              onClick={() => updateSettings({ botSkillsLibrary: "" })}
+              onClick={() => {
+                setInvalid(false);
+                updateSettings({ botSkillsLibrary: "" });
+              }}
             />
           ) : null
         }
@@ -52,6 +63,7 @@ export function BotSkillsLibrarySection() {
           <Input
             key={`${scopeKey}:${mixed}:${settings.botSkillsLibrary}`}
             aria-label={gt("Skills library folder")}
+            aria-invalid={invalid}
             autoCapitalize="none"
             spellCheck={false}
             placeholder={mixed ? gt("Mixed") : "~/.agents"}
@@ -66,7 +78,9 @@ export function BotSkillsLibrarySection() {
             }}
             onBlur={(event) => {
               const value = event.target.value.trim();
-              if (edited.current && (mixed || value !== settings.botSkillsLibrary))
+              const valid = value === "" || isHostPath(value);
+              setInvalid(!valid);
+              if (valid && edited.current && (mixed || value !== settings.botSkillsLibrary))
                 updateSettings({ botSkillsLibrary: value });
               edited.current = false;
             }}

@@ -262,6 +262,12 @@ it.layer(NodeServices.layer)("the skills library folder setting", (it) => {
           libraryPath: path.join(missingRoot, "skills"),
         });
         assert.isUndefined(yield* folders.linkSkills(folderPath, ["grilling"]));
+
+        yield* settings.updateSettings({ botSkillsLibrary: "relative/library" });
+        assert.equal(
+          (yield* folders.listSkillLibrary(folderPath)).libraryPath,
+          path.join(root, ".agents", "skills"),
+        );
       }).pipe(
         Effect.provide(
           BotFolders.layer.pipe(

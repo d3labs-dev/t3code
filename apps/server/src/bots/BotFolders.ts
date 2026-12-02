@@ -16,6 +16,7 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { isHostPath } from "@t3tools/shared/path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -358,7 +359,12 @@ const make = Effect.gen(function* () {
   const skillStoreRoot = serverSettings.getSettings.pipe(
     Effect.orElseSucceed(() => ({ botSkillsLibrary: "" })),
     Effect.map(({ botSkillsLibrary }) =>
-      path.resolve(expandHomePath(botSkillsLibrary || "~/.agents", homeDirectory)),
+      path.resolve(
+        expandHomePath(
+          isHostPath(botSkillsLibrary) ? botSkillsLibrary : "~/.agents",
+          homeDirectory,
+        ),
+      ),
     ),
   );
 

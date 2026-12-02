@@ -13578,5 +13578,6 @@
   "aa6b5058f694ad47": "Carpeta cuya carpeta skills/ usan los bots para elegir skills, como ~/.agents o ~/.claude. Déjala vacía para usar ~/.agents.",
   "3a502c7b3e7d6abd": "Restablecer la carpeta de la biblioteca de skills",
   "dd5e7495ea6f8f93": "Carpeta de la biblioteca de skills",
-  "0e51068172a4812b": "bots skills biblioteca carpeta agents claude ruta"
+  "0e51068172a4812b": "bots skills biblioteca carpeta agents claude ruta",
+  "0c32cedaa91062d8": "Usa una carpeta absoluta o una que empiece por ~/, como ~/.claude."
 }

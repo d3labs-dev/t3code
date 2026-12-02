@@ -13582,5 +13582,6 @@
   "aa6b5058f694ad47": "Ordner, aus dessen skills/-Ordner Bots Skills auswählen, etwa ~/.agents oder ~/.claude. Leer lassen, um ~/.agents zu verwenden.",
   "3a502c7b3e7d6abd": "Skill-Bibliotheksordner auf Standard zurücksetzen",
   "dd5e7495ea6f8f93": "Skill-Bibliotheksordner",
-  "0e51068172a4812b": "bots skills bibliothek ordner agents claude pfad"
+  "0e51068172a4812b": "bots skills bibliothek ordner agents claude pfad",
+  "0c32cedaa91062d8": "Verwende einen absoluten Ordner oder einen, der mit ~/ beginnt, etwa ~/.claude."
 }

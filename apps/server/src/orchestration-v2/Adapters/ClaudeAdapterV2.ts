@@ -179,6 +179,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -14481,14 +14482,34 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
-          const queryPolicyKey = claudeEffectiveQueryPolicyKey(
-            queryPolicy,
-            mcpOverrides,
-            turnInput.runtimePolicy.workspace,
-            botProfile,
-          );
+          const policyKeyFor = (profile: BotHarnessProfile | undefined) =>
+            claudeEffectiveQueryPolicyKey(
+              queryPolicy,
+              mcpOverrides,
+              turnInput.runtimePolicy.workspace,
+              profile,
+            );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
+          const latestPolicyKey = policyKeyFor(botProfile);
+          // A Bot can change its own skills mid-run. While its process runs background work, the
+          // change waits for the first turn after that work settles instead of refusing this one.
+          const queryPolicyKey =
+            existing !== null &&
+            existing.nativeThreadId === nativeThreadId &&
+            !existing.stopping &&
+            botProfile !== undefined &&
+            existing.queryPolicyKey !== latestPolicyKey &&
+            existing.queryPolicyKey ===
+              policyKeyFor({
+                ...Struct.omit(botProfile, ["skillPlugin"]),
+                ...(existing.botProfile?.skillPlugin === undefined
+                  ? {}
+                  : { skillPlugin: existing.botProfile.skillPlugin }),
+              }) &&
+            (yield* liveProcessRunsBackgroundWork(existing))
+              ? existing.queryPolicyKey
+              : latestPolicyKey;
           // Continuations keep the live process regardless of selection; one the process can
           // run live still applies, so a thread that only wakes follows its model change.
           if (

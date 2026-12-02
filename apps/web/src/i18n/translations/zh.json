@@ -13598,5 +13598,6 @@
   "aa6b5058f694ad47": "Bot 从其 skills/ 文件夹中选择技能的文件夹，例如 ~/.agents 或 ~/.claude。留空则使用 ~/.agents。",
   "3a502c7b3e7d6abd": "将技能库文件夹重置为默认值",
   "dd5e7495ea6f8f93": "技能库文件夹",
-  "0e51068172a4812b": "Bot 技能 库 文件夹 agents claude 路径"
+  "0e51068172a4812b": "Bot 技能 库 文件夹 agents claude 路径",
+  "0c32cedaa91062d8": "请使用绝对路径或以 ~/ 开头的文件夹，例如 ~/.claude。"
 }

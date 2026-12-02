@@ -124,7 +124,7 @@ export function botSkillPicker(input: {
         : botOnly.length === 0 && pinned.length === 0 && packs.length === 0
           ? "no-match"
           : "ready";
-  return { status, botOnly, pinned, packs, libraryCount: library.length + botSkills.length };
+  return { status, botOnly, pinned, packs, libraryCount: library.length };
 }
 
 export function setBotSkills(

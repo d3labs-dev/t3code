@@ -1466,7 +1466,7 @@ export const ServerSettings = Schema.Struct({
   ),
 
   worktreesDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  /** Holds the `skills/` folder Bots pick from. Empty means `~/.agents`. */
+  /** Holds the `skills/` folder Bots pick from. Empty, or neither absolute nor `~/`, means `~/.agents`. */
   botSkillsLibrary: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** macOS only, Labs beta: clone new worktrees from a cached checkout instead of writing every file. */
   fastWorktreeCheckout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),

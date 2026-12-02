@@ -13590,5 +13590,6 @@
   "aa6b5058f694ad47": "Mapp vars skills/-mapp bottar väljer skills från, till exempel ~/.agents eller ~/.claude. Lämna tomt för att använda ~/.agents.",
   "3a502c7b3e7d6abd": "Återställ mappen för skill-biblioteket",
   "dd5e7495ea6f8f93": "Mapp för skill-biblioteket",
-  "0e51068172a4812b": "bottar skills bibliotek mapp agents claude sökväg"
+  "0e51068172a4812b": "bottar skills bibliotek mapp agents claude sökväg",
+  "0c32cedaa91062d8": "Använd en absolut mapp eller en som börjar med ~/, till exempel ~/.claude."
 }

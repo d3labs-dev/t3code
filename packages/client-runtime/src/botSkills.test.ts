@@ -45,6 +45,7 @@ describe("botSkillPicker", () => {
       ["house-style", false],
     ]);
     expect(result.pinned).toEqual([]);
+    expect(result.libraryCount).toBe(1);
     expect(result.packs.flatMap((pack) => pack.rows.map((row) => row.name))).toEqual(["design-md"]);
     expect(picker({ botSkills: [skill("house-style")], query: "grill" }).botOnly).toEqual([]);
   });

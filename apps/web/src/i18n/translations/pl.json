@@ -13591,5 +13591,6 @@
   "aa6b5058f694ad47": "Folder, z którego folderu skills/ boty wybierają skille, np. ~/.agents lub ~/.claude. Pozostaw puste, aby użyć ~/.agents.",
   "3a502c7b3e7d6abd": "Przywróć domyślny folder biblioteki skilli",
   "dd5e7495ea6f8f93": "Folder biblioteki skilli",
-  "0e51068172a4812b": "boty skille biblioteka folder agents claude ścieżka"
+  "0e51068172a4812b": "boty skille biblioteka folder agents claude ścieżka",
+  "0c32cedaa91062d8": "Użyj folderu bezwzględnego lub zaczynającego się od ~/, np. ~/.claude."
 }

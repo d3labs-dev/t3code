@@ -13583,5 +13583,6 @@
   "aa6b5058f694ad47": "Pasta cuja pasta skills/ fornece os skills dos bots, como ~/.agents ou ~/.claude. Deixe vazio para usar ~/.agents.",
   "3a502c7b3e7d6abd": "Redefinir a pasta da biblioteca de skills",
   "dd5e7495ea6f8f93": "Pasta da biblioteca de skills",
-  "0e51068172a4812b": "bots skills biblioteca pasta agents claude caminho"
+  "0e51068172a4812b": "bots skills biblioteca pasta agents claude caminho",
+  "0c32cedaa91062d8": "Use uma pasta absoluta ou que comece com ~/, como ~/.claude."
 }
