@@ -55,6 +55,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as BotHarnessResolver from "../orchestration-v2/Adapters/BotHarnessResolver.ts";
 import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
@@ -416,6 +417,7 @@ const makeHarness = Effect.gen(function* () {
           Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
           Layer.provide(Layer.succeed(HostProcess.HomeDirectory, home)),
           Layer.provide(NodeCrypto.layer),
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
         ),
         projectsLayer,
         launchLayer,

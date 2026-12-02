@@ -222,6 +222,25 @@ export const BotSkillPlugin = Schema.Struct({
 });
 export type BotSkillPlugin = typeof BotSkillPlugin.Type;
 
+export const BotLibrarySkill = Schema.Struct({
+  ...Struct.pick(ServerProviderSkill.fields, ["name", "description", "userInvocationOnly"]),
+  /** Where the skills installer got it: the repo, then the plugin inside it. Absent if added by hand. */
+  pack: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type BotLibrarySkill = typeof BotLibrarySkill.Type;
+
+export const BotSkillLibraryInput = Schema.Struct({ botId: BotId });
+export type BotSkillLibraryInput = typeof BotSkillLibraryInput.Type;
+
+export const BotSkillLibraryResult = Schema.Struct({
+  /** The `skills/` folder of the library the server settings name, resolved on its host. */
+  libraryPath: TrimmedNonEmptyString,
+  skills: ForwardCompatibleArray(BotLibrarySkill),
+  /** In the Bot's own `skills/` folder: always on for it, and over a shared skill of the same name. */
+  botSkills: ForwardCompatibleArray(BotLibrarySkill),
+});
+export type BotSkillLibraryResult = typeof BotSkillLibraryResult.Type;
+
 export const BotHarnessProfile = Schema.Struct({
   botId: BotId,
   slug: BotSlug,

@@ -1006,3 +1006,7 @@ export const discoverClaudePluginSkills = Effect.fn("discoverClaudePluginSkills"
   );
   return yield* readSkillRoots(plugin.roots, new Map());
 });
+
+/** Skills in one `skills/` folder, each named by its folder, like Claude Code's user skills. */
+export const discoverClaudeSkillFolder = (directory: string) =>
+  readSkillRoots([{ directory, scope: "user" }], new Map());

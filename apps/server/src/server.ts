@@ -625,7 +625,10 @@ const layerCloudManagedEndpointRuntime = Layer.mergeAll(
 );
 
 // One store and folder cache for the Claude adapter's profile reads and BotService: layers memoize by reference.
-const layerBotStorage = Layer.mergeAll(BotStore.layer, BotFolders.layer);
+const layerBotStorage = Layer.mergeAll(
+  BotStore.layer,
+  BotFolders.layer.pipe(Layer.provide(layerServerSettings)),
+);
 const layerBotHarness = layerBotHarnessResolver.pipe(Layer.provide(layerBotStorage));
 
 const layerScheduledTaskWebhookOrigin = Layer.effect(
