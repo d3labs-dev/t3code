@@ -302,6 +302,14 @@ it.effect("hands a peer a task and closes it, only as a Bot", () =>
         { threadId: beta.threadId, senderThreadId: alpha.threadId },
       ]);
       const taskId = (opened as { readonly taskId: string }).taskId;
+      const loop = yield* toolkit
+        .handle("bot_task", { to: "alpha", brief: "Check it for me.", parentTaskId: taskId })
+        .pipe(lastResult, asCaller(beta.threadId));
+      expect(loop).toMatchObject({ code: "invalid_request" });
+      expect(loop).toHaveProperty(
+        "message",
+        expect.stringContaining("Summarize for the user and wait."),
+      );
       expect(
         yield* toolkit
           .handle("bot_done", { taskId, result: "Approved.", notify: "none" })

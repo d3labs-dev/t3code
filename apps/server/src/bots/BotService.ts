@@ -77,6 +77,7 @@ import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as BotFolders from "./BotFolders.ts";
+import { checkTaskChain, MAX_HANDOFF_DEPTH } from "./BotHandoff.ts";
 import * as BotStore from "./BotStore.ts";
 
 export type BotHistoryMatch = Omit<ThreadSearch.ThreadMessageHit, "quality"> & {
@@ -734,9 +735,44 @@ const make = Effect.gen(function* () {
     return { sender, target };
   });
 
+  /** The parent task and its own parents, up to one past the depth limit. */
+  const parentChain = Effect.fn("BotService.parentChain")(function* (
+    sender: BotRecord,
+    parentTaskId: BotTaskId | undefined,
+  ) {
+    const ancestors: Array<Extract<BotTask, { readonly kind: "bot" }>> = [];
+    let next = parentTaskId ?? null;
+    while (next !== null && ancestors.length <= MAX_HANDOFF_DEPTH) {
+      const task = Option.getOrUndefined(
+        yield* store.getTask(next).pipe(Effect.mapError(failed("Couldn't read the task."))),
+      );
+      if (task?.kind !== "bot") break;
+      ancestors.push(task);
+      next = task.parentTaskId;
+    }
+    const [parent] = ancestors;
+    if (
+      parentTaskId !== undefined &&
+      (parent?.targetBotId !== sender.id || !["open", "blocked"].includes(parent.status))
+    ) {
+      return yield* invalidRequest(`Task ${parentTaskId} isn't an open task you received.`);
+    }
+    return ancestors;
+  });
+
   const createTask: BotService["Service"]["createTask"] = Effect.fn("BotService.createTask")(
     function* (input) {
       const { sender, target } = yield* requirePeers(input.fromBotId, input.to);
+      const verdict = checkTaskChain({
+        toBotId: target.id,
+        ancestors: yield* parentChain(sender, input.parentTaskId),
+      });
+      if (Result.isFailure(verdict)) {
+        return yield* new BotError({
+          code: "handoff_refused",
+          message: `${verdict.failure} Summarize for the user and wait.`,
+        });
+      }
       const task: BotTask = {
         kind: "bot",
         id: BotTaskId.make(yield* randomUuidV4),

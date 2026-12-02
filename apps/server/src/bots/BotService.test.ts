@@ -7,6 +7,7 @@ import {
   type BotListResult,
   type BotRecord,
   BotSlug,
+  type BotTaskId,
   type BotTaskStatus,
   ClaudeSettings,
   DEFAULT_BOT_PROACTIVE_CONFIG,
@@ -1349,6 +1350,56 @@ it.effect("blocks a task once when the target's run fails or is interrupted", ()
       }
     }),
   ),
+);
+
+it.effect(
+  "refuses a task only for a loop or a depth over 4 in its own parent chain, not for other open tasks",
+  () =>
+    withBots((_harness, bots) =>
+      Effect.gen(function* () {
+        const [alpha, beta, gamma] = yield* createBots(bots, ["Alpha", "Beta", "Gamma"]);
+        const handOff = (from: BotRecord, to: BotRecord, parent?: { readonly id: BotTaskId }) =>
+          bots.createTask({
+            fromBotId: from.id,
+            to: to.slug,
+            brief: "Pass it on.",
+            ...(parent === undefined ? {} : { parentTaskId: parent.id }),
+          });
+        const verdict = (handed: ReturnType<typeof handOff>) =>
+          handed.pipe(
+            Effect.match({
+              onFailure: ({ code, message }) => ({ code, message }),
+              onSuccess: () => ({ code: "accepted", message: "" }),
+            }),
+          );
+
+        const alphaToBeta = (yield* handOff(alpha!, beta!)).task;
+        const betaToGamma = (yield* handOff(beta!, gamma!, alphaToBeta)).task;
+        const gammaToAlpha = (yield* handOff(gamma!, alpha!)).task;
+        assert.strictEqual((yield* verdict(handOff(alpha!, beta!, gammaToAlpha))).code, "accepted");
+
+        const loop = yield* verdict(handOff(gamma!, alpha!, betaToGamma));
+        assert.strictEqual(loop.code, "handoff_refused");
+        assert.include(loop.message, "Summarize for the user and wait.");
+        assert.strictEqual(
+          (yield* verdict(handOff(gamma!, beta!, alphaToBeta))).code,
+          "invalid_request",
+        );
+
+        const chain = yield* createBots(
+          bots,
+          Array.from({ length: 7 }, (_, index) => `Bot ${index}`),
+        );
+        let parent: { readonly id: BotTaskId } | undefined;
+        for (let index = 0; index < 5; index++) {
+          parent = (yield* handOff(chain[index]!, chain[index + 1]!, parent)).task;
+        }
+        assert.strictEqual(
+          (yield* verdict(handOff(chain[5]!, chain[6]!, parent))).code,
+          "handoff_refused",
+        );
+      }),
+    ),
 );
 
 it.effect("keeps the heartbeat thread across Bot edits", () =>
