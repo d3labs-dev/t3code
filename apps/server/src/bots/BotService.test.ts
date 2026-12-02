@@ -1817,6 +1817,61 @@ const mentioning = (
   };
 };
 
+it.effect(
+  "notifies a mentioned Bot once in its own thread, with no task and nothing in the source thread",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const [reviewer, scribe] = yield* createBots(bots, ["Reviewer", "Scribe"]);
+        const sourceThreadId = harness.addThread("Fix login");
+        const mention = messageUpdated(
+          mentioning(
+            {
+              id: harness.nextId("message"),
+              threadId: sourceThreadId,
+              runId: RunId.make(harness.nextId("run")),
+              role: "user",
+              text: "Ask @ to review this later.",
+              createdBy: "user",
+            },
+            reviewer!,
+          ),
+        );
+        yield* Queue.offer(harness.events, mention);
+        yield* Queue.offer(harness.events, mention);
+
+        const notices = yield* harness.sentUntilFlushed(scribe!);
+        assert.deepStrictEqual(
+          notices.map(({ threadId, senderThreadId, creationSource }) => ({
+            threadId,
+            senderThreadId,
+            creationSource,
+          })),
+          [
+            {
+              threadId: reviewer!.threadId,
+              senderThreadId: sourceThreadId,
+              creationSource: "server",
+            },
+          ],
+        );
+        const [notice] = notices;
+        assert.isTrue(
+          notice!.text.startsWith(
+            `[Mention from the user in thread: Fix login (${sourceThreadId}). This is a notice, not a task.`,
+          ),
+        );
+        assert.include(notice!.text, "make your final message exactly NO_REPLY");
+        assert.include(notice!.text, `t3_thread_read({"threadId":"${sourceThreadId}","limit":3})`);
+        assert.notInclude(notice!.text, "acknowledge");
+        assert.isTrue(notice!.text.endsWith(".]\n\nAsk Reviewer to review this later."));
+        assert.deepStrictEqual(harness.threads.get(sourceThreadId)!.messages, []);
+        assert.deepStrictEqual((yield* bots.listTasks({ botId: reviewer!.id })).tasks, []);
+      }),
+    ),
+);
+
 it.effect("ignores mentions of an archived Bot, of a Bot in its own thread, and from a guest", () =>
   withBots((harness, bots) =>
     Effect.gen(function* () {
