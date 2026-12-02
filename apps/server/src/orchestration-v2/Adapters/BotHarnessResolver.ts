@@ -19,11 +19,11 @@ export interface BotHarnessThread {
   readonly cwd: string | null;
 }
 
-/** What changed in a Bot's setup since a native session last saw it. */
+/** What changed in a Bot's setup since a native session last saw it, and what reached it since. */
 export interface BotUpdate {
-  /** The `<bot-update>` part; empty when nothing changed or on the session's first prompt. */
+  /** Empty when nothing changed and nothing reached the Bot; setup changes skip a first prompt. */
   readonly text: string;
-  /** Marks this setup and the Bot's own edits seen; run it when an accepted turn ends. */
+  /** Marks this setup, the Bot's own edits and its news seen; run it when an accepted turn ends. */
   readonly record: (nativeThreadId: string) => Effect.Effect<void>;
 }
 

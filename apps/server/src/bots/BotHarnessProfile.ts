@@ -3,6 +3,7 @@ import {
   type BotDocuments,
   BotError,
   type BotHarnessProfile,
+  type BotId,
   type BotMcpServerConfig,
   type BotRecord,
   type BotSkillPlugin,
@@ -129,6 +130,50 @@ const rosterSection = (bot: BotRecord, roster: ReadonlyArray<BotRosterLine>) =>
 
 type BotSetup = Effect.Success<ReturnType<typeof readBotSetup>>;
 
+type BotInbox = Effect.Success<ReturnType<BotStore.BotStore["Service"]["readInbox"]>>;
+
+const MAX_NEWS_RESULT_LENGTH = 1_000;
+const MAX_NEWS_MESSAGE_LENGTH = 4_000;
+
+const clip = (text: string, maxLength: number) =>
+  text.length <= maxLength ? text : `${text.slice(0, maxLength).trimEnd()} [cut]`;
+
+const indented = (text: string) =>
+  text
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => `  ${line}`)
+    .join("\n");
+
+const peerSlug = (peers: ReadonlyMap<BotId, BotRecord>, botId: BotId) =>
+  peers.get(botId)?.slug ?? "a deleted Bot";
+
+/** What reached the Bot without waking it. Only a prompt carries it, never the system prompt. */
+const newsSection = ({ items, olderCount }: BotInbox, peers: ReadonlyMap<BotId, BotRecord>) =>
+  items.length === 0
+    ? ""
+    : [
+        "<bot-news>",
+        "## Since your last turn",
+        "",
+        ...(olderCount === 0 ? [] : [`- ${olderCount} older items left out.`]),
+        ...items.map((item) => {
+          if (item.kind === "message") {
+            return `- Message from ${peerSlug(peers, item.fromBotId)}:\n${indented(clip(item.text, MAX_NEWS_MESSAGE_LENGTH))}`;
+          }
+          const { task } = item;
+          const peer =
+            task.kind === "bot"
+              ? `to ${peerSlug(peers, task.targetBotId)}`
+              : `on coding thread ${task.targetThreadId}`;
+          const heading = `- Task ${task.id} ${peer}, ${task.status}`;
+          return task.result === null
+            ? heading
+            : `${heading}:\n${indented(clip(task.result, MAX_NEWS_RESULT_LENGTH))}`;
+        }),
+        "</bot-news>",
+      ].join("\n");
+
 /** The sections a changed setup sends in full. */
 const setupSections = ({ bot, documents, roster, sharedDir }: BotSetup) => ({
   identity: identitySection(bot, [`- Shared folder: ${sharedDir}`]),
@@ -241,18 +286,26 @@ export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(f
 const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: BotRecord) {
   const store = yield* BotStore.BotStore;
   const folders = yield* BotFolders.BotFolders;
-  const [documents, roster, mcpServers, authSettings] = yield* Effect.all(
+  const [documents, bots, mcpServers, authSettings] = yield* Effect.all(
     [
       folders
         .readDocuments(bot.folderPath)
         .pipe(Effect.mapError(failed("Couldn't read the Bot's documents."))),
-      store.list({ includeArchived: false }).pipe(Effect.mapError(failed("Couldn't list Bots."))),
+      store.list({ includeArchived: true }).pipe(Effect.mapError(failed("Couldn't list Bots."))),
       folders.resolveMcpServers(bot.mcpServerNames, bot.customMcpServers),
       folders.readAuthSettings,
     ],
     { concurrency: "unbounded" },
   );
-  return { bot, documents, roster, mcpServers, sharedDir: folders.sharedDir, authSettings };
+  return {
+    bot,
+    documents,
+    roster: bots.filter((peer) => peer.archivedAt === null),
+    peers: new Map(bots.map((peer) => [peer.id, peer] as const)),
+    mcpServers,
+    sharedDir: folders.sharedDir,
+    authSettings,
+  };
 });
 
 const CHANGED_NOTICE = " changed since your session started; re-read it before relying on it.";
@@ -277,22 +330,27 @@ const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* 
     { ...sections, ...ownDocuments(setup.documents) },
     Hash.string,
   );
-  const seen = yield* store.getSeenSetup(nativeThreadId);
+  const [seen, inbox] = yield* Effect.all([
+    store.getSeenSetup(nativeThreadId),
+    store.readInbox(bot.id),
+  ]);
   // The session's first prompt carries the whole setup in its system prompt.
   const changed = Option.match(seen, {
     onNone: () => [],
     onSome: (seen) => Object.keys(digests).filter((key) => seen[key] !== digests[key]),
   });
+  const setupUpdate =
+    changed.length === 0
+      ? ""
+      : [
+          "<bot-update>",
+          "Your Bot setup changed. Any section below replaces the one in your instructions.",
+          ...changed.map((key) => `\n${sections[key] ?? `${key}${CHANGED_NOTICE}`}`),
+          "</bot-update>",
+        ].join("\n");
+  const newest = inbox.items.at(-1)?.at;
   return Option.some<BotHarnessResolver.BotUpdate>({
-    text:
-      changed.length === 0
-        ? ""
-        : [
-            "<bot-update>",
-            "Your Bot setup changed. Any section below replaces the one in your instructions.",
-            ...changed.map((key) => `\n${sections[key] ?? `${key}${CHANGED_NOTICE}`}`),
-            "</bot-update>",
-          ].join("\n"),
+    text: [setupUpdate, newsSection(inbox, setup.peers)].filter((part) => part !== "").join("\n\n"),
     record: Effect.fn("BotHarnessProfile.record")(
       function* (sessionId: string) {
         const own = ownDocuments(yield* folders.readDocuments(bot.folderPath));
@@ -302,6 +360,7 @@ const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* 
           nativeThreadId: sessionId,
           digests: seenAfterTurn,
         });
+        if (newest !== undefined) yield* store.markInboxSeen({ botId: bot.id, seenAt: newest });
       },
       Effect.catchCause((cause) =>
         Effect.logWarning("Couldn't record the Bot setup a session saw.", { botId: bot.id, cause }),

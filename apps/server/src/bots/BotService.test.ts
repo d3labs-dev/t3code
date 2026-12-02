@@ -1269,6 +1269,55 @@ it.effect(
     ),
 );
 
+/** What a Bot's next prompt carries; marks it seen, as an accepted turn does. */
+const nextPrompt = (bot: BotRecord) =>
+  Effect.gen(function* () {
+    const resolver = yield* BotHarnessResolver.BotHarnessResolver;
+    const session = `session:${bot.id}`;
+    const update = Option.getOrThrow(
+      yield* resolver.pendingUpdate({
+        threadId: bot.threadId,
+        cwd: bot.folderPath,
+        nativeThreadId: session,
+      }),
+    );
+    yield* update.record(session);
+    return update.text;
+  });
+
+const occurrences = (text: string, part: string) => text.split(part).length - 1;
+
+it.effect(
+  "closes a task without waking anyone, and tells the requester on its next turn once",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.startReactor();
+        const [lead, engineer, scribe] = yield* createBots(bots, ["Lead", "Engineer", "Scribe"]);
+        yield* nextPrompt(lead!);
+        const { task } = yield* bots.createTask({
+          fromBotId: lead!.id,
+          to: engineer!.slug,
+          brief: "Check the release notes.",
+        });
+        yield* Queue.take(harness.sent);
+        yield* bots.done({
+          fromBotId: engineer!.id,
+          taskId: task.id,
+          result: "Release notes are accurate.",
+          notify: "none",
+        });
+        assert.deepStrictEqual(yield* harness.sentUntilFlushed(scribe!), []);
+
+        const told = yield* nextPrompt(lead!);
+        assert.include(told, "## Since your last turn");
+        assert.strictEqual(occurrences(told, `Task ${task.id} to engineer, done`), 1);
+        assert.include(told, "Release notes are accurate.");
+        assert.notInclude(yield* nextPrompt(lead!), "Release notes are accurate.");
+      }).pipe(Effect.provide(layerBotHarnessResolver)),
+    ),
+);
+
 it.effect("keeps the heartbeat thread across Bot edits", () =>
   withBots((_harness, bots, store) =>
     Effect.gen(function* () {
