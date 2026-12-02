@@ -480,8 +480,8 @@ import {
   BotDetailResult,
   BotError,
   BotGetInput,
-  BotListExchangesInput,
-  BotListExchangesResult,
+  BotListTasksInput,
+  BotListTasksResult,
   BotListInput,
   BotListResult,
   BotUpdateInput,
@@ -707,7 +707,7 @@ export const WS_METHODS = {
   botsCreate: "bots.create",
   botsUpdate: "bots.update",
   botsDelete: "bots.delete",
-  botsListExchanges: "bots.listExchanges",
+  botsListTasks: "bots.listTasks",
 
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
   cloudInstallRelayClient: "cloud.installRelayClient",
@@ -2626,9 +2626,9 @@ const WsBotsDeleteRpc = Rpc.make(WS_METHODS.botsDelete, {
   error: BotRpcError,
 });
 
-const WsBotsListExchangesRpc = Rpc.make(WS_METHODS.botsListExchanges, {
-  payload: BotListExchangesInput,
-  success: BotListExchangesResult,
+const WsBotsListTasksRpc = Rpc.make(WS_METHODS.botsListTasks, {
+  payload: BotListTasksInput,
+  success: BotListTasksResult,
   error: BotRpcError,
 });
 
@@ -2764,7 +2764,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsCreateRpc,
   WsBotsUpdateRpc,
   WsBotsDeleteRpc,
-  WsBotsListExchangesRpc,
+  WsBotsListTasksRpc,
   WsServerReportClientActivityRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,

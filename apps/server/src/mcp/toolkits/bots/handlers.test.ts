@@ -2,8 +2,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
-  BotExchangeId,
   BotSlug,
+  BotTaskId,
   EnvironmentId,
   MessageId,
   ProjectId,
@@ -279,42 +279,36 @@ it.effect("creates a Bot on the calling thread's model, lists it, and updates it
   ),
 );
 
-it.effect(
-  "sends bot_message only as the calling Bot and returns a refused handoff as an error",
-  () =>
-    withBotTools(({ toolkit, bots, sent }) =>
-      Effect.gen(function* () {
-        const alpha = (yield* bots.create({ name: "Alpha", modelSelection: botModel })).bot;
-        const beta = (yield* bots.create({ name: "Beta", modelSelection: botModel })).bot;
-        const gamma = (yield* bots.create({ name: "Gamma", modelSelection: botModel })).bot;
-        const message = (caller: ThreadId, to: string, text: string) =>
-          toolkit.handle("bot_message", { to, message: text }).pipe(lastResult, asCaller(caller));
+it.effect("hands a peer a task and closes it, only as a Bot", () =>
+  withBotTools(({ toolkit, bots, sent }) =>
+    Effect.gen(function* () {
+      const alpha = (yield* bots.create({ name: "Alpha", modelSelection: botModel })).bot;
+      const beta = (yield* bots.create({ name: "Beta", modelSelection: botModel })).bot;
+      const handOff = (caller: ThreadId, to: string, brief: string) =>
+        toolkit.handle("bot_task", { to, brief }).pipe(lastResult, asCaller(caller));
 
-        expect(yield* message(userThreadId, "beta", "Review the plan.")).toMatchObject({
-          code: "invalid_request",
-        });
-        expect(sent).toHaveLength(0);
+      expect(yield* handOff(userThreadId, "beta", "Review the plan.")).toMatchObject({
+        code: "invalid_request",
+      });
+      expect(sent).toHaveLength(0);
 
-        expect(yield* message(alpha.threadId, "beta", "Review the plan.")).toMatchObject({
-          targetBotId: beta.id,
-          targetSlug: "beta",
-          targetThreadId: beta.threadId,
-          runId: "run:1",
-          depth: 0,
-        });
-        expect(sent.map(({ threadId, senderThreadId }) => ({ threadId, senderThreadId }))).toEqual([
-          { threadId: beta.threadId, senderThreadId: alpha.threadId },
-        ]);
-
-        yield* message(beta.threadId, "gamma", "Check the tests.");
-        const loop = yield* message(gamma.threadId, "alpha", "Alpha, take a look.");
-        expect(loop).toMatchObject({ code: "invalid_request" });
-        expect(loop).toHaveProperty(
-          "message",
-          expect.stringContaining("Summarize for the user and wait."),
-        );
-      }),
-    ),
+      const opened = yield* handOff(alpha.threadId, "beta", "Review the plan.");
+      expect(opened).toMatchObject({
+        targetSlug: "beta",
+        targetThreadId: beta.threadId,
+        runId: "run:1",
+      });
+      expect(sent.map(({ threadId, senderThreadId }) => ({ threadId, senderThreadId }))).toEqual([
+        { threadId: beta.threadId, senderThreadId: alpha.threadId },
+      ]);
+      const taskId = (opened as { readonly taskId: string }).taskId;
+      expect(
+        yield* toolkit
+          .handle("bot_done", { taskId, result: "Approved.", notify: "none" })
+          .pipe(lastResult, asCaller(beta.threadId)),
+      ).toEqual({ taskId, status: "done" });
+    }),
+  ),
 );
 
 it.effect("searches a Bot's own thread and the coding threads it messaged, only from a Bot", () =>
@@ -322,20 +316,17 @@ it.effect("searches a Bot's own thread and the coding threads it messaged, only 
     Effect.gen(function* () {
       const scout = (yield* bots.create({ name: "Scout", modelSelection: botModel })).bot;
       const codingThreadId = ThreadId.make("thread:coding");
-      yield* store.insertExchange({
-        id: BotExchangeId.make("exchange:coding"),
-        kind: "coding_thread",
-        fromBotId: scout.id,
-        toBotId: null,
-        watchedThreadId: codingThreadId,
-        sourceThreadId: null,
-        targetRunId: RunId.make("run:coding"),
-        depth: 0,
-        expectReply: true,
-        status: "pending",
-        summary: null,
+      yield* store.insertTask({
+        kind: "thread",
+        id: BotTaskId.make("task:coding"),
+        requesterBotId: scout.id,
+        targetThreadId: codingThreadId,
+        brief: "Ship the release plan.",
+        status: "open",
+        result: null,
+        carrierRunId: RunId.make("run:coding"),
         createdAt: "2026-11-26T00:00:00.000Z",
-        resolvedAt: null,
+        closedAt: null,
       });
       const search = (input: { readonly includeCodingThreads?: boolean }, caller: ThreadId) =>
         toolkit

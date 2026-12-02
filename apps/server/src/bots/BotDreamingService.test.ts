@@ -68,7 +68,7 @@ const bot: BotRecord = {
 const botStore = Layer.mock(BotStore.BotStore)({
   findByThreadId: (threadId: ThreadId) =>
     Effect.succeed(threadId === botThreadId ? Option.some(bot) : Option.none()),
-  listExchangesForBot: () => Effect.succeed([]),
+  readInbox: () => Effect.succeed({ items: [], olderCount: 0 }),
 });
 
 const completed = (run: ReturnType<typeof botRecords>["runs"][number]) =>

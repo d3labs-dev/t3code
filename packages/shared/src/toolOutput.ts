@@ -303,11 +303,17 @@ const endedWithoutSuccess = (item: {
 }) =>
   UNSUCCESSFUL_STATUSES.has(item.status) || compactDynamicToolOutput(item.output)?.isError === true;
 
-const BOT_MESSAGE_TOOL_NAMES: ReadonlySet<string> = new Set(["bot_message"]);
+/** The input field each Bot-to-Bot tool sends its text in. */
+const BOT_SENT_TEXT_FIELD: Readonly<Record<string, string>> = {
+  bot_message: "message",
+  bot_task: "brief",
+};
+const BOT_SENDING_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(BOT_SENT_TEXT_FIELD));
 
 /**
- * What an agent sent with a tool and to whom: a peer Bot (`bot_message`, shown from the call's
- * start unless it fails) or the user (`send_to_user`, once it completes; `toBotSlug` is null).
+ * What an agent sent with a tool and to whom: a peer Bot (`bot_message` or `bot_task`, shown from
+ * the call's start unless it fails) or the user (`send_to_user`, once it completes; `toBotSlug` is
+ * null).
  */
 export function messageSentByToolItem(item: {
   readonly toolName: string | null | undefined;
@@ -316,12 +322,14 @@ export function messageSentByToolItem(item: {
   readonly output?: unknown;
 }): { readonly text: string; readonly toBotSlug: string | null } | undefined {
   const { input } = item;
-  if (t3McpToolNameAmong(item.toolName, BOT_MESSAGE_TOOL_NAMES) !== null) {
+  const botTool = t3McpToolNameAmong(item.toolName, BOT_SENDING_TOOL_NAMES);
+  if (botTool !== null) {
+    const text = Predicate.isObject(input) ? input[BOT_SENT_TEXT_FIELD[botTool]!] : undefined;
     return Predicate.isObject(input) &&
       typeof input.to === "string" &&
-      typeof input.message === "string" &&
+      typeof text === "string" &&
       !endedWithoutSuccess(item)
-      ? { text: input.message, toBotSlug: input.to }
+      ? { text, toBotSlug: input.to }
       : undefined;
   }
   const text = item.status === "completed" ? sentMessageFromToolItem(item) : undefined;

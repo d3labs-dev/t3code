@@ -452,7 +452,7 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
         `Bot: ${record.label} (@${record.slug})`,
         `role: ${record.role.replace(/\s+/g, " ").trim() || "Unspecified"}`,
         `Bot threadId: ${record.threadId}`,
-        `The mention notified this Bot in its own thread; it is not a task. Hand the Bot work only when the user asks: bot_message(to="${record.slug}") from a Bot thread, otherwise t3_thread_send with threadId="${record.threadId}".`,
+        `The mention notified this Bot in its own thread; it is not a task. Hand the Bot work only when the user asks: bot_task(to="${record.slug}") from a Bot thread, otherwise t3_thread_send with threadId="${record.threadId}".`,
       ].join("\n");
     case "environment":
       return [

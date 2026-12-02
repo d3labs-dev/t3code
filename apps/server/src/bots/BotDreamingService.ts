@@ -89,12 +89,13 @@ export const make = Effect.gen(function* () {
           messageRunIds: records.runs.map((run) => run.id),
           messageRoles: ["user"],
         });
-        const exchanges = yield* bots.listExchangesForBot(bot.value.id);
+        // A dream turn would take the news meant for the Bot's next real turn.
+        const inbox = yield* bots.readInbox(bot.value.id);
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
         const action = botDreamingAction(
           { ...records, messages },
           bot.value,
-          { hasPendingBotExchanges: exchanges.some((exchange) => exchange.status === "pending") },
+          { hasUnreadBotNews: inbox.items.length > 0 },
           nowMs,
         );
         if (action?.runId !== runId) return;
