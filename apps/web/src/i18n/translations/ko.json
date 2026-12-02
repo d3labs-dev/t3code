@@ -13507,5 +13507,12 @@
   "badcf96050ff5350": "Turn all on",
   "08b14c060bee99af": "Runs only when someone types /{name} in the Bot's thread.",
   "106bbc59541b374d": "user-only",
-  "de241b98977f163c": "Search {count, plural, one {{count} skill} other {{count} skills}} by name, description or pack"
+  "de241b98977f163c": "Search {count, plural, one {{count} skill} other {{count} skills}} by name, description or pack",
+  "39450bc2fb4c6a52": "{name} 전용",
+  "1fc9ad6b59af7af2": "이 봇 전용",
+  "be4898935b8f0fd9": "공유 스킬을 대체",
+  "aa6b5058f694ad47": "봇이 스킬을 고르는 skills/ 폴더가 있는 폴더입니다(예: ~/.agents, ~/.claude). 비워 두면 ~/.agents를 사용합니다.",
+  "3a502c7b3e7d6abd": "스킬 라이브러리 폴더를 기본값으로 재설정",
+  "dd5e7495ea6f8f93": "스킬 라이브러리 폴더",
+  "0e51068172a4812b": "봇 스킬 라이브러리 폴더 agents claude 경로"
 }

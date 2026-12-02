@@ -13576,5 +13576,12 @@
   "badcf96050ff5350": "Turn all on",
   "08b14c060bee99af": "Runs only when someone types /{name} in the Bot's thread.",
   "106bbc59541b374d": "user-only",
-  "de241b98977f163c": "Search {count, plural, one {{count} skill} other {{count} skills}} by name, description or pack"
+  "de241b98977f163c": "Search {count, plural, one {{count} skill} other {{count} skills}} by name, description or pack",
+  "39450bc2fb4c6a52": "Uniquement {name}",
+  "1fc9ad6b59af7af2": "Ce bot uniquement",
+  "be4898935b8f0fd9": "Remplace le skill partagé",
+  "aa6b5058f694ad47": "Dossier dont le dossier skills/ fournit les skills des bots, comme ~/.agents ou ~/.claude. Laissez vide pour utiliser ~/.agents.",
+  "3a502c7b3e7d6abd": "Réinitialiser le dossier de la bibliothèque de skills",
+  "dd5e7495ea6f8f93": "Dossier de la bibliothèque de skills",
+  "0e51068172a4812b": "bots skills bibliothèque dossier agents claude chemin"
 }

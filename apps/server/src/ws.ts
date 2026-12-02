@@ -2552,7 +2552,10 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(
             Effect.andThen(bots.listExchanges(input)),
           ),
-        [WS_METHODS.botsListSkillLibrary]: (_input) => bots.listSkillLibrary,
+        [WS_METHODS.botsListSkillLibrary]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(
+            Effect.andThen(bots.listSkillLibrary(input)),
+          ),
         [WS_METHODS.serverProbe]: (_input) =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
         [WS_METHODS.serverGetConfig]: (_input) =>

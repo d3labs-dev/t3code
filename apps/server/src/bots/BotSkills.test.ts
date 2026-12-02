@@ -1,9 +1,16 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import type { BotSkillPlugin } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
+import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as BotFolders from "./BotFolders.ts";
 import { listBotSkillLibrary, materializeBotSkills } from "./BotSkills.ts";
 
 const writeSkill = Effect.fnUntraced(function* (
@@ -81,6 +88,103 @@ it.layer(NodeServices.layer)("materializeBotSkills", (it) => {
   );
 
   it.effect(
+    "loads the skills in a Bot's own folder for that Bot only, over a shared skill of the same name",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-own-skills-" });
+        const storeRoot = path.join(root, "store");
+        const botA = path.join(root, "bot-a");
+        const botB = path.join(root, "bot-b");
+        yield* writeSkill(storeRoot, "grilling");
+        yield* writeSkill(storeRoot, "design-md");
+        yield* writeSkill(botA, "grilling");
+        yield* writeSkill(botA, "house-style");
+        const skillNames = (plugin: BotSkillPlugin | undefined) =>
+          plugin?.skills.map((skill) => skill.name);
+
+        const pluginA = yield* materializeBotSkills({
+          folderPath: botA,
+          names: ["grilling", "design-md"],
+          storeRoot,
+        });
+        assert.deepEqual(skillNames(pluginA), [
+          "agents:design-md",
+          "agents:grilling",
+          "agents:house-style",
+        ]);
+        assert.equal(
+          yield* fileSystem.realPath(
+            path.join(botA, ".linked-skills", "agents", "skills", "grilling"),
+          ),
+          yield* fileSystem.realPath(path.join(botA, "skills", "grilling")),
+        );
+        assert.include(
+          pluginA?.readRoots ?? [],
+          yield* fileSystem.realPath(path.join(botA, "skills")),
+        );
+
+        const pluginB = yield* materializeBotSkills({
+          folderPath: botB,
+          names: ["grilling"],
+          storeRoot,
+        });
+        assert.deepEqual(skillNames(pluginB), ["agents:grilling"]);
+        assert.equal(
+          yield* fileSystem.realPath(
+            path.join(botB, ".linked-skills", "agents", "skills", "grilling"),
+          ),
+          yield* fileSystem.realPath(path.join(storeRoot, "skills", "grilling")),
+        );
+
+        assert.deepEqual(
+          skillNames(yield* materializeBotSkills({ folderPath: botA, names: [], storeRoot })),
+          ["agents:grilling", "agents:house-style"],
+        );
+        assert.deepEqual(
+          (yield* listBotSkillLibrary(botA)).map((skill) => skill.name),
+          ["grilling", "house-style"],
+        );
+      }),
+  );
+
+  it.effect(
+    "links into .linked-skills and removes the old .skills links, never the Bot's own skills",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-link-folder-" });
+        const storeRoot = path.join(root, "store");
+        const folderPath = path.join(root, "bot");
+        yield* writeSkill(storeRoot, "grilling");
+        yield* writeSkill(folderPath, "house-style");
+        const oldLinks = path.join(folderPath, ".skills", "agents", "skills");
+        yield* fileSystem.makeDirectory(oldLinks, { recursive: true });
+        yield* fileSystem.symlink(
+          path.join(storeRoot, "skills", "grilling"),
+          path.join(oldLinks, "grilling"),
+        );
+
+        const plugin = yield* materializeBotSkills({ folderPath, names: ["grilling"], storeRoot });
+        assert.equal(plugin?.path, path.join(folderPath, ".linked-skills", "agents"));
+        assert.isFalse(yield* fileSystem.exists(path.join(folderPath, ".skills")));
+        assert.isTrue(
+          yield* fileSystem.exists(path.join(storeRoot, "skills", "grilling", "SKILL.md")),
+        );
+        assert.isTrue(
+          yield* fileSystem.exists(path.join(folderPath, "skills", "house-style", "SKILL.md")),
+        );
+
+        const fresh = path.join(root, "fresh-bot");
+        assert.isUndefined(
+          yield* materializeBotSkills({ folderPath: fresh, names: [], storeRoot }),
+        );
+      }),
+  );
+
+  it.effect(
     "lists the shared library, each skill in the pack the installer's lock file names",
     () =>
       Effect.gen(function* () {
@@ -121,5 +225,55 @@ it.layer(NodeServices.layer)("materializeBotSkills", (it) => {
           },
         ]);
       }),
+  );
+});
+
+it.layer(NodeServices.layer)("the skills library folder setting", (it) => {
+  it.effect("lists and links the configured folder's skills, and a missing folder lists none", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-library-root-" });
+      const libraryRoot = path.join(root, "claude");
+      const missingRoot = path.join(root, "missing");
+      const folderPath = path.join(root, "bot");
+      yield* writeSkill(libraryRoot, "grilling");
+
+      yield* Effect.gen(function* () {
+        const folders = yield* BotFolders.BotFolders;
+        const settings = yield* ServerSettings.ServerSettingsService;
+
+        const library = yield* folders.listSkillLibrary(folderPath);
+        assert.deepEqual(
+          library.skills.map((skill) => skill.name),
+          ["grilling"],
+        );
+        assert.equal(library.libraryPath, path.join(libraryRoot, "skills"));
+        const plugin = yield* folders.linkSkills(folderPath, ["grilling"]);
+        assert.deepEqual(
+          plugin?.skills.map((skill) => skill.name),
+          ["agents:grilling"],
+        );
+
+        yield* settings.updateSettings({ botSkillsLibrary: missingRoot });
+        assert.deepEqual(yield* folders.listSkillLibrary(folderPath), {
+          skills: [],
+          botSkills: [],
+          libraryPath: path.join(missingRoot, "skills"),
+        });
+        assert.isUndefined(yield* folders.linkSkills(folderPath, ["grilling"]));
+      }).pipe(
+        Effect.provide(
+          BotFolders.layer.pipe(
+            Layer.provideMerge(
+              ServerSettings.ServerSettingsService.layerTest({ botSkillsLibrary: libraryRoot }),
+            ),
+            Layer.provide(ServerConfig.layerTest(root, root)),
+            Layer.provide(Layer.succeed(HostProcess.HomeDirectory, root)),
+            Layer.provide(NodeCrypto.layer),
+          ),
+        ),
+      );
+    }),
   );
 });

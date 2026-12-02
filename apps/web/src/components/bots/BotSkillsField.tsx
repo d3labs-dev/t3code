@@ -1,10 +1,10 @@
 import {
-  BOT_SKILL_STORE,
+  type BotOnlySkillRow,
   type BotSkillRow,
   botSkillPicker,
   setBotSkills,
 } from "@t3tools/client-runtime/bot-skills";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { BotId, EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ChevronRightIcon, SearchIcon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -20,22 +20,24 @@ import { BotField } from "./botFormControls";
 
 export function BotSkillsField(props: {
   readonly environmentId: EnvironmentId;
+  readonly botId: BotId;
   readonly botName: string;
   readonly selected: ReadonlyArray<string>;
   readonly disabled: boolean;
   readonly onChange: (names: ReadonlyArray<string>) => void;
 }) {
   const gt = useGT();
-  const library = useBotSkillLibrary(props.environmentId);
+  const library = useBotSkillLibrary(props.environmentId, props.botId);
   const [pinned] = useState(() => new Set(props.selected));
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<string | null>>(() => new Set());
   const picker = botSkillPicker({
-    library: library.data?.skills ?? null,
+    library: library.data ?? null,
     enabled: props.selected,
     pinned,
     query,
   });
+  const libraryPath = library.data?.libraryPath;
   const searching = query.trim() !== "";
   const localPack = gt("local", { $context: "pack name for skills added by hand" });
   const set = (names: ReadonlyArray<string>, on: boolean) =>
@@ -49,7 +51,7 @@ export function BotSkillsField(props: {
 
   const status = {
     loading: library.error ?? gt("Loading skills…"),
-    "empty-library": gt("No skills in {folder} on this environment.", { folder: BOT_SKILL_STORE }),
+    "empty-library": gt("No skills in {folder} on this environment.", { folder: libraryPath }),
     "no-match": gt("No skills match “{query}”.", { query: query.trim() }),
     ready: null,
   }[picker.status];
@@ -65,10 +67,14 @@ export function BotSkillsField(props: {
           })}
         </span>
       }
-      hint={gt("From {folder} on this environment. {name} can use only the skills on.", {
-        folder: BOT_SKILL_STORE,
-        name: props.botName,
-      })}
+      hint={
+        libraryPath === undefined
+          ? undefined
+          : gt("From {folder} on this environment. {name} can use only the skills on.", {
+              folder: libraryPath,
+              name: props.botName,
+            })
+      }
     >
       <div className="flex flex-col gap-2">
         <InputGroup>
@@ -109,6 +115,14 @@ export function BotSkillsField(props: {
         <div className="flex max-h-88 flex-col gap-0.5 overflow-y-auto rounded-lg border p-1.5">
           {status === null ? null : (
             <p className="px-1.5 py-1 text-xs text-muted-foreground">{status}</p>
+          )}
+          {picker.botOnly.length === 0 ? null : (
+            <>
+              <SkillsSubhead>{gt("Only {name}", { name: props.botName })}</SkillsSubhead>
+              {picker.botOnly.map((row) => (
+                <BotOnlyRow key={row.skill.name} row={row} />
+              ))}
+            </>
           )}
           {picker.pinned.length === 0 ? null : (
             <>
@@ -198,6 +212,33 @@ function SkillsSubhead(props: { readonly children: ReactNode }) {
     <p className="px-1.5 pt-1.5 pb-0.5 text-2xs font-medium text-muted-foreground">
       {props.children}
     </p>
+  );
+}
+
+function BotOnlyRow({ row }: { readonly row: BotOnlySkillRow }) {
+  const gt = useGT();
+  const { description } = row.skill;
+  return (
+    <div className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm">
+      <span className="max-w-1/2 shrink-0 truncate text-foreground">{row.skill.name}</span>
+      <Badge size="sm" variant="secondary">
+        {gt("Bot only", { $context: "tag on a skill in one Bot's own folder" })}
+      </Badge>
+      {description === undefined ? (
+        <span className="flex-1" />
+      ) : (
+        <SharedTooltipTrigger
+          render={<span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" />}
+          label={description}
+          className="max-w-96"
+        >
+          {description}
+        </SharedTooltipTrigger>
+      )}
+      {row.replacesShared ? (
+        <span className="shrink-0 text-2xs text-muted-foreground">{gt("Replaces shared")}</span>
+      ) : null}
+    </div>
   );
 }
 

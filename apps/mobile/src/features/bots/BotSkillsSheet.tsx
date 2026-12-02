@@ -1,11 +1,6 @@
 import { useAtom } from "@effect/atom-react";
-import {
-  BOT_SKILL_STORE,
-  type BotSkillRow,
-  botSkillPicker,
-  setBotSkills,
-} from "@t3tools/client-runtime/bot-skills";
-import { EnvironmentId } from "@t3tools/contracts";
+import { type BotSkillRow, botSkillPicker, setBotSkills } from "@t3tools/client-runtime/bot-skills";
+import { BotId, EnvironmentId } from "@t3tools/contracts";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
@@ -21,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { CollapsibleListSection, ListSection } from "../../components/ui/ListSection";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { SearchField } from "../../components/ui/SearchField";
 import { SheetHeader } from "../../components/ui/SheetHeader";
@@ -32,6 +28,7 @@ export function BotSkillsSheet(
   props: StaticScreenProps<{
     readonly formKey: string;
     readonly environmentId: string;
+    readonly botId: string;
     readonly botName: string;
     readonly skills: ReadonlyArray<string>;
     readonly editable: boolean;
@@ -45,14 +42,14 @@ export function BotSkillsSheet(
   const environmentId = EnvironmentId.make(props.route.params.environmentId);
   const [picks, setPicks] = useAtom(botSheetPicksFamily(formKey));
   const selected = picks.skills ?? props.route.params.skills;
-  const library = useBotSkillLibrary(environmentId);
+  const library = useBotSkillLibrary(environmentId, BotId.make(props.route.params.botId));
   const [pinned] = useState(() => new Set(selected));
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<string | null>>(() => new Set());
   const searchRef = useRef<TextInputInstance | null>(null);
   const listRef = useRef<ScrollViewInstance | null>(null);
   const picker = botSkillPicker({
-    library: library.data?.skills ?? null,
+    library: library.data ?? null,
     enabled: selected,
     pinned,
     query,
@@ -83,7 +80,11 @@ export function BotSkillsSheet(
           ? gt("Not in library")
           : undefined,
     descriptionLines: 2,
-    meta: row.userOnlyTag ? <UserOnlyTag /> : undefined,
+    meta: row.userOnlyTag ? (
+      <SkillTag>
+        {gt("user-only", { $context: "tag on a skill only a person can run, by typing its name" })}
+      </SkillTag>
+    ) : undefined,
     value: row.enabled,
     disabled: !editable,
     onValueChange: (on: boolean) => set([row.name], on),
@@ -91,7 +92,9 @@ export function BotSkillsSheet(
 
   const status = {
     loading: library.error ?? gt("Loading skills…"),
-    "empty-library": gt("No skills in {folder} on this environment.", { folder: BOT_SKILL_STORE }),
+    "empty-library": gt("No skills in {folder} on this environment.", {
+      folder: library.data?.libraryPath,
+    }),
     "no-match": gt("No skills match “{query}”.", { query: query.trim() }),
     ready: null,
   }[picker.status];
@@ -131,6 +134,29 @@ export function BotSkillsSheet(
           <Text textRole="footnote" className="px-2 text-foreground-muted">
             {status}
           </Text>
+        )}
+        {picker.botOnly.length === 0 ? null : (
+          <ListSection title={gt("Only {name}", { name: botName })}>
+            {picker.botOnly.map((row, index) => (
+              <View key={row.skill.name}>
+                {index > 0 ? <View className="ms-4 h-px bg-border-subtle" /> : null}
+                <ListRowLayout
+                  label={row.skill.name}
+                  description={
+                    [row.replacesShared ? gt("Replaces shared") : undefined, row.skill.description]
+                      .filter(Boolean)
+                      .join(" · ") || undefined
+                  }
+                  descriptionLines={2}
+                  meta={
+                    <SkillTag>
+                      {gt("Bot only", { $context: "tag on a skill in one Bot's own folder" })}
+                    </SkillTag>
+                  }
+                />
+              </View>
+            ))}
+          </ListSection>
         )}
         {picker.pinned.length === 0 ? null : (
           <ListSection
@@ -182,12 +208,11 @@ export function BotSkillsSheet(
   );
 }
 
-function UserOnlyTag() {
-  const gt = useGT();
+function SkillTag(props: { readonly children: string }) {
   return (
     <View className="self-start rounded-md bg-subtle px-1.5 py-0.5">
       <Text textRole="caption" className="text-foreground-muted">
-        {gt("user-only", { $context: "tag on a skill only a person can run, by typing its name" })}
+        {props.children}
       </Text>
     </View>
   );

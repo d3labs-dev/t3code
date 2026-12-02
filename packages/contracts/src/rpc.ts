@@ -482,6 +482,7 @@ import {
   BotGetInput,
   BotListExchangesInput,
   BotListExchangesResult,
+  BotSkillLibraryInput,
   BotSkillLibraryResult,
   BotListInput,
   BotListResult,
@@ -2635,7 +2636,7 @@ const WsBotsListExchangesRpc = Rpc.make(WS_METHODS.botsListExchanges, {
 });
 
 const WsBotsListSkillLibraryRpc = Rpc.make(WS_METHODS.botsListSkillLibrary, {
-  payload: Schema.Struct({}),
+  payload: BotSkillLibraryInput,
   success: BotSkillLibraryResult,
   error: BotRpcError,
 });

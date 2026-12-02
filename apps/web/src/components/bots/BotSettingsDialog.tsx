@@ -1083,6 +1083,7 @@ function CapabilitiesSection(props: {
       </BotField>
       <BotSkillsField
         environmentId={environmentId}
+        botId={props.entry.bot.id}
         botName={shown.name}
         selected={shown.skills}
         disabled={!editable}

@@ -426,6 +426,7 @@ function BotSettingsSheetBody(props: {
                     navigation.navigate("BotSkills", {
                       formKey,
                       environmentId: String(environmentId),
+                      botId: String(bot.id),
                       botName: shown.name.trim() || bot.name,
                       skills: shown.skills,
                       editable,

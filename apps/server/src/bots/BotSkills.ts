@@ -18,28 +18,40 @@ import {
 const PLUGIN_NAME = "agents";
 
 /**
- * Links a Bot's chosen skills from the shared store into `<folder>/.skills/agents`, a Claude Code
- * plugin. The store's `docs/` sits beside the links as it does in the store, so a skill's
- * relative links resolve. Unchanged links stay put for a live process that already loaded them.
+ * Links a Bot's chosen skills from the shared store, plus every skill in its own `<folder>/skills`,
+ * into `<folder>/.linked-skills/agents`, a Claude Code plugin. The Bot's own copy wins a name clash. The
+ * store's `docs/` sits beside the links as it does in the store, so a skill's relative links
+ * resolve. Unchanged links stay put for a live process that already loaded them.
  */
 export const materializeBotSkills = Effect.fn("BotSkills.materialize")(function* (input: {
   readonly folderPath: string;
   readonly names: ReadonlyArray<string>;
-  /** Holds `skills/<name>/` and `docs/`, like `~/.agents`. */
+  /** Holds `skills/<name>/`, and optionally `docs/`, like `~/.agents` or `~/.claude`. */
   readonly storeRoot: string;
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const pluginPath = path.join(input.folderPath, ".skills", PLUGIN_NAME);
+  const pluginPath = path.join(input.folderPath, ".linked-skills", PLUGIN_NAME);
+  // Links lived in `.skills` before the Bot's own skills took `skills/`; only that link folder goes.
+  yield* fileSystem.remove(path.join(input.folderPath, ".skills"), {
+    recursive: true,
+    force: true,
+  });
   const linksPath = path.join(pluginPath, "skills");
   const storeSkills = path.join(input.storeRoot, "skills");
   const storeDocs = path.join(input.storeRoot, "docs");
+  const ownSkills = path.join(input.folderPath, "skills");
 
   const installed = new Set(
     yield* fileSystem.readDirectory(storeSkills).pipe(Effect.orElseSucceed(() => [])),
   );
   const chosen = new Set(input.names.filter((name) => installed.has(name)));
-  if (chosen.size === 0) {
+  const own = (yield* discoverClaudeSkillFolder(ownSkills)).map((skill) => skill.name);
+  const targets = new Map([
+    ...[...chosen].map((name) => [name, path.join(storeSkills, name)] as const),
+    ...own.map((name) => [name, path.join(ownSkills, name)] as const),
+  ]);
+  if (targets.size === 0) {
     yield* fileSystem.remove(pluginPath, { recursive: true, force: true });
     return undefined;
   }
@@ -57,13 +69,11 @@ export const materializeBotSkills = Effect.fn("BotSkills.materialize")(function*
     contents: `{ "name": "${PLUGIN_NAME}" }\n`,
   });
   const linked = yield* fileSystem.readDirectory(linksPath);
-  for (const name of new Set([...linked, ...chosen])) {
-    yield* syncLink(
-      path.join(linksPath, name),
-      chosen.has(name) ? path.join(storeSkills, name) : undefined,
-    );
+  for (const name of new Set([...linked, ...targets.keys()])) {
+    yield* syncLink(path.join(linksPath, name), targets.get(name));
   }
   const hasDocs = yield* fileSystem.exists(storeDocs);
+  const sharedRoots = chosen.size === 0 ? [] : hasDocs ? [storeSkills, storeDocs] : [storeSkills];
   yield* syncLink(path.join(pluginPath, "docs"), hasDocs ? storeDocs : undefined);
 
   const plugin: BotSkillPlugin = {
@@ -71,8 +81,9 @@ export const materializeBotSkills = Effect.fn("BotSkills.materialize")(function*
     skills: yield* discoverClaudePluginSkills(pluginPath),
     readRoots: [
       pluginPath,
-      ...(yield* Effect.forEach(hasDocs ? [storeSkills, storeDocs] : [storeSkills], (folder) =>
-        fileSystem.realPath(folder),
+      ...(yield* Effect.forEach(
+        [...sharedRoots, ...(own.length === 0 ? [] : [ownSkills])],
+        (folder) => fileSystem.realPath(folder),
       )),
     ],
   };

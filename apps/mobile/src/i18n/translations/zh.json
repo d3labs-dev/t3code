@@ -6072,5 +6072,8 @@
   "c934a3b8c0d90ce4": "Turn all off",
   "badcf96050ff5350": "Turn all on",
   "106bbc59541b374d": "user-only",
-  "3515607f4b12d7b0": "Search {count, plural, one {{count} skill} other {{count} skills}}"
+  "3515607f4b12d7b0": "Search {count, plural, one {{count} skill} other {{count} skills}}",
+  "39450bc2fb4c6a52": "{name} 专属",
+  "be4898935b8f0fd9": "替换共享技能",
+  "1fc9ad6b59af7af2": "仅此 Bot"
 }
