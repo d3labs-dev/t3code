@@ -47,6 +47,7 @@ import { LinkRequestCard } from "./LinkRequestCard";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
+import { BotProposalCard } from "./BotProposalCard";
 import { CardRequestCard } from "./CardRequestCard";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import {
@@ -2517,6 +2518,8 @@ function renderFeedEntry(
         return <FeedbackRequestCard {...card} item={item} />;
       case "card_request":
         return <CardRequestCard {...card} item={item} />;
+      case "bot_design_request":
+        return <BotProposalCard {...card} item={item} />;
       case "handoff_request":
         return (
           <HandoffRequestCard

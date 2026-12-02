@@ -3678,3 +3678,46 @@ it("opens adjacent subagent previews without repeating the hover delay", async (
   await act(() => vi.advanceTimersByTime(1));
   expect(second.element()).toHaveAttribute("data-popup-open");
 });
+
+describe("MessagesTimeline Bot proposals", () => {
+  it("draws nothing for a proposal a user message withdrew, and keeps the one still waiting", async () => {
+    setup();
+    const proposal = (name: string, role: string) =>
+      v2Item("bot_design_request", {
+        id: `proposal-${name}`,
+        status: "waiting",
+        requestId: RuntimeRequestId.make(`request-${name}`),
+        proposerBotId: "bot-eilrich",
+        design: {
+          name,
+          role,
+          modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+        },
+        updatedAt: DateTime.makeUnsafe(CREATED_AT),
+      });
+    using _threadAtom = vi.spyOn(environmentThreadDetails, "threadAtom").mockReturnValue(
+      Atom.make({
+        projection: {
+          runtimeRequests: [
+            {
+              id: RuntimeRequestId.make("request-Writer"),
+              status: "cancelled",
+              botDesign: { type: "superseded" },
+            },
+            { id: RuntimeRequestId.make("request-Warden"), status: "pending" },
+          ],
+        },
+      }) as never,
+    );
+    await using screen = await renderTimeline(
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [proposal("Writer", "Guild Scribe"), proposal("Warden", "Reviewer")],
+        optimisticMessages: [],
+      }),
+    );
+    await expect.element(screen.getByText("Warden")).toBeVisible();
+    expect(screen.buttons("Create")).toHaveLength(1);
+    expect(screen.text()).not.toContain("Writer");
+    expect(screen.text()).not.toContain("Guild Scribe");
+  });
+});

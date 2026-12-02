@@ -319,7 +319,7 @@ export function pushHooksApprovalRows(
 
 export const BOT_CREATE_APPROVAL_LABEL = msg("Create a Bot");
 
-const RUNTIME_MODE_LABELS = {
+export const RUNTIME_MODE_LABELS = {
   "approval-required": msg("Supervised", { $context: "permission mode, agent asks before acting" }),
   "auto-accept-edits": msg("Auto-accept edits"),
   auto: msg("Auto", { $context: "permission mode, provider approves routine actions" }),

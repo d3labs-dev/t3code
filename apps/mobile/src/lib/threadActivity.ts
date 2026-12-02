@@ -507,7 +507,8 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
     item.type === "feedback_request" ||
     item.type === "handoff_request" ||
     item.type === "link_request" ||
-    item.type === "card_request"
+    item.type === "card_request" ||
+    item.type === "bot_design_request"
   );
 }
 
@@ -1564,6 +1565,7 @@ const BACKGROUND_RUN_KEPT_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>(
   "secret_request",
   "feedback_request",
   "card_request",
+  "bot_design_request",
 ]);
 
 function entryStaysFromBackgroundRun(entry: ThreadFeedEntry): boolean {
@@ -2726,6 +2728,7 @@ export function buildThreadFeed(
       item.type !== "secret_request" &&
       item.type !== "feedback_request" &&
       item.type !== "card_request" &&
+      item.type !== "bot_design_request" &&
       !(item.type === "assistant_message" && checkInAnswerIds.has(item.messageId)) &&
       !(
         (item.type === "approval_request" || item.type === "user_input_request") &&

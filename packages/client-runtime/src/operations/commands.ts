@@ -1111,6 +1111,19 @@ export const answerThreadCard = Effect.fn("EnvironmentCommands.answerThreadCard"
   });
 });
 
+/** Creates the Bot a `bot_create` card proposed; the record update carries the new Bot's id. */
+export const createProposedBot = Effect.fn("EnvironmentCommands.createProposedBot")(function* (
+  input: DismissThreadRequestInput,
+) {
+  return yield* dispatch({
+    type: "runtime-request.respond",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    requestId: input.requestId,
+    botDesign: { action: "create" },
+  });
+});
+
 export const revertThreadCheckpoint = Effect.fn("EnvironmentCommands.revertThreadCheckpoint")(
   function* (input: RevertThreadCheckpointInput) {
     if (input.checkpointId !== undefined && input.scopeId !== undefined) {

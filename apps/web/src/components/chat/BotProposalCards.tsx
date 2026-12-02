@@ -1,0 +1,261 @@
+import {
+  botProposalCard,
+  botProposalChanges,
+  botProposalState,
+  type BotProposalItem,
+} from "@t3tools/client-runtime/bot-proposal";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import type {
+  EnvironmentId,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2RuntimeRequest,
+} from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react";
+import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
+import { useState } from "react";
+
+import { cn } from "~/lib/utils";
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
+import ChatMarkdown from "../ChatMarkdown";
+import { Button } from "../ui/button";
+import { useRuntimeRequest } from "./RequestCard";
+
+/** The Bots one reply proposed, in a grid that wraps: two per row in a 728 px chat. */
+export function BotProposalCards(props: {
+  readonly environmentId: EnvironmentId;
+  readonly proposals: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+}) {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-2 has-[>*]:pb-2">
+      {props.proposals.map(({ item, visibility }) =>
+        item.type === "bot_design_request" ? (
+          <BotProposalCard
+            key={item.id}
+            environmentId={props.environmentId}
+            item={item}
+            visibility={visibility}
+          />
+        ) : null,
+      )}
+    </div>
+  );
+}
+
+function BotInitial(props: { readonly color: string | undefined; readonly initial: string }) {
+  return (
+    <span
+      aria-hidden
+      className="flex size-full items-center justify-center rounded-full bg-primary font-semibold text-white"
+      style={props.color === undefined ? undefined : { backgroundColor: props.color }}
+    >
+      {props.initial}
+    </span>
+  );
+}
+
+function BotProposalCard(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: BotProposalItem;
+  readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
+}) {
+  const { environmentId, item } = props;
+  const request = useRuntimeRequest(environmentId, item.threadId, item.requestId);
+  const state = botProposalState(request);
+  if (state === null || request === null) return null;
+  if (state.type !== "waiting") {
+    return <AnsweredBotProposal item={item} created={state.type === "created"} />;
+  }
+  return (
+    <WaitingBotProposal
+      environmentId={environmentId}
+      item={item}
+      request={request}
+      recordError={state.error}
+      actionable={props.visibility === "local"}
+    />
+  );
+}
+
+function AnsweredBotProposal(props: { readonly item: BotProposalItem; readonly created: boolean }) {
+  const m = useMessages();
+  const { design } = props.item;
+  const card = botProposalCard(design, m);
+  return (
+    <div
+      data-bot-proposal={design.name}
+      className="flex min-w-0 items-center gap-2.5 self-start rounded-xl border border-border/60 bg-muted/40 px-3 py-2.5 text-sm"
+    >
+      <span className="size-6 shrink-0 text-xs">
+        <BotInitial color={design.color} initial={card.initial} />
+      </span>
+      <span className="shrink-0 font-semibold text-foreground">{design.name}</span>
+      <span className="min-w-0 truncate text-muted-foreground">{card.role}</span>
+      <span className="ms-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+        {props.created ? (
+          <>
+            <CheckIcon aria-hidden className="size-3.5" />
+            <T>Created</T>
+          </>
+        ) : (
+          <T>Hidden</T>
+        )}
+      </span>
+    </div>
+  );
+}
+
+const SOUL_CLAMP_CHARACTERS = 700;
+
+function WaitingBotProposal(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: BotProposalItem;
+  readonly request: OrchestrationV2RuntimeRequest;
+  readonly recordError: string | null;
+  readonly actionable: boolean;
+}) {
+  const { environmentId, item, request } = props;
+  const m = useMessages();
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const [fullSoul, setFullSoul] = useState(false);
+  const [sending, setSending] = useState(false);
+  // The outcome Create was clicked against. Creating runs on the server, so Create stays busy
+  // until the record changes, instead of only while the command is sent.
+  const [createdFrom, setCreatedFrom] = useState<{
+    readonly outcome: OrchestrationV2RuntimeRequest["botDesign"];
+  } | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const create = useAtomCommand(threadEnvironment.createProposedBot, { reportFailure: false });
+  const dismiss = useAtomCommand(threadEnvironment.dismissRequest, { reportFailure: false });
+  const { design } = item;
+  const card = botProposalCard(design, m);
+  const changes = botProposalChanges(item.changedFields, m);
+  const creating = createdFrom !== null && createdFrom.outcome === request.botDesign;
+  const busy = sending || creating;
+  const error = sendError ?? (creating ? null : props.recordError);
+  const soulClamped = !fullSoul && card.soul.length > SOUL_CLAMP_CHARACTERS;
+  const input = { threadId: item.threadId, requestId: item.requestId };
+
+  const send = async (action: "create" | "hide") => {
+    setSending(true);
+    setSendError(null);
+    const result = await (action === "create" ? create : dismiss)({ environmentId, input }).finally(
+      () => setSending(false),
+    );
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setSendError(
+          errorDisplayMessage(squashAtomCommandFailure(result), m) ??
+            gt("Could not send your answer."),
+        );
+      }
+      return;
+    }
+    if (action === "create") setCreatedFrom({ outcome: request.botDesign });
+  };
+
+  return (
+    <section
+      data-bot-proposal={design.name}
+      className={cn(
+        "flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4",
+        open && "col-span-full",
+      )}
+    >
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="size-9 shrink-0 text-sm">
+          <BotInitial color={design.color} initial={card.initial} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-foreground">{design.name}</p>
+          <p className="truncate text-sm text-muted-foreground">{card.role}</p>
+        </div>
+        {props.actionable ? (
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={gt("Hide", { $context: "verb, hides a card the agent asked" })}
+            disabled={busy}
+            onClick={() => void send("hide")}
+          >
+            <XIcon aria-hidden />
+          </Button>
+        ) : null}
+      </div>
+      <p className={cn("text-sm text-foreground/85", !open && "line-clamp-3")}>{card.job}</p>
+      {error !== null ? (
+        <p role="alert" className="text-xs wrap-anywhere text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+        {card.facts.map((fact) => (
+          <div key={fact.label} className="contents">
+            <dt className="text-muted-foreground">{fact.label}</dt>
+            <dd className="wrap-anywhere text-foreground">{fact.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {card.replacesPrimary ? (
+        <p className="text-xs text-foreground">
+          <T>Replaces your primary Bot.</T>
+        </p>
+      ) : null}
+      {changes !== null ? <p className="text-xs text-primary">{changes}</p> : null}
+      <div className="mt-auto flex min-w-0 items-center justify-between gap-2">
+        <button
+          type="button"
+          aria-expanded={open}
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          onClick={() => setOpen((value) => !value)}
+        >
+          <T>Details</T>
+          <ChevronDownIcon
+            aria-hidden
+            className={cn("size-3.5 transition-transform", open && "rotate-180")}
+          />
+        </button>
+        {props.actionable ? (
+          <Button type="button" size="sm" disabled={busy} onClick={() => void send("create")}>
+            <T>Create</T>
+          </Button>
+        ) : null}
+      </div>
+      {open ? (
+        <div className="flex min-w-0 flex-col gap-2 border-t border-border/60 pt-3 select-text">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs">
+            <dt className="text-muted-foreground">{card.tools.label}</dt>
+            <dd className="wrap-anywhere text-foreground">{card.tools.value}</dd>
+          </dl>
+          {card.soul !== "" ? (
+            <>
+              <div
+                className={cn(
+                  "min-w-0 text-sm",
+                  soulClamped && "max-h-60 overflow-hidden mask-b-from-70%",
+                )}
+              >
+                <ChatMarkdown text={card.soul} cwd={undefined} environmentId={environmentId} />
+              </div>
+              {soulClamped ? (
+                <button
+                  type="button"
+                  className="self-start text-xs text-primary hover:underline"
+                  onClick={() => setFullSoul(true)}
+                >
+                  <T>Show full SOUL</T>
+                </button>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}

@@ -1,0 +1,128 @@
+import type {
+  BotCreateInput,
+  OrchestrationV2BotDesignField,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts";
+import { formatModelSlugName } from "@t3tools/shared/model";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
+
+import { RUNTIME_MODE_LABELS } from "./state/threadRequests.ts";
+
+export type BotProposalItem = Extract<
+  OrchestrationV2TurnItem,
+  { readonly type: "bot_design_request" }
+>;
+
+/** What a proposed Bot's card shows. A proposal a later user message withdrew shows nothing. */
+export type BotProposalState =
+  | { readonly type: "waiting"; readonly error: string | null }
+  | { readonly type: "created" }
+  | { readonly type: "hidden" };
+
+export function botProposalState(
+  request: Pick<OrchestrationV2RuntimeRequest, "status" | "botDesign"> | null,
+): BotProposalState | null {
+  if (request === null) return null;
+  if (request.status === "pending") {
+    return {
+      type: "waiting",
+      error: request.botDesign?.type === "failed" ? request.botDesign.error : null,
+    };
+  }
+  if (request.botDesign?.type === "created") return { type: "created" };
+  if (request.status === "dismissed") return { type: "hidden" };
+  return null;
+}
+
+function soulParagraphs(soul: string) {
+  return soul
+    .split(/\n\s*\n/)
+    .map((block) => block.trim())
+    .filter((block) => block !== "");
+}
+
+/** The SOUL's first paragraph that is not a heading: the Bot's job, which the card shows. */
+function soulJob(soul: string): string | undefined {
+  return soulParagraphs(soul)
+    .find((block) => !block.startsWith("#"))
+    ?.replace(/\s+/g, " ");
+}
+
+/** The SOUL without its title and the job paragraph, both already on the card. */
+function soulRest(soul: string): string {
+  const blocks = soulParagraphs(soul);
+  const jobIndex = blocks.findIndex((block) => !block.startsWith("#"));
+  return blocks
+    .filter((block, index) => index !== jobIndex && !(index === 0 && /^#\s/.test(block)))
+    .join("\n\n");
+}
+
+/** What a proposed Bot's card says, so web and mobile draw the same card. */
+export function botProposalCard(design: BotCreateInput, resolve: MFunctionType = mFallback) {
+  const soul = design.documents?.soul;
+  const mcpServers = [
+    ...(design.mcpServerNames ?? []),
+    ...Object.keys(design.customMcpServers ?? {}),
+  ];
+  const facts = [
+    { label: resolve(msg("Model")), value: formatModelSlugName(design.modelSelection.model) },
+    ...(design.runtimeMode === undefined
+      ? []
+      : [
+          {
+            label: resolve(msg("Access", { $context: "a Bot's permission mode" })),
+            value: resolve(RUNTIME_MODE_LABELS[design.runtimeMode]),
+          },
+        ]),
+    ...(mcpServers.length === 0
+      ? []
+      : [{ label: resolve(msg("MCP servers")), value: mcpServers.join(", ") }]),
+  ];
+  return {
+    initial: design.name.charAt(0).toUpperCase(),
+    role: design.role?.trim() || resolve(msg("new Bot")),
+    job:
+      (soul === undefined ? undefined : soulJob(soul)) ??
+      resolve(msg("Its SOUL will be written from its name and role.")),
+    facts,
+    replacesPrimary: design.isPrimary === true,
+    tools: {
+      label: resolve(msg("Tools")),
+      value:
+        (design.tools ?? []).join(", ") ||
+        resolve(msg("none", { $context: "no tools or servers" })),
+    },
+    soul: soul === undefined ? "" : soulRest(soul),
+  };
+}
+
+const BOT_DESIGN_FIELD_LABELS = {
+  name: msg("name", { $context: "a Bot setting that changed" }),
+  slug: msg("handle", { $context: "a Bot setting that changed" }),
+  role: msg("role", { $context: "a Bot setting that changed" }),
+  groupName: msg("group", { $context: "a Bot setting that changed" }),
+  icon: msg("icon", { $context: "a Bot setting that changed" }),
+  color: msg("color", { $context: "a Bot setting that changed" }),
+  isPrimary: msg("primary", { $context: "a Bot setting that changed" }),
+  modelSelection: msg("model", { $context: "a Bot setting that changed" }),
+  runtimeMode: msg("access", { $context: "a Bot setting that changed" }),
+  tools: msg("tools", { $context: "a Bot setting that changed" }),
+  mcpServerNames: msg("MCP servers", { $context: "a Bot setting that changed" }),
+  customMcpServers: msg("MCP servers", { $context: "a Bot setting that changed" }),
+  skills: msg("skills", { $context: "a Bot setting that changed" }),
+  systemPromptMode: msg("system prompt", { $context: "a Bot setting that changed" }),
+  proactive: msg("check-ins", { $context: "a Bot setting that changed" }),
+  documents: msg("SOUL", { $context: "a Bot setting that changed" }),
+} satisfies Record<OrchestrationV2BotDesignField, string>;
+
+/** "Changed: model, role" for a proposal that replaces one a user message withdrew. */
+export function botProposalChanges(
+  fields: ReadonlyArray<OrchestrationV2BotDesignField> | undefined,
+  resolve: MFunctionType = mFallback,
+): string | null {
+  if (fields === undefined || fields.length === 0) return null;
+  const labels = [...new Set(fields.map((field) => resolve(BOT_DESIGN_FIELD_LABELS[field])))];
+  return resolve(msg("Changed: {fields}", { fields: labels.join(", ") }));
+}

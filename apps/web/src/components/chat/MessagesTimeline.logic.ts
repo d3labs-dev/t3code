@@ -531,7 +531,9 @@ export function timelineRowHistoryEndOrdinal(row: MessagesTimelineRow): number |
     case "message":
       return row.projectedItem?.item.ordinal;
     case "event":
-      return row.subagents?.at(-1)?.item.ordinal ?? row.projectedItem.item.ordinal;
+      return (
+        (row.subagents ?? row.botProposals)?.at(-1)?.item.ordinal ?? row.projectedItem.item.ordinal
+      );
     case "work":
     case "work-live":
       return row.groupedEntries.findLast((entry) => entry.projectedItem)?.projectedItem?.item
@@ -680,6 +682,8 @@ type MessagesTimelineRowContent =
       createdAt: string;
       projectedItem: OrchestrationV2ProjectedTurnItem;
       subagents?: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+      /** Bots one run proposed, drawn as one grid of cards. */
+      botProposals?: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
       resourceSummary?: boolean;
     }
   | {
@@ -2411,6 +2415,21 @@ export function deriveMessagesTimelineRows(
         };
         continue;
       }
+      if (
+        timelineEntry.projectedItem.item.type === "bot_design_request" &&
+        previous?.kind === "event" &&
+        previous.projectedItem.item.type === "bot_design_request" &&
+        previous.projectedItem.item.runId === timelineEntry.projectedItem.item.runId
+      ) {
+        nextRows[nextRows.length - 1] = {
+          ...previous,
+          botProposals: [
+            ...(previous.botProposals ?? [previous.projectedItem]),
+            timelineEntry.projectedItem,
+          ],
+        };
+        continue;
+      }
       nextRows.push({
         kind: "event",
         id: timelineEntry.id,
@@ -3011,7 +3030,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return (
         a.projectedItem === (b as typeof a).projectedItem &&
         a.resourceSummary === (b as typeof a).resourceSummary &&
-        Equal.equals(a.subagents, (b as typeof a).subagents)
+        Equal.equals(a.subagents, (b as typeof a).subagents) &&
+        Equal.equals(a.botProposals, (b as typeof a).botProposals)
       );
 
     case "work": {
