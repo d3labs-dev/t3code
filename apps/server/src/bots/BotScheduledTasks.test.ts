@@ -5,6 +5,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   type ScheduledTask,
   type ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
 import * as Context from "effect/Context";
@@ -27,7 +28,7 @@ import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BotDreamingService from "./BotDreamingService.ts";
-import { botProjection, botRecords, botThreadId, NOW_MS } from "./BotDreaming.testFixtures.ts";
+import { at, botProjection, botRecords, botThreadId, NOW_MS } from "./BotDreaming.testFixtures.ts";
 import { primaryBot } from "./Bot.testFixtures.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
@@ -40,11 +41,34 @@ interface Sent {
 
 const MINUTE = 60_000;
 
-/** One Bot whose thread finished a long turn at NOW_MS, so a dream is due 15 minutes later. */
+/**
+ * One Bot whose provider compacted its context in the turn it finished at NOW_MS, so a dream is
+ * due 15 minutes later.
+ */
 const serverHarness = (initialBot: BotRecord = primaryBot) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(NOW_MS);
-    const records = botRecords();
+    const records = botRecords({ usedTokens: 20_000 });
+    records.turnItems = [
+      {
+        id: TurnItemId.make("provider-compaction"),
+        threadId: botThreadId,
+        runId: records.runs[0]!.id,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "completed",
+        title: null,
+        startedAt: at(),
+        completedAt: at(),
+        updatedAt: at(),
+        type: "compaction",
+        driver: null,
+      },
+    ];
     const bots = yield* SubscriptionRef.make(initialBot);
     const sent: Array<Sent> = [];
 
