@@ -2,6 +2,7 @@ import {
   BOT_DEFAULT_TOOLS,
   type BotCreateInput,
   type OrchestrationV2BotDesignField,
+  type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
   type RunId,
@@ -25,6 +26,11 @@ export type BotProposalItem = Extract<
   OrchestrationV2TurnItem,
   { readonly type: "bot_design_request" }
 >;
+
+export type BotProposalRow = OrchestrationV2ProjectedTurnItem & { readonly item: BotProposalItem };
+
+export const isBotProposalRow = (row: OrchestrationV2ProjectedTurnItem): row is BotProposalRow =>
+  row.item.type === "bot_design_request";
 
 /** What a proposed Bot's card shows. A proposal a later user message withdrew shows nothing. */
 export type BotProposalState =
@@ -167,37 +173,21 @@ export function placeBotProposalsUnderReply<Entry>(
 ): ReadonlyArray<Entry> {
   const roles = entries.map(roleOf);
   if (!roles.some((role) => role?.role === "proposal")) return entries;
-  const result: Entry[] = [];
-  let exchangeStart = 0;
-  const placeExchange = (end: number) => {
-    const lastReplyByRun = new Map<RunId, number>();
-    for (let index = exchangeStart; index < end; index += 1) {
-      const role = roles[index];
-      if (role?.role === "reply") lastReplyByRun.set(role.runId, index);
-    }
-    const moves = (index: number) => {
-      const role = roles[index];
-      return role?.role === "proposal" && lastReplyByRun.has(role.runId);
-    };
-    for (let index = exchangeStart; index < end; index += 1) {
-      if (moves(index)) continue;
-      result.push(entries[index]!);
-      const role = roles[index];
-      if (role?.role !== "reply" || lastReplyByRun.get(role.runId) !== index) continue;
-      for (let card = exchangeStart; card < end; card += 1) {
-        const cardRole = roles[card];
-        if (moves(card) && cardRole?.role === "proposal" && cardRole.runId === role.runId) {
-          result.push(entries[card]!);
-        }
-      }
-    }
-  };
-  roles.forEach((role, index) => {
-    if (role?.role !== "user") return;
-    placeExchange(index);
-    result.push(entries[index]!);
-    exchangeStart = index + 1;
+  const anchors = new Map<string, number>();
+  let exchange = 0;
+  const keys = roles.map((role, index) => {
+    if (role?.role === "user") exchange += 1;
+    if (role === null || role.role === "user") return null;
+    const key = `${exchange}:${role.runId}`;
+    if (role.role === "reply") anchors.set(key, index);
+    return key;
   });
-  placeExchange(entries.length);
-  return result;
+  const place = (index: number) => {
+    const anchor = roles[index]?.role === "proposal" ? anchors.get(keys[index]!) : undefined;
+    return anchor === undefined ? index : anchor + 0.5;
+  };
+  return entries
+    .map((entry, index) => ({ entry, at: place(index) }))
+    .sort((a, b) => a.at - b.at)
+    .map(({ entry }) => entry);
 }

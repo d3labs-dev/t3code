@@ -829,6 +829,31 @@ describe("bot design cards", () => {
     expect(roundTrip(OrchestrationV2RuntimeRequest, request)).toEqual(request);
   });
 
+  it("still reads an approval stored with the old Bot design, and drops it", () => {
+    const approval = {
+      ...Struct.omit(proposal, ["requestId", "proposerBotId", "design", "changedFields"]),
+      id: "item-approval",
+      type: "approval_request",
+      requestId: "request-1",
+      requestKind: "mcp-elicitation",
+      prompt: 'Create the Bot "Scout"?',
+    };
+    const decoded = decodeOrchestrationV2TurnItemJson({
+      ...approval,
+      botDesign: {
+        name: "Scout",
+        role: "Watches CI",
+        color: "#6366f1",
+        model: "claude-haiku-5-5",
+        runtimeMode: "full-access",
+        tools: ["Read"],
+        mcpServers: [],
+      },
+    });
+    expect(decoded).not.toHaveProperty("botDesign");
+    expect(encodeOrchestrationV2TurnItemJson(decoded)).toEqual(approval);
+  });
+
   it("lets the user create a proposed Bot, and still reads responses without it", () => {
     const respond = {
       type: "runtime-request.respond",

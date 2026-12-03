@@ -17,7 +17,7 @@ import {
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Pressable, View, type ColorValue } from "react-native";
+import { AccessibilityInfo, Pressable, View, type ColorValue } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -41,6 +41,7 @@ export function BotProposalCard(props: {
 }) {
   const { environmentId, item } = props;
   const request = useRuntimeRequest(environmentId, item.threadId, item.requestId);
+  const [answered, setAnswered] = useState(false);
   const state = botProposalState(request);
   if (state === null || request === null) return null;
   if (state.type !== "waiting") {
@@ -48,6 +49,7 @@ export function BotProposalCard(props: {
       <AnsweredBotProposal
         item={item}
         created={state.type === "created"}
+        focus={answered}
         iconColor={props.iconColor}
       />
     );
@@ -60,6 +62,7 @@ export function BotProposalCard(props: {
       recordError={state.error}
       actionable={props.visibility === "local"}
       iconColor={props.iconColor}
+      onAnswered={() => setAnswered(true)}
     />
   );
 }
@@ -90,13 +93,24 @@ function BotInitial(props: {
 function AnsweredBotProposal(props: {
   readonly item: BotProposalItem;
   readonly created: boolean;
+  readonly focus: boolean;
   readonly iconColor: ColorValue;
 }) {
   const m = useMessages();
   const { design } = props.item;
   const card = botProposalCard(design, m);
   return (
-    <View className="mb-3 flex-row items-center gap-2.5 rounded-[20px] border border-border bg-subtle px-3 py-3">
+    <View
+      accessible
+      ref={
+        props.focus
+          ? (node) => {
+              if (node) AccessibilityInfo.sendAccessibilityEvent(node, "focus");
+            }
+          : undefined
+      }
+      className="mb-3 flex-row items-center gap-2.5 rounded-[20px] border border-border bg-subtle px-3 py-3"
+    >
       <BotInitial color={design.color} initial={card.initial} small />
       <Text className="shrink font-t3-bold text-sm text-foreground" numberOfLines={1}>
         {design.name}
@@ -125,6 +139,7 @@ function WaitingBotProposal(props: {
   readonly recordError: string | null;
   readonly actionable: boolean;
   readonly iconColor: ColorValue;
+  readonly onAnswered: () => void;
 }) {
   const { environmentId, item, request } = props;
   const m = useMessages();
@@ -133,8 +148,7 @@ function WaitingBotProposal(props: {
   const [open, setOpen] = useState(false);
   const [fullSoul, setFullSoul] = useState(false);
   const [sending, setSending] = useState(false);
-  // The outcome Create was pressed against. Creating runs on the server, so Create stays busy
-  // until the record changes, instead of only while the command is sent.
+  // The ack can arrive before the record update, so Create stays busy until the record changes.
   const [createdFrom, setCreatedFrom] = useState<{
     readonly outcome: OrchestrationV2RuntimeRequest["botDesign"];
   } | null>(null);
@@ -167,6 +181,7 @@ function WaitingBotProposal(props: {
       return;
     }
     if (action === "create") setCreatedFrom({ outcome: request.botDesign });
+    props.onAnswered();
   };
 
   return (
@@ -185,6 +200,7 @@ function WaitingBotProposal(props: {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt("Hide", { $context: "verb, hides a card the agent asked" })}
+            accessibilityHint={design.name}
             disabled={busy}
             hitSlop={12}
             onPress={() => void send("hide")}
@@ -240,6 +256,7 @@ function WaitingBotProposal(props: {
         {props.actionable ? (
           <Button
             label={gt("Create", { $context: "creates a proposed Bot" })}
+            accessibilityHint={design.name}
             size="compact"
             tone="primary"
             disabled={busy}

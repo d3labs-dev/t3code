@@ -61,11 +61,11 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       />
     );
   }
-  if (item.type === "bot_design_request") {
+  if (row.botProposals !== undefined) {
     return (
       <BotProposalCards
         environmentId={ctx.activeThreadEnvironmentId}
-        proposals={row.botProposals ?? [row.projectedItem]}
+        proposals={row.botProposals}
       />
     );
   }

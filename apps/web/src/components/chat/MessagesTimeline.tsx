@@ -1671,8 +1671,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isSubagentGroup = row.kind === "event" && row.projectedItem.item.type === "subagent";
   // Proposal cards pad themselves: superseded ones draw nothing and leave no gap.
-  const isBotProposalGrid =
-    row.kind === "event" && row.projectedItem.item.type === "bot_design_request";
+  const isBotProposalGrid = row.kind === "event" && row.botProposals !== undefined;
   const isWorkLogRow =
     row.kind === "work" ||
     row.kind === "work-live" ||

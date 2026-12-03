@@ -3,6 +3,7 @@ import {
   botProposalChanges,
   botProposalState,
   type BotProposalItem,
+  type BotProposalRow,
 } from "@t3tools/client-runtime/bot-proposal";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -17,7 +18,7 @@ import type {
 import { T, useGT, useMessages } from "gt-react";
 import { BOT_DEFAULT_COLOR } from "@t3tools/contracts";
 import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { useEnvironmentProviders } from "../../state/environments";
@@ -31,20 +32,18 @@ import { useRuntimeRequest } from "./RequestCard";
 /** The Bots one reply proposed, in a grid that wraps: two per row in a 728 px chat. */
 export function BotProposalCards(props: {
   readonly environmentId: EnvironmentId;
-  readonly proposals: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  readonly proposals: ReadonlyArray<BotProposalRow>;
 }) {
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-2 has-[>*]:pb-2">
-      {props.proposals.map(({ item, visibility }) =>
-        item.type === "bot_design_request" ? (
-          <BotProposalCard
-            key={item.id}
-            environmentId={props.environmentId}
-            item={item}
-            visibility={visibility}
-          />
-        ) : null,
-      )}
+      {props.proposals.map(({ item, visibility }) => (
+        <BotProposalCard
+          key={item.id}
+          environmentId={props.environmentId}
+          item={item}
+          visibility={visibility}
+        />
+      ))}
     </div>
   );
 }
@@ -68,10 +67,11 @@ function BotProposalCard(props: {
 }) {
   const { environmentId, item } = props;
   const request = useRuntimeRequest(environmentId, item.threadId, item.requestId);
+  const [answered, setAnswered] = useState(false);
   const state = botProposalState(request);
   if (state === null || request === null) return null;
   if (state.type !== "waiting") {
-    return <AnsweredBotProposal item={item} created={state.type === "created"} />;
+    return <AnsweredBotProposal item={item} created={state.type === "created"} focus={answered} />;
   }
   return (
     <WaitingBotProposal
@@ -80,16 +80,25 @@ function BotProposalCard(props: {
       request={request}
       recordError={state.error}
       actionable={props.visibility === "local"}
+      onAnswered={() => setAnswered(true)}
     />
   );
 }
 
-function AnsweredBotProposal(props: { readonly item: BotProposalItem; readonly created: boolean }) {
+function AnsweredBotProposal(props: {
+  readonly item: BotProposalItem;
+  readonly created: boolean;
+  readonly focus: boolean;
+}) {
   const m = useMessages();
   const { design } = props.item;
   const card = botProposalCard(design, m);
   return (
-    <div className="flex min-w-0 items-center gap-2.5 self-start rounded-xl border border-border/60 bg-muted/40 px-3 py-2.5 text-sm">
+    <div
+      tabIndex={-1}
+      ref={props.focus ? (node) => node?.focus() : undefined}
+      className="flex min-w-0 items-center gap-2.5 self-start rounded-xl border border-border/60 bg-muted/40 px-3 py-2.5 text-sm"
+    >
       <span className="size-6 shrink-0 text-xs">
         <BotInitial color={design.color} initial={card.initial} />
       </span>
@@ -117,15 +126,16 @@ function WaitingBotProposal(props: {
   readonly request: OrchestrationV2RuntimeRequest;
   readonly recordError: string | null;
   readonly actionable: boolean;
+  readonly onAnswered: () => void;
 }) {
   const { environmentId, item, request } = props;
   const m = useMessages();
   const gt = useGT();
+  const nameId = useId();
   const [open, setOpen] = useState(false);
   const [fullSoul, setFullSoul] = useState(false);
   const [sending, setSending] = useState(false);
-  // The outcome Create was clicked against. Creating runs on the server, so Create stays busy
-  // until the record changes, instead of only while the command is sent.
+  // The ack can arrive before the record update, so Create stays busy until the record changes.
   const [createdFrom, setCreatedFrom] = useState<{
     readonly outcome: OrchestrationV2RuntimeRequest["botDesign"];
   } | null>(null);
@@ -158,10 +168,13 @@ function WaitingBotProposal(props: {
       return;
     }
     if (action === "create") setCreatedFrom({ outcome: request.botDesign });
+    props.onAnswered();
   };
 
   return (
     <section
+      role="group"
+      aria-labelledby={nameId}
       className={cn(
         "flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4",
         open && "col-span-full",
@@ -172,7 +185,9 @@ function WaitingBotProposal(props: {
           <BotInitial color={design.color} initial={card.initial} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-foreground">{design.name}</p>
+          <p id={nameId} className="truncate text-sm font-semibold text-foreground">
+            {design.name}
+          </p>
           <p className="truncate text-sm text-muted-foreground">{card.role}</p>
         </div>
         {props.actionable ? (

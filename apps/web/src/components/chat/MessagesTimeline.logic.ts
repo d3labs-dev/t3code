@@ -4,8 +4,10 @@ import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setu
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
 import {
+  isBotProposalRow,
   placeBotProposalsUnderReply,
   type BotProposalOrderRole,
+  type BotProposalRow,
 } from "@t3tools/client-runtime/bot-proposal";
 import {
   isLiveSubagentTurnItem,
@@ -687,7 +689,7 @@ type MessagesTimelineRowContent =
       projectedItem: OrchestrationV2ProjectedTurnItem;
       subagents?: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
       /** Bots one run proposed, drawn as one grid of cards. */
-      botProposals?: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+      botProposals?: ReadonlyArray<BotProposalRow>;
       resourceSummary?: boolean;
     }
   | {
@@ -2433,19 +2435,26 @@ export function deriveMessagesTimelineRows(
         };
         continue;
       }
-      if (
-        timelineEntry.projectedItem.item.type === "bot_design_request" &&
-        previous?.kind === "event" &&
-        previous.projectedItem.item.type === "bot_design_request" &&
-        previous.projectedItem.item.runId === timelineEntry.projectedItem.item.runId
-      ) {
-        nextRows[nextRows.length - 1] = {
-          ...previous,
-          botProposals: [
-            ...(previous.botProposals ?? [previous.projectedItem]),
-            timelineEntry.projectedItem,
-          ],
-        };
+      const { projectedItem } = timelineEntry;
+      if (isBotProposalRow(projectedItem)) {
+        if (
+          previous?.kind === "event" &&
+          previous.botProposals !== undefined &&
+          previous.projectedItem.item.runId === projectedItem.item.runId
+        ) {
+          nextRows[nextRows.length - 1] = {
+            ...previous,
+            botProposals: [...previous.botProposals, projectedItem],
+          };
+        } else {
+          nextRows.push({
+            kind: "event",
+            id: timelineEntry.id,
+            createdAt: timelineEntry.createdAt,
+            projectedItem,
+            botProposals: [projectedItem],
+          });
+        }
         continue;
       }
       nextRows.push({
