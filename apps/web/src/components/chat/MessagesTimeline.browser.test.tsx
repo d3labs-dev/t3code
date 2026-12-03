@@ -3349,54 +3349,6 @@ it("shows a character a screen would not draw at the very end of an approval", a
   }
 });
 
-it("shows a Bot to create by who it is, with its grants and SOUL behind Details", async () => {
-  setup();
-  const fixture = makeStreamingTimelineFixture();
-  await using screen = await renderElement(
-    <MessagesTimeline
-      {...baseProps()}
-      timelineEntries={[]}
-      pendingApprovals={[
-        {
-          requestId: RuntimeRequestId.make("create-spook"),
-          requestKind: "mcp-elicitation",
-          createdAt: fixture.time(6),
-          detail: 'Create the Bot "Spook"?\nTools: Read, Bash',
-          botDesign: {
-            name: "Spook",
-            role: "Intake Scout",
-            color: "#6b4f9e",
-            model: "claude-opus-5-5",
-            runtimeMode: "full-access",
-            tools: ["Read", "Bash"],
-            mcpServers: ["gmail"],
-            soul: "# Spook, Intake Scout\n\nYou read Diego's message channels. Each morning you sort them.",
-          },
-          responseCapability: "live",
-        },
-      ]}
-      canOperateThread
-      onRespondToApproval={vi.fn(async () => {})}
-    />,
-  );
-
-  const card = screen.getByRole("group", { name: "Create a Bot" });
-  await expect.element(card.getByText("Spook", { exact: true })).toBeVisible();
-  await expect.element(card.getByText("Intake Scout", { exact: true })).toBeVisible();
-  await expect
-    .element(card.getByText("You read Diego's message channels.", { exact: true }))
-    .toBeVisible();
-  await expect.element(card.getByText("Waiting for approval")).toBeVisible();
-  // The plain-text design another client would show is not on the card.
-  expect(card.element().textContent).not.toContain("Tools: Read, Bash\n");
-  expect(card.element().textContent).not.toContain("Access: Full access");
-
-  await card.getByRole("button", { name: "Details" }).click();
-  await expect.element(card.getByText(/Access: Full access/)).toBeVisible();
-  await expect.element(card.getByText(/MCP servers: gmail/)).toBeVisible();
-  await expect.element(card.getByText(/Each morning you sort them/)).toBeVisible();
-});
-
 it("shows T3 Code's push hooks approval as its own question and another server's as before", async () => {
   setup();
   const fixture = makeStreamingTimelineFixture();
@@ -3677,4 +3629,68 @@ it("opens adjacent subagent previews without repeating the hover delay", async (
   await userEvent.hover(second);
   await act(() => vi.advanceTimersByTime(1));
   expect(second.element()).toHaveAttribute("data-popup-open");
+});
+
+describe("MessagesTimeline Bot proposals", () => {
+  it("draws a waiting proposal under the reply that made it, and nothing for one a user message withdrew", async () => {
+    setup();
+    const proposal = (name: string, role: string) =>
+      v2Item("bot_design_request", {
+        id: `proposal-${name}`,
+        status: "waiting",
+        requestId: RuntimeRequestId.make(`request-${name}`),
+        proposerBotId: "bot-eilrich",
+        design: {
+          name,
+          role,
+          modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+          runtimeMode: "approval-required",
+          tools: ["Read"],
+          mcpServerNames: [],
+        },
+        updatedAt: DateTime.makeUnsafe(CREATED_AT),
+      });
+    using _threadAtom = vi.spyOn(environmentThreadDetails, "threadAtom").mockReturnValue(
+      Atom.make({
+        projection: {
+          runtimeRequests: [
+            {
+              id: RuntimeRequestId.make("request-Writer"),
+              status: "cancelled",
+              botDesign: { type: "superseded" },
+            },
+            { id: RuntimeRequestId.make("request-Warden"), status: "pending" },
+            { id: RuntimeRequestId.make("request-Scout"), status: "pending" },
+          ],
+        },
+      }) as never,
+    );
+    // The Bot calls bot_create before its reply. After a steer it proposes again, with no reply yet.
+    await using screen = await renderTimeline([
+      ...deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [proposal("Writer", "Guild Scribe"), proposal("Warden", "Reviewer")],
+        optimisticMessages: [],
+      }),
+      message(
+        "Here's the crew I'd start with.",
+        { role: "assistant", runId: RunId.make("run-1") },
+        "reply",
+      ),
+      message("Make the Warden stricter.", { runId: RunId.make("run-1") }, "steer"),
+      ...deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [proposal("Scout", "Researcher")],
+        optimisticMessages: [],
+      }),
+    ]);
+    await expect.element(screen.getByText("Warden")).toBeVisible();
+    expect(screen.buttons("Create")).toHaveLength(2);
+    expect(screen.text()).not.toContain("Writer");
+    expect(screen.text()).not.toContain("Guild Scribe");
+    const top = (text: string) => screen.getByText(text).element().getBoundingClientRect().top;
+    await vi.waitFor(() => {
+      expect(top("Warden")).toBeGreaterThan(top("Here's the crew I'd start with."));
+      expect(top("Warden")).toBeLessThan(top("Make the Warden stricter."));
+      expect(top("Scout")).toBeGreaterThan(top("Make the Warden stricter."));
+    });
+  });
 });

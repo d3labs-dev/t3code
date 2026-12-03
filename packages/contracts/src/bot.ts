@@ -2,8 +2,10 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import {
+  EnvironmentId,
   ForwardCompatibleArray,
   IsoDateTime,
+  OmittedWhenNull,
   ProjectId,
   RunId,
   ThreadId,
@@ -52,21 +54,6 @@ export const BOT_DEFAULT_TOOLS = [
 ] as const;
 export const BOT_DEFAULT_ICON = "squircle";
 export const BOT_DEFAULT_COLOR = "#6366f1";
-
-/** A Bot as `bot_create` would make it, shown as the approval card's body. */
-export const BotDesignApproval = Schema.Struct({
-  name: Schema.String,
-  role: Schema.String,
-  color: Schema.String,
-  model: Schema.String,
-  runtimeMode: RuntimeMode,
-  tools: Schema.Array(Schema.String),
-  /** Named and custom MCP servers alike. */
-  mcpServers: Schema.Array(Schema.String),
-  soul: Schema.optional(Schema.String),
-  isPrimary: Schema.optional(Schema.Boolean),
-});
-export type BotDesignApproval = typeof BotDesignApproval.Type;
 
 const BOT_AVATAR_IMAGE_TYPES = ["webp", "png", "jpeg", "gif"] as const;
 export const BotAvatarImageType = Schema.Literals(BOT_AVATAR_IMAGE_TYPES);
@@ -189,8 +176,6 @@ const BotTaskFields = {
   brief: Schema.String,
   status: BotTaskStatus,
   result: Schema.NullOr(Schema.String),
-  /** The run that carries the brief until it ends; null once the target holds the task. */
-  carrierRunId: Schema.NullOr(RunId),
   createdAt: IsoDateTime,
   closedAt: Schema.NullOr(IsoDateTime),
 };
@@ -207,7 +192,12 @@ export const BotTask = Schema.Union([
     parentTaskId: Schema.NullOr(BotTaskId),
     ...BotTaskFields,
   }),
-  Schema.Struct({ kind: Schema.Literal("thread"), ...BotTaskFields }),
+  Schema.Struct({
+    kind: Schema.Literal("thread"),
+    /** The linked environment the watched thread runs in; null when it runs here. */
+    watchedEnvironmentId: OmittedWhenNull(EnvironmentId),
+    ...BotTaskFields,
+  }),
 ]);
 export type BotTask = typeof BotTask.Type;
 
@@ -316,6 +306,8 @@ export type BotListInput = typeof BotListInput.Type;
 export const BotCodingThreadLink = Schema.Struct({
   botId: BotId,
   threadId: ThreadId,
+  /** The linked environment the thread runs in; null when it runs beside the Bot. */
+  environmentId: OmittedWhenNull(EnvironmentId),
   status: BotTaskStatus,
   createdAt: IsoDateTime,
   closedAt: Schema.NullOr(IsoDateTime),
@@ -356,6 +348,20 @@ export const BotCreateInput = Schema.Struct({
   documents: Schema.optionalKey(BotDocumentsPatch),
 });
 export type BotCreateInput = typeof BotCreateInput.Type;
+
+/** A design as `bot_create` resolved it: grants and mode set, and no custom MCP servers. */
+export const BotDesign = Schema.Struct({
+  ...Struct.omit(BotCreateInput.fields, [
+    "runtimeMode",
+    "tools",
+    "mcpServerNames",
+    "customMcpServers",
+  ]),
+  runtimeMode: BotEditableFields.runtimeMode,
+  tools: BotEditableFields.tools,
+  mcpServerNames: BotEditableFields.mcpServerNames,
+});
+export type BotDesign = typeof BotDesign.Type;
 
 export const BotUpdateInput = Schema.Struct({
   botId: BotId,

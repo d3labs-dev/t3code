@@ -873,6 +873,9 @@ function ScheduledTaskRow({
       description={<span className="line-clamp-2">{task.prompt}</span>}
       status={
         <div className="flex flex-wrap items-center gap-2">
+          {task.creationSource === "server" ? (
+            <Badge variant="outline">{gt("System")}</Badge>
+          ) : null}
           <span>
             {scheduleLabel(
               task.schedule,

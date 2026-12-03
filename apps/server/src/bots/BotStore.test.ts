@@ -7,7 +7,6 @@ import {
   BotTaskId,
   DEFAULT_BOT_PROACTIVE_CONFIG,
   ProviderInstanceId,
-  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -133,10 +132,10 @@ it.effect(
             id: BotTaskId.make("coding"),
             requesterBotId: engineer.id,
             targetThreadId: codingThreadId,
+            watchedEnvironmentId: null,
             brief,
             status: "done",
             result: "Fixed it.",
-            carrierRunId: RunId.make("run-coding"),
             createdAt: at,
             closedAt: at,
           },
@@ -150,7 +149,6 @@ it.effect(
             brief,
             status: "open",
             result: null,
-            carrierRunId: RunId.make("run-pending"),
             createdAt: at,
             closedAt: null,
           },
@@ -164,28 +162,64 @@ it.effect(
             brief,
             status: "done",
             result: "LGTM.",
-            carrierRunId: RunId.make("run-replied"),
             createdAt: at,
             closedAt: at,
           },
         ],
       );
       assert.deepStrictEqual(
-        migrated.open.map(({ id }) => id),
+        migrated.open.tasks.map(({ id }) => id),
         ["pending"],
       );
       assert.deepStrictEqual(migrated.inbox, { items: [], olderCount: 0 });
 
       const again = yield* reopen();
       assert.deepStrictEqual(again.tasks, migrated.tasks);
-      const tables = yield* Effect.gen(function* () {
+      const { tables, watchedRuns } = yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        return yield* sql<{ readonly name: string }>`
-          SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'bot_exchanges'
-        `;
+        return {
+          tables: yield* sql<{ readonly name: string }>`
+            SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'bot_exchanges'
+          `,
+          // A Bot task's run comes from its brief; only a coding-thread task keeps one.
+          watchedRuns: yield* sql<{ readonly id: string; readonly run: string | null }>`
+            SELECT task_id AS "id", watched_run_id AS "run" FROM bot_tasks ORDER BY task_id
+          `,
+        };
       }).pipe(
         Effect.provide(NodeSqliteClient.layer({ filename: path.join(stateDir, "bots.sqlite") })),
       );
       assert.deepStrictEqual(tables, []);
+      assert.deepStrictEqual(watchedRuns, [
+        { id: "coding", run: "run-coding" },
+        { id: "pending", run: null },
+        { id: "replied", run: null },
+      ]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("never shows a Bot news again when an older turn records after a newer one", () =>
+  Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    const lead = bot("lead");
+    const engineer = bot("engineer");
+    yield* store.insert(lead);
+    yield* store.insert(engineer);
+    const message = (id: string, createdAt: string) =>
+      store.insertPeerMessage({
+        id,
+        fromBotId: lead.id,
+        toBotId: engineer.id,
+        text: id,
+        createdAt,
+      });
+    yield* message("first", "2026-11-26T01:00:00.000Z");
+    yield* message("second", "2026-11-26T02:00:00.000Z");
+
+    yield* store.markInboxSeen({ botId: engineer.id, seenAt: "2026-11-26T02:00:00.000Z" });
+    yield* store.markInboxSeen({ botId: engineer.id, seenAt: "2026-11-26T01:00:00.000Z" });
+
+    const { items, olderCount } = yield* store.readInbox(engineer.id);
+    assert.deepStrictEqual({ items, olderCount }, { items: [], olderCount: 0 });
+  }).pipe(Effect.provide(BotStore.layerMemory)),
 );

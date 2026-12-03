@@ -174,7 +174,12 @@ const withBotTools = <A, E>(
                 return { run: { id: RunId.make(`run:${sent.length}`) } } as never;
               }),
             getThreadRecords: () =>
-              Effect.succeed({ runs: [liveRun], turnItems: [], runtimeRequests: [] } as never),
+              Effect.succeed({
+                runs: [liveRun],
+                messages: [],
+                turnItems: [],
+                runtimeRequests: [],
+              } as never),
             dispatch: (command) =>
               Effect.sync(() => {
                 if (command.type === "bot_design_request.record") proposed.push(command);
@@ -364,10 +369,11 @@ it.effect("searches a Bot's own thread and the coding threads it messaged, only 
         id: BotTaskId.make("task:coding"),
         requesterBotId: scout.id,
         targetThreadId: codingThreadId,
+        watchedEnvironmentId: null,
         brief: "Ship the release plan.",
         status: "open",
         result: null,
-        carrierRunId: RunId.make("run:coding"),
+        watchedRunId: RunId.make("run:coding"),
         createdAt: "2026-11-26T00:00:00.000Z",
         closedAt: null,
       });

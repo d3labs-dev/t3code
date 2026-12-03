@@ -105,6 +105,7 @@ import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrid
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
+import * as LinkedRunFollower from "./peer/LinkedRunFollower.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerClientPairingHttp from "./peer/http.ts";
@@ -712,12 +713,12 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
   IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(ProjectionStoreV2.layer), Layer.provide(layerBotStorage));
 
-const layerBotDreamingWorker = Layer.effectDiscard(
-  BotDreamingService.make.pipe(Effect.flatMap((service) => service.start())),
-).pipe(Layer.provide(ProjectionStoreV2.layer), Layer.provide(layerBotStorage));
-
 // Also exposes the store, so MCP tool access can recognize Bot check-in scout threads.
 const layerBotService = BotService.layer.pipe(Layer.provideMerge(layerBotStorage));
+
+const layerBotDreamingWorker = Layer.effectDiscard(
+  BotDreamingService.make.pipe(Effect.flatMap((service) => service.start())),
+).pipe(Layer.provide(ProjectionStoreV2.layer), Layer.provide(layerBotService));
 
 const layerBotHeartbeatWorker = Layer.effectDiscard(
   BotHeartbeatService.make.pipe(Effect.flatMap((service) => service.start())),
@@ -988,6 +989,10 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
+  // Wakes Bots when runs they started in linked environments end, including after a restart.
+  Layer.effectDiscard(
+    LinkedRunFollower.LinkedRunFollower.pipe(Effect.flatMap((follower) => follower.start())),
+  ),
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
@@ -996,8 +1001,13 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
   ),
-  // delegate_task to a linked environment, from /mcp and the follower above.
-  Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+  // delegate_task, and runs Bots start, in a linked environment, from /mcp and the followers above.
+  Layer.provide(
+    Layer.merge(
+      RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+      LinkedRunFollower.layer,
+    ),
+  ),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
   // Moving a thread to a linked environment, from Settings, menus and agents,

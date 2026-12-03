@@ -555,7 +555,12 @@ it.effect("a late outcome neither rewrites the proposal nor undoes a created Bot
           nodeId: card.nodeId!,
           turnItemId: card.id,
           proposerBotId: lead.id,
-          design: design("Imposter"),
+          design: {
+            ...design("Imposter"),
+            runtimeMode: "full-access",
+            tools: [],
+            mcpServerNames: [],
+          },
           botDesign,
         });
 

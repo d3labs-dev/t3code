@@ -622,7 +622,13 @@ function BotSettingsSheetBody(props: {
                       entry={props.entry}
                       task={task}
                       showDivider={idx < list.length - 1}
-                      onOpen={(threadId) => openThread(environmentId, String(threadId))}
+                      onOpen={(threadId) =>
+                        openThread(
+                          (task.kind === "thread" ? task.watchedEnvironmentId : null) ??
+                            environmentId,
+                          String(threadId),
+                        )
+                      }
                     />
                   ))
                 )}

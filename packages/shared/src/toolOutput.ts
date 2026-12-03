@@ -304,11 +304,11 @@ const endedWithoutSuccess = (item: {
   UNSUCCESSFUL_STATUSES.has(item.status) || compactDynamicToolOutput(item.output)?.isError === true;
 
 /** The input field each Bot-to-Bot tool sends its text in. */
-const BOT_SENT_TEXT_FIELD: Readonly<Record<string, string>> = {
-  bot_message: "message",
-  bot_task: "brief",
-};
-const BOT_SENDING_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(BOT_SENT_TEXT_FIELD));
+const BOT_SENT_TEXT_FIELD = { bot_message: "message", bot_task: "brief" } as const;
+const BOT_SENDING_TOOL_NAMES: ReadonlySet<keyof typeof BOT_SENT_TEXT_FIELD> = new Set([
+  "bot_message",
+  "bot_task",
+]);
 
 /**
  * What an agent sent with a tool and to whom: a peer Bot (`bot_message` or `bot_task`, shown from
@@ -324,7 +324,7 @@ export function messageSentByToolItem(item: {
   const { input } = item;
   const botTool = t3McpToolNameAmong(item.toolName, BOT_SENDING_TOOL_NAMES);
   if (botTool !== null) {
-    const text = Predicate.isObject(input) ? input[BOT_SENT_TEXT_FIELD[botTool]!] : undefined;
+    const text = Predicate.isObject(input) ? input[BOT_SENT_TEXT_FIELD[botTool]] : undefined;
     return Predicate.isObject(input) &&
       typeof input.to === "string" &&
       typeof text === "string" &&

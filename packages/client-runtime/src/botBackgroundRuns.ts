@@ -1,7 +1,7 @@
 import type { MessageId, RunId } from "@t3tools/contracts";
 import { isBotNoReplyMessage, serverBotPromptKind } from "@t3tools/shared/botProactive";
 
-import { isQuietBotReply, parseBotHandoffMessage } from "./botHandoffMessage.ts";
+import { parseBotHandoffMessage } from "./botHandoffMessage.ts";
 
 type BotRunMessage = Parameters<typeof serverBotPromptKind>[0] & {
   readonly id: MessageId;
@@ -12,8 +12,8 @@ type BotRunMessage = Parameters<typeof serverBotPromptKind>[0] & {
 /**
  * Bot memory consolidations and check-ins run in the background, out of the Bot's chat. A run that
  * also carries someone's message is a conversation. A finished check-in whose last reply is a real
- * message keeps that reply, so the Bot reads as texting first. A mention or a peer's quiet reply that
- * the Bot answered quietly leaves the chat once its run ends.
+ * message keeps that reply, so the Bot reads as texting first. A mention the Bot answered quietly
+ * leaves the chat once its run ends.
  */
 export function botBackgroundRuns(
   messagesInOrder: Iterable<BotRunMessage>,
@@ -35,7 +35,7 @@ export function botBackgroundRuns(
     const promptKind = serverBotPromptKind(message);
     if (promptKind === "dreaming") backgroundRunIds.add(runId);
     else if (promptKind === "checkIn") checkInRunIds.add(runId);
-    else if (parseBotHandoffMessage(message)?.kind === "mention" || isQuietBotReply(message)) {
+    else if (parseBotHandoffMessage(message)?.kind === "mention") {
       quietWakeRunIds.add(runId);
     } else conversationRunIds.add(runId);
   }
