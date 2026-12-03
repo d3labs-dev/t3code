@@ -197,3 +197,29 @@ it.effect(
       ]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect("never shows a Bot news again when an older turn records after a newer one", () =>
+  Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    const lead = bot("lead");
+    const engineer = bot("engineer");
+    yield* store.insert(lead);
+    yield* store.insert(engineer);
+    const message = (id: string, createdAt: string) =>
+      store.insertPeerMessage({
+        id,
+        fromBotId: lead.id,
+        toBotId: engineer.id,
+        text: id,
+        createdAt,
+      });
+    yield* message("first", "2026-11-26T01:00:00.000Z");
+    yield* message("second", "2026-11-26T02:00:00.000Z");
+
+    yield* store.markInboxSeen({ botId: engineer.id, seenAt: "2026-11-26T02:00:00.000Z" });
+    yield* store.markInboxSeen({ botId: engineer.id, seenAt: "2026-11-26T01:00:00.000Z" });
+
+    const { items, olderCount } = yield* store.readInbox(engineer.id);
+    assert.deepStrictEqual({ items, olderCount }, { items: [], olderCount: 0 });
+  }).pipe(Effect.provide(BotStore.layerMemory)),
+);
