@@ -227,6 +227,50 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect(
+  "gives Bots from before Coding threads that capability once, so turning it off sticks",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-store-" });
+      const config = ServerConfig.layerTest(baseDir, baseDir);
+      const { stateDir } = yield* ServerConfig.ServerConfig.pipe(Effect.provide(config));
+      const withStore = <A, E>(
+        body: (store: BotStore.BotStore["Service"]) => Effect.Effect<A, E>,
+      ) =>
+        BotStore.BotStore.pipe(
+          Effect.flatMap(body),
+          Effect.provide(BotStore.layer.pipe(Layer.provide(config))),
+        );
+      const toolsOf = () =>
+        withStore((store) => store.list({ includeArchived: true })).pipe(
+          Effect.map((bots) => bots.map(({ tools }) => tools)),
+        );
+
+      const engineer = { ...bot("engineer"), tools: ["Read", "Bash", "NotebookEdit"] };
+      const reader = { ...bot("reader"), tools: ["Read"] };
+      yield* withStore((store) => Effect.all([store.insert(engineer), store.insert(reader)]));
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA user_version = 0`;
+      }).pipe(
+        Effect.provide(NodeSqliteClient.layer({ filename: path.join(stateDir, "bots.sqlite") })),
+      );
+
+      assert.deepStrictEqual(yield* toolsOf(), [
+        ["Read", "Bash", "NotebookEdit", "CodingThreads"],
+        ["Read", "CodingThreads"],
+      ]);
+
+      yield* withStore((store) => store.update(reader));
+      assert.deepStrictEqual(yield* toolsOf(), [
+        ["Read", "Bash", "NotebookEdit", "CodingThreads"],
+        ["Read"],
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("never shows a Bot news again when an older turn records after a newer one", () =>
   Effect.gen(function* () {
     const store = yield* BotStore.BotStore;

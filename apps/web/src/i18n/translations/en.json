@@ -9350,7 +9350,6 @@
   "f9b742e494b1df0d": "What the Bot may do without asking.",
   "4f4119017d7cb43c": "System prompt",
   "3f601b52ee515321": "Custom keeps turns light. The preset adds Claude Code's full instructions.",
-  "3827b9a08d73ba13": "Built-in tools",
   "d62017442fe543ae": "Add tool",
   "dd0f93d9a43b2833": "Add a tool, like {example}",
   "724baefb1716842b": "MCP servers",
@@ -13636,5 +13635,13 @@
   "e7a09db4b464547a": "Change the {state} icon at {time}",
   "262b30f7c5979dcf": "Remove the {state} step at {time}",
   "b628dcf82ee77d2d": "Swap the avatar as time passes in each state. Muted and archived Bots keep their main icon.",
-  "1adc5499f6e4ef68": "Two steps start at the same time."
+  "1adc5499f6e4ef68": "Two steps start at the same time.",
+  "0116d222ffa20a24": "Edit files",
+  "28cdeff1648b6ce0": "Write and edit files. It can always read them.",
+  "4510a80fe73bfb1b": "Web",
+  "40211d2d3ba632b8": "Search the web and fetch pages.",
+  "df108f3133763e67": "Shell",
+  "79d304d27012a0f2": "Run terminal commands.",
+  "3b47f7f7139b7857": "Start, message and settle threads in your projects. Starting one needs Shell.",
+  "cb5f9e562163a0c7": "Other tools"
 }

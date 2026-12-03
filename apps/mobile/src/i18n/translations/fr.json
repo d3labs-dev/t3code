@@ -6132,5 +6132,13 @@
   "420b29cb2a71c6ca": "Ajouter une étape {state}",
   "fbb9ff66796e28dc": "Changez l’avatar au fil du temps dans chaque état. Les Bots en sourdine et archivés gardent leur icône principale.",
   "2c5c798252f91fdc": "Ajouter",
-  "1adc5499f6e4ef68": "Deux étapes commencent au même moment."
+  "1adc5499f6e4ef68": "Deux étapes commencent au même moment.",
+  "0116d222ffa20a24": "Modifier des fichiers",
+  "28cdeff1648b6ce0": "Écrire et modifier des fichiers. Il peut toujours les lire.",
+  "4510a80fe73bfb1b": "Web",
+  "40211d2d3ba632b8": "Rechercher sur le Web et récupérer des pages.",
+  "df108f3133763e67": "Shell",
+  "79d304d27012a0f2": "Exécuter des commandes dans le terminal.",
+  "3b47f7f7139b7857": "Démarrer des fils dans vos projets, leur écrire et les clore. Pour en démarrer un, il faut Shell.",
+  "1117d69c561d3997": "Capacités"
 }

@@ -9343,7 +9343,6 @@
   "f9b742e494b1df0d": "Ce que le Bot peut faire sans demander.",
   "4f4119017d7cb43c": "Prompt système",
   "3f601b52ee515321": "Le mode personnalisé garde les tours légers. Le préréglage ajoute toutes les instructions de Claude Code.",
-  "3827b9a08d73ba13": "Outils intégrés",
   "d62017442fe543ae": "Ajouter un outil",
   "dd0f93d9a43b2833": "Ajoutez un outil, par exemple {example}",
   "724baefb1716842b": "Serveurs MCP",
@@ -13628,5 +13627,13 @@
   "e7a09db4b464547a": "Changer l’icône de {state} à {time}",
   "262b30f7c5979dcf": "Retirer l’étape {state} à {time}",
   "b628dcf82ee77d2d": "Changez l’avatar au fil du temps dans chaque état. Les Bots en sourdine et archivés gardent leur icône principale.",
-  "1adc5499f6e4ef68": "Deux étapes commencent au même moment."
+  "1adc5499f6e4ef68": "Deux étapes commencent au même moment.",
+  "0116d222ffa20a24": "Modifier des fichiers",
+  "28cdeff1648b6ce0": "Écrire et modifier des fichiers. Il peut toujours les lire.",
+  "4510a80fe73bfb1b": "Web",
+  "40211d2d3ba632b8": "Rechercher sur le Web et récupérer des pages.",
+  "df108f3133763e67": "Shell",
+  "79d304d27012a0f2": "Exécuter des commandes dans le terminal.",
+  "3b47f7f7139b7857": "Démarrer des fils dans vos projets, leur écrire et les clore. Pour en démarrer un, il faut Shell.",
+  "cb5f9e562163a0c7": "Autres outils"
 }

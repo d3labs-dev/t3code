@@ -169,8 +169,8 @@ export interface McpInvocationScope {
   readonly origin?: string | undefined;
   /** False when the calling thread's project is on no forge T3 reads; `/mcp` reads it per request. */
   readonly forge?: boolean;
-  /** True when the calling thread is a Bot's; `/mcp` reads it per request. */
-  readonly bot?: boolean;
+  /** Set when the calling thread is a Bot's; `/mcp` reads it per request. */
+  readonly bot?: { readonly codingThreads: boolean } | undefined;
   /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
@@ -231,7 +231,14 @@ export const hiddenWithoutBackgroundWait = (): boolean => {
 export const hiddenOutsideBots = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope?.bot === true;
+  return scope?.bot !== undefined;
+};
+
+/** `McpSchema.EnabledWhen` for T3's thread tools, which a Bot uses only with Coding threads on. */
+export const hiddenFromBotsWithoutCodingThreads = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.bot?.codingThreads !== false;
 };
 
 /** `McpSchema.EnabledWhen` for tools only a client outside a thread drives, such as the CLI. */

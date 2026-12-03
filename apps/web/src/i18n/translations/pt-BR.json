@@ -9342,7 +9342,6 @@
   "f9b742e494b1df0d": "O que o Bot pode fazer sem perguntar.",
   "4f4119017d7cb43c": "Prompt de sistema",
   "3f601b52ee515321": "O personalizado mantém os turnos leves. A predefinição adiciona as instruções completas do Claude Code.",
-  "3827b9a08d73ba13": "Ferramentas integradas",
   "d62017442fe543ae": "Adicionar ferramenta",
   "dd0f93d9a43b2833": "Adicione uma ferramenta, como {example}",
   "724baefb1716842b": "Servidores MCP",
@@ -13628,5 +13627,13 @@
   "e7a09db4b464547a": "Mudar o ícone de {state} em {time}",
   "262b30f7c5979dcf": "Remover a etapa de {state} em {time}",
   "b628dcf82ee77d2d": "Troque o avatar com o tempo em cada estado. Bots silenciados e arquivados mantêm o ícone principal.",
-  "1adc5499f6e4ef68": "Duas etapas começam no mesmo momento."
+  "1adc5499f6e4ef68": "Duas etapas começam no mesmo momento.",
+  "0116d222ffa20a24": "Editar arquivos",
+  "28cdeff1648b6ce0": "Criar e editar arquivos. Ele sempre pode lê-los.",
+  "4510a80fe73bfb1b": "Web",
+  "40211d2d3ba632b8": "Pesquisar na web e buscar páginas.",
+  "df108f3133763e67": "Shell",
+  "79d304d27012a0f2": "Executar comandos de terminal.",
+  "3b47f7f7139b7857": "Iniciar threads nos seus projetos, enviar mensagens a elas e concluí-las. Para iniciar uma, precisa de Shell.",
+  "cb5f9e562163a0c7": "Outras ferramentas"
 }

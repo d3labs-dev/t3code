@@ -12,6 +12,7 @@ import { formatModelSlugName } from "@t3tools/shared/model";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
+import { BOT_CAPABILITIES, extraBotTools, hasBotCapability } from "./botForm.ts";
 import { formatModelSelectionEffort, readSelectedEffortValue } from "./state/threadExecution.ts";
 
 const RUNTIME_MODE_LABELS = {
@@ -109,7 +110,13 @@ export function botProposalCard(
     replacesPrimary: design.isPrimary === true,
     tools: {
       label: resolve(msg("Tools")),
-      value: design.tools.join(", ") || resolve(msg("none", { $context: "no tools or servers" })),
+      value:
+        [
+          ...BOT_CAPABILITIES.flatMap((capability) =>
+            hasBotCapability(design.tools, capability) ? [resolve(capability.label)] : [],
+          ),
+          ...extraBotTools(design.tools),
+        ].join(", ") || resolve(msg("none", { $context: "no tools or servers" })),
     },
     soul: soul === undefined ? "" : soulRest(soul),
   };

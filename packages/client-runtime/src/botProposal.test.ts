@@ -1,7 +1,12 @@
-import { BotId, BotSlug, type OrchestrationV2RuntimeRequest } from "@t3tools/contracts";
+import {
+  BotId,
+  BotSlug,
+  type OrchestrationV2RuntimeRequest,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { botProposalState } from "./botProposal.ts";
+import { botProposalCard, botProposalState } from "./botProposal.ts";
 
 type ProposalRecord = Pick<OrchestrationV2RuntimeRequest, "status" | "botDesign">;
 
@@ -26,5 +31,18 @@ describe("botProposalState", () => {
     ["dismissed as superseded", { status: "dismissed", botDesign: { type: "superseded" } }, null],
   ])("draws a %s proposal", (_name, request, expected) => {
     expect(botProposalState(request)).toEqual(expected);
+  });
+});
+
+describe("botProposalCard", () => {
+  it("names a design's tools by the switches they turn on, then the tools no switch covers", () => {
+    const card = botProposalCard({
+      name: "Scout",
+      modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku" },
+      runtimeMode: "full-access",
+      tools: ["Read", "Grep", "WebSearch", "WebFetch", "Bash", "NotebookEdit"],
+      mcpServerNames: [],
+    });
+    expect(card.tools.value).toBe("Web, Shell, NotebookEdit");
   });
 });

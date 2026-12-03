@@ -313,7 +313,8 @@ const ThreadSendTool = Tool.make("t3_thread_send", {
   .annotate(Tool.Title, "Send to a T3 thread")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
-  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD);
+  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromBotsWithoutCodingThreads);
 
 const ThreadWaitTool = Tool.make("t3_thread_wait", {
   description:

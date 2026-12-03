@@ -5,10 +5,10 @@ import {
   type BotSettingsPatch,
   BOT_DOCUMENT_FIELDS,
   botSettingsForm,
+  extraBotTools,
 } from "@t3tools/client-runtime/bot-form";
 import { type ScopedBotEntry, botKey } from "@t3tools/client-runtime/state/bots";
 import {
-  BOT_DEFAULT_TOOLS,
   botDocumentChars,
   type BotDocuments,
   type BotIconRules,
@@ -56,6 +56,7 @@ import { WizardFooter, WizardHeader, WizardPanel, WizardPopup } from "../ui/wiza
 import { BotAvatar } from "./BotAvatar";
 import { reportBotFailure, useOpenThreadInMode, useUpdateBot } from "./botActions";
 import {
+  BotCapabilitySwitches,
   BotField,
   BotMcpServerChecklist,
   BotModelPicker,
@@ -876,7 +877,7 @@ function CapabilitiesSection(props: {
   const index = useBotsIndex();
   const model = useBotModelChoice(environmentId, shown.modelSelection);
   const availableMcpServers = index.availableMcpServersByEnvironment.get(environmentId) ?? [];
-  const toolNames = [...new Set([...BOT_DEFAULT_TOOLS, ...shown.tools])];
+  const extraTools = extraBotTools([...new Set([...props.entry.bot.tools, ...shown.tools])]);
   return (
     <div className="flex flex-col gap-5">
       <SettingsGroup>
@@ -946,28 +947,35 @@ function CapabilitiesSection(props: {
           }
         />
       </SettingsGroup>
-      <BotField label={gt("Built-in tools")}>
+      <BotCapabilitySwitches
+        tools={shown.tools}
+        disabled={!editable}
+        onChange={(tools) => set({ tools })}
+      />
+      <BotField label={gt("Other tools")}>
         <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap gap-1">
-            {toolNames.map((tool) => (
-              <Toggle
-                key={tool}
-                size="xs"
-                variant="outline"
-                disabled={!editable}
-                pressed={shown.tools.includes(tool)}
-                onPressedChange={(pressed) =>
-                  set({
-                    tools: pressed
-                      ? [...shown.tools.filter((name) => name !== tool), tool]
-                      : shown.tools.filter((name) => name !== tool),
-                  })
-                }
-              >
-                {tool}
-              </Toggle>
-            ))}
-          </div>
+          {extraTools.length > 0 ? (
+            <div className="flex flex-wrap gap-1">
+              {extraTools.map((tool) => (
+                <Toggle
+                  key={tool}
+                  size="xs"
+                  variant="outline"
+                  disabled={!editable}
+                  pressed={shown.tools.includes(tool)}
+                  onPressedChange={(pressed) =>
+                    set({
+                      tools: pressed
+                        ? [...shown.tools.filter((name) => name !== tool), tool]
+                        : shown.tools.filter((name) => name !== tool),
+                    })
+                  }
+                >
+                  {tool}
+                </Toggle>
+              ))}
+            </div>
+          ) : null}
           <ChipInput
             label={gt("Add tool")}
             placeholder={gt("Add a tool, like {example}", { example: "NotebookEdit" })}

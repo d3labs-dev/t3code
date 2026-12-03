@@ -6132,5 +6132,13 @@
   "420b29cb2a71c6ca": "Añadir un paso de {state}",
   "fbb9ff66796e28dc": "Cambia el avatar con el tiempo en cada estado. Los Bots silenciados y archivados conservan su icono principal.",
   "2c5c798252f91fdc": "Añadir",
-  "1adc5499f6e4ef68": "Dos pasos empiezan al mismo tiempo."
+  "1adc5499f6e4ef68": "Dos pasos empiezan al mismo tiempo.",
+  "0116d222ffa20a24": "Editar archivos",
+  "28cdeff1648b6ce0": "Escribir y editar archivos. Siempre puede leerlos.",
+  "4510a80fe73bfb1b": "Web",
+  "40211d2d3ba632b8": "Buscar en la web y obtener páginas.",
+  "df108f3133763e67": "Shell",
+  "79d304d27012a0f2": "Ejecutar comandos de terminal.",
+  "3b47f7f7139b7857": "Iniciar hilos en tus proyectos, enviarles mensajes y cerrarlos. Para iniciar uno necesita Shell.",
+  "1117d69c561d3997": "Capacidades"
 }

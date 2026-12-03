@@ -1,4 +1,5 @@
 import {
+  BOT_CODING_THREADS_TOOL,
   BOT_TASK_DEFAULT_STALE_AFTER_MINUTES,
   BotCodingThreadLink,
   BotIconRules,
@@ -356,6 +357,28 @@ const migrateExchanges = Effect.fn("BotStore.migrateExchanges")(function* (
   );
 });
 
+/** Bots from before Coding threads could already start threads, so they keep it, once. */
+const grantCodingThreads = Effect.fn("BotStore.grantCodingThreads")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const [schema] = yield* sql<{
+        readonly version: number;
+      }>`SELECT user_version AS version FROM pragma_user_version`;
+      if ((schema?.version ?? 0) >= 1) return;
+      yield* sql`
+        UPDATE bots
+        SET tools_json = json_insert(tools_json, '$[#]', ${BOT_CODING_THREADS_TOOL})
+        WHERE NOT EXISTS (
+          SELECT 1 FROM json_each(bots.tools_json) WHERE value = ${BOT_CODING_THREADS_TOOL}
+        )
+      `;
+      yield* sql`PRAGMA user_version = 1`;
+    }),
+  );
+});
+
 const setup = Effect.fn("BotStore.setup")(function* () {
   const sql = yield* SqlClient.SqlClient;
   // The server and the CLI can open this file from separate processes.
@@ -441,6 +464,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
   `;
   yield* sql`CREATE INDEX IF NOT EXISTS bot_messages_from_bot ON bot_messages (from_bot_id)`;
   yield* migrateExchanges(sql);
+  yield* grantCodingThreads(sql);
   // Tasks from before stale wakes, exchanges included, get the default from now, so an upgrade
   // wakes no one at once.
   yield* sql`
