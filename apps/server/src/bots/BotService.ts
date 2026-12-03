@@ -254,6 +254,41 @@ const statusOf = (shell: OrchestrationV2ThreadShell | null): BotStatus => {
 
 const epochSeconds = (ms: number) => Math.floor(ms / 1000);
 
+/** A Bot's working clock runs on across runs while each break between them is shorter than this. */
+const WORK_STREAK_BREAK_MS = 15 * 60_000;
+
+/** The working clock of a Bot thread's latest run. */
+interface WorkStreak {
+  readonly runId: RunId;
+  readonly runRequestedMs: number;
+  readonly startedMs: number;
+  readonly endedMs: number | null;
+}
+
+const nextWorkStreak = (
+  streak: WorkStreak | undefined,
+  run: OrchestrationV2Run,
+  occurredAt: DateTime.Utc,
+): WorkStreak => {
+  const runRequestedMs = DateTime.toEpochMillis(run.requestedAt);
+  if (streak !== undefined && runRequestedMs < streak.runRequestedMs) return streak;
+  const continues =
+    streak !== undefined &&
+    (streak.endedMs === null || runRequestedMs - streak.endedMs < WORK_STREAK_BREAK_MS);
+  const current =
+    streak?.runId === run.id
+      ? streak
+      : {
+          runId: run.id,
+          runRequestedMs,
+          startedMs: continues ? streak.startedMs : runRequestedMs,
+          endedMs: null,
+        };
+  return WAKING_RUN_STATUSES.has(run.status)
+    ? { ...current, endedMs: DateTime.toEpochMillis(run.completedAt ?? occurredAt) }
+    : current;
+};
+
 const earliestMs = (...times: ReadonlyArray<DateTime.Utc | null | undefined>) => {
   const millis = times.flatMap((time) => (time == null ? [] : [DateTime.toEpochMillis(time)]));
   return millis.length === 0 ? null : Math.min(...millis);
@@ -263,13 +298,18 @@ const earliestMs = (...times: ReadonlyArray<DateTime.Utc | null | undefined>) =>
 const activityOf = (
   shell: OrchestrationV2ThreadShell | null,
   bot: BotRecord,
+  streak: WorkStreak | undefined,
 ): Pick<BotRosterEntry, "status" | "since" | "unread"> => {
   const status = statusOf(shell);
   const createdMs = DateTime.toEpochMillis(DateTime.makeUnsafe(bot.createdAt));
   if (shell === null) return { status, since: epochSeconds(createdMs) };
   // A queued run has no activity start, and a run starts after it was requested, so the earlier
   // of the two stays put from queued to running.
-  const workingMs = earliestMs(shell.activityRunStartedAt, shell.latestRunRequestedAt);
+  const runMs = earliestMs(shell.activityRunStartedAt, shell.latestRunRequestedAt);
+  const workingMs =
+    streak !== undefined && streak.runId === shell.latestRunId && runMs !== null
+      ? Math.min(streak.startedMs, runMs)
+      : runMs;
   const completedMs = earliestMs(shell.latestRunCompletedAt);
   const sinceMs =
     status === "working"
@@ -498,6 +538,8 @@ const make = Effect.gen(function* () {
   const rosterLock = yield* Semaphore.make(1);
   // Bot threads the last roster showed unread: only a visit to one of these changes the roster.
   const unreadBotThreads = new Set<ThreadId>();
+  // Lost on restart, which only restarts the clock of a streak in progress.
+  const workStreaks = new Map<ThreadId, WorkStreak>();
 
   const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
@@ -573,7 +615,7 @@ const make = Effect.gen(function* () {
   const rosterEntry = (bot: BotRecord): Effect.Effect<BotRosterEntry, BotError> =>
     threads.getThreadShell(bot.threadId).pipe(
       Effect.map((shell) => {
-        const activity = activityOf(shell, bot);
+        const activity = activityOf(shell, bot, workStreaks.get(bot.threadId));
         if (activity.unread) unreadBotThreads.add(bot.threadId);
         else unreadBotThreads.delete(bot.threadId);
         return {
@@ -1056,6 +1098,7 @@ const make = Effect.gen(function* () {
       yield* store
         .delete(bot.id, yield* nowIso)
         .pipe(Effect.mapError(failed("Couldn't delete the Bot.")));
+      workStreaks.delete(bot.threadId);
       yield* threads
         .dispatch({
           type: "thread.delete",
@@ -1799,10 +1842,18 @@ const make = Effect.gen(function* () {
         case "message.updated":
           if (event.payload.role === "user") yield* onUserMessage(event.payload);
           return;
-        case "run.updated":
-          yield* notifyIfBotThread(event.payload.threadId);
-          if (WAKING_RUN_STATUSES.has(event.payload.status)) yield* onRunEnded(event.payload);
+        case "run.updated": {
+          const run = event.payload;
+          if (Option.isSome(yield* store.findByThreadId(run.threadId))) {
+            workStreaks.set(
+              run.threadId,
+              nextWorkStreak(workStreaks.get(run.threadId), run, event.occurredAt),
+            );
+            yield* notifyChanged;
+          }
+          if (WAKING_RUN_STATUSES.has(run.status)) yield* onRunEnded(run);
           return;
+        }
         case "runtime-request.updated":
           if (event.payload.status !== "pending") return;
           yield* notifyIfBotThread(event.threadId);

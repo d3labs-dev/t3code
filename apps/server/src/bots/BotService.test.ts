@@ -1084,6 +1084,68 @@ it.effect(
 );
 
 it.effect(
+  "keeps a Bot's working clock through a short break and restarts it after a long one",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const bot = (yield* bots.create({ name: "Scout", modelSelection })).bot;
+        const thread = harness.threads.get(bot.threadId)!;
+        const minute = (minutes: number) => DateTime.add(at, { minutes });
+        const seconds = (minutes: number) => DateTime.toEpochMillis(minute(minutes)) / 1000;
+        yield* bots.start();
+        const updates = yield* bots
+          .subscribeList({})
+          .pipe(Stream.toQueue({ capacity: "unbounded" }));
+        yield* Queue.take(updates);
+
+        const runs = [
+          { id: RunId.make("run-a"), requested: 0, completed: 120 },
+          { id: RunId.make("run-b"), requested: 125, completed: 130 },
+          { id: RunId.make("run-c"), requested: 150, completed: 160 },
+        ];
+        const workingSince = [0, 0, 150];
+        for (const [index, run] of runs.entries()) {
+          const record = (status: OrchestrationV2Run["status"]): OrchestrationV2DomainEvent => ({
+            id: EventId.make("event"),
+            threadId: bot.threadId,
+            runId: run.id,
+            occurredAt: at,
+            type: "run.updated",
+            payload: {
+              ...runRecord(bot.threadId, run.id, status),
+              requestedAt: minute(run.requested),
+              completedAt: minute(run.completed),
+            },
+          });
+          thread.status = "running";
+          thread.shell = {
+            latestRunId: run.id,
+            latestRunRequestedAt: minute(run.requested),
+            activityRunStartedAt: minute(run.requested),
+          };
+          yield* Queue.offer(harness.events, record("running"));
+          const working = (yield* Queue.take(updates)).bots[0]!;
+          assert.deepStrictEqual(
+            { status: working.status, since: working.since },
+            { status: "working", since: seconds(workingSince[index]!) },
+            run.id,
+          );
+
+          thread.status = "completed";
+          thread.shell = {
+            latestRunId: run.id,
+            latestRunCompletedAt: minute(run.completed),
+            lastVisitedAt: minute(run.completed),
+          };
+          yield* Queue.offer(harness.events, record("completed"));
+          const idle = (yield* Queue.take(updates)).bots[0]!;
+          assert.strictEqual(idle.since, seconds(run.completed), run.id);
+        }
+      }),
+    ),
+);
+
+it.effect(
   "builds a harness profile only for bot threads, with the bot's tools, MCP servers and auth",
   () =>
     withBots((harness, bots) =>
