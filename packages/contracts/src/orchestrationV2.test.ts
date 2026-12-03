@@ -891,16 +891,6 @@ describe("cards", () => {
     actions: [{ id: "send", label: "Send" }],
   };
 
-  it("reads a card stored with bare option labels as options", () => {
-    const stored = {
-      ...card,
-      fields: [{ type: "choice", name: "plan", label: "Plan", options: ["Basic", "Pro"] }],
-    };
-    expect(decodeOrchestrationV2TurnItemJson(stored)).toMatchObject({
-      fields: [{ options: [{ label: "Basic" }, { label: "Pro" }] }],
-    });
-  });
-
   it("accepts a typed answer outside the options only when the choice offers Other", () => {
     const field = {
       type: "choice" as const,

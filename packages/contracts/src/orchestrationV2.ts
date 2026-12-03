@@ -1504,28 +1504,6 @@ const CardChoiceField = Schema.Struct({
 export const OrchestrationV2CardField = Schema.Union([CardTextField, CardChoiceField]);
 export type OrchestrationV2CardField = typeof OrchestrationV2CardField.Type;
 
-/** Cards asked before options carried descriptions stored each option as its bare label. */
-const StoredCardChoiceOption = Schema.Union([
-  OrchestrationV2CardChoiceOption,
-  TrimmedNonEmptyString.pipe(
-    Schema.decodeTo(
-      OrchestrationV2CardChoiceOption,
-      SchemaTransformation.transform<OrchestrationV2CardChoiceOption, string>({
-        decode: (label) => ({ label }),
-        encode: (option) => option.label,
-      }),
-    ),
-  ),
-]);
-
-const StoredCardField = Schema.Union([
-  CardTextField,
-  Schema.Struct({
-    ...CardChoiceField.fields,
-    options: Schema.Array(StoredCardChoiceOption).check(Schema.isMinLength(1)),
-  }),
-]);
-
 export const OrchestrationV2CardAction = Schema.Struct({
   id: TrimmedNonEmptyString,
   label: TrimmedNonEmptyString,
@@ -2158,7 +2136,7 @@ const OrchestrationV2CardRequestFields = {
   type: Schema.Literal("card_request"),
   requestId: RuntimeRequestId,
   body: Schema.optional(Schema.String),
-  fields: Schema.optional(Schema.Array(StoredCardField)),
+  fields: Schema.optional(Schema.Array(OrchestrationV2CardField)),
   actions: Schema.Array(OrchestrationV2CardAction).check(Schema.isMinLength(1)),
 } as const;
 
