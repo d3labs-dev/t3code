@@ -13601,17 +13601,9 @@
   "6fc955efb5f68b90": "Te necesita",
   "2027d7298d9ffd56": "Error",
   "72b8a3a027b00c25": "Inactivo",
-  "65da57b04ed06499": "minutos",
-  "5ab27ed0f6bc3262": "horas",
-  "c3ed9ebb2bc1d847": "días",
-  "5ce88325343b2188": "Cambiar el icono de {state}",
   "21b365dd586fa274": "Tiempo en el estado {state}",
-  "65f17b71091c957a": "Unidad de tiempo",
-  "62d1071aea34b7b4": "Quitar paso",
   "802fddadba384424": "Avatar según el estado",
-  "f84856b487a5ff5e": "Muestra otro icono mientras el Bot trabaja, espera o descansa. Un paso aparece cuando el Bot lleva ese tiempo en ese estado. Los Bots silenciados y archivados conservan su icono principal.",
   "8d374cb1fd49c13e": "Cargando pasos del avatar…",
-  "c3a9b8a88131be6c": "Añadir paso",
   "aa5440690d51cc14": "Muestra el icono principal.",
   "9cf0d3c328ff6751": [
     "Un Bot tiene como máximo ",
@@ -13622,7 +13614,14 @@
     },
     " pasos de avatar."
   ],
-  "d9d5319c690f07a3": "después de",
-  "5e74a3cd68fc6398": "Otro paso empieza al mismo tiempo.",
-  "de3a0ac1838418ce": "Dos pasos de avatar del mismo estado empiezan al mismo tiempo."
+  "de3a0ac1838418ce": "Dos pasos de avatar del mismo estado empiezan al mismo tiempo.",
+  "a6540d15e88c079d": "Tiempo desde que empezó a trabajar. Las pausas de menos de 15 minutos no lo reinician.",
+  "c1dcdc62c912c828": "Tiempo desde que te preguntó algo o respondió.",
+  "7898ce18e2cd4779": "Tiempo desde que falló su última ejecución.",
+  "e1865fa2d0298990": "Tiempo desde que terminó y viste su respuesta.",
+  "420b29cb2a71c6ca": "Añadir un paso de {state}",
+  "e7a09db4b464547a": "Cambiar el icono de {state} a los {time}",
+  "262b30f7c5979dcf": "Quitar el paso de {state} a los {time}",
+  "b628dcf82ee77d2d": "Cambia el avatar con el tiempo en cada estado. Los Bots silenciados y archivados conservan su icono principal.",
+  "1adc5499f6e4ef68": "Dos pasos empiezan al mismo tiempo."
 }

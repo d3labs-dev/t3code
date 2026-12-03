@@ -13606,17 +13606,9 @@
   "6fc955efb5f68b90": "A besoin de vous",
   "2027d7298d9ffd56": "Erreur",
   "72b8a3a027b00c25": "Inactif",
-  "65da57b04ed06499": "minutes",
-  "5ab27ed0f6bc3262": "heures",
-  "c3ed9ebb2bc1d847": "jours",
-  "5ce88325343b2188": "Changer l’icône de {state}",
   "21b365dd586fa274": "Temps dans l’état {state}",
-  "65f17b71091c957a": "Unité de temps",
-  "62d1071aea34b7b4": "Retirer l’étape",
   "802fddadba384424": "Avatar selon l’état",
-  "f84856b487a5ff5e": "Affichez une autre icône pendant que le Bot travaille, attend ou se repose. Une étape s’affiche une fois que le Bot est resté aussi longtemps dans cet état. Les Bots en sourdine et archivés gardent leur icône principale.",
   "8d374cb1fd49c13e": "Chargement des étapes de l’avatar…",
-  "c3a9b8a88131be6c": "Ajouter une étape",
   "aa5440690d51cc14": "Affiche l’icône principale.",
   "9cf0d3c328ff6751": [
     "Un Bot a au plus ",
@@ -13627,7 +13619,14 @@
     },
     " étapes d’avatar."
   ],
-  "d9d5319c690f07a3": "après",
-  "5e74a3cd68fc6398": "Une autre étape commence au même moment.",
-  "de3a0ac1838418ce": "Deux étapes d’avatar d’un même état commencent au même moment."
+  "de3a0ac1838418ce": "Deux étapes d’avatar d’un même état commencent au même moment.",
+  "a6540d15e88c079d": "Temps écoulé depuis qu’il a commencé à travailler. Les pauses de moins de 15 minutes ne le remettent pas à zéro.",
+  "c1dcdc62c912c828": "Temps écoulé depuis qu’il vous a posé une question ou a répondu.",
+  "7898ce18e2cd4779": "Temps écoulé depuis l’échec de sa dernière exécution.",
+  "e1865fa2d0298990": "Temps écoulé depuis qu’il a fini et que vous avez vu sa réponse.",
+  "420b29cb2a71c6ca": "Ajouter une étape {state}",
+  "e7a09db4b464547a": "Changer l’icône de {state} à {time}",
+  "262b30f7c5979dcf": "Retirer l’étape {state} à {time}",
+  "b628dcf82ee77d2d": "Changez l’avatar au fil du temps dans chaque état. Les Bots en sourdine et archivés gardent leur icône principale.",
+  "1adc5499f6e4ef68": "Deux étapes commencent au même moment."
 }

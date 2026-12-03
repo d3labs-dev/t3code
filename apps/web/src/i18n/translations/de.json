@@ -13605,17 +13605,9 @@
   "6fc955efb5f68b90": "Braucht dich",
   "2027d7298d9ffd56": "Fehler",
   "72b8a3a027b00c25": "Inaktiv",
-  "65da57b04ed06499": "Minuten",
-  "5ab27ed0f6bc3262": "Stunden",
-  "c3ed9ebb2bc1d847": "Tage",
-  "5ce88325343b2188": "Symbol für {state} ändern",
   "21b365dd586fa274": "Zeit im Zustand {state}",
-  "65f17b71091c957a": "Zeiteinheit",
-  "62d1071aea34b7b4": "Schritt entfernen",
   "802fddadba384424": "Avatar je nach Zustand",
-  "f84856b487a5ff5e": "Zeige ein anderes Symbol, während der Bot arbeitet, wartet oder ruht. Ein Schritt erscheint, sobald der Bot so lange in diesem Zustand ist. Stummgeschaltete und archivierte Bots behalten ihr Hauptsymbol.",
   "8d374cb1fd49c13e": "Avatar-Schritte werden geladen…",
-  "c3a9b8a88131be6c": "Schritt hinzufügen",
   "aa5440690d51cc14": "Zeigt das Hauptsymbol.",
   "9cf0d3c328ff6751": [
     "Ein Bot hat höchstens ",
@@ -13626,7 +13618,14 @@
     },
     " Avatar-Schritte."
   ],
-  "d9d5319c690f07a3": "nach",
-  "5e74a3cd68fc6398": "Ein anderer Schritt beginnt zur selben Zeit.",
-  "de3a0ac1838418ce": "Zwei Avatar-Schritte eines Zustands beginnen zur selben Zeit."
+  "de3a0ac1838418ce": "Zwei Avatar-Schritte eines Zustands beginnen zur selben Zeit.",
+  "a6540d15e88c079d": "Zeit, seit er arbeitet. Pausen unter 15 Minuten setzen sie nicht zurück.",
+  "c1dcdc62c912c828": "Zeit, seit er dich etwas gefragt oder geantwortet hat.",
+  "7898ce18e2cd4779": "Zeit, seit sein letzter Lauf fehlgeschlagen ist.",
+  "e1865fa2d0298990": "Zeit, seit er fertig ist und du seine Antwort gesehen hast.",
+  "420b29cb2a71c6ca": "Schritt für {state} hinzufügen",
+  "e7a09db4b464547a": "Symbol für {state} bei {time} ändern",
+  "262b30f7c5979dcf": "Schritt für {state} bei {time} entfernen",
+  "b628dcf82ee77d2d": "Wechsle das Avatar mit der Zeit in jedem Zustand. Stummgeschaltete und archivierte Bots behalten ihr Hauptsymbol.",
+  "1adc5499f6e4ef68": "Zwei Schritte beginnen zur selben Zeit."
 }

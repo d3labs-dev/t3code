@@ -13,6 +13,8 @@ import { BOT_THEME_COLOR } from "./botAvatar.ts";
 import {
   botGroupSuggestions,
   botSettingsForm,
+  formatIconStepAfter,
+  parseIconStepAfter,
   shuffleBotIdentity,
   withIconSteps,
 } from "./botForm.ts";
@@ -152,5 +154,32 @@ describe("shuffleBotIdentity", () => {
       expect(next.color).not.toBe("#242429");
       expect(next.color).not.toBe(BOT_THEME_COLOR);
     }
+  });
+});
+
+describe("icon step delays", () => {
+  it.each([
+    ["45", 45],
+    ["45m", 45],
+    [" 2H ", 120],
+    ["1d", 1440],
+    ["0", 0],
+    ["30d", 43_200],
+    ["31d", null],
+    ["1.5h", null],
+    ["", null],
+    ["soon", null],
+  ] as const)("reads %j as %j minutes", (text, minutes) => {
+    expect(parseIconStepAfter(text)).toBe(minutes);
+  });
+
+  it.each([
+    [0, "0m"],
+    [45, "45m"],
+    [90, "90m"],
+    [120, "2h"],
+    [2880, "2d"],
+  ] as const)("shows %j minutes as %j", (minutes, text) => {
+    expect(formatIconStepAfter(minutes)).toBe(text);
   });
 });

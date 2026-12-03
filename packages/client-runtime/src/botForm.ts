@@ -51,11 +51,28 @@ function changedFields(saved: BotSettings, patch: BotSettingsPatch): BotSettings
 export const BOT_ICON_STATES: ReadonlyArray<{
   readonly state: BotAvatarState;
   readonly label: string;
+  readonly description: string;
 }> = [
-  { state: "working", label: msg("Working", { $context: "Bot avatar state" }) },
-  { state: "needsYou", label: msg("Needs you", { $context: "Bot avatar state" }) },
-  { state: "error", label: msg("Error", { $context: "Bot avatar state" }) },
-  { state: "idle", label: msg("Idle", { $context: "Bot avatar state" }) },
+  {
+    state: "working",
+    label: msg("Working", { $context: "Bot avatar state" }),
+    description: msg("Time since it started working. Breaks under 15 minutes don't reset it."),
+  },
+  {
+    state: "needsYou",
+    label: msg("Needs you", { $context: "Bot avatar state" }),
+    description: msg("Time since it asked you something or replied."),
+  },
+  {
+    state: "error",
+    label: msg("Error", { $context: "Bot avatar state" }),
+    description: msg("Time since its last run failed."),
+  },
+  {
+    state: "idle",
+    label: msg("Idle", { $context: "Bot avatar state" }),
+    description: msg("Time since it finished, once you've seen its reply."),
+  },
 ];
 
 /** Replaces one state's steps, dropping it when none are left; other states, known or not, stay. */
@@ -91,38 +108,22 @@ export function duplicateIconSteps(steps: ReadonlyArray<BotIconStep>): ReadonlyS
   return duplicates;
 }
 
-export type BotIconStepUnit = "m" | "h" | "d";
+const UNIT_MINUTES = { m: 1, h: 60, d: 24 * 60 } as const;
 
-const UNIT_MINUTES: { readonly [Unit in BotIconStepUnit]: number } = { m: 1, h: 60, d: 24 * 60 };
-
-export const BOT_ICON_STEP_UNITS: ReadonlyArray<{
-  readonly unit: BotIconStepUnit;
-  readonly label: string;
-}> = [
-  { unit: "m", label: msg("minutes") },
-  { unit: "h", label: msg("hours") },
-  { unit: "d", label: msg("days") },
-];
-
-/** A step's delay in the largest unit that holds it whole. */
-export function iconStepDelay(after: number): {
-  readonly value: number;
-  readonly unit: BotIconStepUnit;
-} {
-  const unit =
-    after === 0
-      ? "m"
-      : after % UNIT_MINUTES.d === 0
-        ? "d"
-        : after % UNIT_MINUTES.h === 0
-          ? "h"
-          : "m";
-  return { value: after / UNIT_MINUTES[unit], unit };
+/** A step's delay as the editor shows it: `45m`, `2h`, `1d`. */
+export function formatIconStepAfter(after: number): string {
+  if (after > 0 && after % UNIT_MINUTES.d === 0) return `${after / UNIT_MINUTES.d}d`;
+  if (after > 0 && after % UNIT_MINUTES.h === 0) return `${after / UNIT_MINUTES.h}h`;
+  return `${after}m`;
 }
 
-export function iconStepAfter(value: number, unit: BotIconStepUnit): number {
-  const minutes = Math.round((Number.isFinite(value) ? value : 0) * UNIT_MINUTES[unit]);
-  return Math.min(Math.max(minutes, 0), BOT_ICON_STEP_MAX_AFTER_MINUTES);
+/** Minutes for a typed delay like `45`, `45m`, `2h` or `1d`; null when it is not one. */
+export function parseIconStepAfter(text: string): number | null {
+  const match = /^\s*(\d+)\s*([mhd])?\s*$/i.exec(text);
+  if (match === null) return null;
+  const unit = (match[2]?.toLowerCase() ?? "m") as keyof typeof UNIT_MINUTES;
+  const minutes = Number(match[1]) * UNIT_MINUTES[unit];
+  return minutes <= BOT_ICON_STEP_MAX_AFTER_MINUTES ? minutes : null;
 }
 
 function updateInput(

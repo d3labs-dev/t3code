@@ -13613,17 +13613,9 @@
   "6fc955efb5f68b90": "Behöver dig",
   "2027d7298d9ffd56": "Fel",
   "72b8a3a027b00c25": "Inaktiv",
-  "65da57b04ed06499": "minuter",
-  "5ab27ed0f6bc3262": "timmar",
-  "c3ed9ebb2bc1d847": "dagar",
-  "5ce88325343b2188": "Byt ikon för {state}",
   "21b365dd586fa274": "Tid i tillståndet {state}",
-  "65f17b71091c957a": "Tidsenhet",
-  "62d1071aea34b7b4": "Ta bort steg",
   "802fddadba384424": "Avatar efter tillstånd",
-  "f84856b487a5ff5e": "Visa en annan ikon medan Boten arbetar, väntar eller vilar. Ett steg visas när Boten har varit så länge i tillståndet. Ljudlösa och arkiverade Bots behåller sin huvudikon.",
   "8d374cb1fd49c13e": "Läser in avatarsteg…",
-  "c3a9b8a88131be6c": "Lägg till steg",
   "aa5440690d51cc14": "Visar huvudikonen.",
   "9cf0d3c328ff6751": [
     "En Bot har högst ",
@@ -13634,7 +13626,14 @@
     },
     " avatarsteg."
   ],
-  "d9d5319c690f07a3": "efter",
-  "5e74a3cd68fc6398": "Ett annat steg börjar vid samma tid.",
-  "de3a0ac1838418ce": "Två avatarsteg i samma tillstånd börjar vid samma tid."
+  "de3a0ac1838418ce": "Två avatarsteg i samma tillstånd börjar vid samma tid.",
+  "a6540d15e88c079d": "Tid sedan den började arbeta. Pauser under 15 minuter nollställer den inte.",
+  "c1dcdc62c912c828": "Tid sedan den frågade dig något eller svarade.",
+  "7898ce18e2cd4779": "Tid sedan dess senaste körning misslyckades.",
+  "e1865fa2d0298990": "Tid sedan den blev klar och du har sett svaret.",
+  "420b29cb2a71c6ca": "Lägg till ett steg för {state}",
+  "e7a09db4b464547a": "Byt ikon för {state} vid {time}",
+  "262b30f7c5979dcf": "Ta bort steget för {state} vid {time}",
+  "b628dcf82ee77d2d": "Byt avatar allt eftersom tiden går i varje tillstånd. Ljudlösa och arkiverade Bots behåller sin huvudikon.",
+  "1adc5499f6e4ef68": "Två steg börjar vid samma tid."
 }

@@ -1,12 +1,11 @@
 import type { BotAvatarOwner } from "@t3tools/client-runtime/bot-avatar";
 import {
   BOT_ICON_STATES,
-  BOT_ICON_STEP_UNITS,
   canAddIconStep,
   duplicateIconSteps,
-  iconStepAfter,
-  iconStepDelay,
+  formatIconStepAfter,
   nextIconStep,
+  parseIconStepAfter,
   withIconSteps,
 } from "@t3tools/client-runtime/bot-form";
 import { BOT_ICON_STEPS_MAX, type BotIconRules, type BotIconStep } from "@t3tools/contracts";
@@ -17,9 +16,11 @@ import { useState } from "react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { BotAvatar } from "./BotAvatar";
 import { BotIdentityPicker } from "./BotIdentityPicker";
+
+const TILE_CLASS =
+  "flex size-11 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-64";
 
 /** Per avatar state, the icons a Bot shows as time in that state passes. */
 export function BotIconRulesSection(props: {
@@ -30,9 +31,7 @@ export function BotIconRulesSection(props: {
   readonly editable: boolean;
   readonly onChange: (rules: BotIconRules) => void;
 }) {
-  const resolve = useMessages();
   const { rules } = props;
-  const editable = props.editable && rules !== null;
   return (
     <section className="flex flex-col gap-3" aria-labelledby="bot-icon-rules-title">
       <div className="flex flex-col gap-0.5">
@@ -41,8 +40,8 @@ export function BotIconRulesSection(props: {
         </h3>
         <p className="text-xs text-muted-foreground">
           <T>
-            Show another icon while the Bot works, waits or rests. A step shows once the Bot has
-            been in that state that long. Muted and archived Bots keep their main icon.
+            Swap the avatar as time passes in each state. Muted and archived Bots keep their main
+            icon.
           </T>
         </p>
       </div>
@@ -51,53 +50,20 @@ export function BotIconRulesSection(props: {
           <T>Loading avatar steps…</T>
         </p>
       ) : (
-        <div className="flex flex-col divide-y divide-border rounded-xl border border-border">
-          {BOT_ICON_STATES.map(({ state, label }) => {
-            const steps = rules[state] ?? [];
-            const duplicates = duplicateIconSteps(steps);
-            const setSteps = (next: ReadonlyArray<BotIconStep>) =>
-              props.onChange(withIconSteps(rules, state, next));
-            return (
-              <div key={state} className="flex flex-col gap-2 px-3 py-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm text-foreground">{resolve(label)}</span>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="ghost-muted"
-                    disabled={!editable || !canAddIconStep(rules)}
-                    onClick={() => setSteps([...steps, nextIconStep(steps, props.baseIcon)])}
-                  >
-                    <PlusIcon aria-hidden />
-                    <T>Add step</T>
-                  </Button>
-                </div>
-                {steps.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    <T>Shows the main icon.</T>
-                  </p>
-                ) : (
-                  <ul className="flex flex-col gap-2">
-                    {steps.map((step, index) => (
-                      <IconStepRow
-                        // oxlint-disable-next-line react/no-array-index-key -- steps have no identity, and a key on `after` would drop focus while its minutes change.
-                        key={index}
-                        step={step}
-                        color={props.color}
-                        owner={props.owner}
-                        editable={editable}
-                        invalid={duplicates.has(index)}
-                        stateLabel={resolve(label)}
-                        onChange={(next) => setSteps(steps.with(index, next))}
-                        onRemove={() => setSteps(steps.filter((_, other) => other !== index))}
-                      />
-                    ))}
-                  </ul>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        <ul className="flex flex-col gap-2">
+          {BOT_ICON_STATES.map((entry) => (
+            <IconStateCard
+              key={entry.state}
+              {...entry}
+              rules={rules}
+              baseIcon={props.baseIcon}
+              color={props.color}
+              owner={props.owner}
+              editable={props.editable}
+              onChange={props.onChange}
+            />
+          ))}
+        </ul>
       )}
       {rules !== null && !canAddIconStep(rules) ? (
         <p className="text-2xs text-muted-foreground">
@@ -110,41 +76,130 @@ export function BotIconRulesSection(props: {
   );
 }
 
-function IconStepRow(props: {
+function IconStateCard(props: {
+  readonly state: string;
+  readonly label: string;
+  readonly description: string;
+  readonly rules: BotIconRules;
+  readonly baseIcon: string;
+  readonly color: string;
+  readonly owner: BotAvatarOwner;
+  readonly editable: boolean;
+  readonly onChange: (rules: BotIconRules) => void;
+}) {
+  const gt = useGT();
+  const resolve = useMessages();
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const steps = props.rules[props.state] ?? [];
+  const duplicates = duplicateIconSteps(steps);
+  const label = resolve(props.label);
+  const setSteps = (next: ReadonlyArray<BotIconStep>) =>
+    props.onChange(withIconSteps(props.rules, props.state, next));
+  return (
+    <li className="rounded-xl border border-border/60 bg-card/40">
+      <div className="flex flex-col px-3 pt-2.5 pb-1">
+        <span className="text-sm font-medium text-foreground">{label}</span>
+        <span className="text-xs text-muted-foreground">{resolve(props.description)}</span>
+      </div>
+      <ul className="flex flex-wrap items-start gap-1 px-2 pt-2 pb-3">
+        {steps.map((step, index) => (
+          <IconStepTile
+            // oxlint-disable-next-line react/no-array-index-key -- steps have no identity; two may share an icon and a time.
+            key={index}
+            step={step}
+            color={props.color}
+            owner={props.owner}
+            editable={props.editable}
+            invalid={duplicates.has(index)}
+            stateLabel={label}
+            open={openIndex === index}
+            onOpenChange={(open) => setOpenIndex(open ? index : null)}
+            onChange={(next) => setSteps(steps.with(index, next))}
+            onRemove={() => {
+              setOpenIndex(null);
+              setSteps(steps.filter((_, other) => other !== index));
+            }}
+          />
+        ))}
+        {canAddIconStep(props.rules) ? (
+          <li className="flex w-15 flex-col items-center gap-1.5">
+            <button
+              type="button"
+              className={`${TILE_CLASS} border border-dashed border-border text-muted-foreground transition-colors hover:bg-accent/40 motion-reduce:transition-none`}
+              aria-label={gt("Add a {state} step", { state: label })}
+              disabled={!props.editable}
+              onClick={() => {
+                setSteps([...steps, nextIconStep(steps, props.baseIcon)]);
+                setOpenIndex(steps.length);
+              }}
+            >
+              <PlusIcon className="size-4.5" aria-hidden />
+            </button>
+            <span className="text-xs text-muted-foreground">
+              <T>Add</T>
+            </span>
+          </li>
+        ) : null}
+        {steps.length === 0 ? (
+          <li className="flex h-11 items-center px-1 text-xs text-muted-foreground">
+            <T>Shows the main icon.</T>
+          </li>
+        ) : null}
+      </ul>
+      {duplicates.size > 0 ? (
+        <p className="px-3 pb-2.5 text-2xs text-destructive-foreground">
+          <T>Two steps start at the same time.</T>
+        </p>
+      ) : null}
+    </li>
+  );
+}
+
+function IconStepTile(props: {
   readonly step: BotIconStep;
   readonly color: string;
   readonly owner: BotAvatarOwner;
   readonly editable: boolean;
   readonly invalid: boolean;
   readonly stateLabel: string;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
   readonly onChange: (step: BotIconStep) => void;
   readonly onRemove: () => void;
 }) {
   const gt = useGT();
-  const resolve = useMessages();
   const { step } = props;
-  const [typing, setTyping] = useState<{
-    readonly text: string;
-    readonly unit: ReturnType<typeof iconStepDelay>["unit"];
-  } | null>(null);
-  const saved = iconStepDelay(step.after);
-  const delay = typing === null ? saved : { value: typing.text, unit: typing.unit };
-  const unitLabel = BOT_ICON_STEP_UNITS.find((option) => option.unit === delay.unit)?.label;
+  const time = formatIconStepAfter(step.after);
+  const [typed, setTyped] = useState<string | null>(null);
+  const commit = () => {
+    if (typed === null) return;
+    setTyped(null);
+    const after = parseIconStepAfter(typed);
+    if (after !== null && after !== step.after) props.onChange({ ...step, after });
+  };
   return (
-    <li className="flex flex-wrap items-center gap-2">
-      <Popover>
+    <li className="group/tile relative flex w-15 flex-col items-center gap-1.5">
+      <Popover open={props.open} onOpenChange={props.onOpenChange}>
         <PopoverTrigger
           render={
-            <Button
+            <button
               type="button"
-              size="icon"
-              variant="outline"
+              className={TILE_CLASS}
               disabled={!props.editable}
-              aria-label={gt("Change the {state} icon", { state: props.stateLabel })}
+              aria-label={gt("Change the {state} icon at {time}", {
+                state: props.stateLabel,
+                time,
+              })}
             />
           }
         >
-          <BotAvatar icon={step.icon} color={props.color} owner={props.owner} staticPreview />
+          <BotAvatar
+            icon={step.icon}
+            color={props.color}
+            owner={props.owner}
+            size="lg"
+            staticPreview
+          />
         </PopoverTrigger>
         <PopoverPopup side="bottom" align="start" sideOffset={6}>
           <div className="w-80">
@@ -158,65 +213,47 @@ function IconStepRow(props: {
           </div>
         </PopoverPopup>
       </Popover>
-      <span className="text-xs text-muted-foreground">
-        <T>after</T>
-      </span>
-      <div className="w-20">
-        <Input
-          type="number"
-          size="sm"
-          min={0}
-          inputMode="numeric"
-          aria-label={gt("Time in the {state} state", { state: props.stateLabel })}
-          aria-invalid={props.invalid || undefined}
-          disabled={!props.editable}
-          value={delay.value}
-          onChange={(event) => {
-            setTyping({ text: event.currentTarget.value, unit: delay.unit });
-            props.onChange({
-              ...step,
-              after: iconStepAfter(event.currentTarget.valueAsNumber, delay.unit),
-            });
-          }}
-          onBlur={() => setTyping(null)}
-        />
-      </div>
-      <div className="w-36">
-        <Select
-          value={delay.unit}
-          disabled={!props.editable}
-          onValueChange={(value) => {
-            const unit = BOT_ICON_STEP_UNITS.find((option) => option.unit === value)?.unit;
-            if (unit) props.onChange({ ...step, after: iconStepAfter(saved.value, unit) });
-          }}
-        >
-          <SelectTrigger size="sm" aria-label={gt("Time unit")}>
-            <SelectValue>{unitLabel === undefined ? null : resolve(unitLabel)}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup>
-            {BOT_ICON_STEP_UNITS.map((option) => (
-              <SelectItem key={option.unit} value={option.unit}>
-                {resolve(option.label)}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      </div>
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="ghost-muted"
-        disabled={!props.editable}
-        aria-label={gt("Remove step")}
-        onClick={props.onRemove}
-      >
-        <XIcon aria-hidden />
-      </Button>
-      {props.invalid ? (
-        <span className="text-2xs text-destructive-foreground">
-          <T>Another step starts at the same time.</T>
+      {props.editable ? (
+        <span className="absolute -top-1 right-0 flex rounded-full border border-input bg-popover opacity-0 transition-opacity group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 pointer-coarse:opacity-100 motion-reduce:transition-none">
+          <Button
+            type="button"
+            size="icon-tiny"
+            variant="ghost-muted"
+            aria-label={gt("Remove the {state} step at {time}", {
+              state: props.stateLabel,
+              time,
+            })}
+            onClick={props.onRemove}
+          >
+            <XIcon aria-hidden />
+          </Button>
         </span>
       ) : null}
+      <Input
+        nativeInput
+        size="sm"
+        font="mono"
+        className="w-14 *:text-center"
+        spellCheck={false}
+        autoComplete="off"
+        placeholder="0m"
+        disabled={!props.editable}
+        aria-label={gt("Time in the {state} state", { state: props.stateLabel })}
+        aria-invalid={props.invalid || (typed !== null && parseIconStepAfter(typed) === null)}
+        value={typed ?? time}
+        onChange={(event) => setTyped(event.currentTarget.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commit();
+          } else if (event.key === "Escape" && typed !== null) {
+            event.stopPropagation();
+            setTyped(null);
+          }
+        }}
+      />
     </li>
   );
 }

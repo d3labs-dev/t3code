@@ -13614,17 +13614,9 @@
   "6fc955efb5f68b90": "Needs you",
   "2027d7298d9ffd56": "Error",
   "72b8a3a027b00c25": "Idle",
-  "65da57b04ed06499": "minutes",
-  "5ab27ed0f6bc3262": "hours",
-  "c3ed9ebb2bc1d847": "days",
-  "5ce88325343b2188": "Change the {state} icon",
   "21b365dd586fa274": "Time in the {state} state",
-  "65f17b71091c957a": "Time unit",
-  "62d1071aea34b7b4": "Remove step",
   "802fddadba384424": "Avatar by state",
-  "f84856b487a5ff5e": "Show another icon while the Bot works, waits or rests. A step shows once the Bot has been in that state that long. Muted and archived Bots keep their main icon.",
   "8d374cb1fd49c13e": "Loading avatar steps…",
-  "c3a9b8a88131be6c": "Add step",
   "aa5440690d51cc14": "Shows the main icon.",
   "9cf0d3c328ff6751": [
     "A Bot has at most ",
@@ -13635,7 +13627,14 @@
     },
     " avatar steps."
   ],
-  "d9d5319c690f07a3": "after",
-  "5e74a3cd68fc6398": "Another step starts at the same time.",
-  "de3a0ac1838418ce": "Two avatar steps of one state start at the same time."
+  "de3a0ac1838418ce": "Two avatar steps of one state start at the same time.",
+  "a6540d15e88c079d": "Time since it started working. Breaks under 15 minutes don't reset it.",
+  "c1dcdc62c912c828": "Time since it asked you something or replied.",
+  "7898ce18e2cd4779": "Time since its last run failed.",
+  "e1865fa2d0298990": "Time since it finished, once you've seen its reply.",
+  "420b29cb2a71c6ca": "Add a {state} step",
+  "e7a09db4b464547a": "Change the {state} icon at {time}",
+  "262b30f7c5979dcf": "Remove the {state} step at {time}",
+  "b628dcf82ee77d2d": "Swap the avatar as time passes in each state. Muted and archived Bots keep their main icon.",
+  "1adc5499f6e4ef68": "Two steps start at the same time."
 }

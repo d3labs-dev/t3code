@@ -13606,17 +13606,9 @@
   "6fc955efb5f68b90": "Precisa de você",
   "2027d7298d9ffd56": "Erro",
   "72b8a3a027b00c25": "Ocioso",
-  "65da57b04ed06499": "minutos",
-  "5ab27ed0f6bc3262": "horas",
-  "c3ed9ebb2bc1d847": "dias",
-  "5ce88325343b2188": "Mudar o ícone de {state}",
   "21b365dd586fa274": "Tempo no estado {state}",
-  "65f17b71091c957a": "Unidade de tempo",
-  "62d1071aea34b7b4": "Remover etapa",
   "802fddadba384424": "Avatar por estado",
-  "f84856b487a5ff5e": "Mostre outro ícone enquanto o Bot trabalha, espera ou descansa. Uma etapa aparece quando o Bot fica esse tempo no estado. Bots silenciados e arquivados mantêm o ícone principal.",
   "8d374cb1fd49c13e": "Carregando etapas do avatar…",
-  "c3a9b8a88131be6c": "Adicionar etapa",
   "aa5440690d51cc14": "Mostra o ícone principal.",
   "9cf0d3c328ff6751": [
     "Um Bot tem no máximo ",
@@ -13627,7 +13619,14 @@
     },
     " etapas de avatar."
   ],
-  "d9d5319c690f07a3": "após",
-  "5e74a3cd68fc6398": "Outra etapa começa no mesmo momento.",
-  "de3a0ac1838418ce": "Duas etapas de avatar do mesmo estado começam no mesmo momento."
+  "de3a0ac1838418ce": "Duas etapas de avatar do mesmo estado começam no mesmo momento.",
+  "a6540d15e88c079d": "Tempo desde que começou a trabalhar. Pausas de menos de 15 minutos não o zeram.",
+  "c1dcdc62c912c828": "Tempo desde que perguntou algo a você ou respondeu.",
+  "7898ce18e2cd4779": "Tempo desde que a última execução falhou.",
+  "e1865fa2d0298990": "Tempo desde que terminou e você viu a resposta.",
+  "420b29cb2a71c6ca": "Adicionar uma etapa de {state}",
+  "e7a09db4b464547a": "Mudar o ícone de {state} em {time}",
+  "262b30f7c5979dcf": "Remover a etapa de {state} em {time}",
+  "b628dcf82ee77d2d": "Troque o avatar com o tempo em cada estado. Bots silenciados e arquivados mantêm o ícone principal.",
+  "1adc5499f6e4ef68": "Duas etapas começam no mesmo momento."
 }
