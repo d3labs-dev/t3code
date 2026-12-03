@@ -7,7 +7,7 @@ import {
   type BotListResult,
   type BotRecord,
   BotSlug,
-  type BotTaskId,
+  BotTaskId,
   type BotTaskStatus,
   ClaudeSettings,
   DEFAULT_BOT_PROACTIVE_CONFIG,
@@ -1455,6 +1455,59 @@ it.effect(
         );
       }),
     ),
+);
+
+it.effect("settles on start the tasks whose runs ended while no reactor ran, waking once", () =>
+  withBots((harness, bots, store) =>
+    Effect.gen(function* () {
+      const [lead, engineer, scribe] = yield* createBots(bots, ["Lead", "Engineer", "Scribe"]);
+      const { task, delivery } = yield* bots.createTask({
+        fromBotId: lead!.id,
+        to: engineer!.slug,
+        brief: "Run the migration.",
+      });
+      yield* Queue.take(harness.sent);
+      const codingThreadId = harness.addThread("Fix login");
+      const codingRunId = RunId.make(harness.nextId("run"));
+      yield* store.insertTask({
+        kind: "thread",
+        id: BotTaskId.make("task:coding"),
+        requesterBotId: engineer!.id,
+        targetThreadId: codingThreadId,
+        brief: "Fix the login redirect.",
+        status: "open",
+        result: null,
+        watchedRunId: codingRunId,
+        createdAt: task.createdAt,
+        closedAt: null,
+      });
+      const ended = [
+        runRecord(engineer!.threadId, delivery.runId, "failed"),
+        runRecord(codingThreadId, codingRunId, "completed"),
+      ];
+      for (const run of ended) harness.runs.set(run.id, run);
+
+      yield* bots.start();
+      const settled = yield* harness.sentUntilFlushed(scribe!);
+      assert.deepStrictEqual(
+        settled.map(({ threadId, text }) => [threadId, text.split("]")[0]]).toSorted(),
+        [
+          [
+            lead!.threadId,
+            `[Task update from Bot: Engineer (engineer), task ${task.id}, status: blocked`,
+          ],
+          [
+            engineer!.threadId,
+            `[Coding thread update: Fix login (${codingThreadId}), status: completed`,
+          ],
+        ].toSorted(),
+      );
+      for (const run of ended) {
+        yield* Queue.offer(harness.events, runUpdated(run.threadId, run.id, run.status));
+      }
+      assert.deepStrictEqual(yield* harness.sentUntilFlushed(scribe!), []);
+    }),
+  ),
 );
 
 it.effect(

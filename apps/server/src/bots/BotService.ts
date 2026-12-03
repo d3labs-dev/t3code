@@ -164,7 +164,8 @@ export class BotService extends Context.Service<
     }) => Effect.Effect<{ readonly matches: ReadonlyArray<BotHistoryMatch> }, BotError>;
     /**
      * Rewrites each Bot's AGENTS.md to the current template, then starts the reactor: it notifies
-     * Bots a person mentions, and moves and closes tasks as the runs they wait on end.
+     * Bots a person mentions, and moves and closes tasks as the runs they wait on end, including
+     * runs that ended while it was stopped.
      */
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
   }
@@ -1472,6 +1473,27 @@ const make = Effect.gen(function* () {
     }
   });
 
+  /** Passes each run an open task waits on, and that ended while no reactor ran, through its end. */
+  const reconcileOpenTasks = Effect.fn("BotService.reconcileOpenTasks")(function* () {
+    const open = yield* store.listOpenTasks();
+    const byThread = Map.groupBy(open, (task) => task.targetThreadId);
+    for (const [threadId, tasks] of byThread) {
+      const briefRunIds = yield* loadBriefRunIds(threadId, tasks);
+      const runIds = new Set(
+        tasks.flatMap((task) => {
+          const runId =
+            task.kind === "thread" ? task.watchedRunId : briefRunIds.get(taskMessageId(task.id));
+          return runId === undefined || runId === null ? [] : [runId];
+        }),
+      );
+      if (runIds.size === 0) continue;
+      const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [...runIds] });
+      for (const run of runs) {
+        if (WAKING_RUN_STATUSES.has(run.status)) yield* onRunEnded(run);
+      }
+    }
+  });
+
   const onRequestPending = Effect.fnUntraced(function* (asked: AskedRequest) {
     const { threadId, runId } = asked;
     if (runId === null) return;
@@ -1549,9 +1571,16 @@ const make = Effect.gen(function* () {
       { discard: true },
     );
     yield* forkParked(
-      Stream.runForEach(threads.streamDomainEvents, handleEvent).pipe(
-        Effect.catch((cause) => Effect.logError("Bot reactor stopped.", { cause })),
-      ),
+      Effect.gen(function* () {
+        // Subscribed first, so events during the catch-up wait for it instead of being missed.
+        const events = yield* Stream.toQueue(threads.streamDomainEvents, { capacity: "unbounded" });
+        yield* reconcileOpenTasks().pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Couldn't settle tasks whose runs ended while stopped.", { cause }),
+          ),
+        );
+        yield* Stream.runForEach(Stream.fromQueue(events), handleEvent);
+      }).pipe(Effect.catch((cause) => Effect.logError("Bot reactor stopped.", { cause }))),
     );
   });
 

@@ -187,6 +187,7 @@ export class BotStore extends Context.Service<
     readonly findOpenTasksByTargetThread: (
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<StoredTask>, BotStoreError>;
+    readonly listOpenTasks: () => Effect.Effect<ReadonlyArray<StoredTask>, BotStoreError>;
     /**
      * Open tasks the Bot requested or received, oldest first. A blocked Bot task still waits on its
      * target's `bot_done`; a blocked coding-thread task is final.
@@ -459,6 +460,17 @@ const make = Effect.gen(function* () {
     `,
   });
 
+  const selectOpenTasks = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: StoredTask,
+    execute: () => sql`
+      SELECT ${sql.literal(STORED_TASK_COLUMNS)}
+      FROM bot_tasks
+      WHERE status = 'open'
+      ORDER BY created_at ASC, rowid ASC
+    `,
+  });
+
   const selectOpenTasksForBot = SqlSchema.findAll({
     Request: BotId,
     Result: BotTask,
@@ -692,6 +704,13 @@ const make = Effect.gen(function* () {
     return yield* selectOpenTasksByTargetThread(threadId).pipe(NodeSqliteClient.readOnly);
   }, mapError("findOpenTasksByTargetThread"));
 
+  const listOpenTasks: BotStore["Service"]["listOpenTasks"] = Effect.fn("BotStore.listOpenTasks")(
+    function* () {
+      return yield* selectOpenTasks(undefined).pipe(NodeSqliteClient.readOnly);
+    },
+    mapError("listOpenTasks"),
+  );
+
   const listOpenTasksForBot: BotStore["Service"]["listOpenTasksForBot"] = Effect.fn(
     "BotStore.listOpenTasksForBot",
   )(function* (botId) {
@@ -843,6 +862,7 @@ const make = Effect.gen(function* () {
     closeTask,
     listTasksForBot,
     findOpenTasksByTargetThread,
+    listOpenTasks,
     listOpenTasksForBot,
     readInbox,
     markInboxSeen,
