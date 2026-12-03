@@ -426,38 +426,47 @@ const make = Effect.gen(function* () {
     `,
   });
 
-  const selectTasks = SqlSchema.findAll({
-    Request: Schema.Struct({
-      taskId: Schema.optional(Schema.String),
-      botId: Schema.optional(BotId),
-      openForBotId: Schema.optional(BotId),
-      openTargetThreadId: Schema.optional(ThreadId),
-    }),
+  const selectTask = SqlSchema.findAll({
+    Request: Schema.String,
     Result: BotTask,
-    execute: (request) => sql`
+    execute: (taskId) => sql`
+      SELECT ${sql.literal(TASK_COLUMNS)} FROM bot_tasks WHERE task_id = ${taskId}
+    `,
+  });
+
+  const selectRecentTasks = SqlSchema.findAll({
+    Request: BotId,
+    Result: BotTask,
+    execute: (botId) => sql`
       SELECT ${sql.literal(TASK_COLUMNS)}
       FROM bot_tasks
-      WHERE ${sql.and([
-        ...(request.taskId === undefined ? [] : [sql`task_id = ${request.taskId}`]),
-        ...(request.botId === undefined
-          ? []
-          : [sql`(requester_bot_id = ${request.botId} OR target_bot_id = ${request.botId})`]),
-        ...(request.openForBotId === undefined
-          ? []
-          : [
-              // A blocked task still waits on its target's bot_done.
-              sql`(
-                (status = 'open' AND requester_bot_id = ${request.openForBotId})
-                OR (status IN ('open', 'blocked') AND target_bot_id = ${request.openForBotId})
-              )`,
-            ]),
-        ...(request.openTargetThreadId === undefined
-          ? []
-          : [sql`target_thread_id = ${request.openTargetThreadId}`, sql`status = 'open'`]),
-      ])}
-      ORDER BY created_at ${sql.literal(request.botId === undefined ? "ASC" : "DESC")},
-        rowid ${sql.literal(request.botId === undefined ? "ASC" : "DESC")}
-      ${request.botId === undefined ? sql.literal("") : sql`LIMIT ${RECENT_TASK_LIMIT}`}
+      WHERE requester_bot_id = ${botId} OR target_bot_id = ${botId}
+      ORDER BY created_at DESC, rowid DESC
+      LIMIT ${RECENT_TASK_LIMIT}
+    `,
+  });
+
+  const selectOpenTasksByTargetThread = SqlSchema.findAll({
+    Request: ThreadId,
+    Result: BotTask,
+    execute: (threadId) => sql`
+      SELECT ${sql.literal(TASK_COLUMNS)}
+      FROM bot_tasks
+      WHERE target_thread_id = ${threadId} AND status = 'open'
+      ORDER BY created_at ASC, rowid ASC
+    `,
+  });
+
+  const selectOpenTasksForBot = SqlSchema.findAll({
+    Request: BotId,
+    Result: BotTask,
+    execute: (botId) => sql`
+      SELECT ${sql.literal(TASK_COLUMNS)}
+      FROM bot_tasks
+      WHERE (status = 'open' AND requester_bot_id = ${botId})
+        -- A blocked task still waits on its target's bot_done.
+        OR (status IN ('open', 'blocked') AND target_bot_id = ${botId})
+      ORDER BY created_at ASC, rowid ASC
     `,
   });
 
@@ -654,7 +663,7 @@ const make = Effect.gen(function* () {
   }, mapError("insertTask"));
 
   const getTask: BotStore["Service"]["getTask"] = Effect.fn("BotStore.getTask")(function* (taskId) {
-    const [task] = yield* selectTasks({ taskId }).pipe(NodeSqliteClient.readOnly);
+    const [task] = yield* selectTask(taskId).pipe(NodeSqliteClient.readOnly);
     return Option.fromUndefinedOr(task);
   }, mapError("getTask"));
 
@@ -682,19 +691,19 @@ const make = Effect.gen(function* () {
   const listTasksForBot: BotStore["Service"]["listTasksForBot"] = Effect.fn(
     "BotStore.listTasksForBot",
   )(function* (botId) {
-    return yield* selectTasks({ botId }).pipe(NodeSqliteClient.readOnly);
+    return yield* selectRecentTasks(botId).pipe(NodeSqliteClient.readOnly);
   }, mapError("listTasksForBot"));
 
   const findOpenTasksByTargetThread: BotStore["Service"]["findOpenTasksByTargetThread"] = Effect.fn(
     "BotStore.findOpenTasksByTargetThread",
   )(function* (threadId) {
-    return yield* selectTasks({ openTargetThreadId: threadId }).pipe(NodeSqliteClient.readOnly);
+    return yield* selectOpenTasksByTargetThread(threadId).pipe(NodeSqliteClient.readOnly);
   }, mapError("findOpenTasksByTargetThread"));
 
   const listOpenTasksForBot: BotStore["Service"]["listOpenTasksForBot"] = Effect.fn(
     "BotStore.listOpenTasksForBot",
   )(function* (botId) {
-    return yield* selectTasks({ openForBotId: botId }).pipe(NodeSqliteClient.readOnly);
+    return yield* selectOpenTasksForBot(botId).pipe(NodeSqliteClient.readOnly);
   }, mapError("listOpenTasksForBot"));
 
   const readInbox: BotStore["Service"]["readInbox"] = Effect.fn("BotStore.readInbox")(function* (
