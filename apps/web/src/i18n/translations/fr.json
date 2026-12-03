@@ -9516,7 +9516,7 @@
   "2a546119bf3879ee": "Archives",
   "f97173c95f9968e0": "Supprimer le Bot",
   "e4da95f2e7993648": "Supprime sa conversation et arrête ses surveillances. Son dossier reste sur le disque.",
-  "e81a5c30c838e7ba": "{used} / {limit} Ko",
+  "32c38c9ac99cb1ac": "{used} / {limit} caractères",
   "63e237776ff48bea": "Masqué dans les sélecteurs de projet. Les fils et les fichiers sont conservés.",
   "241533719962794f": "Masque le projet dans les sélecteurs de projet. Les fils et les fichiers sont conservés.",
   "8512c768b3e556e5": "Échec de l’archivage du projet",

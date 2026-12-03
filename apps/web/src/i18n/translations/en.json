@@ -9523,7 +9523,7 @@
   "2a546119bf3879ee": "Archive",
   "f97173c95f9968e0": "Delete Bot",
   "e4da95f2e7993648": "Deletes its chat and stops its watches. Its folder stays on disk.",
-  "e81a5c30c838e7ba": "{used} / {limit} KB",
+  "32c38c9ac99cb1ac": "{used} / {limit} characters",
   "63e237776ff48bea": "Hidden from project pickers. Threads and files are kept.",
   "241533719962794f": "Hides the project from project pickers. Threads and files are kept.",
   "8512c768b3e556e5": "Failed to archive project",
