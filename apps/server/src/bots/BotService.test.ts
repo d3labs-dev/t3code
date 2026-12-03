@@ -1495,6 +1495,29 @@ it.effect(
     ),
 );
 
+it.effect("blocks a task whose brief was steered into a run that started before it", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      yield* bots.start();
+      const [lead, engineer, scribe] = yield* createBots(bots, ["Lead", "Engineer", "Scribe"]);
+      const { task, delivery } = yield* bots.createTask({
+        fromBotId: lead!.id,
+        to: engineer!.slug,
+        brief: "Run the migration.",
+      });
+      yield* Queue.take(harness.sent);
+      const startedBeforeTask = DateTime.makeUnsafe(0);
+      reply(harness, engineer!, delivery.runId, "The database went away.");
+      yield* Queue.offer(
+        harness.events,
+        runUpdated(engineer!.threadId, delivery.runId, "failed", startedBeforeTask),
+      );
+      yield* harness.sentUntilFlushed(scribe!);
+      assert.strictEqual(yield* taskStatus(bots, lead!, task.id), "blocked");
+    }),
+  ),
+);
+
 it.effect("settles on start the tasks whose runs ended while no reactor ran, waking once", () =>
   withBots((harness, bots, store) =>
     Effect.gen(function* () {
