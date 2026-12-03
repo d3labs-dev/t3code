@@ -127,75 +127,63 @@ export const make = Effect.gen(function* () {
       ),
   );
 
-  const mayCheckIn = Effect.fn("BotHeartbeatService.mayCheckIn")(
-    function* (task: ScheduledTask) {
-      if (task.threadId === null) return false;
-      const scoutThreadId = task.threadId;
-      const found = yield* bots.findByHeartbeatThreadId(scoutThreadId);
-      if (Option.isNone(found) || !isProactivePrimary(found.value)) return false;
-      const bot = found.value;
-      const mainThread = yield* projections.getThread(bot.threadId);
-      if (
-        !resolveProjectProviderInstanceEnabled(
-          yield* settings.getSettings,
-          mainThread.projectId,
-          mainThread.modelSelection.instanceId,
-        )
+  const mayCheckIn = Effect.fn("BotHeartbeatService.mayCheckIn")(function* (task: ScheduledTask) {
+    if (task.threadId === null) return false;
+    const scoutThreadId = task.threadId;
+    const found = yield* bots.findByHeartbeatThreadId(scoutThreadId);
+    if (Option.isNone(found) || !isProactivePrimary(found.value)) return false;
+    const bot = found.value;
+    const mainThread = yield* projections.getThread(bot.threadId);
+    if (
+      !resolveProjectProviderInstanceEnabled(
+        yield* settings.getSettings,
+        mainThread.projectId,
+        mainThread.modelSelection.instanceId,
       )
-        return false;
-      const activeProviderThreadIds =
-        mainThread.activeProviderThreadId === null ? [] : [mainThread.activeProviderThreadId];
-      const mainThreadRecords = yield* projections.getThreadRecords(
-        bot.threadId,
-        ["runs", "providerThreads", "runtimeRequests", "turnItems", "contextTransfers"],
-        {
-          turnItemStatuses: ["pending", "running", "waiting"],
-          latestRunLimit: 1,
-          runStatuses: [...ACTIVE_RUN_STATUSES, "rolled_back"],
-          providerThreadIds: activeProviderThreadIds,
-          runtimeRequestStatuses: ["pending"],
-          contextTransferStatuses: ["pending"],
-        },
-      );
-      const scoutThreadBusy = (yield* projections.getThreadRecords(scoutThreadId, ["runs"], {
-        runStatuses: ACTIVE_RUN_STATUSES,
-      })).runs.some((run) => ACTIVE_RUN_STATUSES.includes(run.status));
-      const exchanges = yield* bots.listExchangesForBot(bot.id);
-      if (
-        !shouldRunBotHeartbeatScout({
-          bot,
-          mainThreadRecords,
-          scoutThreadBusy,
-          hasPendingBotExchanges: exchanges.some((exchange) => exchange.status === "pending"),
-          documents: yield* folders.readDocuments(bot.folderPath),
-          nowMs: DateTime.toEpochMillis(yield* DateTime.now),
-        })
-      )
-        return false;
-      // The scout follows the model the Bot's thread runs on now, which a pick in its chat changes.
-      const scoutModel = scoutModelSelectionFor(mainThread.modelSelection);
-      const scoutThread = yield* projections.getThread(scoutThreadId);
-      if (!modelSelectionsEqual(scoutThread.modelSelection, scoutModel)) {
-        yield* orchestrator.dispatch({
-          type: "thread.model-selection.set",
-          commandId: CommandId.make(
-            `server:bot-scout-model:${scoutThreadId}:${yield* randomUuidV4}`,
-          ),
-          threadId: scoutThreadId,
-          modelSelection: scoutModel,
-        });
-      }
-      return true;
-    },
-    (effect, task) =>
-      effect.pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("bot check-in skipped", { taskId: task.id, cause }).pipe(
-            Effect.as(false),
-          ),
-        ),
-      ),
-  );
+    )
+      return false;
+    const activeProviderThreadIds =
+      mainThread.activeProviderThreadId === null ? [] : [mainThread.activeProviderThreadId];
+    const mainThreadRecords = yield* projections.getThreadRecords(
+      bot.threadId,
+      ["runs", "providerThreads", "runtimeRequests", "turnItems", "contextTransfers"],
+      {
+        turnItemStatuses: ["pending", "running", "waiting"],
+        latestRunLimit: 1,
+        runStatuses: [...ACTIVE_RUN_STATUSES, "rolled_back"],
+        providerThreadIds: activeProviderThreadIds,
+        runtimeRequestStatuses: ["pending"],
+        contextTransferStatuses: ["pending"],
+      },
+    );
+    const scoutThreadBusy = (yield* projections.getThreadRecords(scoutThreadId, ["runs"], {
+      runStatuses: ACTIVE_RUN_STATUSES,
+    })).runs.some((run) => ACTIVE_RUN_STATUSES.includes(run.status));
+    const exchanges = yield* bots.listExchangesForBot(bot.id);
+    if (
+      !shouldRunBotHeartbeatScout({
+        bot,
+        mainThreadRecords,
+        scoutThreadBusy,
+        hasPendingBotExchanges: exchanges.some((exchange) => exchange.status === "pending"),
+        documents: yield* folders.readDocuments(bot.folderPath),
+        nowMs: DateTime.toEpochMillis(yield* DateTime.now),
+      })
+    )
+      return false;
+    // The scout follows the model the Bot's thread runs on now, which a pick in its chat changes.
+    const scoutModel = scoutModelSelectionFor(mainThread.modelSelection);
+    const scoutThread = yield* projections.getThread(scoutThreadId);
+    if (!modelSelectionsEqual(scoutThread.modelSelection, scoutModel)) {
+      yield* orchestrator.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make(`server:bot-scout-model:${scoutThreadId}:${yield* randomUuidV4}`),
+        threadId: scoutThreadId,
+        modelSelection: scoutModel,
+      });
+    }
+    return true;
+  });
 
   const handOff = Effect.fn("BotHeartbeatService.handOff")(
     function* (scoutThreadId: ThreadId, runId: RunId) {

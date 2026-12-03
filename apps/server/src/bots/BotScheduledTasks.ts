@@ -5,7 +5,9 @@ import type {
   ScheduledTaskId,
   ScheduledTaskUpsertInput,
 } from "@t3tools/contracts";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import type * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -23,7 +25,7 @@ const sameTask = (task: ScheduledTask, input: BotTaskInput) =>
   task.threadId === input.threadId &&
   task.threadMode === input.threadMode;
 
-/** Saves a Bot's own task only when it is missing or differs, so a due run keeps its time. */
+/** Skips the write when nothing changed, so the reconcile settles. */
 export const saveBotTask = (
   scheduledTasks: ScheduledTasks,
   existing: ScheduledTask | undefined,
@@ -41,9 +43,20 @@ export const disableBotTask = (
     ? scheduledTasks.setEnabled({ id: existing.id, enabled: false }).pipe(Effect.asVoid)
     : Effect.void;
 
+const taskFields = (task: ScheduledTask) => [
+  task.id,
+  task.title,
+  task.prompt,
+  task.enabled,
+  task.schedule,
+  task.projectId,
+  task.threadId,
+  task.threadMode,
+];
+
 /**
- * Brings each Bot's task in line with the Bot whenever the fields it reads change, starting with
- * the first list on boot, which is how existing Bots get their task.
+ * Converges each Bot's task on what the Bot's settings say whenever either side changes: the first
+ * pass on boot gives existing Bots their task, and an edit, pause or delete in Settings is undone.
  */
 export const syncBotTasks = <K, E, R, ListError>(input: {
   readonly scheduledTasks: ScheduledTasks;
@@ -53,28 +66,34 @@ export const syncBotTasks = <K, E, R, ListError>(input: {
   readonly taskId: (bot: BotRecord) => ScheduledTaskId;
 }) =>
   Stream.runForEach(
-    input.bots.pipe(
-      Stream.map((list) => list.bots.map((entry) => entry.bot)),
-      Stream.changesWith(
-        (left, right) =>
-          JSON.stringify(left.map(input.key)) === JSON.stringify(right.map(input.key)),
+    Stream.zipLatest(
+      input.bots.pipe(
+        Stream.map((list) => list.bots.map((entry) => entry.bot)),
+        Stream.changesWith(
+          (left, right) =>
+            JSON.stringify(left.map(input.key)) === JSON.stringify(right.map(input.key)),
+        ),
+      ),
+      input.scheduledTasks.subscribeList().pipe(
+        Stream.tapCause((cause) => Effect.logWarning("bot task list failed", { cause })),
+        Stream.retry(Schedule.spaced(Duration.seconds(5))),
+        Stream.map((list) => list.tasks),
+        Stream.changesWith(
+          (left, right) =>
+            JSON.stringify(left.map(taskFields)) === JSON.stringify(right.map(taskFields)),
+        ),
       ),
     ),
-    (bots) =>
-      input.scheduledTasks.list().pipe(
-        Effect.flatMap(({ tasks }) =>
-          Effect.forEach(
-            bots,
-            (bot) => {
-              const id = input.taskId(bot);
-              return input.sync(
-                bot,
-                tasks.find((task) => task.id === id),
-              );
-            },
-            { discard: true },
-          ),
-        ),
-        Effect.catch((cause) => Effect.logWarning("bot task sync failed", { cause })),
+    ([bots, tasks]) =>
+      Effect.forEach(
+        bots,
+        (bot) => {
+          const id = input.taskId(bot);
+          return input.sync(
+            bot,
+            tasks.find((task) => task.id === id),
+          );
+        },
+        { discard: true },
       ),
   );

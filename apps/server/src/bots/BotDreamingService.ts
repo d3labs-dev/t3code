@@ -101,21 +101,11 @@ export const make = Effect.gen(function* () {
     return action === null ? null : { action, nowMs };
   });
 
-  const mayDream = Effect.fn("BotDreamingService.mayDream")(
-    function* (task: ScheduledTask) {
-      if (task.threadId === null) return false;
-      const next = yield* nextAction(task.threadId);
-      return next?.action.kind === "dream" && next.nowMs >= next.action.startMs;
-    },
-    (effect, task) =>
-      effect.pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("bot dreaming skipped", { taskId: task.id, cause }).pipe(
-            Effect.as(false),
-          ),
-        ),
-      ),
-  );
+  const mayDream = Effect.fn("BotDreamingService.mayDream")(function* (task: ScheduledTask) {
+    if (task.threadId === null) return false;
+    const next = yield* nextAction(task.threadId);
+    return next?.action.kind === "dream" && next.nowMs >= next.action.startMs;
+  });
 
   const compactAfterDream = Effect.fn("BotDreamingService.compactAfterDream")(
     function* (threadId: ThreadId) {
@@ -143,7 +133,9 @@ export const make = Effect.gen(function* () {
 
   const syncDreamTask = Effect.fn("BotDreamingService.syncDreamTask")(
     function* (bot: BotRecord, existing: ScheduledTask | undefined) {
-      if (bot.archivedAt !== null) return yield* disableBotTask(scheduledTasks, existing);
+      if (bot.archivedAt !== null || bot.muted) {
+        return yield* disableBotTask(scheduledTasks, existing);
+      }
       const thread = yield* projections.getThread(bot.threadId);
       yield* saveBotTask(scheduledTasks, existing, {
         id: dreamTaskId(bot),
@@ -179,7 +171,7 @@ export const make = Effect.gen(function* () {
           Stream.tapCause((cause) => Effect.logWarning("bot dreaming list failed", { cause })),
           Stream.retry(resubscribe),
         ),
-        key: (bot) => [bot.id, bot.name, bot.threadId, bot.archivedAt],
+        key: (bot) => [bot.id, bot.name, bot.threadId, bot.archivedAt, bot.muted],
         taskId: dreamTaskId,
         sync: syncDreamTask,
       }),

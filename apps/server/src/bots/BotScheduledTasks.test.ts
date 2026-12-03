@@ -1,14 +1,20 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, type ThreadId } from "@t3tools/contracts";
+import {
+  type BotRecord,
+  DEFAULT_SERVER_SETTINGS,
+  type ModelSelection,
+  type ScheduledTask,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
 import { BOT_SCOUT_PROMPT } from "@t3tools/shared/botProactive";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import * as Tracer from "effect/Tracer";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -37,96 +43,110 @@ interface Sent {
   readonly freshContext: boolean;
 }
 
+const MINUTE = 60_000;
+
+/** What the Bot's thread runs on after a pick in its chat; the scout thread still has the old one. */
+const pickedInChat: ModelSelection = {
+  instanceId: primaryBot.modelSelection.instanceId,
+  model: "model-picked-in-chat",
+  options: [{ id: "effort", value: "max" }],
+};
+
+const taskById = (tasks: ReadonlyArray<ScheduledTask>, id: string) =>
+  tasks.find((task) => task.id === id);
+
 /** One Bot whose thread finished a long turn at NOW_MS, so a check-in and a dream are both due later. */
-const serverHarness = Effect.gen(function* () {
-  yield* TestClock.setTime(NOW_MS);
-  const records = botRecords();
-  const state = { scoutThreadId: null as ThreadId | null, scoutThreadsCreated: 0 };
-  const sent: Array<Sent> = [];
-  const synced = yield* Queue.unbounded<string>();
-  const tracer = Tracer.make({
-    span(options) {
-      const span = new Tracer.NativeSpan(options);
-      const end = span.end.bind(span);
-      span.end = (...args) => {
-        end(...args);
-        if (span.name.endsWith(".syncCheckInTask") || span.name.endsWith(".syncDreamTask")) {
-          Queue.offerUnsafe(synced, span.name);
-        }
-      };
-      return span;
-    },
-  });
+const serverHarness = (initialBot: BotRecord = primaryBot) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(NOW_MS);
+    const records = botRecords();
+    const bots = yield* SubscriptionRef.make(initialBot);
+    const currentBot = SubscriptionRef.get(bots);
+    const state = {
+      scoutThreadId: null as ThreadId | null,
+      scoutModel: null as ModelSelection | null,
+      scoutThreadsCreated: 0,
+    };
+    const sent: Array<Sent> = [];
+    const scoutModelSets: Array<ModelSelection> = [];
 
-  const botDependencies = Layer.mergeAll(
-    Layer.mock(BotService.BotService)({
-      subscribeList: () =>
-        Stream.make({
-          bots: [{ bot: primaryBot, status: "idle" as const }],
-          availableMcpServers: [],
-          backingProjectId: null,
-          codingThreads: [],
-        }),
-    }),
-    Layer.mock(BotStore.BotStore)({
-      listExchangesForBot: () => Effect.succeed([]),
-      getHeartbeatThreadId: () => Effect.sync(() => Option.fromNullOr(state.scoutThreadId)),
-      setHeartbeatThreadId: ({ threadId }) =>
-        Effect.sync(() => {
-          state.scoutThreadId = threadId;
-        }),
-      findByHeartbeatThreadId: (threadId) =>
-        Effect.sync(() =>
-          threadId === state.scoutThreadId ? Option.some(primaryBot) : Option.none(),
-        ),
-      findByThreadId: (threadId) =>
-        Effect.succeed(threadId === botThreadId ? Option.some(primaryBot) : Option.none()),
-    }),
-    Layer.mock(BotFolders.BotFolders)({
-      root: "/bots",
-      sharedDir: "/bots/_shared",
-      folderFor: () => primaryBot.folderPath,
-      readDocuments: () =>
-        Effect.succeed({ soul: "", now: "- Merge PR #286", memory: "", heartbeat: "" }),
-    }),
-    Layer.mock(Orchestrator.OrchestratorV2)({
-      streamDomainEvents: Stream.never,
-      dispatch: (command) =>
-        Effect.sync(() => {
-          if (command.type === "thread.create") state.scoutThreadsCreated += 1;
-          return { sequence: 1, storedEvents: [] };
-        }),
-    }),
-    Layer.mock(ProjectionStore.ProjectionStoreV2)({
-      getThread: (threadId) =>
-        Effect.succeed(
-          threadId === botThreadId
-            ? records.thread
-            : {
-                ...records.thread,
-                id: threadId,
-                modelSelection: scoutModelSelectionFor(records.thread.modelSelection),
-              },
-        ),
-      findThread: (threadId) =>
-        Effect.succeed(
-          threadId === state.scoutThreadId ? { ...records.thread, id: threadId } : null,
-        ),
-      getThreadRecords: (threadId) =>
-        Effect.succeed(
-          threadId === botThreadId
-            ? botProjection(records)
-            : botProjection({ ...records, runs: [], messages: [] }),
-        ),
-    }),
-    Layer.mock(ServerSettings.ServerSettingsService)({
-      getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
-    }),
-  );
+    const botDependencies = Layer.mergeAll(
+      Layer.mock(BotService.BotService)({
+        subscribeList: () =>
+          SubscriptionRef.changes(bots).pipe(
+            Stream.map((bot) => ({
+              bots: [{ bot, status: "idle" as const }],
+              availableMcpServers: [],
+              backingProjectId: null,
+              codingThreads: [],
+            })),
+          ),
+      }),
+      Layer.mock(BotStore.BotStore)({
+        listExchangesForBot: () => Effect.succeed([]),
+        getHeartbeatThreadId: () => Effect.sync(() => Option.fromNullOr(state.scoutThreadId)),
+        setHeartbeatThreadId: ({ threadId }) =>
+          Effect.sync(() => {
+            state.scoutThreadId = threadId;
+          }),
+        findByHeartbeatThreadId: (threadId) =>
+          currentBot.pipe(
+            Effect.map((bot) =>
+              threadId === state.scoutThreadId ? Option.some(bot) : Option.none(),
+            ),
+          ),
+        findByThreadId: (threadId) =>
+          currentBot.pipe(
+            Effect.map((bot) => (threadId === botThreadId ? Option.some(bot) : Option.none())),
+          ),
+      }),
+      Layer.mock(BotFolders.BotFolders)({
+        root: "/bots",
+        sharedDir: "/bots/_shared",
+        folderFor: () => primaryBot.folderPath,
+        readDocuments: () =>
+          Effect.succeed({ soul: "", now: "- Merge PR #286", memory: "", heartbeat: "" }),
+      }),
+      Layer.mock(Orchestrator.OrchestratorV2)({
+        streamDomainEvents: Stream.never,
+        dispatch: (command) =>
+          Effect.sync(() => {
+            if (command.type === "thread.create") {
+              state.scoutThreadsCreated += 1;
+              state.scoutModel = command.modelSelection;
+            }
+            if (command.type === "thread.model-selection.set") {
+              scoutModelSets.push(command.modelSelection);
+              state.scoutModel = command.modelSelection;
+            }
+            return { sequence: 1, storedEvents: [] };
+          }),
+      }),
+      Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        getThread: (threadId) =>
+          Effect.sync(() =>
+            threadId === botThreadId
+              ? records.thread
+              : { ...records.thread, id: threadId, modelSelection: state.scoutModel! },
+          ),
+        findThread: (threadId) =>
+          Effect.succeed(
+            threadId === state.scoutThreadId ? { ...records.thread, id: threadId } : null,
+          ),
+        getThreadRecords: (threadId) =>
+          Effect.sync(() =>
+            threadId === botThreadId
+              ? botProjection(records)
+              : botProjection({ ...records, runs: [], messages: [] }),
+          ),
+      }),
+      Layer.mock(ServerSettings.ServerSettingsService)({
+        getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+      }),
+    );
 
-  /** Starts the server's scheduled tasks and Bot workers, then runs the first scheduler pass. */
-  const boot = Effect.scoped(
-    Effect.gen(function* () {
+    /** Starts the server's scheduled tasks and Bot workers in the caller's scope. */
+    const start = Effect.gen(function* () {
       const passes = new Map<string, Effect.Effect<void>>();
       const scheduledTasks = ScheduledTaskService.layer.pipe(
         Layer.provide(
@@ -176,28 +196,30 @@ const serverHarness = Effect.gen(function* () {
         ),
       ).pipe(Layer.provide(botDependencies));
       const context = yield* Layer.build(Layer.provideMerge(workers, scheduledTasks));
-      yield* Queue.take(synced);
-      yield* Queue.take(synced);
-      yield* passes.get("scheduled-tasks")!;
-      return (yield* ScheduledTaskService.ScheduledTaskService.pipe(
-        Effect.flatMap((service) => service.list()),
-        Effect.provideContext(context),
-      )).tasks;
-    }),
-  ).pipe(Effect.withTracer(tracer));
+      const service = Context.get(context, ScheduledTaskService.ScheduledTaskService);
+      const tasksWhere = (predicate: (tasks: ReadonlyArray<ScheduledTask>) => boolean) =>
+        service.subscribeList().pipe(
+          Stream.map((list) => list.tasks),
+          Stream.filter(predicate),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+      const tasks = yield* tasksWhere((all) => all.length === 2);
+      return { pass: passes.get("scheduled-tasks")!, tasks, tasksWhere };
+    });
 
-  return { state, sent, boot };
-});
+    return { state, records, bots, sent, scoutModelSets, start };
+  });
 
 describe("Bot scheduled tasks", () => {
   it.effect("a check-in and a dream overdue across a restart run on the first scheduler pass", () =>
     Effect.gen(function* () {
-      const harness = yield* serverHarness;
-      yield* harness.boot;
+      const harness = yield* serverHarness();
+      yield* Effect.scoped(harness.start.pipe(Effect.flatMap((server) => server.pass)));
       const beforeRestart = [...harness.sent];
 
       yield* TestClock.adjust("2 hours");
-      yield* harness.boot;
+      yield* Effect.scoped(harness.start.pipe(Effect.flatMap((server) => server.pass)));
 
       expect(beforeRestart).toEqual([]);
       expect(harness.sent.toSorted((a, b) => a.text.localeCompare(b.text))).toEqual([
@@ -209,11 +231,11 @@ describe("Bot scheduled tasks", () => {
 
   it.effect("an existing Bot gets its check-in and dream tasks on boot, exactly once", () =>
     Effect.gen(function* () {
-      const harness = yield* serverHarness;
-      const firstBoot = yield* harness.boot;
-      const secondBoot = yield* harness.boot;
+      const harness = yield* serverHarness();
+      const firstBoot = yield* Effect.scoped(harness.start).pipe(Effect.map((s) => s.tasks));
+      const secondBoot = yield* Effect.scoped(harness.start).pipe(Effect.map((s) => s.tasks));
 
-      const summary = (tasks: typeof firstBoot) =>
+      const summary = (tasks: ReadonlyArray<ScheduledTask>) =>
         tasks
           .map((task) => ({
             id: task.id,
@@ -229,6 +251,91 @@ describe("Bot scheduled tasks", () => {
       ]);
       expect(summary(secondBoot)).toEqual(summary(firstBoot));
       expect(harness.state.scoutThreadsCreated).toBe(1);
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  );
+
+  it.effect("a dream waits until the Bot has been idle for 15 minutes", () =>
+    Effect.gen(function* () {
+      const harness = yield* serverHarness();
+      const dreams = () => harness.sent.filter((sent) => sent.text === BOT_DREAMING_PROMPT);
+      const counts = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const server = yield* harness.start;
+          yield* TestClock.adjust(10 * MINUTE);
+          yield* server.pass;
+          const atTen = dreams().length;
+          yield* TestClock.adjust(10 * MINUTE);
+          yield* server.pass;
+          return { atTen, atTwenty: dreams().length };
+        }),
+      );
+
+      expect(counts).toEqual({ atTen: 0, atTwenty: 1 });
+      expect(dreams()[0]).toMatchObject({ threadId: botThreadId });
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  );
+
+  it.effect("a check-in outside active hours sends nothing and moves to its next occurrence", () =>
+    Effect.gen(function* () {
+      const harness = yield* serverHarness({
+        ...primaryBot,
+        proactive: { ...primaryBot.proactive, activeHoursStart: "08:00", activeHoursEnd: "09:00" },
+      });
+      const result = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const server = yield* harness.start;
+          const dueAt = taskById(server.tasks, "bot-checkin:kelsier")!.nextRunAt!;
+          yield* TestClock.adjust(31 * MINUTE);
+          yield* server.pass;
+          const after = yield* server.tasksWhere(() => true);
+          return { dueAt, nextAt: taskById(after, "bot-checkin:kelsier")!.nextRunAt! };
+        }),
+      );
+
+      expect(harness.sent.filter((sent) => sent.text === BOT_SCOUT_PROMPT)).toEqual([]);
+      expect(Date.parse(result.nextAt)).toBeGreaterThan(Date.parse(result.dueAt));
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  );
+
+  it.effect("muting the Bot pauses its check-in and dream tasks", () =>
+    Effect.gen(function* () {
+      const harness = yield* serverHarness();
+      const paused = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const server = yield* harness.start;
+          yield* SubscriptionRef.set(harness.bots, { ...primaryBot, muted: true });
+          return yield* server.tasksWhere((tasks) => tasks.every((task) => !task.enabled));
+        }),
+      );
+
+      expect(paused.map((task) => [task.id, task.enabled]).toSorted()).toEqual([
+        ["bot-checkin:kelsier", false],
+        ["bot-dream:kelsier", false],
+      ]);
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  );
+
+  it.effect("a check-in moves the scout to the model the Bot's chat picked since", () =>
+    Effect.gen(function* () {
+      const harness = yield* serverHarness();
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const server = yield* harness.start;
+          harness.records.thread = { ...harness.records.thread, modelSelection: pickedInChat };
+          yield* TestClock.adjust(31 * MINUTE);
+          yield* server.pass;
+        }),
+      );
+
+      expect(harness.scoutModelSets).toEqual([scoutModelSelectionFor(pickedInChat)]);
+      expect(scoutModelSelectionFor(pickedInChat).options).toEqual([
+        { id: "effort", value: "medium" },
+      ]);
+      expect(harness.sent).toContainEqual({
+        threadId: harness.state.scoutThreadId,
+        text: BOT_SCOUT_PROMPT,
+        freshContext: true,
+      });
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
   );
 });

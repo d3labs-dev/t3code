@@ -42,7 +42,7 @@ const scoutHarness = Effect.gen(function* () {
   const dispatched = yield* Queue.unbounded<Dispatched>();
   const lists = yield* Queue.unbounded<BotRecord>();
   const handedOff = yield* Queue.unbounded<void>();
-  const synced = yield* Queue.unbounded<void>();
+  const saved = yield* Queue.unbounded<void>();
   const state = { bot: primaryBot, scoutThreadId: null as ThreadId | null };
   const scoutReplies = new Map<RunId, string>();
   const handledCommandIds = new Set<string>();
@@ -53,8 +53,6 @@ const scoutHarness = Effect.gen(function* () {
       span.end = (...args) => {
         end(...args);
         if (span.name === "BotHeartbeatService.handOff") Queue.offerUnsafe(handedOff, undefined);
-        if (span.name === "BotHeartbeatService.syncCheckInTask")
-          Queue.offerUnsafe(synced, undefined);
       };
       return span;
     },
@@ -171,8 +169,8 @@ const scoutHarness = Effect.gen(function* () {
     }),
     Layer.mock(ScheduledTaskService.ScheduledTaskService)({
       registerRunGate: () => Effect.void,
-      list: () => Effect.succeed({ tasks: [] }),
-      upsert: () => Effect.succeed({} as never),
+      subscribeList: () => Stream.make({ tasks: [] }),
+      upsert: () => Queue.offer(saved, undefined).pipe(Effect.as({} as never)),
     }),
   );
 
@@ -180,7 +178,7 @@ const scoutHarness = Effect.gen(function* () {
     const service = yield* BotHeartbeatService.make;
     yield* setBot(primaryBot);
     yield* service.start();
-    yield* Queue.take(synced);
+    yield* Queue.take(saved);
   });
 
   return {

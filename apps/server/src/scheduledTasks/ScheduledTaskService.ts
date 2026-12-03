@@ -318,12 +318,15 @@ interface WebhookDeliveryRow {
 }
 
 /** Asked before a scheduled occurrence of an owned task sends; false skips to its next occurrence. */
-export type ScheduledTaskRunGate = (task: ScheduledTask) => Effect.Effect<boolean>;
+export type ScheduledTaskRunGate = (task: ScheduledTask) => Effect.Effect<boolean, Error>;
 
 export class ScheduledTaskService extends Context.Service<
   ScheduledTaskService,
   {
-    /** Owns every task whose id starts with `taskIdPrefix`. Manual runs are never asked. */
+    /**
+     * Owns every task whose id starts with `taskIdPrefix`. Manual runs are never asked, and a gate
+     * that fails skips. Register during layer build; until then the scheduler sends owned tasks.
+     */
     readonly registerRunGate: (
       taskIdPrefix: string,
       gate: ScheduledTaskRunGate,
@@ -621,7 +624,14 @@ export const layer = Layer.effect(
     ) {
       const gates = yield* Ref.get(runGates);
       const gate = [...gates].find(([prefix]) => task.id.startsWith(prefix))?.[1];
-      return gate === undefined ? true : yield* gate(task);
+      if (gate === undefined) return true;
+      return yield* gate(task).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Scheduled task run gate failed", { taskId: task.id, cause }).pipe(
+            Effect.as(false),
+          ),
+        ),
+      );
     });
     // Notifications re-emit the full list; slow subscribers need only the newest dirty signal.
     const changesPubSub = yield* PubSub.sliding<void>(1);
