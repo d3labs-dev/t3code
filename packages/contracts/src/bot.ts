@@ -339,6 +339,20 @@ export const BotCreateInput = Schema.Struct({
 });
 export type BotCreateInput = typeof BotCreateInput.Type;
 
+/** A design as `bot_create` resolved it: grants and mode set, and no custom MCP servers. */
+export const BotDesign = Schema.Struct({
+  ...Struct.omit(BotCreateInput.fields, [
+    "runtimeMode",
+    "tools",
+    "mcpServerNames",
+    "customMcpServers",
+  ]),
+  runtimeMode: BotEditableFields.runtimeMode,
+  tools: BotEditableFields.tools,
+  mcpServerNames: BotEditableFields.mcpServerNames,
+});
+export type BotDesign = typeof BotDesign.Type;
+
 export const BotUpdateInput = Schema.Struct({
   botId: BotId,
   slug: Schema.optionalKey(BotSlug).annotate({

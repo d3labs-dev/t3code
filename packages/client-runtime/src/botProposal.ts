@@ -1,13 +1,12 @@
-import {
-  BOT_DEFAULT_TOOLS,
-  type BotCreateInput,
-  type OrchestrationV2BotDesignField,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2TurnItem,
-  type RunId,
-  type RuntimeMode,
-  type ServerProvider,
+import type {
+  BotDesign,
+  OrchestrationV2BotDesignField,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2TurnItem,
+  RunId,
+  RuntimeMode,
+  ServerProvider,
 } from "@t3tools/contracts";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { mFallback, msg } from "gt-i18n";
@@ -78,7 +77,7 @@ function soulRest(soul: string): string {
 
 /** What a proposed Bot's card says, so web and mobile draw the same card. */
 export function botProposalCard(
-  design: BotCreateInput,
+  design: BotDesign,
   resolve: MFunctionType = mFallback,
   providers: ReadonlyArray<ServerProvider> = [],
 ) {
@@ -90,23 +89,15 @@ export function botProposalCard(
       selection,
       providers.find((provider) => provider.instanceId === selection.instanceId)?.models,
     ) ?? readSelectedEffortValue(selection);
-  const mcpServers = [
-    ...(design.mcpServerNames ?? []),
-    ...Object.keys(design.customMcpServers ?? {}),
-  ];
   const facts = [
     { label: resolve(msg("Model")), value: effort === null ? model : `${model} · ${effort}` },
-    ...(design.runtimeMode === undefined
+    {
+      label: resolve(msg("Access", { $context: "a Bot's permission mode" })),
+      value: resolve(RUNTIME_MODE_LABELS[design.runtimeMode]),
+    },
+    ...(design.mcpServerNames.length === 0
       ? []
-      : [
-          {
-            label: resolve(msg("Access", { $context: "a Bot's permission mode" })),
-            value: resolve(RUNTIME_MODE_LABELS[design.runtimeMode]),
-          },
-        ]),
-    ...(mcpServers.length === 0
-      ? []
-      : [{ label: resolve(msg("MCP servers")), value: mcpServers.join(", ") }]),
+      : [{ label: resolve(msg("MCP servers")), value: design.mcpServerNames.join(", ") }]),
   ];
   return {
     initial: design.name.charAt(0).toUpperCase(),
@@ -118,9 +109,7 @@ export function botProposalCard(
     replacesPrimary: design.isPrimary === true,
     tools: {
       label: resolve(msg("Tools")),
-      value:
-        (design.tools ?? BOT_DEFAULT_TOOLS).join(", ") ||
-        resolve(msg("none", { $context: "no tools or servers" })),
+      value: design.tools.join(", ") || resolve(msg("none", { $context: "no tools or servers" })),
     },
     soul: soul === undefined ? "" : soulRest(soul),
   };
@@ -138,7 +127,6 @@ const BOT_DESIGN_FIELD_LABELS = {
   runtimeMode: msg("access", { $context: "a Bot setting that changed" }),
   tools: msg("tools", { $context: "a Bot setting that changed" }),
   mcpServerNames: msg("MCP servers", { $context: "a Bot setting that changed" }),
-  customMcpServers: msg("MCP servers", { $context: "a Bot setting that changed" }),
   skills: msg("skills", { $context: "a Bot setting that changed" }),
   systemPromptMode: msg("system prompt", { $context: "a Bot setting that changed" }),
   proactive: msg("check-ins", { $context: "a Bot setting that changed" }),
