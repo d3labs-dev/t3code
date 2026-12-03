@@ -163,8 +163,11 @@ export interface CodingThreadOutcome {
 export type LinkedRunWake =
   | { readonly type: "ended"; readonly status: string; readonly outcome: CodingThreadOutcome }
   /** `requestKey` names the request, so each wakes the Bot once however often it is seen. */
-  | { readonly type: "waiting"; readonly requestKey: string; readonly outcome: CodingThreadOutcome }
-  | { readonly type: "unavailable"; readonly reason: string };
+  | {
+      readonly type: "waiting";
+      readonly requestKey: string;
+      readonly outcome: CodingThreadOutcome;
+    };
 
 const WORKING_RUN_STATUSES: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new Set([
   "preparing",
@@ -1286,24 +1289,10 @@ const make = Effect.gen(function* () {
     "BotService.wakeForLinkedRun",
   )(
     function* (exchange, wake) {
-      switch (wake.type) {
-        case "ended":
-          return yield* wakeForCodingThread(exchange, wake.status, truncated(wake.outcome));
-        case "waiting":
-          return yield* wakeForCodingThreadRequest(
-            exchange,
-            wake.requestKey,
-            truncated(wake.outcome),
-          );
-        case "unavailable":
-          return yield* wakeForCodingThread(exchange, "unavailable", {
-            title: "Unreadable thread",
-            finalMessage: null,
-            error: wake.reason,
-            waitingOn: null,
-            pullRequest: null,
-          });
-      }
+      const outcome = truncated(wake.outcome);
+      return wake.type === "ended"
+        ? yield* wakeForCodingThread(exchange, wake.status, outcome)
+        : yield* wakeForCodingThreadRequest(exchange, wake.requestKey, outcome);
     },
     Effect.mapError(failed("Couldn't wake the Bot for its linked run.")),
   );

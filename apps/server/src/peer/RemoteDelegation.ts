@@ -1098,7 +1098,6 @@ export const follow = <E, EGaveUp>(input: {
   readonly onGaveUp: Effect.Effect<void, EGaveUp>;
 }): Effect.Effect<void> =>
   Effect.suspend(() => {
-    const followRetry = input.retry;
     let defects = 0;
     const noDefect = Effect.sync(() => {
       defects = 0;
@@ -1107,10 +1106,7 @@ export const follow = <E, EGaveUp>(input: {
       Effect.tap(noDefect),
       // `false` means it is still running there: follow again straight away.
       Effect.repeat({ while: (done) => !done }),
-      Effect.catchIf(
-        (error): error is OrchestratorMcpFailure => isOrchestratorMcpFailure(error),
-        input.onRefused,
-      ),
+      Effect.catchIf(isOrchestratorMcpFailure, input.onRefused),
       Effect.tapError(() => noDefect),
       Effect.tapDefect(() =>
         Effect.sync(() => {
@@ -1118,8 +1114,8 @@ export const follow = <E, EGaveUp>(input: {
         }),
       ),
       failOnDefect,
-      Effect.retry({ schedule: followRetry, while: () => defects < FOLLOW_MAX_DEFECTS }),
-      Effect.catch(() => input.onGaveUp.pipe(failOnDefect, Effect.retry(followRetry))),
+      Effect.retry({ schedule: input.retry, while: () => defects < FOLLOW_MAX_DEFECTS }),
+      Effect.catch(() => input.onGaveUp.pipe(failOnDefect, Effect.retry(input.retry))),
       Effect.ignoreCause({ log: true }),
     );
   });

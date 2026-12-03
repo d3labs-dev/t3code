@@ -71,13 +71,11 @@ const make = Effect.gen(function* () {
       error: ofRun.findLast((item) => item.type === "error")?.text ?? null,
       waitingOn: waiting
         ? [
-            asked?.type === "approval_request"
-              ? "Waiting on the user to approve a request there. Only the user can approve or decline it."
-              : `Waiting on a question there. Read it with t3_thread_read and answer it with t3_pending_request, environmentId ${exchange.watchedEnvironmentId}, threadId ${exchange.watchedThreadId}.`,
-            asked?.title ?? null,
-            asked?.text ?? null,
+            `Waiting there. Only the user can approve a request; answer a question with t3_pending_request, environmentId ${exchange.watchedEnvironmentId}, threadId ${exchange.watchedThreadId}.`,
+            asked?.title,
+            asked?.text,
           ]
-            .filter((line) => line !== null)
+            .filter((line) => line != null)
             .join("\n")
         : null,
       pullRequest:
@@ -118,6 +116,19 @@ const make = Effect.gen(function* () {
     return true;
   });
 
+  const unavailable = (exchange: BotStore.LinkedExchange, reason: string) =>
+    bots.wakeForLinkedRun(exchange, {
+      type: "ended",
+      status: "unavailable",
+      outcome: {
+        title: "Unreadable thread",
+        finalMessage: null,
+        error: reason,
+        waitingOn: null,
+        pullRequest: null,
+      },
+    });
+
   const followExchange = (exchange: BotStore.LinkedExchange) =>
     followOne(
       exchange.id,
@@ -126,12 +137,12 @@ const make = Effect.gen(function* () {
         lookOnce: lookOnce(exchange),
         onRefused: (error) =>
           RemoteDelegation.isFinal(error)
-            ? bots.wakeForLinkedRun(exchange, { type: "unavailable", reason: error.message })
+            ? unavailable(exchange, error.message)
             : Effect.fail(error),
-        onGaveUp: bots.wakeForLinkedRun(exchange, {
-          type: "unavailable",
-          reason: `Following the thread ${exchange.watchedThreadId} there failed repeatedly, so it may still run.`,
-        }),
+        onGaveUp: unavailable(
+          exchange,
+          `Following the thread ${exchange.watchedThreadId} there failed repeatedly, so it may still run.`,
+        ),
       }),
     ).pipe(Effect.forkIn(followers), Effect.asVoid);
 
@@ -174,10 +185,7 @@ export const afterForwarded = (
   result: { readonly threadId: ThreadId; readonly runId: RunId | null },
 ) =>
   Effect.serviceOption(LinkedRunFollower).pipe(
-    Effect.flatMap(
-      Option.match({
-        onNone: () => Effect.void,
-        onSome: (follower) => follower.forwarded(environmentId, result),
-      }),
+    Effect.flatMap((follower) =>
+      Option.isSome(follower) ? follower.value.forwarded(environmentId, result) : Effect.void,
     ),
   );

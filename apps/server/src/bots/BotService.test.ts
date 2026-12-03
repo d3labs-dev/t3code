@@ -64,6 +64,7 @@ import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as LinkedRunFollower from "../peer/LinkedRunFollower.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as BotFolders from "./BotFolders.ts";
 import { layerBotHarnessResolver, resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
@@ -1795,36 +1796,33 @@ const forwardedBy = (
   threadId: ThreadId,
   runId: RunId,
 ) =>
-  follower.forwarded(mac, { threadId, runId }).pipe(
-    Effect.provideService(McpInvocationContext.McpInvocationContext, {
-      environmentId: EnvironmentId.make("environment:omarchy"),
-      requestNamespace: "provider-session:bot",
-      thread: {
-        threadId: bot.threadId,
-        providerSessionId: "provider-session:bot",
-        providerInstanceId: modelSelection.instanceId,
-      },
-      client: undefined,
-      capabilities: new Set(["orchestration" as const]),
-      issuedAt: 0,
-    }),
-  );
+  follower
+    .forwarded(mac, { threadId, runId })
+    .pipe(
+      Effect.provideService(
+        McpInvocationContext.McpInvocationContext,
+        RemoteDelegation.followScope(
+          EnvironmentId.make("environment:omarchy"),
+          { threadId: bot.threadId, providerInstanceId: modelSelection.instanceId },
+          "provider-session",
+          bot.threadId,
+        ),
+      ),
+    );
 
 /**
- * A run there that ends when `end` is called, having said `items`. Until then its first `waits`
- * waits run out as `waiting`, or every one when `waits` is "until it ends".
+ * A run there that ends when `end` is called, having said `items`. Until then each wait runs out
+ * as `waiting`, as a long run's or an open question's do, unless `waiting` is null.
  */
 const runThere = (input: {
   readonly threadId: ThreadId;
   readonly runId: RunId;
   readonly title: string;
-  readonly waiting: OrchestratorMcpThreadWaitResult["status"];
-  readonly waits: number | "until it ends";
+  readonly waiting: OrchestratorMcpThreadWaitResult["status"] | null;
   readonly items: ReadonlyArray<object>;
 }) =>
   Effect.gen(function* () {
     const ended = yield* Deferred.make<void>();
-    let waits = 0;
     const there: Partial<PeerForwarding.PeerForwarding["Service"]> = {
       waitForThread: (_scope, environmentId, wait) =>
         Effect.gen(function* () {
@@ -1833,11 +1831,7 @@ const runThere = (input: {
             [mac, input.threadId, input.runId],
           );
           const base = { threadId: input.threadId, runId: input.runId };
-          const runsOut =
-            input.waits === "until it ends"
-              ? !(yield* Deferred.isDone(ended))
-              : ++waits <= input.waits;
-          if (runsOut) {
+          if (input.waiting !== null && !(yield* Deferred.isDone(ended))) {
             yield* Effect.yieldNow;
             return { ...base, status: input.waiting, timedOut: true };
           }
@@ -1870,7 +1864,6 @@ it.effect(
           runId,
           title: "Fix login on the Mac",
           waiting: "running",
-          waits: 1,
           items: [
             { type: "assistant_message", runId: RunId.make("run:earlier"), text: "Earlier." },
             { type: "assistant_message", runId, text: "Fixed it." },
@@ -1927,13 +1920,11 @@ it.effect.each([
         const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
         const threadId = ThreadId.make("thread:asking-on-mac");
         const runId = RunId.make("run:asking-on-mac");
-        // Every wait runs out while the question is open, as a slow answer's do.
         const run = yield* runThere({
           threadId,
           runId,
           title: "Pick a database",
           waiting: "waiting",
-          waits: "until it ends",
           items: [
             ...(showsCard ? [questionCard(runId)] : []),
             { type: "assistant_message", runId, text: "Used Postgres." },
@@ -2007,8 +1998,7 @@ it.effect("leaves a task a Bot delegated to a linked environment to wake the Bot
         threadId,
         runId,
         title: "Delegated fix",
-        waiting: "running",
-        waits: 0,
+        waiting: null,
         items: [{ type: "assistant_message", runId, text: "Done." }],
       });
       yield* run.end;
@@ -2053,8 +2043,7 @@ it.effect("follows a Bot's linked run again after a restart", () =>
         threadId,
         runId,
         title: "Fix login on the Mac",
-        waiting: "running",
-        waits: 0,
+        waiting: null,
         items: [{ type: "assistant_message", runId, text: "Fixed it." }],
       });
 
