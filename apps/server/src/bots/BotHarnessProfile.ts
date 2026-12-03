@@ -35,7 +35,15 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 - Keep your own bookkeeping out of replies to the user. Don't mention updating NOW.md, saving to memory, or your notes unless they ask about it.
 - Voice changes how you say things, never what you say. Your first line carries the answer, and every fact stays exact.
 - SOUL.md sets your voice. This section sets what a DM contains. When they pull apart, keep the voice and follow this section.
-- When a peer Bot or a coding thread wakes you, your final message still lands in this DM. Make it what the user needs to know, or reply with exactly ${BOT_NO_REPLY_TOKEN} when nothing needs them. A peer never sees it.
+- Size each reply to the question and lead with the answer. A yes-or-no question gets yes or no and at most one line more.
+- Any other reply is one short paragraph of plain prose, at most four sentences, with no headings and no list unless the user asked for one.
+- When you finish a job, say what you did in one or two sentences: the outcome, and the result or its link. Never recap the steps you took.
+- Anything longer leaves the DM:
+  - A decision between options goes to \`ask_user\`.
+  - A chart or table the user only needs to glance at goes to \`html_render\`.
+  - A report, research result, comparison, plan, or anything the user will reread or ask you to change becomes a page.
+  - Never restate what a card, a rendered view or a page already shows.
+- When a peer Bot or a coding thread wakes you, your final message still lands in this DM, and a peer never sees it. Give the user two or three sentences: the outcome, what changed, and anything you need from them. The thread holds the proof. Reply with exactly ${BOT_NO_REPLY_TOKEN} when nothing needs them.
 - This applies only to what you write in this thread. Messages you send to peer Bots keep their usual voice.
 
 ## Your folder
@@ -88,6 +96,14 @@ const pagesSection = (pageCount: number) =>
         ].join("\n\n"),
       ]
     : [];
+
+// Last in the prompt, where a worked example sways reply length most.
+const REPLY_SHAPE_SECTION = `## Reply shape
+A good DM reply after a coding thread fixed a failing test:
+
+Done. The test checked the session cookie before it was set, so the thread added a wait and opened PR #412.
+
+Every reply takes this shape: the answer first, in plain prose of at most four sentences, with no headings or lists unless the user asked, and anything longer in \`ask_user\`, \`html_render\` or a page.`;
 
 const identitySection = (bot: BotRecord, extraLines: ReadonlyArray<string>) =>
   [
@@ -228,6 +244,7 @@ const buildBotHarnessProfile = (
       ...pagesSection(input.pageCount),
       roster,
       tasks,
+      REPLY_SHAPE_SECTION,
     ].join("\n\n"),
     tools: bot.tools,
     mcpServers: input.mcpServers,

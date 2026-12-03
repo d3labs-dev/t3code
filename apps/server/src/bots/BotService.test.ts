@@ -1294,9 +1294,14 @@ it.effect(
         yield* fileSystem.writeFileString(path.join(engineer.folderPath, "pages", "draft.md"), "");
         assert.notInclude(yield* contextFor({}), "## pages/");
         yield* writePages(21);
+        const pagesOverCap = yield* contextFor({});
         assert.include(
-          yield* contextFor({}),
+          pagesOverCap,
           "## pages/ [21/20 pages]\n\nDelete pages for finished work that `NOW.md` and `MEMORY.md` don't link, oldest first",
+        );
+        assert.strictEqual(
+          pagesOverCap.lastIndexOf("\n## "),
+          pagesOverCap.indexOf("\n## Reply shape"),
         );
       }),
     ),
