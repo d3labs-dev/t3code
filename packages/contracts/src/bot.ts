@@ -2,9 +2,11 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import {
+  EnvironmentId,
   ForwardCompatibleArray,
   IsoDateTime,
   NonNegativeInt,
+  OmittedWhenNull,
   ProjectId,
   RunId,
   ThreadId,
@@ -180,6 +182,8 @@ export const BotExchange = Schema.Struct({
   fromBotId: BotId,
   toBotId: Schema.NullOr(BotId),
   watchedThreadId: ThreadId,
+  /** The linked environment the watched thread runs in; null when it runs here. */
+  watchedEnvironmentId: OmittedWhenNull(EnvironmentId),
   /** The thread where a mention was typed; null for other kinds. */
   sourceThreadId: Schema.NullOr(ThreadId),
   targetRunId: Schema.NullOr(RunId),
@@ -298,6 +302,8 @@ export type BotListInput = typeof BotListInput.Type;
 export const BotCodingThreadLink = Schema.Struct({
   botId: BotId,
   threadId: ThreadId,
+  /** The linked environment the thread runs in; null when it runs beside the Bot. */
+  environmentId: OmittedWhenNull(EnvironmentId),
   status: BotExchangeStatus,
   createdAt: IsoDateTime,
   resolvedAt: Schema.NullOr(IsoDateTime),

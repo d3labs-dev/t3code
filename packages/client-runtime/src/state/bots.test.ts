@@ -90,6 +90,7 @@ const link = (
   status,
   createdAt: `2026-11-26T00:${String(minute).padStart(2, "0")}:00.000Z`,
   resolvedAt: status === "pending" ? null : "2026-11-26T01:00:00.000Z",
+  environmentId: null,
 });
 
 const listResult = (overrides: Partial<BotListResult>): BotListResult => ({
@@ -197,6 +198,29 @@ describe("indexBotsAcrossEnvironments", () => {
     ]);
     expect(index.codingThreadsByBotKey.get(botKey(remote, scout.id))).toBeUndefined();
     expect(index.activeCodingThreadCount).toBe(2);
+  });
+
+  it("files a link to a thread in another environment under that environment", () => {
+    const onRemote = { ...link(scout, "thread-on-remote", "pending", 10), environmentId: remote };
+    const index = indexBotsAcrossEnvironments([
+      [local, listResult({ bots: [{ bot: scout, status: "idle" }], codingThreads: [onRemote] })],
+    ]);
+
+    expect(
+      index.supervisorByCodingThreadKey.get(
+        scopedThreadKey({ environmentId: remote, threadId: onRemote.threadId }),
+      )?.botEntry,
+    ).toEqual(entry(local, scout));
+    expect(
+      index.supervisorByCodingThreadKey.has(
+        scopedThreadKey({ environmentId: local, threadId: onRemote.threadId }),
+      ),
+    ).toBe(false);
+    expect(
+      index.codingThreadsByBotKey
+        .get(botKey(local, scout.id))
+        ?.map(({ environmentId, link }) => [environmentId, link.threadId]),
+    ).toEqual([[remote, "thread-on-remote"]]);
   });
 
   it("indexes nothing for environments without bots", () => {

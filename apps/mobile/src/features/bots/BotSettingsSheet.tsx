@@ -618,7 +618,12 @@ function BotSettingsSheetBody(props: {
                       key={exchange.id}
                       exchange={exchange}
                       showDivider={idx < list.length - 1}
-                      onOpen={() => openThread(environmentId, String(exchange.watchedThreadId))}
+                      onOpen={() =>
+                        openThread(
+                          exchange.watchedEnvironmentId ?? environmentId,
+                          String(exchange.watchedThreadId),
+                        )
+                      }
                     />
                   ))
                 )}

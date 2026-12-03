@@ -1364,6 +1364,7 @@ describe("sidebar Bots shelf", () => {
               {
                 botId: manet.id,
                 threadId: botStarted.id,
+                environmentId: null,
                 status: "pending",
                 createdAt: "2026-01-01T00:00:00.000Z",
                 resolvedAt: null,
