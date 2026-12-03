@@ -15,9 +15,12 @@ export function ThreadDetailsDisclosure(props: {
   readonly count: number;
   readonly status?: ReactNode;
   readonly actions?: ReactNode;
+  readonly expanded?: boolean | undefined;
+  readonly onExpandedChange?: ((expanded: boolean) => void) | undefined;
   readonly children: ReactNode;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [uncontrolledExpanded, setUncontrolledExpanded] = useState(props.expanded ?? false);
+  const expanded = props.onExpandedChange ? (props.expanded ?? false) : uncontrolledExpanded;
   const Icon = props.icon;
   return (
     <div>
@@ -25,7 +28,11 @@ export function ThreadDetailsDisclosure(props: {
         <ThreadDetailsControl
           className="shrink"
           aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
+          onClick={() => {
+            const next = !expanded;
+            if (props.onExpandedChange) props.onExpandedChange(next);
+            else setUncontrolledExpanded(next);
+          }}
         >
           <Icon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
           <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
