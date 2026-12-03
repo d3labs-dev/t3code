@@ -128,7 +128,7 @@ const agentsFileContents = (bot: Pick<BotRecord, "name" | "role">) =>
     "Before you act, read these files in this folder:",
     "",
     "- `SOUL.md`: your identity, voice and standing rules.",
-    "- `NOW.md`: your hot working state: active coding threads, open commitments, pending decisions and next actions. Keep it concise (about 2 KB) and drop finished items.",
+    "- `NOW.md`: only decisions waiting on the user, commitments and exact next actions. Your prompt already lists your tasks. Keep it under about 2 KB.",
     "- `MEMORY.md`: your curated long-term index of durable facts, preferences and decisions. Keep it under 4 KB and link to topic files in `notes/`.",
     "- `notes/`: detailed per-project or per-topic notes. Read them on demand.",
     "",

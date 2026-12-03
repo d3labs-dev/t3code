@@ -554,7 +554,9 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       );
       const agentsFile = yield* fileSystem.readFileString(path.join(engineerFolder, "AGENTS.md"));
       assert.include(agentsFile, "`SOUL.md`");
-      assert.include(agentsFile, "`NOW.md`");
+      const agentsNowLine = agentsFile.split("\n").find((line) => line.startsWith("- `NOW.md`"));
+      assert.include(agentsNowLine, "decision");
+      assert.notInclude(agentsNowLine, "coding thread");
       assert.include(agentsFile, "`notes/`");
       assert.include(agentsFile, "If `delegate_task` started you, you are a worker");
       assert.isTrue(yield* fileSystem.exists(path.join(engineerFolder, "notes")));
@@ -905,6 +907,15 @@ it.effect(
             (line) => line.includes("complete brief") && line.includes("end your turn"),
           ),
         );
+        const nowGuidance = (profile.staticInstructions.split("## Your folder").at(1) ?? "")
+          .split("\n## ")[0]!
+          .split("\n")
+          .filter((line) => line.startsWith("- `NOW.md`"))
+          .join("\n");
+        for (const kind of ["decision", "commitment", "next action"]) {
+          assert.include(nowGuidance, kind);
+        }
+        assert.notInclude(nowGuidance, "coding thread");
         assert.include(profile.staticInstructions, "notes/<topic>.md");
         assert.include(profile.staticInstructions, "bot_search_history");
         assert.include(profile.dynamicContext, `- Folder: ${engineer.folderPath}`);
