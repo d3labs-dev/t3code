@@ -12,6 +12,7 @@ import {
 import { BOT_ICON_STEPS_MAX, type BotIconRules, type BotIconStep } from "@t3tools/contracts";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
+import { useState } from "react";
 
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -122,7 +123,12 @@ function IconStepRow(props: {
   const gt = useGT();
   const resolve = useMessages();
   const { step } = props;
-  const delay = iconStepDelay(step.after);
+  const [typing, setTyping] = useState<{
+    readonly text: string;
+    readonly unit: ReturnType<typeof iconStepDelay>["unit"];
+  } | null>(null);
+  const saved = iconStepDelay(step.after);
+  const delay = typing === null ? saved : { value: typing.text, unit: typing.unit };
   const unitLabel = BOT_ICON_STEP_UNITS.find((option) => option.unit === delay.unit)?.label;
   return (
     <li className="flex flex-wrap items-center gap-2">
@@ -165,12 +171,14 @@ function IconStepRow(props: {
           aria-invalid={props.invalid || undefined}
           disabled={!props.editable}
           value={delay.value}
-          onChange={(event) =>
+          onChange={(event) => {
+            setTyping({ text: event.currentTarget.value, unit: delay.unit });
             props.onChange({
               ...step,
               after: iconStepAfter(event.currentTarget.valueAsNumber, delay.unit),
-            })
-          }
+            });
+          }}
+          onBlur={() => setTyping(null)}
         />
       </div>
       <div className="w-36">
@@ -179,7 +187,7 @@ function IconStepRow(props: {
           disabled={!props.editable}
           onValueChange={(value) => {
             const unit = BOT_ICON_STEP_UNITS.find((option) => option.unit === value)?.unit;
-            if (unit) props.onChange({ ...step, after: iconStepAfter(delay.value, unit) });
+            if (unit) props.onChange({ ...step, after: iconStepAfter(saved.value, unit) });
           }}
         >
           <SelectTrigger size="sm" aria-label={gt("Time unit")}>
