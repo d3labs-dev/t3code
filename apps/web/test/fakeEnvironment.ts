@@ -318,6 +318,43 @@ export function threadWithQuestion(name: string, question: string): FakeThread {
   };
 }
 
+type CardRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "card_request" }>;
+
+/** A one-turn thread whose agent asked the user with an `ask_user` card that is still open. */
+export function threadWithCard(
+  name: string,
+  card: Pick<CardRequestItem, "title" | "fields" | "actions">,
+): FakeThread {
+  const thread = threadWithHistory(name, 1);
+  const requestId = RuntimeRequestId.make(`${name}-card`);
+  return {
+    ...thread,
+    items: [
+      ...thread.items,
+      {
+        ...base(thread.id, RunId.make(`${name}-run-0`), `${name}-card`, 2),
+        status: "waiting",
+        type: "card_request",
+        requestId,
+        ...card,
+      },
+    ],
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId: NodeId.make(`${name}-node`),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "card",
+        status: "pending",
+        responseCapability: { type: "message" },
+        createdAt: AT,
+        resolvedAt: null,
+      },
+    ],
+  };
+}
+
 const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSubagentOf;
 
 function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {

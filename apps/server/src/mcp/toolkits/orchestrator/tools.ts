@@ -229,7 +229,7 @@ const RequestSecretTool = Tool.make("request_secret", {
 
 const AskUserTool = Tool.make("ask_user", {
   description:
-    "Ask the user with a card: a question, optional fields, and up to 4 buttons. Default: keep working; the answer arrives as a message. `blocking: true` waits for it. Hidden means no. Secrets: request_secret.",
+    "Ask the user with a card: a question, optional fields, and up to 4 buttons. For a choice, use a choice field whose options each carry a short description. Default: keep working; the answer arrives as a message. `blocking: true` waits for it. Hidden means no. Secrets: request_secret.",
   parameters: OrchestratorMcpAskUserInput,
   success: OrchestratorMcpAskUserResult,
   failure: OrchestratorMcpFailure,

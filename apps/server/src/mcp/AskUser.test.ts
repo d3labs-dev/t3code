@@ -68,7 +68,13 @@ const form = {
   title: "When should the design review run?",
   fields: [
     { type: "text", name: "day", label: "Day", required: true },
-    { type: "choice", name: "who", label: "Who", options: ["Navani", "Shallan"], multiple: true },
+    {
+      type: "choice",
+      name: "who",
+      label: "Who",
+      options: [{ label: "Navani" }, { label: "Shallan" }],
+      multiple: true,
+    },
   ],
   actions: [{ id: "send", label: "Send", primary: true }],
 } satisfies OrchestratorMcpAskUserInput;

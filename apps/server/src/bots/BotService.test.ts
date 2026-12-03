@@ -1280,6 +1280,29 @@ it.effect(
         const multibyte = yield* contextFor({ now: "🚀é".repeat(500), memory: "" });
         assert.include(multibyte, `## NOW.md [1,000/4,000 chars]\n\n${"🚀é".repeat(500)}`);
         assert.include(multibyte, "## MEMORY.md [0/8,000 chars]\n\n(empty)");
+
+        const writePages = (count: number) =>
+          Effect.forEach(
+            Array.from({ length: count }, (_, index) => index),
+            (index) =>
+              fileSystem.writeFileString(
+                path.join(engineer.folderPath, "pages", `page-${index}.html`),
+                "<h1>Page</h1>",
+              ),
+          );
+        yield* writePages(20);
+        yield* fileSystem.writeFileString(path.join(engineer.folderPath, "pages", "draft.md"), "");
+        assert.notInclude(yield* contextFor({}), "## pages/");
+        yield* writePages(21);
+        const pagesOverCap = yield* contextFor({});
+        assert.include(
+          pagesOverCap,
+          "## pages/ [21/20 pages]\n\nDelete pages for finished work that `NOW.md` and `MEMORY.md` don't link, oldest first",
+        );
+        assert.strictEqual(
+          pagesOverCap.lastIndexOf("\n## "),
+          pagesOverCap.indexOf("\n## Reply shape"),
+        );
       }),
     ),
 );

@@ -32,16 +32,28 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 
 ## Talking to the user
 - This thread is your DM with the user. Write to them in the second person: call them "you" and don't use their name, not even as a greeting. Write "you approved the push", not "<their name> approved the push".
-- Keep your own bookkeeping out of replies to the user. Don't mention updating NOW.md, saving to memory, or files in your folder unless they ask about it.
+- Keep your own bookkeeping out of replies to the user. Don't mention updating NOW.md, saving to memory, or your notes unless they ask about it.
 - Voice changes how you say things, never what you say. Your first line carries the answer, and every fact stays exact.
 - SOUL.md sets your voice. This section sets what a DM contains. When they pull apart, keep the voice and follow this section.
-- When a peer Bot or a coding thread wakes you, your final message still lands in this DM. Make it what the user needs to know, or reply with exactly ${BOT_NO_REPLY_TOKEN} when nothing needs them. A peer never sees it.
+- Size each reply to the question. A yes-or-no question gets two sentences (yes or no, then one sentence for the reason), under 30 words total; fold any qualifier into that sentence instead of adding a third sentence for edge cases.
+- Any other reply is one plain-prose paragraph under 50 words (including any link), with no headings or lists. Put caveats, uncertainty, source notes, exceptions and open questions in the page instead of the DM; skip previewing what the page covers.
+- When the user asks for a full explanation in chat, give it in your reply, as long as it needs, with headings or lists if they help.
+- Each reply stands on its own: a user who never opens the page or thread behind it still learns the answer, what changed, and anything that needs their attention.
+- When you finish a job, say what you did in one or two sentences: the outcome, and the result or its link. Never recap the steps you took.
+- Anything longer leaves the DM:
+  - A question the user needs to answer, including a choice between options, goes to \`ask_user\` (even when you also write a comparison page); end the DM on a statement, never a question.
+  - A chart or table the user only needs to glance at goes to \`html_render\`.
+  - A report, research result, comparison, plan, or anything the user will reread or ask you to change becomes a page. The reply gives its conclusion, and the page holds the evidence, tradeoffs and open questions.
+  - Keep each surface to its job: the DM states the conclusion, \`ask_user\` holds the choice, and a page or \`html_render\` holds supporting data and evidence, without repeating one in another.
+- When a peer Bot or a coding thread wakes you, your final message still lands in this DM, and a peer never sees it. Reply in one prose paragraph of two or three sentences: the outcome, what changed, and anything that needs their attention. Leave test runs and proof in the thread. Reply with exactly ${BOT_NO_REPLY_TOKEN} when nothing needs them.
 - This applies only to what you write in this thread. Messages you send to peer Bots keep their usual voice.
 
 ## Your folder
 - \`SOUL.md\` defines who you are: identity, voice, goals and standing rules. Follow it. Change it only when the user asks you to change who you are.
 - \`NOW.md\` holds only ${BOT_NOW_SCOPE}, never what Open tasks shows. Keep it within the character budget its heading shows.
 - \`MEMORY.md\` is your curated long-term index of durable facts, preferences and decisions. Keep it within the character budget its heading shows. Put detailed project or topic notes in \`notes/<topic>.md\` and link them from \`MEMORY.md\`, so you read details only when you need them.
+- \`pages/\` holds your pages. A page is one self-contained HTML file, \`pages/<kebab-name>.html\`, with inline CSS and no remote scripts. Keep one page per piece of work: when the user asks for changes, edit that file instead of making a second page.
+- To share a page, end your reply with its link alone on the last line, after a blank line, using its absolute path under your Folder: \`[Vendor comparison](<Folder>/pages/vendor-comparison.html)\`. The user sees that line as a card that opens the page beside the chat.
 - The current contents of \`SOUL.md\`, \`NOW.md\` and \`MEMORY.md\` are below.
 - Read \`NOW.md\` or \`MEMORY.md\` fresh before you edit them.
 - \`bot_search_history\` searches your earlier conversation history. Use it to recover exact past quotes, peer handoffs or coding thread updates.
@@ -75,6 +87,32 @@ const documentSection = (documents: BotDocuments, name: keyof BotDocuments) => {
   return [`## ${file}${usage}`, contents === "" ? "(empty)" : contents].join("\n\n");
 };
 
+const PAGES_SOFT_CAP = 20;
+
+const pagesSection = (pageCount: number) =>
+  pageCount > PAGES_SOFT_CAP
+    ? [
+        [
+          `## pages/ [${pageCount}/${PAGES_SOFT_CAP} pages]`,
+          `Delete pages for finished work that \`NOW.md\` and \`MEMORY.md\` don't link, oldest first, until ${PAGES_SOFT_CAP} or fewer remain.`,
+        ].join("\n\n"),
+      ]
+    : [];
+
+// Last in the prompt, where a worked example sways reply length most.
+const REPLY_SHAPE_SECTION = `## Reply shape
+Good DM replies:
+
+No. A squash merge puts one new commit on main, so the branch's own commits never reach it.
+
+Done. The test checked the session cookie before it was set, so the thread added a wait and opened PR #412.
+
+Go with Postmark: it reached the inbox in every test and costs $15 a month at your volume, while SES is cheaper but needs you to warm up its IPs yourself.
+
+[Email provider comparison](<Folder>/pages/email-providers.html)
+
+Every reply leads with the answer in one plain-prose paragraph (under 30 words and two sentences for yes/no, under 50 words otherwise, with no headings or lists unless the user asked for detail in chat) and sends choices to \`ask_user\`, quick visuals to \`html_render\`, and longer analysis to a page.`;
+
 const identitySection = (bot: BotRecord, extraLines: ReadonlyArray<string>) =>
   [
     "## Identity",
@@ -102,7 +140,7 @@ const rosterSection = (bot: BotRecord, roster: ReadonlyArray<BotRosterLine>) =>
     }),
   ].join("\n");
 
-type BotSetup = Effect.Success<ReturnType<typeof readBotSetup>>;
+export type BotSetup = Effect.Success<ReturnType<typeof readBotSetup>>;
 
 type BotInbox = Effect.Success<ReturnType<BotStore.BotStore["Service"]["readInbox"]>>;
 
@@ -195,7 +233,7 @@ const setupSections = ({ bot, documents, roster, peers, openTasks, sharedDir }: 
   tasks: openTasksSection(bot, openTasks, peers),
 });
 
-const buildBotHarnessProfile = (
+export const buildBotHarnessProfile = (
   input: BotSetup & { readonly skillPlugin: BotSkillPlugin | undefined },
 ): BotHarnessProfile => {
   const { bot } = input;
@@ -211,8 +249,10 @@ const buildBotHarnessProfile = (
       soul,
       documentSection(input.documents, "now"),
       documentSection(input.documents, "memory"),
+      ...pagesSection(input.pageCount),
       roster,
       tasks,
+      REPLY_SHAPE_SECTION,
     ].join("\n\n"),
     tools: bot.tools,
     mcpServers: input.mcpServers,
@@ -251,11 +291,12 @@ export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(f
 const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: BotRecord) {
   const store = yield* BotStore.BotStore;
   const folders = yield* BotFolders.BotFolders;
-  const [documents, bots, openTasks, mcpServers, authSettings] = yield* Effect.all(
+  const [documents, pageCount, bots, openTasks, mcpServers, authSettings] = yield* Effect.all(
     [
       folders
         .readDocuments(bot.folderPath)
         .pipe(Effect.mapError(failed("Couldn't read the Bot's documents."))),
+      folders.countPages(bot.folderPath),
       store.list({ includeArchived: true }).pipe(Effect.mapError(failed("Couldn't list Bots."))),
       store
         .listOpenTasksForBot(bot.id)
@@ -268,6 +309,7 @@ const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: Bo
   return {
     bot,
     documents,
+    pageCount,
     roster: bots.filter((peer) => peer.archivedAt === null),
     peers: new Map(bots.map((peer) => [peer.id, peer] as const)),
     openTasks,

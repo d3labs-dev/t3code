@@ -1,6 +1,11 @@
 import {
   cardAnswer,
   cardOutcome,
+  emptyCardDraft,
+  isCardFieldReady,
+  isCardOptionPicked,
+  setCardOther,
+  setCardText,
   toggleCardChoice,
   type CardDraft,
 } from "@t3tools/client-runtime/card-request";
@@ -17,11 +22,12 @@ import { View, type ColorValue } from "react-native";
 
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { Chip } from "../../components/ui/Chip";
 import { threadEnvironment } from "../../state/threads";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { cn } from "../../lib/cn";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
+import { ChoiceOptionRow } from "./ChoiceOptionRow";
 import { RequestCardFrame, RequestCardOutcome, useRuntimeRequest } from "./RequestCard";
 
 export function CardRequestCard(props: {
@@ -35,7 +41,8 @@ export function CardRequestCard(props: {
   const gt = useGT();
   const markdownStyles = useMarkdownPreviewStyles();
   const request = useRuntimeRequest(environmentId, item.threadId, item.requestId);
-  const [draft, setDraft] = useState<CardDraft>({});
+  const [draft, setDraft] = useState<CardDraft>(emptyCardDraft);
+  const [step, setStep] = useState(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const answer = useAtomCommand(threadEnvironment.answerCard, { reportFailure: false });
@@ -80,6 +87,29 @@ export function CardRequestCard(props: {
     }
   };
   const input = { threadId: item.threadId, requestId: item.requestId };
+  const otherLabel = gt("Other", {
+    $context: "a choice's row where the user types their own answer",
+  });
+  const fields = item.fields ?? [];
+  const stepped = fields.length > 1;
+  const lastStep = !stepped || step === fields.length - 1;
+  const shownFields = stepped ? fields.slice(step, step + 1) : fields;
+  const fieldHeader = (label: string) => (
+    <View className="flex-row items-baseline justify-between gap-2">
+      <Text className="shrink font-t3-medium text-sm text-foreground-muted">{label}</Text>
+      {stepped ? (
+        <Text className="font-sans text-xs tabular-nums text-foreground-muted">
+          {step + 1}/{fields.length}
+        </Text>
+      ) : null}
+    </View>
+  );
+  const pick = (field: (typeof fields)[number], option: string) => {
+    const next = toggleCardChoice(draft, field, option);
+    setDraft(next);
+    const singlePick = field.type === "choice" && field.multiple !== true;
+    if (!lastStep && singlePick && isCardOptionPicked(next, field, option)) setStep(step + 1);
+  };
 
   return (
     <RequestCardFrame
@@ -89,34 +119,56 @@ export function CardRequestCard(props: {
       onHide={() => void run(dismiss({ environmentId, input }))}
     >
       {body}
-      {(item.fields ?? []).map((field) => {
-        const value = draft[field.name];
-        return (
-          <View key={field.name} className="gap-1.5">
-            <Text className="font-t3-medium text-sm text-foreground-muted">{field.label}</Text>
-            {field.type === "choice" ? (
-              <View className="flex-row flex-wrap gap-2">
+      {shownFields.map((field) => {
+        if (field.type === "choice") {
+          const other = draft.other[field.name] ?? "";
+          return (
+            <View key={field.name} className="gap-1.5">
+              {fieldHeader(field.label)}
+              <View accessibilityLabel={field.label} className="gap-2">
                 {field.options.map((option) => (
-                  <Chip
-                    key={option}
-                    label={option}
+                  <ChoiceOptionRow
+                    key={option.label}
+                    multiple={field.multiple === true}
+                    selected={isCardOptionPicked(draft, field, option.label)}
                     disabled={sending}
-                    selected={Array.isArray(value) ? value.includes(option) : value === option}
-                    onPress={() => setDraft((current) => toggleCardChoice(current, field, option))}
+                    label={option.label}
+                    description={option.description}
+                    onPress={() => pick(field, option.label)}
                   />
                 ))}
+                {field.other === true ? (
+                  <TextInput
+                    accessibilityLabel={otherLabel}
+                    className={cn(
+                      "min-h-12 font-sans text-sm",
+                      other.trim() === "" ? "border-border" : "border-primary bg-primary/10",
+                    )}
+                    placeholder={otherLabel}
+                    editable={!sending}
+                    value={other}
+                    onChangeText={(text) =>
+                      setDraft((current) => setCardOther(current, field, text))
+                    }
+                  />
+                ) : null}
               </View>
-            ) : (
-              <TextInput
-                accessibilityLabel={field.label}
-                className="min-h-11 rounded-xl border border-border bg-card px-3 py-2 font-sans text-sm text-foreground"
-                placeholder={field.placeholder}
-                multiline={field.multiline === true}
-                editable={!sending}
-                value={typeof value === "string" ? value : ""}
-                onChangeText={(text) => setDraft((current) => ({ ...current, [field.name]: text }))}
-              />
-            )}
+            </View>
+          );
+        }
+        const value = draft.values[field.name];
+        return (
+          <View key={field.name} className="gap-1.5">
+            {fieldHeader(field.label)}
+            <TextInput
+              accessibilityLabel={field.label}
+              className="min-h-11 rounded-xl border border-border bg-card px-3 py-2 font-sans text-sm text-foreground"
+              placeholder={field.placeholder}
+              multiline={field.multiline === true}
+              editable={!sending}
+              value={typeof value === "string" ? value : ""}
+              onChangeText={(text) => setDraft((current) => setCardText(current, field, text))}
+            />
           </View>
         );
       })}
@@ -126,23 +178,42 @@ export function CardRequestCard(props: {
         </Text>
       ) : null}
       <View className="flex-row flex-wrap justify-end gap-2">
-        {item.actions.map((action) => {
-          const reply = cardAnswer(item, action.id, draft);
-          return (
-            <Button
-              key={action.id}
-              label={action.label}
-              size="compact"
-              tone={action.primary === true ? "primary" : "secondary"}
-              disabled={sending || reply === null}
-              onPress={() => {
-                if (reply !== null) {
-                  void run(answer({ environmentId, input: { ...input, answer: reply } }));
-                }
-              }}
-            />
-          );
-        })}
+        {stepped && step > 0 ? (
+          <Button
+            label={gt("Previous", { $context: "button that goes to the previous question" })}
+            size="compact"
+            tone="secondary"
+            disabled={sending}
+            onPress={() => setStep(step - 1)}
+          />
+        ) : null}
+        {lastStep ? (
+          item.actions.map((action) => {
+            const reply = cardAnswer(item, action.id, draft);
+            return (
+              <Button
+                key={action.id}
+                label={action.label}
+                size="compact"
+                tone={action.primary === true ? "primary" : "secondary"}
+                disabled={sending || reply === null}
+                onPress={() => {
+                  if (reply !== null) {
+                    void run(answer({ environmentId, input: { ...input, answer: reply } }));
+                  }
+                }}
+              />
+            );
+          })
+        ) : (
+          <Button
+            label={gt("Next", { $context: "button that goes to the next question" })}
+            size="compact"
+            tone="primary"
+            disabled={!shownFields.every((field) => isCardFieldReady(field, draft))}
+            onPress={() => setStep(step + 1)}
+          />
+        )}
       </View>
     </RequestCardFrame>
   );

@@ -29,22 +29,60 @@ export function userRequestStatus(
 export type CardRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "card_request" }>;
 type CardField = NonNullable<CardRequestItem["fields"]>[number];
 
-/** What the user has typed or picked so far, by field name. */
-export type CardDraft = Readonly<Record<string, string | ReadonlyArray<string>>>;
+/**
+ * What the user has typed or picked so far, by field name. `other` holds the text typed in a
+ * choice's Other row, which a single choice answers with instead of a picked option.
+ */
+export type CardDraft = {
+  readonly values: Readonly<Record<string, string | ReadonlyArray<string>>>;
+  readonly other: Readonly<Record<string, string>>;
+};
+
+export const emptyCardDraft: CardDraft = { values: {}, other: {} };
+
+export function setCardText(draft: CardDraft, field: CardField, text: string): CardDraft {
+  return { ...draft, values: { ...draft.values, [field.name]: text } };
+}
 
 export function toggleCardChoice(draft: CardDraft, field: CardField, option: string): CardDraft {
   if (field.type !== "choice") return draft;
-  const current = draft[field.name];
+  const current = draft.values[field.name];
   if (field.multiple !== true) {
-    return { ...draft, [field.name]: current === option ? "" : option };
+    return {
+      values: { ...draft.values, [field.name]: current === option ? "" : option },
+      other: { ...draft.other, [field.name]: "" },
+    };
   }
   const chosen = Array.isArray(current) ? current : [];
   return {
     ...draft,
-    [field.name]: chosen.includes(option)
-      ? chosen.filter((choice) => choice !== option)
-      : [...chosen, option],
+    values: {
+      ...draft.values,
+      [field.name]: chosen.includes(option)
+        ? chosen.filter((choice) => choice !== option)
+        : [...chosen, option],
+    },
   };
+}
+
+export function setCardOther(draft: CardDraft, field: CardField, text: string): CardDraft {
+  const other = { ...draft.other, [field.name]: text };
+  if (field.type !== "choice" || field.multiple === true || text.trim() === "") {
+    return { ...draft, other };
+  }
+  return { values: { ...draft.values, [field.name]: "" }, other };
+}
+
+export function isCardOptionPicked(draft: CardDraft, field: CardField, option: string): boolean {
+  const value = draft.values[field.name];
+  return Array.isArray(value) ? value.includes(option) : value === option;
+}
+
+/** What a field answers with: its picked options, plus any text typed in its Other row. */
+function cardFieldChoices(field: CardField, draft: CardDraft): ReadonlyArray<string> {
+  const picked = cardChoices(draft.values[field.name]);
+  const other = field.type === "choice" && field.other === true ? draft.other[field.name] : "";
+  return [...picked, ...cardChoices(other)];
 }
 
 /** The answer to send, or null while the server would refuse it, such as a required field empty. */
@@ -55,12 +93,18 @@ export function cardAnswer(
 ): OrchestrationV2CardAnswer | null {
   const values: Record<string, string | ReadonlyArray<string>> = {};
   for (const field of item.fields ?? []) {
-    const picked = cardChoices(draft[field.name]);
+    const picked = cardFieldChoices(field, draft);
     if (picked.length === 0) continue;
     values[field.name] = field.type === "choice" && field.multiple === true ? picked : picked[0]!;
   }
   const answer = { actionId, values: values satisfies OrchestrationV2CardValues };
   return cardAnswerProblem(item, answer) === undefined ? answer : null;
+}
+
+/** Whether a card stepping one field at a time can move past `field`, by the rules `cardAnswer` sends by. */
+export function isCardFieldReady(field: CardField, draft: CardDraft): boolean {
+  const step = { fields: [field], actions: [{ id: field.name, label: field.label }] };
+  return cardAnswer(step, field.name, draft) !== null;
 }
 
 /** The line a closed card keeps: what the user chose, or how the card ended without an answer. */

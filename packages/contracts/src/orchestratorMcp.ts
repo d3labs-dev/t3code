@@ -1005,7 +1005,9 @@ export type OrchestratorMcpRequestSecretResult = typeof OrchestratorMcpRequestSe
 
 export const OrchestratorMcpAskUserInput = Schema.Struct({
   title: TrimmedNonEmptyString.annotate({ description: "The question, in one line." }),
-  body: Schema.optional(TrimmedNonEmptyString).annotate({ description: "Markdown under it." }),
+  body: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "Markdown under it: context only, never the options again.",
+  }),
   fields: Schema.optional(Schema.Array(OrchestrationV2CardField).check(Schema.isMaxLength(8))),
   actions: Schema.Array(OrchestrationV2CardAction)
     .check(Schema.isMinLength(1), Schema.isMaxLength(4))
