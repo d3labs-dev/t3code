@@ -98,6 +98,7 @@ const withLead = <A, E>(
           Layer.mock(ThreadSearch.ThreadSearch)({}),
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           ServerSettings.ServerSettingsService.layerTest(),
+          ServerConfig.layerTest(baseDir, baseDir),
           Layer.mock(ThreadLaunch.ThreadLaunchService)({
             launch: (input) =>
               Effect.succeed({

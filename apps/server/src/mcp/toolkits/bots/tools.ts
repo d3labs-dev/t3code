@@ -176,7 +176,7 @@ const BotUpdateTool = Tool.make("bot_update", {
   ...shared,
   dependencies: [...shared.dependencies, ProviderRegistry.ProviderRegistry],
   description:
-    "Change a Bot found by `botId` or `slug`. Omitted fields stay. `soul`, `now` and `memory` replace its SOUL.md, NOW.md and MEMORY.md. `archived: true` hides it from the roster. `resetConversation: true` moves it to a fresh thread and deletes its old thread, that thread's subagents and side chats, and their Claude transcripts, for good; its folder, scheduled tasks and open Bot tasks stay. Not from the Bot's own thread, and only while it is idle. `customMcpServers` replaces all its custom MCP servers and `{}` clears them. That, and adding `tools` or `mcpServerNames`, a broader `runtimeMode` or another agent mode in `modelSelection`, waits for the user's approval. A Bot can't move a Bot to another provider.",
+    "Change a Bot found by `botId` or `slug`. Omitted fields stay. `soul`, `now` and `memory` replace its SOUL.md, NOW.md and MEMORY.md. `archived: true` hides it from the roster. `resetConversation: true` moves it to a fresh thread and deletes its old thread, that thread's subagents, side chats and delegated threads, and their Claude and Antigravity sessions, for good; its folder, scheduled tasks and open Bot tasks stay. Not from the Bot's own thread, and only while it is idle. `customMcpServers` replaces all its custom MCP servers and `{}` clears them. That, and adding `tools` or `mcpServerNames`, a broader `runtimeMode` or another agent mode in `modelSelection`, waits for the user's approval. A Bot can't move a Bot to another provider.",
   parameters: Schema.Struct({
     botId: Schema.optionalKey(BotId),
     slug: Schema.optionalKey(BotSlug),

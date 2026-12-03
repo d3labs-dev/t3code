@@ -165,6 +165,7 @@ const withBotTools = <A, E>(
           Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           ServerSettings.ServerSettingsService.layerTest(),
+          ServerConfig.layerTest(baseDir, baseDir),
           BotStore.layerMemory,
           BotFolders.layer.pipe(
             Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),

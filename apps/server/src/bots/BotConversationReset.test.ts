@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -34,6 +35,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { resolveAntigravityInstanceDirectories } from "../provider/antigravityAuthSupport.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -47,13 +49,19 @@ const modelSelection = { instanceId, model: "claude-haiku-4-5" };
 const oldSessionId = "0b5c2a8e-1111-4c2d-9e57-7f0d3c1a2b01";
 const otherSessionId = "0b5c2a8e-2222-4c2d-9e57-7f0d3c1a2b02";
 
-const adapter = {
-  instanceId,
-  driver: ProviderDriverKind.make("claudeAgent"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
-  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
-  openSession: () => Effect.die("No provider process needed"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+const agyModelSelection = {
+  instanceId: ProviderInstanceId.make("antigravity"),
+  model: "gemini-3-flash",
+};
+
+const adapterFor = (selection: typeof modelSelection) =>
+  ({
+    instanceId: selection.instanceId,
+    driver: ProviderDriverKind.make(selection.instanceId),
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+    openSession: () => Effect.die("No provider process needed"),
+  }) as ProviderAdapter.ProviderAdapterV2["Service"];
 const database = SqlitePersistence.layerMemory;
 const orchestration = Layer.mergeAll(
   database,
@@ -61,7 +69,10 @@ const orchestration = Layer.mergeAll(
   EffectOutbox.layer.pipe(Layer.provide(database)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "bot-conversation-reset" },
-    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    ProviderAdapterRegistry.layerFromAdapters([
+      adapterFor(modelSelection),
+      adapterFor(agyModelSelection),
+    ]),
     { databaseLayer: database, runEffectWorker: false },
   ),
 );
@@ -74,12 +85,16 @@ interface Harness {
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly projectsDir: string;
+  readonly stateDir: string;
   readonly bot: BotRecord;
   readonly sideChatId: ThreadId;
 }
 
 /** BotService over the real orchestrator and scheduled tasks, with an idle Bot that has a side chat. */
-const withBot = <A, E>(body: (harness: Harness) => Effect.Effect<A, E>) =>
+const withBot = <A, E>(
+  body: (harness: Harness) => Effect.Effect<A, E>,
+  botModelSelection = modelSelection,
+) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -128,6 +143,7 @@ const withBot = <A, E>(body: (harness: Harness) => Effect.Effect<A, E>) =>
             Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
           ),
           ServerSettings.ServerSettingsService.layerTest(),
+          ServerConfig.layerTest(baseDir, baseDir),
           threads,
           Layer.mock(ThreadSearch.ThreadSearch)({}),
           Layer.mock(ThreadLaunch.ThreadLaunchService)({
@@ -156,7 +172,7 @@ const withBot = <A, E>(body: (harness: Harness) => Effect.Effect<A, E>) =>
                     ? {
                         importedNativeThread: {
                           ref: {
-                            driver: ProviderDriverKind.make("claudeAgent"),
+                            driver: ProviderDriverKind.make(input.modelSelection.instanceId),
                             nativeId: oldSessionId,
                             strength: "strong" as const,
                           },
@@ -178,7 +194,7 @@ const withBot = <A, E>(body: (harness: Harness) => Effect.Effect<A, E>) =>
 
     return yield* Effect.gen(function* () {
       const bots = yield* BotService.BotService;
-      const { bot } = yield* bots.create({ name: "Kelsier", modelSelection });
+      const { bot } = yield* bots.create({ name: "Kelsier", modelSelection: botModelSelection });
       const sideChatId = ThreadId.make("thread:side-chat");
       yield* orchestrator.dispatch({
         type: "thread.fork",
@@ -198,6 +214,7 @@ const withBot = <A, E>(body: (harness: Harness) => Effect.Effect<A, E>) =>
         fileSystem,
         path,
         projectsDir,
+        stateDir: (yield* ServerConfig.ServerConfig).stateDir,
         bot,
         sideChatId,
       });
@@ -349,5 +366,46 @@ it.effect(
           expect(folderBefore.map(([name]) => name)).toContain("SOUL.md");
           expect(yield* folderContents).toEqual(folderBefore);
         }),
+    ),
+);
+
+it.effect(
+  "resetting an Antigravity Bot deletes its old session's files and no other session's",
+  () =>
+    withBot(
+      ({ bots, fileSystem, path, stateDir, bot }) =>
+        Effect.gen(function* () {
+          const { profile } = yield* resolveAntigravityInstanceDirectories(
+            stateDir,
+            agyModelSelection.instanceId,
+          ).pipe(Effect.provide(Digest.layerWebCrypto), Effect.provideService(Path.Path, path));
+          const appData = path.join(profile, "antigravity-acp");
+          const sessionFiles = (sessionId: string) => [
+            path.join("conversations", `${sessionId}.db`),
+            path.join("brain", sessionId, "scratch", "notes.md"),
+            path.join("annotations", `${sessionId}.pbtxt`),
+          ];
+          const files = [...sessionFiles(oldSessionId), ...sessionFiles(otherSessionId)];
+          for (const file of files) {
+            yield* fileSystem.makeDirectory(path.dirname(path.join(appData, file)), {
+              recursive: true,
+            });
+            yield* fileSystem.writeFileString(path.join(appData, file), "history\n");
+          }
+
+          yield* bots.resetConversation({ botId: bot.id, callerThreadId: undefined });
+
+          const kept = yield* Effect.forEach(files, (file) =>
+            fileSystem
+              .exists(path.join(appData, file))
+              .pipe(Effect.map((exists) => [file, exists])),
+          );
+          expect(kept).toEqual([
+            ...sessionFiles(oldSessionId).map((file) => [file, false]),
+            ...sessionFiles(otherSessionId).map((file) => [file, true]),
+          ]);
+          expect(yield* fileSystem.exists(path.join(appData, "brain", oldSessionId))).toBe(false);
+        }),
+      agyModelSelection,
     ),
 );

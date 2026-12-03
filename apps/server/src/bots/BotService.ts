@@ -94,11 +94,12 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ServerConfig from "../config.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as BotFolders from "./BotFolders.ts";
 import { checkTaskChain, MAX_HANDOFF_DEPTH, MAX_WAKE_DEPTH } from "./BotHandoff.ts";
 import * as BotStore from "./BotStore.ts";
-import { claudeSessionsOf, deleteClaudeTranscripts } from "./BotTranscripts.ts";
+import { deleteProviderTranscripts, providerSessionsOf } from "./BotTranscripts.ts";
 
 export type BotHistoryMatch = Omit<ThreadSearch.ThreadMessageHit, "quality"> & {
   readonly isBotThread: boolean;
@@ -155,7 +156,7 @@ export class BotService extends Context.Service<
     /**
      * Moves the bot to a fresh thread like its old one, with the scheduled tasks and unfinished
      * Bot tasks bound there, then deletes the old thread, its subagents and side chats, and their
-     * Claude transcripts. The folder stays as it is.
+     * Claude and Antigravity session files. The folder stays as it is.
      */
     readonly resetConversation: (input: {
       readonly botId: BotId;
@@ -464,6 +465,7 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const { stateDir } = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const folders = yield* BotFolders.BotFolders;
@@ -1076,10 +1078,10 @@ const make = Effect.gen(function* () {
       return yield* unfinished("its old thread started a run after the move.", deleteOldThread)();
     }
     const sessions = (yield* Effect.forEach(settledFamily, (threadId) =>
-      threads.getThreadRecords(threadId, ["providerThreads", "providerTurns"]),
+      threads.getThreadRecords(threadId, ["providerThreads", "providerTurns", "attempts"]),
     ).pipe(
       Effect.mapError(unfinished("its old sessions couldn't be read.", deleteOldThread)),
-    )).flatMap(claudeSessionsOf);
+    )).flatMap(providerSessionsOf);
     yield* threads
       .dispatch({
         type: "thread.delete",
@@ -1087,11 +1089,14 @@ const make = Effect.gen(function* () {
         threadId: bot.threadId,
       })
       .pipe(Effect.mapError(unfinished("its old thread couldn't be deleted.", deleteOldThread)));
-    const sessionFiles = `delete the Claude transcripts of sessions ${sessions.map((session) => session.sessionId).join(", ")}.`;
+    const sessionFiles = `delete the files of sessions ${sessions.map((session) => session.sessionId).join(", ")}.`;
     const settings = yield* serverSettings.getSettings.pipe(
       Effect.mapError(unfinished("the server settings couldn't be read.", sessionFiles)),
     );
-    const removedTranscripts = yield* deleteClaudeTranscripts(settings, sessions).pipe(
+    const removedTranscripts = yield* deleteProviderTranscripts(
+      { settings, stateDir },
+      sessions,
+    ).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
       Effect.mapError(unfinished("its old transcripts couldn't be deleted.", sessionFiles)),

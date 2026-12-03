@@ -427,6 +427,7 @@ const makeHarness = Effect.gen(function* () {
         Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         ServerSettings.ServerSettingsService.layerTest(),
+        ServerConfig.layerTest(baseDir, baseDir),
       ),
     ),
     Layer.provide(NodeServices.layer),
