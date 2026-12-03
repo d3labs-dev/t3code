@@ -1,15 +1,16 @@
 import {
-  type BotId,
-  type BotListResult,
   type BotRecord,
   CommandId,
   MessageId,
   type OrchestrationV2AppThread,
   resolveProjectProviderInstanceEnabled,
   type RunId,
+  type ScheduledTask,
+  ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
 import {
   BOT_SCOUT_PROMPT,
   buildBotCheckInHandoffPrompt,
@@ -18,10 +19,8 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as FiberHandle from "effect/FiberHandle";
 import * as FiberMap from "effect/FiberMap";
 import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
@@ -29,34 +28,30 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { SubagentThreadParent } from "../orchestration-v2/SubagentThreadParent.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BotFolders from "./BotFolders.ts";
 import {
   ACTIVE_RUN_STATUSES,
-  nextHeartbeatAtMs,
   scoutModelSelectionFor,
   shouldRunBotHeartbeatScout,
 } from "./BotHeartbeat.ts";
+import { disableBotTask, saveBotTask, syncBotTasks } from "./BotScheduledTasks.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
 const isProactivePrimary = (bot: BotRecord) =>
   bot.isPrimary && bot.proactive.enabled && !bot.muted && bot.archivedAt === null;
 
-const proactivePrimary = (list: BotListResult) =>
-  list.bots.map((entry) => entry.bot).find(isProactivePrimary) ?? null;
-
 const resubscribe = Schedule.spaced(Duration.seconds(5));
 
-const sameSchedule = (left: BotRecord | null, right: BotRecord | null) =>
-  left === null || right === null
-    ? left === right
-    : left.id === right.id && JSON.stringify(left.proactive) === JSON.stringify(right.proactive);
+const CHECK_IN_TASK_PREFIX = "bot-checkin:";
+const checkInTaskId = (bot: BotRecord) => ScheduledTaskId.make(`${CHECK_IN_TASK_PREFIX}${bot.id}`);
 
 /**
- * Checks in for the primary Bot on its interval: a hidden scout thread reads NOW.md and
- * HEARTBEAT.md, and only a brief that is not `NO_REPLY` reaches the Bot's own thread. Attempt
- * times live in memory; after a restart the first check-in waits a full interval.
+ * Checks in for the primary Bot through its scheduled task `bot-checkin:<botId>`, bound to a hidden
+ * scout thread that runs each check-in in a fresh session on the scout model. The task's gate skips
+ * a check-in the scout does not need, and only a brief that is not `NO_REPLY` reaches the Bot.
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -65,7 +60,7 @@ export const make = Effect.gen(function* () {
   const bots = yield* BotStore.BotStore;
   const folders = yield* BotFolders.BotFolders;
   const botService = yield* BotService.BotService;
-  const lastAttemptAtMs = yield* Ref.make(new Map<BotId, number>());
+  const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
 
   const liveScoutThreadId = Effect.fn("BotHeartbeatService.liveScoutThreadId")(function* (
     bot: BotRecord,
@@ -101,10 +96,43 @@ export const make = Effect.gen(function* () {
     return threadId;
   });
 
-  const checkIn = Effect.fn("BotHeartbeatService.checkIn")(
-    function* (botId: BotId, tickMs: number) {
-      const found = yield* bots.get(botId);
-      if (Option.isNone(found) || !isProactivePrimary(found.value)) return;
+  const syncCheckInTask = Effect.fn("BotHeartbeatService.syncCheckInTask")(
+    function* (bot: BotRecord, existing: ScheduledTask | undefined) {
+      if (!isProactivePrimary(bot)) return yield* disableBotTask(scheduledTasks, existing);
+      const mainThread = yield* projections.getThread(bot.threadId);
+      const scoutThreadId =
+        (yield* liveScoutThreadId(bot)) ?? (yield* createScoutThread(bot, mainThread));
+      yield* saveBotTask(scheduledTasks, existing, {
+        id: checkInTaskId(bot),
+        title: `${bot.name} check-in`,
+        prompt: BOT_SCOUT_PROMPT,
+        enabled: true,
+        schedule: { type: "interval", everyMs: bot.proactive.intervalMinutes * 60_000 },
+        projectId: mainThread.projectId,
+        threadId: scoutThreadId,
+        threadMode: "fresh_session",
+        workspaceStrategy: { type: "root" },
+        modelSelection: scoutModelSelectionFor(mainThread.modelSelection),
+        runtimeMode: mainThread.runtimeMode,
+        interactionMode: "default",
+        createdBy: "agent",
+        creationSource: "server",
+      });
+    },
+    (effect, bot) =>
+      effect.pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("bot check-in task sync failed", { botId: bot.id, cause }),
+        ),
+      ),
+  );
+
+  const mayCheckIn = Effect.fn("BotHeartbeatService.mayCheckIn")(
+    function* (task: ScheduledTask) {
+      if (task.threadId === null) return false;
+      const scoutThreadId = task.threadId;
+      const found = yield* bots.findByHeartbeatThreadId(scoutThreadId);
+      if (Option.isNone(found) || !isProactivePrimary(found.value)) return false;
       const bot = found.value;
       const mainThread = yield* projections.getThread(bot.threadId);
       if (
@@ -114,7 +142,7 @@ export const make = Effect.gen(function* () {
           mainThread.modelSelection.instanceId,
         )
       )
-        return;
+        return false;
       const activeProviderThreadIds =
         mainThread.activeProviderThreadId === null ? [] : [mainThread.activeProviderThreadId];
       const mainThreadRecords = yield* projections.getThreadRecords(
@@ -129,65 +157,45 @@ export const make = Effect.gen(function* () {
           contextTransferStatuses: ["pending"],
         },
       );
-      const scoutThreadId = yield* liveScoutThreadId(bot);
-      const scoutThreadBusy =
-        scoutThreadId !== null &&
-        (yield* projections.getThreadRecords(scoutThreadId, ["runs"], {
-          runStatuses: ACTIVE_RUN_STATUSES,
-        })).runs.some((run) => ACTIVE_RUN_STATUSES.includes(run.status));
+      const scoutThreadBusy = (yield* projections.getThreadRecords(scoutThreadId, ["runs"], {
+        runStatuses: ACTIVE_RUN_STATUSES,
+      })).runs.some((run) => ACTIVE_RUN_STATUSES.includes(run.status));
       const exchanges = yield* bots.listExchangesForBot(bot.id);
-      const documents = yield* folders.readDocuments(bot.folderPath);
       if (
         !shouldRunBotHeartbeatScout({
           bot,
           mainThreadRecords,
           scoutThreadBusy,
           hasPendingBotExchanges: exchanges.some((exchange) => exchange.status === "pending"),
-          documents,
-          nowMs: tickMs,
+          documents: yield* folders.readDocuments(bot.folderPath),
+          nowMs: DateTime.toEpochMillis(yield* DateTime.now),
         })
       )
-        return;
-      const threadId = scoutThreadId ?? (yield* createScoutThread(bot, mainThread));
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make(`server:bot-scout:${bot.id}:${tickMs}`),
-        messageId: MessageId.make(`bot-scout:${bot.id}:${tickMs}`),
-        threadId,
-        text: BOT_SCOUT_PROMPT,
-        attachments: [],
-        freshContext: true,
-        modelSelection: scoutModelSelectionFor(mainThread.modelSelection),
-        createdBy: "agent",
-        creationSource: "server",
-        dispatchMode: { type: "start_immediately" },
-      });
+        return false;
+      // The scout follows the model the Bot's thread runs on now, which a pick in its chat changes.
+      const scoutModel = scoutModelSelectionFor(mainThread.modelSelection);
+      const scoutThread = yield* projections.getThread(scoutThreadId);
+      if (!modelSelectionsEqual(scoutThread.modelSelection, scoutModel)) {
+        yield* orchestrator.dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make(
+            `server:bot-scout-model:${scoutThreadId}:${yield* randomUuidV4}`,
+          ),
+          threadId: scoutThreadId,
+          modelSelection: scoutModel,
+        });
+      }
+      return true;
     },
-    (effect, botId) =>
+    (effect, task) =>
       effect.pipe(
-        Effect.catch((cause) => Effect.logWarning("bot check-in skipped", { botId, cause })),
+        Effect.catch((cause) =>
+          Effect.logWarning("bot check-in skipped", { taskId: task.id, cause }).pipe(
+            Effect.as(false),
+          ),
+        ),
       ),
   );
-
-  const runSchedule = Effect.fn("BotHeartbeatService.runSchedule")(function* (bot: BotRecord) {
-    while (true) {
-      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-      const attempts = yield* Ref.get(lastAttemptAtMs);
-      const dueMs = nextHeartbeatAtMs({
-        config: bot.proactive,
-        lastAttemptAtMs: attempts.get(bot.id) ?? null,
-        nowMs,
-      });
-      // A settings change restarts this loop; the first schedule's baseline keeps it from slipping.
-      if (!attempts.has(bot.id)) {
-        yield* Ref.set(lastAttemptAtMs, new Map(attempts).set(bot.id, nowMs));
-      }
-      yield* Effect.sleep(Duration.millis(Math.max(dueMs - nowMs, 0)));
-      const tickMs = DateTime.toEpochMillis(yield* DateTime.now);
-      yield* Ref.update(lastAttemptAtMs, (current) => new Map(current).set(bot.id, tickMs));
-      yield* checkIn(bot.id, tickMs);
-    }
-  });
 
   const handOff = Effect.fn("BotHeartbeatService.handOff")(
     function* (scoutThreadId: ThreadId, runId: RunId) {
@@ -228,29 +236,19 @@ export const make = Effect.gen(function* () {
   );
 
   const start = Effect.fn("BotHeartbeatService.start")(function* () {
-    const schedule = yield* FiberHandle.make<void, never>();
+    yield* scheduledTasks.registerRunGate(CHECK_IN_TASK_PREFIX, mayCheckIn);
     const handoffs = yield* FiberMap.make<RunId>();
     yield* forkParked(
-      Stream.runForEach(
-        botService.subscribeList().pipe(
+      syncBotTasks({
+        scheduledTasks,
+        bots: botService.subscribeList().pipe(
           Stream.tapCause((cause) => Effect.logWarning("bot check-in list failed", { cause })),
           Stream.retry(resubscribe),
-          Stream.map(proactivePrimary),
-          Stream.changesWith(sameSchedule),
         ),
-        (bot) =>
-          // A Bot that stops checking in starts over, so turning it back on waits a full interval.
-          Ref.update(
-            lastAttemptAtMs,
-            (attempts) => new Map([...attempts].filter(([botId]) => botId === bot?.id)),
-          ).pipe(
-            Effect.andThen(
-              bot === null
-                ? FiberHandle.clear(schedule)
-                : FiberHandle.run(schedule, runSchedule(bot)),
-            ),
-          ),
-      ),
+        key: (bot) => [bot.id, bot.name, bot.isPrimary, bot.muted, bot.archivedAt, bot.proactive],
+        taskId: checkInTaskId,
+        sync: syncCheckInTask,
+      }),
     );
     yield* forkParked(
       Stream.runForEach(
