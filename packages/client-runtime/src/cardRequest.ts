@@ -101,6 +101,12 @@ export function cardAnswer(
   return cardAnswerProblem(item, answer) === undefined ? answer : null;
 }
 
+/** Whether a card stepping one field at a time can move past `field`, by the rules `cardAnswer` sends by. */
+export function isCardFieldReady(field: CardField, draft: CardDraft): boolean {
+  const step = { fields: [field], actions: [{ id: field.name, label: field.label }] };
+  return cardAnswer(step, field.name, draft) !== null;
+}
+
 /** The line a closed card keeps: what the user chose, or how the card ended without an answer. */
 export function cardOutcome(
   item: Pick<CardRequestItem, "actions" | "fields">,

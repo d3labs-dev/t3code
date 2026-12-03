@@ -2,6 +2,7 @@ import {
   cardAnswer,
   cardOutcome,
   emptyCardDraft,
+  isCardFieldReady,
   isCardOptionPicked,
   setCardOther,
   setCardText,
@@ -38,6 +39,7 @@ export function CardRequestCard(props: {
   const gt = useGT();
   const request = useRuntimeRequest(environmentId, item.threadId, item.requestId);
   const [draft, setDraft] = useState<CardDraft>(emptyCardDraft);
+  const [step, setStep] = useState(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fieldId = useId();
@@ -82,6 +84,21 @@ export function CardRequestCard(props: {
   const otherLabel = gt("Other", {
     $context: "a choice's row where the user types their own answer",
   });
+  const fields = item.fields ?? [];
+  const stepped = fields.length > 1;
+  const lastStep = !stepped || step === fields.length - 1;
+  const shownFields = stepped ? fields.slice(step, step + 1) : fields;
+  const progress = stepped ? (
+    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+      {step + 1}/{fields.length}
+    </span>
+  ) : null;
+  const pick = (field: (typeof fields)[number], option: string) => {
+    const next = toggleCardChoice(draft, field, option);
+    setDraft(next);
+    const singlePick = field.type === "choice" && field.multiple !== true;
+    if (!lastStep && singlePick && isCardOptionPicked(next, field, option)) setStep(step + 1);
+  };
 
   return (
     <RequestCardFrame
@@ -94,16 +111,19 @@ export function CardRequestCard(props: {
       onHide={() => void run(dismiss({ environmentId, input }))}
     >
       {body}
-      {(item.fields ?? []).map((field, index) => {
-        const id = `${fieldId}-${index}`;
+      {shownFields.map((field, index) => {
+        const id = `${fieldId}-${stepped ? step : index}`;
         if (field.type === "choice") {
           const multiple = field.multiple === true;
           const other = draft.other[field.name] ?? "";
           return (
             <div key={field.name} className="flex min-w-0 flex-col gap-1">
-              <span id={id} className="text-xs font-medium text-muted-foreground">
-                {field.label}
-              </span>
+              <div className="flex min-w-0 items-baseline justify-between gap-2">
+                <span id={id} className="text-xs font-medium text-muted-foreground">
+                  {field.label}
+                </span>
+                {progress}
+              </div>
               <div role="group" aria-labelledby={id} className="-ms-2 sm:-ms-1.5">
                 {field.options.map((option) => (
                   <ChoiceOptionRow
@@ -113,9 +133,7 @@ export function CardRequestCard(props: {
                     disabled={sending}
                     label={option.label}
                     description={option.description}
-                    onSelect={() =>
-                      setDraft((current) => toggleCardChoice(current, field, option.label))
-                    }
+                    onSelect={() => pick(field, option.label)}
                   />
                 ))}
                 {field.other === true ? (
@@ -142,9 +160,12 @@ export function CardRequestCard(props: {
         const setText = (text: string) => setDraft((current) => setCardText(current, field, text));
         return (
           <div key={field.name} className="flex min-w-0 flex-col gap-1.5">
-            <label htmlFor={id} className="text-xs font-medium text-muted-foreground">
-              {field.label}
-            </label>
+            <div className="flex min-w-0 items-baseline justify-between gap-2">
+              <label htmlFor={id} className="text-xs font-medium text-muted-foreground">
+                {field.label}
+              </label>
+              {progress}
+            </div>
             {field.multiline === true ? (
               <Textarea
                 id={id}
@@ -171,23 +192,43 @@ export function CardRequestCard(props: {
         </p>
       ) : null}
       <div className="flex min-w-0 flex-wrap justify-end gap-2">
-        {item.actions.map((action) => {
-          const reply = cardAnswer(item, action.id, draft);
-          return (
-            <Button
-              key={action.id}
-              type="button"
-              variant={action.primary === true ? "default" : "outline"}
-              disabled={sending || reply === null}
-              onClick={() => {
-                if (reply !== null)
-                  void run(answer({ environmentId, input: { ...input, answer: reply } }));
-              }}
-            >
-              {action.label}
-            </Button>
-          );
-        })}
+        {stepped && step > 0 ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={sending}
+            onClick={() => setStep(step - 1)}
+          >
+            {gt("Previous", { $context: "button that goes to the previous question" })}
+          </Button>
+        ) : null}
+        {lastStep ? (
+          item.actions.map((action) => {
+            const reply = cardAnswer(item, action.id, draft);
+            return (
+              <Button
+                key={action.id}
+                type="button"
+                variant={action.primary === true ? "default" : "outline"}
+                disabled={sending || reply === null}
+                onClick={() => {
+                  if (reply !== null)
+                    void run(answer({ environmentId, input: { ...input, answer: reply } }));
+                }}
+              >
+                {action.label}
+              </Button>
+            );
+          })
+        ) : (
+          <Button
+            type="button"
+            disabled={!shownFields.every((field) => isCardFieldReady(field, draft))}
+            onClick={() => setStep(step + 1)}
+          >
+            {gt("Next", { $context: "button that goes to the next question" })}
+          </Button>
+        )}
       </div>
     </RequestCardFrame>
   );

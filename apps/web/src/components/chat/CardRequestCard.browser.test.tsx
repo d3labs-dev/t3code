@@ -16,6 +16,7 @@ import {
   installFakeEnvironment,
   threadWithCard,
   type FakeDriver,
+  type FakeThread,
 } from "../../../test/fakeEnvironment";
 import { render } from "../../../test/render";
 
@@ -31,6 +32,19 @@ vi.mock(
     return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
   },
 );
+
+async function renderThread(thread: FakeThread) {
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  // AppRoot brings its own router.
+  return render(<AppRoot router={router} />, { router: false });
+}
 
 it("shows each option's description and sends the answer typed in Other", async () => {
   const thread = threadWithCard("card-other", {
@@ -50,18 +64,7 @@ it("shows each option's description and sends the answer typed in Other", async 
     actions: [{ id: "send", label: "Send", primary: true }],
   });
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
+  await using _app = await renderThread(thread);
 
   await expect.element(page.getByText("Five seats and priority support")).toBeVisible();
   await userEvent.click(page.getByRole("button", { name: /^Basic/ }));
@@ -79,6 +82,50 @@ it("shows each option's description and sends the answer typed in Other", async 
       expect.objectContaining({
         type: "runtime-request.respond",
         card: { actionId: "send", values: { plan: "Team of twelve" } },
+      }),
+    ),
+  );
+});
+
+it("asks a card's fields one at a time and sends them together", async () => {
+  const thread = threadWithCard("card-steps", {
+    title: "Set up the project",
+    fields: [
+      {
+        type: "choice",
+        name: "plan",
+        label: "Plan",
+        options: [{ label: "Basic" }, { label: "Pro" }],
+        required: true,
+      },
+      { type: "text", name: "team", label: "Team name" },
+    ],
+    actions: [{ id: "send", label: "Send", primary: true }],
+  });
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await renderThread(thread);
+
+  await expect.element(page.getByText("1/2")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Next" })).toBeDisabled();
+  await expect.element(page.getByRole("button", { name: "Send" })).not.toBeInTheDocument();
+  await userEvent.click(page.getByRole("button", { name: /^Pro/ }));
+
+  await expect.element(page.getByText("2/2")).toBeVisible();
+  await expect.element(page.getByRole("textbox", { name: "Team name" })).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Previous" }));
+
+  await expect
+    .element(page.getByRole("button", { name: /^Pro/ }))
+    .toHaveAttribute("aria-pressed", "true");
+  await userEvent.click(page.getByRole("button", { name: "Next" }));
+  await userEvent.fill(page.getByRole("textbox", { name: "Team name" }), "Platform");
+  await userEvent.click(page.getByRole("button", { name: "Send" }));
+
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "runtime-request.respond",
+        card: { actionId: "send", values: { plan: "Pro", team: "Platform" } },
       }),
     ),
   );

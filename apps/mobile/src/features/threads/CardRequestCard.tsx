@@ -2,6 +2,7 @@ import {
   cardAnswer,
   cardOutcome,
   emptyCardDraft,
+  isCardFieldReady,
   isCardOptionPicked,
   setCardOther,
   setCardText,
@@ -41,6 +42,7 @@ export function CardRequestCard(props: {
   const markdownStyles = useMarkdownPreviewStyles();
   const request = useRuntimeRequest(environmentId, item.threadId, item.requestId);
   const [draft, setDraft] = useState<CardDraft>(emptyCardDraft);
+  const [step, setStep] = useState(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const answer = useAtomCommand(threadEnvironment.answerCard, { reportFailure: false });
@@ -88,6 +90,26 @@ export function CardRequestCard(props: {
   const otherLabel = gt("Other", {
     $context: "a choice's row where the user types their own answer",
   });
+  const fields = item.fields ?? [];
+  const stepped = fields.length > 1;
+  const lastStep = !stepped || step === fields.length - 1;
+  const shownFields = stepped ? fields.slice(step, step + 1) : fields;
+  const fieldHeader = (label: string) => (
+    <View className="flex-row items-baseline justify-between gap-2">
+      <Text className="shrink font-t3-medium text-sm text-foreground-muted">{label}</Text>
+      {stepped ? (
+        <Text className="font-sans text-xs tabular-nums text-foreground-muted">
+          {step + 1}/{fields.length}
+        </Text>
+      ) : null}
+    </View>
+  );
+  const pick = (field: (typeof fields)[number], option: string) => {
+    const next = toggleCardChoice(draft, field, option);
+    setDraft(next);
+    const singlePick = field.type === "choice" && field.multiple !== true;
+    if (!lastStep && singlePick && isCardOptionPicked(next, field, option)) setStep(step + 1);
+  };
 
   return (
     <RequestCardFrame
@@ -97,12 +119,12 @@ export function CardRequestCard(props: {
       onHide={() => void run(dismiss({ environmentId, input }))}
     >
       {body}
-      {(item.fields ?? []).map((field) => {
+      {shownFields.map((field) => {
         if (field.type === "choice") {
           const other = draft.other[field.name] ?? "";
           return (
             <View key={field.name} className="gap-1.5">
-              <Text className="font-t3-medium text-sm text-foreground-muted">{field.label}</Text>
+              {fieldHeader(field.label)}
               <View accessibilityLabel={field.label} className="gap-2">
                 {field.options.map((option) => (
                   <ChoiceOptionRow
@@ -112,9 +134,7 @@ export function CardRequestCard(props: {
                     disabled={sending}
                     label={option.label}
                     description={option.description}
-                    onPress={() =>
-                      setDraft((current) => toggleCardChoice(current, field, option.label))
-                    }
+                    onPress={() => pick(field, option.label)}
                   />
                 ))}
                 {field.other === true ? (
@@ -139,7 +159,7 @@ export function CardRequestCard(props: {
         const value = draft.values[field.name];
         return (
           <View key={field.name} className="gap-1.5">
-            <Text className="font-t3-medium text-sm text-foreground-muted">{field.label}</Text>
+            {fieldHeader(field.label)}
             <TextInput
               accessibilityLabel={field.label}
               className="min-h-11 rounded-xl border border-border bg-card px-3 py-2 font-sans text-sm text-foreground"
@@ -158,23 +178,42 @@ export function CardRequestCard(props: {
         </Text>
       ) : null}
       <View className="flex-row flex-wrap justify-end gap-2">
-        {item.actions.map((action) => {
-          const reply = cardAnswer(item, action.id, draft);
-          return (
-            <Button
-              key={action.id}
-              label={action.label}
-              size="compact"
-              tone={action.primary === true ? "primary" : "secondary"}
-              disabled={sending || reply === null}
-              onPress={() => {
-                if (reply !== null) {
-                  void run(answer({ environmentId, input: { ...input, answer: reply } }));
-                }
-              }}
-            />
-          );
-        })}
+        {stepped && step > 0 ? (
+          <Button
+            label={gt("Previous", { $context: "button that goes to the previous question" })}
+            size="compact"
+            tone="secondary"
+            disabled={sending}
+            onPress={() => setStep(step - 1)}
+          />
+        ) : null}
+        {lastStep ? (
+          item.actions.map((action) => {
+            const reply = cardAnswer(item, action.id, draft);
+            return (
+              <Button
+                key={action.id}
+                label={action.label}
+                size="compact"
+                tone={action.primary === true ? "primary" : "secondary"}
+                disabled={sending || reply === null}
+                onPress={() => {
+                  if (reply !== null) {
+                    void run(answer({ environmentId, input: { ...input, answer: reply } }));
+                  }
+                }}
+              />
+            );
+          })
+        ) : (
+          <Button
+            label={gt("Next", { $context: "button that goes to the next question" })}
+            size="compact"
+            tone="primary"
+            disabled={!shownFields.every((field) => isCardFieldReady(field, draft))}
+            onPress={() => setStep(step + 1)}
+          />
+        )}
       </View>
     </RequestCardFrame>
   );
