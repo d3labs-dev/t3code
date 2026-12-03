@@ -118,8 +118,8 @@ export type BotSystemPromptMode = typeof BotSystemPromptMode.Type;
 export const BotStatus = Schema.Literals(["idle", "working", "waiting", "error"]);
 export type BotStatus = typeof BotStatus.Type;
 
-/** What a Bot's avatar reacts to: its status, with an idle Bot's unread reply apart. */
-export const BotAvatarState = Schema.Literals(["working", "waiting", "error", "unread", "idle"]);
+/** What a Bot's avatar reacts to. `needsYou` covers a pending question and an unread reply. */
+export const BotAvatarState = Schema.Literals(["working", "needsYou", "error", "idle"]);
 export type BotAvatarState = typeof BotAvatarState.Type;
 export const isBotAvatarState = Schema.is(BotAvatarState);
 

@@ -177,8 +177,8 @@ export function botAvatarState(
   },
 ): BotAvatarState | null {
   if (entry.bot.muted || entry.bot.archivedAt !== null) return null;
-  if (entry.status !== "idle") return entry.status;
-  return entry.unread === true ? "unread" : "idle";
+  if (entry.status === "waiting" || entry.unread === true) return "needsYou";
+  return entry.status;
 }
 
 const MINUTE_MS = 60_000;

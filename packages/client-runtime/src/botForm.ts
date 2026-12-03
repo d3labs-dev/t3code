@@ -53,9 +53,8 @@ export const BOT_ICON_STATES: ReadonlyArray<{
   readonly label: string;
 }> = [
   { state: "working", label: msg("Working", { $context: "Bot avatar state" }) },
-  { state: "waiting", label: msg("Waiting on you", { $context: "Bot avatar state" }) },
+  { state: "needsYou", label: msg("Needs you", { $context: "Bot avatar state" }) },
   { state: "error", label: msg("Error", { $context: "Bot avatar state" }) },
-  { state: "unread", label: msg("Unread reply", { $context: "Bot avatar state" }) },
   { state: "idle", label: msg("Idle", { $context: "Bot avatar state" }) },
 ];
 

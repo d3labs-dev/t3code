@@ -141,7 +141,7 @@ describe("botIconAt", () => {
       { after: 0, icon: "🧐" },
       { after: 30, icon: "🥵" },
     ],
-    unread: [{ after: 0, icon: "👋" }],
+    needsYou: [{ after: 0, icon: "👋" }],
     idle: [{ after: 1440, icon: "😴" }],
   };
   const at = (entry: Parameters<typeof botAvatarState>[0], elapsedMs: number) =>
@@ -166,7 +166,16 @@ describe("botIconAt", () => {
       "cat",
       since + 1440 * MINUTE,
     ],
-    ["the unread step for an idle Bot with an unread reply", "idle", true, live, 0, "👋", null],
+    ["the needs-you step for an idle Bot with an unread reply", "idle", true, live, 0, "👋", null],
+    [
+      "the needs-you step for a Bot waiting on an answer",
+      "waiting",
+      undefined,
+      live,
+      0,
+      "👋",
+      null,
+    ],
     ["the base icon for a state without steps", "error", undefined, live, 90 * MINUTE, "cat", null],
     [
       "a server clock behind `since` as no time spent",
