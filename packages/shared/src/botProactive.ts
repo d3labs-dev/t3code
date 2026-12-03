@@ -1,3 +1,4 @@
+import { isCompactionCommandMessage } from "@t3tools/contracts";
 import * as Record from "effect/Record";
 
 /** Server, web and mobile match these prefixes to keep the server's own Bot prompts out of Bot chats. */
@@ -72,4 +73,19 @@ ${scoutBrief.trim()}
 </bot-scout-brief>
 
 If this genuinely warrants texting the user right now, write a concise, helpful message directly to them in your own voice. If not, reply with exactly ${BOT_NO_REPLY_TOKEN}.`;
+}
+
+type InputMessage = Omit<Parameters<typeof isCompactionCommandMessage>[0], "role"> & {
+  readonly senderThreadId?: string | undefined;
+  readonly scheduledTaskId?: string | undefined;
+};
+
+/** A person typed it: not a Bot, the server, a schedule or a compaction. */
+export function isHumanInput(message: InputMessage): boolean {
+  return (
+    message.createdBy === "user" &&
+    message.senderThreadId === undefined &&
+    message.scheduledTaskId === undefined &&
+    !isCompactionCommandMessage({ role: "user", ...message })
+  );
 }

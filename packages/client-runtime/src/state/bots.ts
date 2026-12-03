@@ -281,6 +281,7 @@ const WAITING_FOR: {
   card: "card",
   link: "card",
   feedback: "card",
+  bot_design: "card",
 };
 
 const WAITING_LABEL: { readonly [For in BotWaitingFor]: string } = {
