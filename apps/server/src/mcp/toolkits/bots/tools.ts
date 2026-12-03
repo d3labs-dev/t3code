@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import { MAX_WAKE_DEPTH } from "../../../bots/BotHandoff.ts";
 import * as BotService from "../../../bots/BotService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -116,8 +117,7 @@ const BotDoneTool = Tool.make("bot_done", {
 
 const BotMessageTool = Tool.make("bot_message", {
   ...shared,
-  description:
-    "Message a peer Bot by slug, as this Bot. Plain talk: it opens and closes no task. Without `wake: true` it waits for the peer's next turn. Past 2 wakes in a row, a wake waits too.",
+  description: `Message a peer Bot by slug, as this Bot. Plain talk: it opens and closes no task. Without \`wake: true\` it waits for the peer's next turn. Past ${MAX_WAKE_DEPTH} wakes in a row, a wake waits too.`,
   parameters: Schema.Struct(Struct.omit(BotMessageInput.fields, ["fromBotId"])),
   success: Schema.Struct({
     targetSlug: BotSlug,
