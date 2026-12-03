@@ -2,7 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
-import { ThreadDetailsDisclosure } from "./ThreadDetailsDisclosure";
+import {
+  ThreadDetailsDisclosure,
+  type ThreadDetailsDisclosureControl,
+} from "./ThreadDetailsDisclosure";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { SectionHeaderStatus } from "../ui/collapsible-section-header";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
@@ -170,8 +173,7 @@ const isFinishedAgentStatus = (status: string | null | undefined) =>
 function ThreadLineageGroup<Row extends LineageRow>(props: {
   readonly label: string | null;
   readonly rows: ReadonlyArray<Row>;
-  readonly expanded?: boolean | undefined;
-  readonly onExpandedChange?: ((expanded: boolean) => void) | undefined;
+  readonly control?: ThreadDetailsDisclosureControl | undefined;
   readonly children: (rows: ReadonlyArray<Row>) => ReactNode;
 }) {
   const [visibleCount, setVisibleCount] = useState(THREAD_LINEAGE_INITIAL_COUNT);
@@ -195,8 +197,7 @@ function ThreadLineageGroup<Row extends LineageRow>(props: {
       icon={BotIcon}
       label={props.label}
       count={props.rows.length}
-      expanded={props.expanded}
-      onExpandedChange={props.onExpandedChange}
+      control={props.control}
       status={
         failedCount > 0 ? (
           <SectionHeaderStatus>
@@ -723,8 +724,7 @@ export function ThreadRelationshipsPanel(props: {
     id: string;
     label: string | null;
     rows: ReadonlyArray<LineageRow>;
-    expanded?: boolean;
-    onExpandedChange?: (expanded: boolean) => void;
+    control?: ThreadDetailsDisclosureControl;
   }> = [
     { id: "related", label: null, rows: related },
     { id: "active", label: null, rows: [...active, ...remoteActive] },
@@ -732,8 +732,10 @@ export function ThreadRelationshipsPanel(props: {
       id: "previous",
       label: gt("Previous agents"),
       rows: [...previous, ...remotePrevious],
-      expanded: previousExpanded,
-      onExpandedChange: (expanded) => setExpandedPreviousKey(expanded ? threadScopeKey : null),
+      control: {
+        expanded: previousExpanded,
+        onExpandedChange: (expanded) => setExpandedPreviousKey(expanded ? threadScopeKey : null),
+      },
     },
   ];
   const runningCount =

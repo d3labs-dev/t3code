@@ -9,18 +9,22 @@ import {
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "./threadDetailsPanelStyles";
 
+export interface ThreadDetailsDisclosureControl {
+  readonly expanded: boolean;
+  readonly onExpandedChange: (expanded: boolean) => void;
+}
+
 export function ThreadDetailsDisclosure(props: {
   readonly icon: LucideIcon;
   readonly label: string;
   readonly count: number;
   readonly status?: ReactNode;
   readonly actions?: ReactNode;
-  readonly expanded?: boolean | undefined;
-  readonly onExpandedChange?: ((expanded: boolean) => void) | undefined;
+  readonly control?: ThreadDetailsDisclosureControl | undefined;
   readonly children: ReactNode;
 }) {
-  const [uncontrolledExpanded, setUncontrolledExpanded] = useState(props.expanded ?? false);
-  const expanded = props.onExpandedChange ? (props.expanded ?? false) : uncontrolledExpanded;
+  const [uncontrolledExpanded, setUncontrolledExpanded] = useState(false);
+  const expanded = props.control ? props.control.expanded : uncontrolledExpanded;
   const Icon = props.icon;
   return (
     <div>
@@ -30,7 +34,7 @@ export function ThreadDetailsDisclosure(props: {
           aria-expanded={expanded}
           onClick={() => {
             const next = !expanded;
-            if (props.onExpandedChange) props.onExpandedChange(next);
+            if (props.control) props.control.onExpandedChange(next);
             else setUncontrolledExpanded(next);
           }}
         >

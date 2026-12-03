@@ -259,6 +259,7 @@ const migrationEntries = [
   [118, "WorkflowPools", Migration0118],
   [119, "WorkflowRunSubject", Migration0119],
   [120, "PeerLinkReachabilityErrors", Migration0120],
+  // Fork-only: upstream migrations after 120 merge at their upstream id + 1; live DBs record these ids.
   [121, "PendingRequestRecords", Migration0121],
   [122, "AgentFeedbackErrorCode", Migration0122],
   [123, "WorkflowOpenedRunReceipts", Migration0123],
