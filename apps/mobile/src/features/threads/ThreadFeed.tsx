@@ -8,6 +8,7 @@ import { Sheet } from "../../components/ui/Sheet";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitationSelection";
+import { splitBotPageMarkdown, type BotPageMarkdownSegment } from "../../lib/markdownBotPages";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
@@ -134,6 +135,7 @@ import {
 import {
   renderCodexInlineDirectivesAsMarkdown,
   splitCodexArtifactTemplateMarkdown,
+  type CodexArtifactTemplateMarkdownSegment,
 } from "@t3tools/shared/codexMarkdownDirectives";
 import { CHAT_LIST_ANCHOR_OFFSET, resolveChatListAnchoredEndSpace } from "@t3tools/shared/chatList";
 import { imageMimeType } from "@t3tools/shared/image";
@@ -1387,6 +1389,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly linkHandlers: MarkdownLinkHandlers;
   readonly reply?: MarkdownLinkReply | undefined;
   readonly onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
+  readonly pageCards?: boolean | undefined;
   readonly renderImage: MarkdownImageRenderer;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill> | undefined;
 }) {
@@ -1462,6 +1465,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
         markdownStyles={props.markdownStyles}
         linkHandlers={linkHandlers}
         onUseArtifactTemplate={props.onUseArtifactTemplate}
+        pageCards={props.pageCards ?? false}
         renderImage={props.renderImage}
         skills={props.skills}
         models={models}
@@ -1494,6 +1498,61 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   );
 });
 
+function BotPageCard(props: { readonly title: string; readonly onOpen: () => void }) {
+  const gt = useGT();
+  const openLabel = gt("Open {title}", { title: props.title });
+  const direction = textDirection(props.title);
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={openLabel} onPress={props.onOpen}>
+      <View
+        className="my-2 min-w-0 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3 py-3"
+        style={direction ? { direction } : undefined}
+      >
+        <View className="h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-subtle">
+          <SymbolView
+            name="doc.text"
+            size={20}
+            tintColorClassName="accent-foreground-muted"
+            type="monochrome"
+          />
+        </View>
+        <View className="min-w-0 flex-1">
+          <Text className="font-t3-bold text-sm text-foreground" numberOfLines={1}>
+            {props.title}
+          </Text>
+          <Text className="text-xs text-foreground-muted">
+            {gt("Page", { $context: "web page" })}
+          </Text>
+        </View>
+        <Button
+          label={gt("Open", { $context: "verb, opens a page" })}
+          tone="secondary"
+          accessibilityLabel={openLabel}
+          onPress={props.onOpen}
+        />
+      </View>
+    </Pressable>
+  );
+}
+
+type AssistantMarkdownSegment = (CodexArtifactTemplateMarkdownSegment | BotPageMarkdownSegment) & {
+  readonly citationIndex: number;
+};
+
+// A page card splits the artifact segment it sits in; each part cites as that whole segment.
+function assistantMarkdownSegments(markdown: string, pageCards: boolean) {
+  return splitCodexArtifactTemplateMarkdown(markdown).flatMap<AssistantMarkdownSegment>(
+    (segment, citationIndex) =>
+      pageCards && segment.kind === "markdown"
+        ? splitBotPageMarkdown(segment.markdown).map((part) => ({
+            ...part,
+            sourceOffset: segment.sourceOffset + part.sourceOffset,
+            citationIndex,
+          }))
+        : [{ ...segment, citationIndex }],
+  );
+}
+
 // Folds split first, so an artifact card inside a fold stays inside it.
 function AssistantMarkdownBlocks(props: {
   readonly markdown: string;
@@ -1504,6 +1563,7 @@ function AssistantMarkdownBlocks(props: {
   readonly markdownStyles: MarkdownStyleSet;
   readonly linkHandlers: MarkdownLinkHandlers;
   readonly onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
+  readonly pageCards: boolean;
   readonly renderImage: MarkdownImageRenderer;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill> | undefined;
   readonly models: ReturnType<typeof useModelMentions>;
@@ -1513,7 +1573,7 @@ function AssistantMarkdownBlocks(props: {
     const blocks = splitMarkdownDetails(props.markdown, m).map((block) =>
       block.kind === "details"
         ? block
-        : { ...block, segments: splitCodexArtifactTemplateMarkdown(block.markdown) },
+        : { ...block, segments: assistantMarkdownSegments(block.markdown, props.pageCards) },
     );
     const [first] = blocks;
     // A reply rendered as one document resolves its own references; skip the extra parse.
@@ -1522,7 +1582,7 @@ function AssistantMarkdownBlocks(props: {
       blocks,
       definitions: props.definitions ?? (whole ? [] : markdownReferenceDefinitions(props.markdown)),
     };
-  }, [m, props.markdown, props.definitions]);
+  }, [m, props.markdown, props.definitions, props.pageCards]);
   return blocks.map((block, blockIndex) => {
     if (block.kind === "details") {
       return (
@@ -1540,8 +1600,17 @@ function AssistantMarkdownBlocks(props: {
         </MarkdownDetailsFold>
       );
     }
-    return block.segments.map((segment, segmentIndex) => {
+    return block.segments.map((segment) => {
       const offset = block.sourceOffset + segment.sourceOffset;
+      if (segment.kind === "bot-page") {
+        return (
+          <BotPageCard
+            key={`bot-page:${offset}`}
+            title={segment.title}
+            onOpen={() => props.linkHandlers.onLinkPress(segment.href)}
+          />
+        );
+      }
       if (segment.kind === "artifact-template") {
         return (
           <ArtifactTemplateCard
@@ -1566,7 +1635,7 @@ function AssistantMarkdownBlocks(props: {
               ? (text) =>
                   props.onCiteText?.(
                     text,
-                    `${props.citationPath ?? ""}${blockIndex}:${segmentIndex}`,
+                    `${props.citationPath ?? ""}${blockIndex}:${segment.citationIndex}`,
                   )
               : undefined
           }
@@ -2281,6 +2350,7 @@ function renderFeedEntry(
     readonly markdownContentWidth: number;
     readonly contentWidth: number;
     readonly threadTitle: string;
+    readonly pageCards: boolean;
     readonly workflowOpening: WorkflowOpening | null;
     readonly userMessageGrouping: GroupedThreadFeedRow["userMessageGrouping"];
     readonly m: ReturnType<typeof useMessages>;
@@ -2427,6 +2497,7 @@ function renderFeedEntry(
             markdownStyles={markdownStyles.assistant}
             linkHandlers={props.markdownLinkHandlers}
             onUseArtifactTemplate={props.onUseArtifactTemplate}
+            pageCards={props.pageCards}
             renderImage={props.renderMarkdownImage}
             skills={props.skills}
           />
@@ -3008,6 +3079,7 @@ function renderFeedEntry(
               linkHandlers={props.markdownLinkHandlers}
               reply={message.projectedItem}
               onUseArtifactTemplate={props.onUseArtifactTemplate}
+              pageCards={props.pageCards}
               renderImage={props.renderMarkdownImage}
               skills={props.skills}
             />
@@ -3451,6 +3523,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const workflowOpening = useWorkflowOpening(props.detailRef);
   const guestShare = useThreadGuestShare(props.detailRef);
   const bot = useBotForThread(scopeThreadRef(props.environmentId, props.threadId));
+  const pageCards = bot !== null;
   const deviceType = useDeviceType();
   const duoColumns = useNativeWorkspaceColumnsSupported() && isDuoDevice(deviceType);
   const openPullRequest = useOpenPullRequest();
@@ -4115,6 +4188,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     viewportWidth,
     contentWidth,
     skills: props.skills,
+    pageCards,
     workflowOpening,
   };
   const reportHeaderMaterialVisibility = (visible: boolean) => {
@@ -4657,6 +4731,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             markdownContentWidth,
             contentWidth,
             threadTitle: props.threadTitle,
+            pageCards,
             skills: props.skills,
             workspaceRoot: props.workspaceRoot,
             workflowOpening,
