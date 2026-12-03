@@ -89,7 +89,7 @@ const link = (
   threadId: ThreadId.make(threadId),
   status,
   createdAt: `2026-11-26T00:${String(minute).padStart(2, "0")}:00.000Z`,
-  resolvedAt: status === "pending" ? null : "2026-11-26T01:00:00.000Z",
+  closedAt: status === "open" ? null : "2026-11-26T01:00:00.000Z",
   environmentId: null,
 });
 
@@ -145,7 +145,7 @@ describe("indexBotsAcrossEnvironments", () => {
     expect(index.availableMcpServersByEnvironment.get(remote)).toEqual([]);
   });
 
-  it("resolves each coding thread to its newest supervising active bot and counts pending links", () => {
+  it("resolves each coding thread to its newest supervising active bot and counts open links", () => {
     const retired = bot("retired", { archivedAt: "2026-11-25T00:00:00.000Z" });
     const index = indexBotsAcrossEnvironments([
       [
@@ -157,13 +157,13 @@ describe("indexBotsAcrossEnvironments", () => {
             { bot: retired, status: "idle" },
           ],
           codingThreads: [
-            link(planner, "thread-shared", "pending", 30),
-            link(scout, "thread-fix", "woken", 10),
-            link(scout, "thread-shared", "woken", 5),
-            link(scout, "thread-docs", "pending", 20),
-            link(bot("deleted"), "thread-orphan", "pending", 40),
-            link(retired, "thread-shared", "pending", 50),
-            link(retired, "thread-retired", "pending", 45),
+            link(planner, "thread-shared", "open", 30),
+            link(scout, "thread-fix", "done", 10),
+            link(scout, "thread-shared", "done", 5),
+            link(scout, "thread-docs", "open", 20),
+            link(bot("deleted"), "thread-orphan", "open", 40),
+            link(retired, "thread-shared", "open", 50),
+            link(retired, "thread-retired", "open", 45),
           ],
         }),
       ],
@@ -175,7 +175,7 @@ describe("indexBotsAcrossEnvironments", () => {
         scopedThreadKey({ environmentId, threadId: ThreadId.make(threadId) }),
       );
     expect(supervisor(local, "thread-shared")?.botEntry.bot.id).toBe(planner.id);
-    expect(supervisor(local, "thread-shared")?.link.status).toBe("pending");
+    expect(supervisor(local, "thread-shared")?.link.status).toBe("open");
     expect(supervisor(local, "thread-fix")?.botEntry).toEqual(entry(local, scout));
     expect(supervisor(local, "thread-orphan")).toBeUndefined();
     expect(supervisor(local, "thread-retired")).toBeUndefined();
@@ -201,7 +201,7 @@ describe("indexBotsAcrossEnvironments", () => {
   });
 
   it("files a link to a thread in another environment under that environment", () => {
-    const onRemote = { ...link(scout, "thread-on-remote", "pending", 10), environmentId: remote };
+    const onRemote = { ...link(scout, "thread-on-remote", "open", 10), environmentId: remote };
     const index = indexBotsAcrossEnvironments([
       [local, listResult({ bots: [{ bot: scout, status: "idle" }], codingThreads: [onRemote] })],
     ]);
@@ -362,7 +362,7 @@ describe("withoutBotsModeThreads", () => {
         listResult({
           bots: [{ bot: scout, status: "idle" }],
           backingProjectId,
-          codingThreads: [link(scout, "thread-fix", "pending", 10)],
+          codingThreads: [link(scout, "thread-fix", "open", 10)],
         }),
       ],
     ]);
@@ -510,12 +510,12 @@ describe("botAttention", () => {
   });
 });
 
-describe("botExchanges", () => {
-  it.effect("reads the exchanges again when the Bot roster stream emits", () =>
+describe("botTasks", () => {
+  it.effect("reads the tasks again when the Bot roster stream emits", () =>
     Effect.gen(function* () {
       const environmentId = EnvironmentId.make("environment-1");
       const botId = BotId.make("bot-writer");
-      let status: "pending" | "replied" = "pending";
+      let status: "open" | "done" = "open";
       const roster = yield* PubSub.unbounded<BotListResult>();
       const subscribeInputs: unknown[] = [];
       const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
@@ -527,8 +527,7 @@ describe("botExchanges", () => {
                 subscribeInputs.push(input);
                 return Stream.fromPubSub(roster);
               },
-              [WS_METHODS.botsListExchanges]: () =>
-                Effect.sync(() => ({ exchanges: [{ status }] })),
+              [WS_METHODS.botsListTasks]: () => Effect.sync(() => ({ tasks: [{ status }] })),
             },
           } as unknown as RpcSession.RpcSession),
         ),
@@ -545,22 +544,22 @@ describe("botExchanges", () => {
             Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
         } as EnvironmentRegistry.EnvironmentRegistry["Service"]),
       );
-      const { botsLive, botExchanges } = createBotsEnvironmentAtoms(runtime);
+      const { botsLive, botTasks } = createBotsEnvironmentAtoms(runtime);
       const registry = AtomRegistry.make();
       yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-      const exchanges = botExchanges({ environmentId, input: { botId } });
-      const readStatus = AtomRegistry.getResult(registry, exchanges, {
+      const tasks = botTasks({ environmentId, input: { botId } });
+      const readStatus = AtomRegistry.getResult(registry, tasks, {
         suspendOnWaiting: true,
-      }).pipe(Effect.map((result) => (result.exchanges[0] as { status: string }).status));
+      }).pipe(Effect.map((result) => (result.tasks[0] as { status: string }).status));
 
       registry.mount(botsLive({ environmentId, input: { includeArchived: true } }));
-      registry.mount(exchanges);
-      expect(yield* readStatus).toBe("pending");
+      registry.mount(tasks);
+      expect(yield* readStatus).toBe("open");
 
-      status = "replied";
+      status = "done";
       yield* PubSub.publish(roster, listResult({}));
       yield* Effect.yieldNow;
-      expect(yield* readStatus).toBe("replied");
+      expect(yield* readStatus).toBe("done");
       expect(subscribeInputs).toEqual([{ includeArchived: true }]);
     }),
   );

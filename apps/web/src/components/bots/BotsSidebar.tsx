@@ -8,7 +8,7 @@ import {
   botWaitingLabel,
   groupBotsForSidebar,
 } from "@t3tools/client-runtime/state/bots";
-import type { BotExchangeStatus, ScopedThreadRef } from "@t3tools/contracts";
+import type { BotTaskStatus, ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ArchiveRestoreIcon,
@@ -44,10 +44,10 @@ import { useBotsUiStore } from "./botsUiStore";
 const MAX_LISTED_CODING_THREADS = 8;
 const UNGROUPED_KEY = "ungrouped";
 
-const CODING_LINK_DOT_CLASS: Record<BotExchangeStatus, string> = {
-  pending: "bg-info",
-  woken: "bg-success",
-  replied: "bg-success",
+const CODING_LINK_DOT_CLASS: Record<BotTaskStatus, string> = {
+  open: "bg-info",
+  done: "bg-success",
+  blocked: "bg-warning",
   cancelled: "bg-muted-foreground/40",
 };
 
@@ -298,7 +298,7 @@ function BotEntry(props: {
   const key = botKey(environmentId, bot.id);
   const links = props.links.get(key) ?? [];
   const attention = attentionOf(useBotAttention(), entry);
-  const pendingCount = links.filter(({ link }) => link.status === "pending").length;
+  const openCount = links.filter(({ link }) => link.status === "open").length;
   const expanded = useBotsUiStore((state) => state.expandedBotThreads[key] === true);
   const toggleExpanded = useBotsUiStore((state) => state.toggleBotThreadsExpanded);
   const openBotSettings = useBotsUiStore((state) => state.openBotSettings);
@@ -432,12 +432,12 @@ function BotEntry(props: {
               onClick={() => toggleExpanded(key)}
               className={cn(
                 "inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-full px-1.5 text-2xs font-medium tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                pendingCount > 0
+                openCount > 0
                   ? "bg-info/12 text-info-foreground hover:bg-info/20"
                   : "bg-sidebar-control-surface/60 text-sidebar-muted-foreground hover:text-sidebar-foreground",
               )}
             >
-              {pendingCount > 0 ? gt("{count} active", { count: pendingCount }) : links.length}
+              {openCount > 0 ? gt("{count} active", { count: openCount }) : links.length}
               <ChevronRightIcon
                 className={cn(
                   "size-3 transition-transform duration-150 motion-reduce:transition-none",

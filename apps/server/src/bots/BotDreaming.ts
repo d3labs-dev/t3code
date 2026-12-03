@@ -12,6 +12,9 @@ export const BOT_DREAMING_NON_COMPACT_COOLDOWN_TURNS = 12;
 // Quiet time after the last turn before a dream, on every driver. Claude's 5-minute prompt cache is
 // cold by then, which costs one cache write per dream; dreaming mid-conversation costs more.
 export const BOT_DREAMING_IDLE_DELAY_MS = 15 * 60_000;
+// How often a Bot's dreaming task asks whether a consolidation is due, so one starts at most this
+// long after its idle delay.
+export const BOT_DREAMING_CHECK_INTERVAL_MS = 5 * 60_000;
 
 export type BotDreamingRecords = IdleCompactionRecords;
 type BotDreamingRun = BotDreamingRecords["runs"][number];
@@ -39,7 +42,7 @@ export function botDreamingAction(
     contextTransfers,
   }: BotDreamingRecords,
   bot: Pick<BotRecord, "archivedAt" | "muted">,
-  options: { readonly hasPendingBotExchanges: boolean },
+  options: { readonly hasUnreadBotNews: boolean },
   nowMs: number,
 ): BotDreamingAction | null {
   if (bot.archivedAt !== null || bot.muted) return null;
@@ -51,7 +54,7 @@ export function botDreamingAction(
   const latestRun = startedRuns[0];
   if (latestRun?.status !== "completed" || latestRun.completedAt === null) return null;
   if (
-    options.hasPendingBotExchanges ||
+    options.hasUnreadBotNews ||
     runtimeRequests.some((request) => request.status === "pending") ||
     contextTransfers.some(
       (transfer) => transfer.targetThreadId === thread.id && transfer.status === "pending",

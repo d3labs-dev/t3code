@@ -255,6 +255,13 @@ const BOT_GRANTS_REFUSAL = {
   unchanged: "Nothing about the Bot changed.",
 };
 
+const MESSAGE_DELIVERY_NOTE = {
+  now: (slug: string) => `Delivered; ${slug}'s turn starts now.`,
+  quiet: (slug: string) => `Stored for ${slug}'s next turn; nothing woke it.`,
+  too_deep: (slug: string) =>
+    `Held for ${slug}'s next turn: this back-and-forth went too deep to wake it again.`,
+};
+
 export const layer = McpToolAccess.toLayer(BotsToolkit, {
   bot_list: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
@@ -276,21 +283,45 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
       };
     }),
   ),
-  bot_message: McpToolAccess.writesEnvironment((input) =>
+  bot_task: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
-      const { scope, bot: sender } = yield* callingBot("bot_message");
+      const { scope, bot: requester } = yield* callingBot("bot_task");
       const bots = yield* BotService.BotService;
-      const { exchange, delivery } = yield* bots
-        .sendMessage({ ...input, fromBotId: sender.id })
+      const { task, delivery } = yield* bots
+        .createTask({ ...input, fromBotId: requester.id })
         .pipe(Effect.mapError(toMcpFailure));
       return {
-        exchangeId: exchange.id,
-        targetBotId: delivery.botId,
+        taskId: task.id,
         targetSlug: input.to,
         targetThreadId: delivery.threadId,
         link: McpInvocationContext.threadLinkFor(scope, delivery.threadId),
         runId: delivery.runId,
-        depth: exchange.depth,
+      };
+    }),
+  ),
+  bot_done: McpToolAccess.writesEnvironment((input) =>
+    Effect.gen(function* () {
+      const { bot } = yield* callingBot("bot_done");
+      const bots = yield* BotService.BotService;
+      const { task } = yield* bots
+        .done({ ...input, fromBotId: bot.id })
+        .pipe(Effect.mapError(toMcpFailure));
+      return { taskId: task.id, status: task.status };
+    }),
+  ),
+  bot_message: McpToolAccess.writesEnvironment((input) =>
+    Effect.gen(function* () {
+      const { scope, bot: sender } = yield* callingBot("bot_message");
+      const bots = yield* BotService.BotService;
+      const { threadId, delivery } = yield* bots
+        .sendMessage({ ...input, fromBotId: sender.id })
+        .pipe(Effect.mapError(toMcpFailure));
+      return {
+        targetSlug: input.to,
+        targetThreadId: threadId,
+        link: McpInvocationContext.threadLinkFor(scope, threadId),
+        delivered: delivery.when,
+        note: MESSAGE_DELIVERY_NOTE[delivery.when === "now" ? "now" : delivery.reason](input.to),
       };
     }),
   ),

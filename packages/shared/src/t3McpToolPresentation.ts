@@ -517,12 +517,13 @@ function parseT3McpToolName(
 }
 
 /** Which of `names` a T3 tool call refers to, however its provider prefixes T3 tool names. */
-export function t3McpToolNameAmong(
+export function t3McpToolNameAmong<Name extends string>(
   toolName: string | null | undefined,
-  names: ReadonlySet<string>,
-): string | null {
+  names: ReadonlySet<Name>,
+): Name | null {
   const name = toolName == null ? null : parseT3McpToolName(toolName, names);
-  return name !== null && names.has(name) ? name : null;
+  for (const known of names) if (known === name) return known;
+  return null;
 }
 
 export function resolveT3McpToolId(toolName: string | null | undefined): string | null {

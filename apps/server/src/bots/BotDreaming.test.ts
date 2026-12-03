@@ -13,7 +13,7 @@ import {
 import { at, botRecords, MINUTE_MS, NOW_MS, serverDreamRun } from "./BotDreaming.testFixtures.ts";
 
 const activeBot = { archivedAt: null, muted: false };
-const idle = { hasPendingBotExchanges: false };
+const idle = { hasUnreadBotNews: false };
 const lastRunId = (records: ReturnType<typeof botRecords>) => records.runs.at(-1)!.id;
 
 describe("botDreamingAction", () => {
@@ -135,7 +135,7 @@ describe("botDreamingAction", () => {
 
     expectSkipped(botRecords(warm), { archivedAt: DateTime.formatIso(at()), muted: false });
     expectSkipped(botRecords(warm), { archivedAt: null, muted: true });
-    expectSkipped(botRecords(warm), activeBot, { hasPendingBotExchanges: true });
+    expectSkipped(botRecords(warm), activeBot, { hasUnreadBotNews: true });
     const archivedThread = botRecords(warm);
     archivedThread.thread = { ...archivedThread.thread, archivedAt: at() };
     expectSkipped(archivedThread);

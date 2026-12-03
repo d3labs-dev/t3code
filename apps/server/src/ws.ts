@@ -2555,9 +2555,9 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(
             Effect.andThen(bots.delete(input)),
           ),
-        [WS_METHODS.botsListExchanges]: (input) =>
+        [WS_METHODS.botsListTasks]: (input) =>
           Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(
-            Effect.andThen(bots.listExchanges(input)),
+            Effect.andThen(bots.listTasks(input)),
           ),
         [WS_METHODS.botsListSkillLibrary]: (input) =>
           Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(

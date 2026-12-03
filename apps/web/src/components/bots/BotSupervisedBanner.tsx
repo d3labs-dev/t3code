@@ -1,8 +1,8 @@
 import {
-  BOT_EXCHANGE_STATUS_LABEL,
+  BOT_TASK_STATUS_LABEL,
   type ScopedCodingThreadSupervisor,
 } from "@t3tools/client-runtime/state/bots";
-import { T, Var } from "gt-react";
+import { T, useMessages, Var } from "gt-react";
 import { ArrowUpRightIcon } from "lucide-react";
 
 import { Button } from "../ui/button";
@@ -14,10 +14,11 @@ export function BotSupervisedBanner({
 }: {
   readonly supervisor: ScopedCodingThreadSupervisor;
 }) {
+  const m = useMessages();
   const openThread = useOpenThreadInMode();
   const { botEntry, link } = supervisor;
   const { bot } = botEntry;
-  const watching = link.status === "pending";
+  const watching = link.status === "open";
   return (
     <div className="pointer-events-auto mx-auto w-fit max-w-[min(36rem,calc(100%-2rem))] pt-3">
       <div
@@ -54,7 +55,7 @@ export function BotSupervisedBanner({
             }
             aria-hidden
           />
-          {BOT_EXCHANGE_STATUS_LABEL.coding_thread[link.status]}
+          {m(BOT_TASK_STATUS_LABEL.thread[link.status])}
         </span>
         <Button
           size="xs"

@@ -7,19 +7,15 @@ import {
   DEFAULT_SERVER_SETTINGS,
   EventId,
   IDLE_COMPACTION_TEXT,
-  MessageId,
   type OrchestrationV2DomainEvent,
   ProviderInstanceId,
-  RunId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
@@ -27,8 +23,8 @@ import * as TestClock from "effect/testing/TestClock";
 import * as IdleCompactionService from "../orchestration-v2/IdleCompactionService.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { BOT_DREAMING_IDLE_DELAY_MS } from "./BotDreaming.ts";
 import {
   at,
   botProjection,
@@ -36,8 +32,10 @@ import {
   botThreadId,
   MINUTE_MS,
   NOW_MS,
+  serverDreamRun,
 } from "./BotDreaming.testFixtures.ts";
 import * as BotDreamingService from "./BotDreamingService.ts";
+import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
 const bot: BotRecord = {
@@ -68,7 +66,7 @@ const bot: BotRecord = {
 const botStore = Layer.mock(BotStore.BotStore)({
   findByThreadId: (threadId: ThreadId) =>
     Effect.succeed(threadId === botThreadId ? Option.some(bot) : Option.none()),
-  listExchangesForBot: () => Effect.succeed([]),
+  readInbox: () => Effect.succeed({ items: [], olderCount: 0 }),
 });
 
 const completed = (run: ReturnType<typeof botRecords>["runs"][number]) =>
@@ -82,33 +80,35 @@ const completed = (run: ReturnType<typeof botRecords>["runs"][number]) =>
   }) satisfies OrchestrationV2DomainEvent;
 
 describe("BotDreamingService", () => {
-  it.effect("consolidates an idle Claude Bot, then compacts natively", () =>
+  it.effect("compacts natively once a consolidation completes", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW_MS);
-      let records = botRecords({ cacheExpiresInMs: BOT_DREAMING_IDLE_DELAY_MS + 5 * MINUTE_MS });
-      const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+      const records = botRecords({
+        cacheExpiresInMs: 5 * MINUTE_MS,
+        runs: [{ text: "Plan the release" }, serverDreamRun],
+      });
       const dispatched: Array<{ commandId: string; text: string }> = [];
-      const dreamed = yield* Deferred.make<void>();
       const compacted = yield* Deferred.make<void>();
       const dependencies = Layer.mergeAll(
         botStore,
+        Layer.mock(BotService.BotService)({ subscribeList: () => Stream.empty }),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+          registerRunGate: () => Effect.void,
+        }),
         Layer.mock(Orchestrator.OrchestratorV2)({
-          streamDomainEvents: Stream.fromQueue(events),
+          streamDomainEvents: Stream.make(completed(records.runs[1]!)),
           dispatch: (command) =>
             Effect.sync(() => {
               if (command.type === "message.dispatch") {
                 dispatched.push({ commandId: command.commandId, text: command.text });
-                Deferred.doneUnsafe(
-                  command.text === IDLE_COMPACTION_TEXT ? compacted : dreamed,
-                  Effect.void,
-                );
+                Deferred.doneUnsafe(compacted, Effect.void);
               }
               return { sequence: 1, storedEvents: [] };
             }),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getThread: () => Effect.sync(() => records.thread),
-          getThreadRecords: () => Effect.sync(() => botProjection(records)),
+          getThread: () => Effect.succeed(records.thread),
+          getThreadRecords: () => Effect.succeed(botProjection(records)),
         }),
         Layer.mock(ServerSettings.ServerSettingsService)({
           getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
@@ -117,38 +117,11 @@ describe("BotDreamingService", () => {
       yield* Effect.gen(function* () {
         const service = yield* BotDreamingService.make;
         yield* service.start();
-        yield* Queue.offer(events, completed(records.runs[0]!));
-        yield* TestClock.adjust(BOT_DREAMING_IDLE_DELAY_MS);
-        yield* Deferred.await(dreamed);
-
-        const dreamRun = {
-          ...records.runs[0]!,
-          id: RunId.make("run-dream"),
-          ordinal: 2,
-          userMessageId: MessageId.make("message-dream"),
-        };
-        records = {
-          ...records,
-          runs: [...records.runs, dreamRun],
-          messages: [
-            ...records.messages,
-            {
-              ...records.messages[0]!,
-              id: dreamRun.userMessageId,
-              runId: dreamRun.id,
-              text: BOT_DREAMING_PROMPT,
-              createdBy: "agent",
-              creationSource: "server",
-            },
-          ],
-        };
-        yield* Queue.offer(events, completed(dreamRun));
         yield* Deferred.await(compacted);
       }).pipe(Effect.provide(dependencies));
 
       expect(dispatched).toEqual([
-        { commandId: "server:bot-dream:bot-thread:run-1", text: BOT_DREAMING_PROMPT },
-        { commandId: "server:bot-compact:bot-thread:run-dream", text: IDLE_COMPACTION_TEXT },
+        { commandId: "server:bot-compact:bot-thread:run-2", text: IDLE_COMPACTION_TEXT },
       ]);
     }),
   );

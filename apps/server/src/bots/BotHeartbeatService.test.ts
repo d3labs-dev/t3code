@@ -9,7 +9,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
-import { BOT_SCOUT_PROMPT, buildBotCheckInHandoffPrompt } from "@t3tools/shared/botProactive";
+import { buildBotCheckInHandoffPrompt } from "@t3tools/shared/botProactive";
 import type { BotRecord } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -22,16 +22,10 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { SubagentThreadParent } from "../orchestration-v2/SubagentThreadParent.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BotFolders from "./BotFolders.ts";
-import {
-  at,
-  botProjection,
-  botRecords,
-  botThreadId,
-  MINUTE_MS,
-  NOW_MS,
-} from "./BotDreaming.testFixtures.ts";
+import { at, botProjection, botRecords, botThreadId, NOW_MS } from "./BotDreaming.testFixtures.ts";
 import { primaryBot } from "./BotHeartbeat.testFixtures.ts";
 import * as BotHeartbeatService from "./BotHeartbeatService.ts";
 import * as BotService from "./BotService.ts";
@@ -41,31 +35,20 @@ type Dispatched =
   | { readonly type: "thread.create"; readonly parent: ThreadId | undefined }
   | Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
 
-/** What the Bot's thread runs on after a pick in its chat; the stored Bot still names the old one. */
-const pickedInChat = {
-  instanceId: primaryBot.modelSelection.instanceId,
-  model: "model-picked-in-chat",
-  options: [{ id: "effort", value: "max" }],
-};
-
 const scoutHarness = Effect.gen(function* () {
   yield* TestClock.setTime(NOW_MS);
   const records = botRecords();
-  records.thread = { ...records.thread, modelSelection: pickedInChat };
   const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
   const dispatched = yield* Queue.unbounded<Dispatched>();
   const lists = yield* Queue.unbounded<BotRecord>();
   const handedOff = yield* Queue.unbounded<void>();
-  const schedulesStarted = yield* Queue.unbounded<void>();
+  const saved = yield* Queue.unbounded<void>();
   const state = { bot: primaryBot, scoutThreadId: null as ThreadId | null };
   const scoutReplies = new Map<RunId, string>();
   const handledCommandIds = new Set<string>();
   const tracer = Tracer.make({
     span(options) {
       const span = new Tracer.NativeSpan(options);
-      if (span.name === "BotHeartbeatService.runSchedule") {
-        Queue.offerUnsafe(schedulesStarted, undefined);
-      }
       const end = span.end.bind(span);
       span.end = (...args) => {
         end(...args);
@@ -113,7 +96,6 @@ const scoutHarness = Effect.gen(function* () {
     }),
     Layer.mock(BotStore.BotStore)({
       get: () => Effect.sync(() => Option.some(state.bot)),
-      listExchangesForBot: () => Effect.succeed([]),
       getHeartbeatThreadId: () => Effect.sync(() => Option.fromNullOr(state.scoutThreadId)),
       setHeartbeatThreadId: ({ threadId }) =>
         Effect.sync(() => {
@@ -184,22 +166,25 @@ const scoutHarness = Effect.gen(function* () {
     Layer.mock(ServerSettings.ServerSettingsService)({
       getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
     }),
+    Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+      registerRunGate: () => Effect.void,
+      subscribeList: () => Stream.make({ tasks: [] }),
+      upsert: () => Queue.offer(saved, undefined).pipe(Effect.as({} as never)),
+    }),
   );
 
   const startService = Effect.gen(function* () {
     const service = yield* BotHeartbeatService.make;
     yield* setBot(primaryBot);
     yield* service.start();
-    yield* Queue.take(schedulesStarted);
+    yield* Queue.take(saved);
   });
 
   return {
     state,
     dispatched,
     handedOff,
-    schedulesStarted,
     completeScout,
-    setBot,
     run: <A, E>(
       program: Effect.Effect<
         A,
@@ -210,6 +195,7 @@ const scoutHarness = Effect.gen(function* () {
         | Orchestrator.OrchestratorV2
         | ProjectionStore.ProjectionStoreV2
         | ServerSettings.ServerSettingsService
+        | ScheduledTaskService.ScheduledTaskService
       >,
     ) =>
       startService.pipe(Effect.andThen(program), Effect.provide(layer), Effect.withTracer(tracer)),
@@ -217,23 +203,19 @@ const scoutHarness = Effect.gen(function* () {
 });
 
 describe("BotHeartbeatService", () => {
-  it.effect("scouts on its interval and hands only a real brief to the primary Bot", () =>
+  it.effect("hands only a real scout brief to the primary Bot, once per scout run", () =>
     Effect.gen(function* () {
       const harness = yield* scoutHarness;
       const { dispatched } = harness;
 
       const handOffs = yield* harness.run(
         Effect.gen(function* () {
-          yield* TestClock.adjust(30 * MINUTE_MS);
           const created = yield* Queue.take(dispatched);
-          const firstScout = yield* Queue.take(dispatched);
 
           yield* harness.completeScout(RunId.make("scout-run-quiet"), "NO_REPLY");
           yield* Queue.take(harness.handedOff);
           const afterQuiet = yield* Queue.size(dispatched);
 
-          yield* TestClock.adjust(30 * MINUTE_MS);
-          const secondScout = yield* Queue.take(dispatched);
           const briefRun = RunId.make("scout-run-brief");
           yield* harness.completeScout(briefRun, "- PR #286 checks are green");
           const handoff = yield* Queue.take(dispatched);
@@ -241,22 +223,11 @@ describe("BotHeartbeatService", () => {
 
           yield* harness.completeScout(briefRun, "- PR #286 checks are green");
           yield* Queue.take(harness.handedOff);
-          return { created, firstScout, afterQuiet, secondScout, handoff };
+          return { created, afterQuiet, handoff };
         }),
       );
 
       expect(handOffs.created).toEqual({ type: "thread.create", parent: botThreadId });
-      for (const scout of [handOffs.firstScout, handOffs.secondScout]) {
-        expect(scout).toMatchObject({
-          threadId: harness.state.scoutThreadId,
-          text: BOT_SCOUT_PROMPT,
-          freshContext: true,
-          modelSelection: {
-            model: pickedInChat.model,
-            options: [{ id: "effort", value: "medium" }],
-          },
-        });
-      }
       expect(handOffs.afterQuiet).toBe(0);
       expect(handOffs.handoff).toMatchObject({
         threadId: botThreadId,
@@ -266,41 +237,6 @@ describe("BotHeartbeatService", () => {
         creationSource: "server",
       });
       expect(yield* Queue.size(dispatched)).toBe(0);
-    }),
-  );
-
-  it.effect("stops checking in while muted and waits a full interval once turned back on", () =>
-    Effect.gen(function* () {
-      const harness = yield* scoutHarness;
-      const { dispatched } = harness;
-
-      const sizes = yield* harness.run(
-        Effect.gen(function* () {
-          yield* TestClock.adjust(30 * MINUTE_MS);
-          yield* Queue.take(dispatched);
-          yield* Queue.take(dispatched);
-
-          yield* harness.setBot({ ...primaryBot, muted: true });
-          yield* TestClock.adjust(90 * MINUTE_MS);
-          const whileMuted = yield* Queue.size(dispatched);
-
-          yield* harness.setBot(primaryBot);
-          yield* Queue.take(harness.schedulesStarted);
-          const onUnmute = yield* Queue.size(dispatched);
-          yield* TestClock.adjust(29 * MINUTE_MS);
-          const beforeInterval = yield* Queue.size(dispatched);
-          yield* TestClock.adjust(MINUTE_MS);
-          const scout = yield* Queue.take(dispatched);
-          return { whileMuted, onUnmute, beforeInterval, scout };
-        }),
-      );
-
-      expect(sizes).toMatchObject({
-        whileMuted: 0,
-        onUnmute: 0,
-        beforeInterval: 0,
-        scout: { text: BOT_SCOUT_PROMPT },
-      });
     }),
   );
 });

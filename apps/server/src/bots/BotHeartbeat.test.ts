@@ -4,7 +4,6 @@ import { ProviderInstanceId } from "@t3tools/contracts";
 import { botRecords, NOW_MS } from "./BotDreaming.testFixtures.ts";
 import {
   isWithinActiveHours,
-  nextHeartbeatAtMs,
   scoutModelSelectionFor,
   shouldRunBotHeartbeatScout,
 } from "./BotHeartbeat.ts";
@@ -31,23 +30,6 @@ describe("isWithinActiveHours", () => {
     ["equal start and end", hours("09:00", "09:00"), "03:00", true],
   ] as const)("%s", (_, config, time, expected) => {
     expect(isWithinActiveHours(config, utc(time))).toBe(expected);
-  });
-});
-
-describe("nextHeartbeatAtMs", () => {
-  const config = { ...primaryBot.proactive, ...hours("08:00", "22:00") };
-  it.each([
-    ["waits a full interval on startup", null, utc("12:00"), utc("12:30")],
-    ["waits one interval after the last attempt", utc("11:50"), utc("12:00"), utc("12:20")],
-    ["runs now when overdue", utc("10:00"), utc("12:00"), utc("12:00")],
-    [
-      "moves to the next morning outside active hours",
-      utc("21:45"),
-      utc("21:50"),
-      Date.parse("2026-01-16T08:00:00.000Z"),
-    ],
-  ] as const)("%s", (_, lastAttemptAtMs, nowMs, expected) => {
-    expect(nextHeartbeatAtMs({ config, lastAttemptAtMs, nowMs })).toBe(expected);
   });
 });
 
@@ -86,7 +68,6 @@ describe("shouldRunBotHeartbeatScout", () => {
     bot: primaryBot,
     mainThreadRecords: idle,
     scoutThreadBusy: false,
-    hasPendingBotExchanges: false,
     documents: { now: "- Ship PR #286", heartbeat: "" },
     nowMs: NOW_MS,
   };
@@ -115,7 +96,6 @@ describe("shouldRunBotHeartbeatScout", () => {
     ],
     ["empty NOW.md and HEARTBEAT.md", { documents: { now: "\n", heartbeat: "  " } }, false],
     ["a busy scout", { scoutThreadBusy: true }, false],
-    ["a pending Bot exchange", { hasPendingBotExchanges: true }, false],
     [
       "a running Bot turn",
       { mainThreadRecords: botRecords({ runs: [{ text: "Plan", status: "running" }] }) },
