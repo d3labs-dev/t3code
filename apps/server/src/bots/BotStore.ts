@@ -134,6 +134,7 @@ const STORED_TASK_COLUMNS = `${TASK_COLUMNS}, watched_run_id AS "watchedRunId"`;
 const RECENT_TASK_LIMIT = 50;
 const CODING_THREAD_LINK_LIMIT = 200;
 const INBOX_LIMIT = 20;
+const OPEN_TASK_LIMIT = 30;
 
 export class BotStore extends Context.Service<
   BotStore,
@@ -189,12 +190,17 @@ export class BotStore extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<StoredTask>, BotStoreError>;
     readonly listOpenTasks: () => Effect.Effect<ReadonlyArray<StoredTask>, BotStoreError>;
     /**
-     * Open tasks the Bot requested or received, oldest first. A blocked Bot task still waits on its
-     * target's `bot_done`; a blocked coding-thread task is final.
+     * The newest open tasks the Bot requested or received, oldest first, and how many older ones.
+     * A blocked Bot task still waits on its target's `bot_done`; a blocked coding-thread task is
+     * final.
      */
-    readonly listOpenTasksForBot: (
-      botId: BotId,
-    ) => Effect.Effect<ReadonlyArray<BotTask>, BotStoreError>;
+    readonly listOpenTasksForBot: (botId: BotId) => Effect.Effect<
+      {
+        readonly tasks: ReadonlyArray<BotTask>;
+        readonly olderCount: number;
+      },
+      BotStoreError
+    >;
     /** The newest items since the Bot last saw its inbox, oldest first, and how many older ones. */
     readonly readInbox: (botId: BotId) => Effect.Effect<
       {
@@ -471,16 +477,27 @@ const make = Effect.gen(function* () {
     `,
   });
 
+  const openForBot = (botId: string) => sql`
+    (requester_bot_id = ${botId} OR target_bot_id = ${botId})
+    AND (status = 'open' OR (status = 'blocked' AND kind = 'bot'))
+  `;
+
   const selectOpenTasksForBot = SqlSchema.findAll({
     Request: BotId,
     Result: BotTask,
     execute: (botId) => sql`
       SELECT ${sql.literal(TASK_COLUMNS)}
       FROM bot_tasks
-      WHERE (requester_bot_id = ${botId} OR target_bot_id = ${botId})
-        AND (status = 'open' OR (status = 'blocked' AND kind = 'bot'))
-      ORDER BY created_at ASC, rowid ASC
+      WHERE ${openForBot(botId)}
+      ORDER BY created_at DESC, rowid DESC
+      LIMIT ${OPEN_TASK_LIMIT}
     `,
+  });
+
+  const selectOpenTaskCount = SqlSchema.findOne({
+    Request: BotId,
+    Result: Schema.Struct({ count: Schema.Number }),
+    execute: (botId) => sql`SELECT COUNT(*) AS "count" FROM bot_tasks WHERE ${openForBot(botId)}`,
   });
 
   const selectInboxTasks = SqlSchema.findAll({
@@ -714,7 +731,11 @@ const make = Effect.gen(function* () {
   const listOpenTasksForBot: BotStore["Service"]["listOpenTasksForBot"] = Effect.fn(
     "BotStore.listOpenTasksForBot",
   )(function* (botId) {
-    return yield* selectOpenTasksForBot(botId).pipe(NodeSqliteClient.readOnly);
+    const [tasks, total] = yield* Effect.all([
+      selectOpenTasksForBot(botId),
+      selectOpenTaskCount(botId),
+    ]).pipe(NodeSqliteClient.readOnly);
+    return { tasks: tasks.toReversed(), olderCount: total.count - tasks.length };
   }, mapError("listOpenTasksForBot"));
 
   const readInbox: BotStore["Service"]["readInbox"] = Effect.fn("BotStore.readInbox")(function* (

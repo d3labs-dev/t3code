@@ -7,7 +7,6 @@ import {
   type BotMcpServerConfig,
   type BotRecord,
   type BotSkillPlugin,
-  type BotTask,
   type ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -135,8 +134,7 @@ type BotSetup = Effect.Success<ReturnType<typeof readBotSetup>>;
 
 type BotInbox = Effect.Success<ReturnType<BotStore.BotStore["Service"]["readInbox"]>>;
 
-const MAX_NEWS_RESULT_LENGTH = 1_000;
-const MAX_NEWS_MESSAGE_LENGTH = 4_000;
+const MAX_NEWS_ITEM_LENGTH = 1_000;
 
 const clip = (text: string, maxLength: number) =>
   text.length <= maxLength ? text : `${text.slice(0, maxLength).trimEnd()} [cut]`;
@@ -164,9 +162,11 @@ const firstLine = (text: string) => {
     : `${line.slice(0, MAX_BRIEF_LINE_LENGTH).trimEnd()}…`;
 };
 
+type OpenTasks = Effect.Success<ReturnType<BotStore.BotStore["Service"]["listOpenTasksForBot"]>>;
+
 const openTasksSection = (
   bot: BotRecord,
-  tasks: ReadonlyArray<BotTask>,
+  { tasks, olderCount }: OpenTasks,
   peers: ReadonlyMap<BotId, BotRecord>,
 ) =>
   [
@@ -174,8 +174,9 @@ const openTasksSection = (
     "",
     tasks.length === 0
       ? "(none)"
-      : tasks
-          .map((task) => {
+      : [
+          ...(olderCount === 0 ? [] : [`- ${olderCount} older open tasks left out.`]),
+          ...tasks.map((task) => {
             const peer =
               task.kind === "thread"
                 ? `on coding thread ${task.targetThreadId}`
@@ -183,8 +184,8 @@ const openTasksSection = (
                   ? `to ${peerSlug(peers, task.targetBotId)}`
                   : `from ${peerSlug(peers, task.requesterBotId)}`;
             return `- Task ${task.id} ${peer}${task.status === "blocked" ? ", blocked" : ""}, opened ${task.createdAt}: ${firstLine(task.brief)}`;
-          })
-          .join("\n"),
+          }),
+        ].join("\n"),
   ].join("\n");
 
 /** What reached the Bot without waking it. Only a prompt carries it, never the system prompt. */
@@ -198,7 +199,7 @@ const newsSection = ({ items, olderCount }: BotInbox, peers: ReadonlyMap<BotId, 
         ...(olderCount === 0 ? [] : [`- ${olderCount} older items left out.`]),
         ...items.map((item) => {
           if (item.kind === "message") {
-            return `- Message from ${peerSlug(peers, item.fromBotId)}:\n${indented(clip(item.text, MAX_NEWS_MESSAGE_LENGTH))}`;
+            return `- Message from ${peerSlug(peers, item.fromBotId)}:\n${indented(clip(item.text, MAX_NEWS_ITEM_LENGTH))}`;
           }
           const { task } = item;
           const peer =
@@ -208,7 +209,7 @@ const newsSection = ({ items, olderCount }: BotInbox, peers: ReadonlyMap<BotId, 
           const heading = `- Task ${task.id} ${peer}, ${task.status}`;
           return task.result === null
             ? heading
-            : `${heading}:\n${indented(clip(task.result, MAX_NEWS_RESULT_LENGTH))}`;
+            : `${heading}:\n${indented(clip(task.result, MAX_NEWS_ITEM_LENGTH))}`;
         }),
         "</bot-news>",
       ].join("\n");

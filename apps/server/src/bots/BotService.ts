@@ -1124,7 +1124,7 @@ const make = Effect.gen(function* () {
       // The task is closed either way; a requester that misses this wake reads it next turn.
       yield* wakeRequester(task, {
         key: `bot-task-update:${task.id}:done`,
-        text: taskUpdate(target, task.id, "done", input.result),
+        text: taskUpdate(target, task.id, "done", truncate(input.result)),
       }).pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Couldn't wake a task's requester.", { taskId: task.id, cause }),

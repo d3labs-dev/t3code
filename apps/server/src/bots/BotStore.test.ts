@@ -167,7 +167,7 @@ it.effect(
         ],
       );
       assert.deepStrictEqual(
-        migrated.open.map(({ id }) => id),
+        migrated.open.tasks.map(({ id }) => id),
         ["pending"],
       );
       assert.deepStrictEqual(migrated.inbox, { items: [], olderCount: 0 });

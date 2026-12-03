@@ -1630,6 +1630,56 @@ it.effect(
     ),
 );
 
+it.effect(
+  "bounds a prompt to 30 open tasks and 20 news items of 1,000 characters, and clips a bot_done wake",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.start();
+        const [lead, engineer, scribe] = yield* createBots(bots, ["Lead", "Engineer", "Scribe"]);
+        yield* nextPrompt(engineer!);
+        const tasks = yield* Effect.forEach(
+          Array.from({ length: 31 }, (_, index) => `Task number ${index}.`),
+          (brief) =>
+            bots
+              .createTask({ fromBotId: lead!.id, to: engineer!.slug, brief })
+              .pipe(Effect.map(({ task }) => task)),
+        );
+        for (let index = 0; index < 21; index++) {
+          yield* bots.sendMessage({
+            fromBotId: lead!.id,
+            to: engineer!.slug,
+            message: index === 20 ? "x".repeat(1_500) : `Note ${index}.`,
+          });
+        }
+
+        const told = yield* nextPrompt(engineer!);
+        const open = promptSection(told, "Open tasks");
+        assert.strictEqual(occurrences(open, "- Task "), 30);
+        assert.include(open, "- 1 older open tasks left out.");
+        assert.notInclude(open, "Task number 0.");
+        const news = promptSection(told, "Since your last turn");
+        assert.strictEqual(occurrences(news, "- Message from lead:"), 20);
+        assert.include(news, "- 1 older items left out.");
+        assert.notInclude(news, "Note 0.");
+        assert.include(news, `${"x".repeat(1_000)} [cut]`);
+        assert.notInclude(news, "x".repeat(1_001));
+
+        yield* bots.done({
+          fromBotId: engineer!.id,
+          taskId: tasks[30]!.id,
+          result: "y".repeat(5_000),
+          notify: "requester",
+        });
+        const [wake] = (yield* harness.sentUntilFlushed(scribe!)).filter(
+          ({ threadId }) => threadId === lead!.threadId,
+        );
+        assert.include(wake!.text, "[Truncated. Read the rest with t3_thread_read.]");
+        assert.notInclude(wake!.text, "y".repeat(4_001));
+      }).pipe(Effect.provide(layerBotHarnessResolver)),
+    ),
+);
+
 it.effect("keeps a quiet peer message for the target's next turn, once, without starting one", () =>
   withBots((harness, bots) =>
     Effect.gen(function* () {
