@@ -1445,20 +1445,18 @@ it.effect(
         yield* nextPrompt(engineer!);
         const codingThreadId = harness.addThread("Fix login");
         const runId = RunId.make(harness.nextId("run"));
-        yield* Queue.offer(
-          harness.events,
-          messageUpdated(
-            message({
-              id: harness.nextId("message"),
-              threadId: codingThreadId,
-              runId,
-              role: "user",
-              text: "Fix the login redirect.\n\nThe callback drops the next param.",
-              createdBy: "agent",
-              senderThreadId: engineer!.threadId,
-            }),
-          ),
+        const launched = messageUpdated(
+          message({
+            id: harness.nextId("message"),
+            threadId: codingThreadId,
+            runId,
+            role: "user",
+            text: "Fix the login redirect.\n\nThe callback drops the next param.",
+            createdBy: "agent",
+            senderThreadId: engineer!.threadId,
+          }),
         );
+        yield* Queue.offer(harness.events, launched);
         yield* harness.flushReactor(scribe!);
 
         const watching = promptSection(yield* nextPrompt(engineer!), "Open tasks");
@@ -1468,6 +1466,9 @@ it.effect(
 
         yield* Queue.offer(harness.events, runUpdated(codingThreadId, runId, "completed"));
         yield* harness.sentUntilFlushed(scribe!);
+        // message.updated repeats for one message, even after its run ended.
+        yield* Queue.offer(harness.events, launched);
+        yield* harness.flushReactor(scribe!);
         const closed = promptSection(yield* nextPrompt(engineer!), "Open tasks");
         assert.strictEqual(closed, "## Open tasks\n\n(none)");
         const { tasks } = yield* bots.listTasks({ botId: engineer!.id });

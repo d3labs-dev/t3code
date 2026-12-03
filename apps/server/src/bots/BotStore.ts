@@ -621,7 +621,7 @@ const make = Effect.gen(function* () {
       Effect.all([
         sql`
           UPDATE bot_tasks
-          SET status = 'cancelled', closed_at = ${closedAt}, carrier_run_id = NULL
+          SET status = 'cancelled', closed_at = ${closedAt}
           WHERE status = 'open' AND target_bot_id = ${botId}
         `,
         sql`DELETE FROM bots WHERE bot_id = ${botId}`,
@@ -663,8 +663,7 @@ const make = Effect.gen(function* () {
   ) {
     const moved = yield* sql`
         UPDATE bot_tasks
-        SET status = ${input.status}, result = ${input.result}, closed_at = ${input.closedAt},
-          carrier_run_id = NULL
+        SET status = ${input.status}, result = ${input.result}, closed_at = ${input.closedAt}
         WHERE task_id = ${input.taskId} AND ${sql.in("status", input.from)}
         RETURNING task_id
       `;
