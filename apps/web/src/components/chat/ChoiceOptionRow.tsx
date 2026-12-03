@@ -45,10 +45,10 @@ export function ChoiceOptionRow({
       disabled={disabled}
       onClick={onSelect}
       className={cn(
-        className,
-        "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
+        "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 text-start sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
         checked ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
         disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
+        className,
       )}
     >
       <ChoiceIndicator multiple={multiple} checked={checked} />
