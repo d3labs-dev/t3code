@@ -2950,6 +2950,8 @@ function claudeBotSettings(
     disableBundledSkills: true,
     // disableBundledSkills leaves plugin-authoring, which Claude Code ships as a built-in plugin.
     enabledPlugins: { ...settings?.enabledPlugins, "plugin-authoring@builtin": false },
+    // The Bot's dream owns its compaction, so Claude Code must not compact or ask on resume.
+    idleCompaction: false,
   };
 }
 

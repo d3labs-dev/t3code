@@ -2719,8 +2719,10 @@ export default function ChatView(props: ChatViewProps) {
   const freshSessionPending = freshSessionAvailable && freshSessionArmed;
   // The context window is the current conversation's, so neither a handoff destination nor
   // the fresh session armed by /clear inherits it.
+  // A Bot compacts through its own dream, so its chat never compacts on send.
   const resumeCompactionTokens =
     activeContextWindow &&
+    activeBot === null &&
     pendingHandoff === null &&
     !freshSessionPending &&
     resolveIdleCompaction(

@@ -9,6 +9,7 @@ import {
 import { type ScopedBotEntry, botKey } from "@t3tools/client-runtime/state/bots";
 import {
   BOT_DEFAULT_TOOLS,
+  botDocumentChars,
   type BotDocuments,
   type BotIconRules,
   type BotMcpServerConfig,
@@ -17,7 +18,7 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -70,8 +71,6 @@ const TABS = [
   { id: "soul", label: msg("Soul & Memory") },
   { id: "capabilities", label: msg("Capabilities") },
 ] as const satisfies ReadonlyArray<{ id: BotSettingsTab; label: string }>;
-
-const formatKilobytes = (bytes: number) => String(Math.ceil((bytes * 10) / 1024) / 10);
 
 const SYSTEM_PROMPT_MODES: Record<BotSystemPromptMode, string> = {
   custom: msg("Custom (lightweight)"),
@@ -505,12 +504,13 @@ function SoulSection(props: {
   readonly onChange: (id: BotDocumentName, value: string) => void;
 }) {
   const gt = useGT();
+  const locale = useLocale();
   return (
     <div className="flex flex-col gap-5">
       <BotFolderPath path={props.folderPath} />
       {BOT_DOCUMENT_FIELDS.map((document) => {
         const value = props.drafts[document.id] ?? props.saved?.[document.id] ?? "";
-        const bytes = new TextEncoder().encode(value).length;
+        const chars = botDocumentChars(value);
         return (
           <div key={document.id} className="flex flex-col gap-1.5">
             <div className="flex items-center gap-2">
@@ -526,18 +526,18 @@ function SoulSection(props: {
                   <T>Unsaved</T>
                 </span>
               ) : null}
-              {document.softCapBytes !== null && props.saved !== null ? (
+              {document.charBudget !== null && props.saved !== null ? (
                 <span
                   className={cn(
                     "ms-auto font-mono text-2xs tabular-nums",
-                    bytes > document.softCapBytes
+                    chars > document.charBudget
                       ? "text-warning-foreground"
                       : "text-muted-foreground",
                   )}
                 >
-                  {gt("{used} / {limit} KB", {
-                    used: formatKilobytes(bytes),
-                    limit: formatKilobytes(document.softCapBytes),
+                  {gt("{used} / {limit} characters", {
+                    used: chars.toLocaleString(locale),
+                    limit: document.charBudget.toLocaleString(locale),
                   })}
                 </span>
               ) : null}

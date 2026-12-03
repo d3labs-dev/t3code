@@ -264,17 +264,20 @@ export const BotDocuments = Schema.Struct({
 });
 export type BotDocuments = typeof BotDocuments.Type;
 
-/** Where each document lives in a Bot's folder, and the size past which the Bot is asked to prune it. */
+/** Where each document lives in a Bot's folder, and the characters past which the Bot is asked to prune it. */
 export const BOT_DOCUMENTS = {
-  soul: { file: "SOUL.md", softCapBytes: null },
-  now: { file: "NOW.md", softCapBytes: 2_048 },
-  memory: { file: "MEMORY.md", softCapBytes: 4_096 },
+  soul: { file: "SOUL.md", charBudget: null },
+  now: { file: "NOW.md", charBudget: 4_000 },
+  memory: { file: "MEMORY.md", charBudget: 8_000 },
 } as const satisfies {
   readonly [Name in keyof BotDocuments]: {
     readonly file: string;
-    readonly softCapBytes: number | null;
+    readonly charBudget: number | null;
   };
 };
+
+/** Counts code points, so "é" or an emoji is one character to the Bot and to its settings. */
+export const botDocumentChars = (text: string) => [...text].length;
 
 export const BotAvailableMcpServer = Schema.Struct({
   name: TrimmedNonEmptyString,
