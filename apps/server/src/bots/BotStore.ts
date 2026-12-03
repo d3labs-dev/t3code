@@ -116,13 +116,15 @@ export type LinkedExchange = BotExchange & {
 export class BotStore extends Context.Service<
   BotStore,
   {
-    /** `createdByThreadId` records the thread that made the Bot, counted by `countCreatedBy`. */
+    /** `createdByThreadId` records the thread that made the Bot, listed by `listCreatedBy`. */
     readonly insert: (
       bot: BotRecord,
       createdByThreadId?: ThreadId,
     ) => Effect.Effect<void, BotStoreError>;
     /** Bots this thread has made, including ones deleted since. */
-    readonly countCreatedBy: (threadId: ThreadId) => Effect.Effect<number, BotStoreError>;
+    readonly listCreatedBy: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<BotId>, BotStoreError>;
     /** Replaces every record column; a primary bot clears the others in the same write. */
     readonly update: (bot: BotRecord) => Effect.Effect<void, BotStoreError>;
     /** Cancels pending exchanges that involve the bot, then removes it. */
@@ -489,20 +491,21 @@ const make = Effect.gen(function* () {
     );
   }, mapError("insert"));
 
-  const selectCreationCount = SqlSchema.findOne({
+  const selectCreations = SqlSchema.findAll({
     Request: ThreadId,
-    Result: Schema.Struct({ count: Schema.Number }),
+    Result: Schema.Struct({ botId: BotId }),
     execute: (threadId) => sql`
-      SELECT COUNT(*) AS "count" FROM bot_creations WHERE created_by_thread_id = ${threadId}
+      SELECT bot_id AS "botId" FROM bot_creations WHERE created_by_thread_id = ${threadId}
     `,
   });
 
-  const countCreatedBy: BotStore["Service"]["countCreatedBy"] = Effect.fn(
-    "BotStore.countCreatedBy",
-  )(function* (threadId) {
-    const row = yield* selectCreationCount(threadId).pipe(NodeSqliteClient.readOnly);
-    return row.count;
-  }, mapError("countCreatedBy"));
+  const listCreatedBy: BotStore["Service"]["listCreatedBy"] = Effect.fn("BotStore.listCreatedBy")(
+    function* (threadId) {
+      const rows = yield* selectCreations(threadId).pipe(NodeSqliteClient.readOnly);
+      return rows.map((row) => row.botId);
+    },
+    mapError("listCreatedBy"),
+  );
 
   const update: BotStore["Service"]["update"] = Effect.fn("BotStore.update")(function* (bot) {
     const encoded = yield* encodeBot(bot);
@@ -700,7 +703,7 @@ const make = Effect.gen(function* () {
 
   return BotStore.of({
     insert,
-    countCreatedBy,
+    listCreatedBy,
     update,
     delete: deleteBot,
     get,

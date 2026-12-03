@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import {
   EnvironmentId,
@@ -14,12 +15,14 @@ import {
 import {
   latestProviderTurnForAttempt,
   OrchestrationV2CheckpointFileSummary,
+  OrchestrationV2Command,
   OrchestrationV2FileSearchResult,
   repositoryRewindCheckpoint,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderThreadJson,
   OrchestrationV2RpcSchemas,
+  OrchestrationV2RuntimeRequest,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShellJson,
   OrchestrationV2SubagentJson,
@@ -752,5 +755,89 @@ describe("withMessageSenderNote", () => {
     [{ createdBy: "agent", creationSource: "server" }, "Hi", "Hi"],
   ] as const)("labels %j's message %j for the provider", (message, text, expected) => {
     expect(withMessageSenderNote(message, text)).toBe(expected);
+  });
+});
+
+describe("bot design cards", () => {
+  const roundTrip = <T, E>(schema: Schema.Codec<T, E>, wire: unknown) => {
+    const codec = Schema.toCodecJson(schema);
+    return Schema.encodeSync(codec)(Schema.decodeUnknownSync(codec)(wire));
+  };
+  const proposal = {
+    id: "item-bot-design",
+    type: "bot_design_request",
+    threadId: "thread-1",
+    runId: "run-1",
+    nodeId: "node-1",
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 1,
+    status: "completed",
+    title: null,
+    startedAt: null,
+    completedAt: null,
+    updatedAt: DateTime.formatIso(now),
+    requestId: "request-1",
+    proposerBotId: "bot-ops",
+    design: {
+      name: "Scout",
+      slug: "scout",
+      modelSelection: { instanceId: "claudeAgent", model: "claude-haiku-5-5" },
+      role: "Watches CI",
+      tools: ["Read", "Grep"],
+      documents: { soul: "# Scout" },
+    },
+    changedFields: ["modelSelection", "role"],
+  };
+  const request = {
+    id: "request-1",
+    nodeId: "node-1",
+    providerTurnId: null,
+    nativeRequestRef: null,
+    kind: "bot_design",
+    status: "pending",
+    responseCapability: { type: "message" },
+    createdAt: DateTime.formatIso(now),
+    resolvedAt: null,
+  };
+
+  it("sends a proposed Bot's card over the wire unchanged", () => {
+    expect(encodeOrchestrationV2TurnItemJson(decodeOrchestrationV2TurnItemJson(proposal))).toEqual(
+      proposal,
+    );
+    const withoutChanges = Struct.omit(proposal, ["changedFields"]);
+    expect(roundTrip(OrchestrationV2TurnItem, withoutChanges)).toEqual(withoutChanges);
+  });
+
+  it("rejects a changed field that is not part of a Bot's design", () => {
+    expect(() =>
+      decodeOrchestrationV2TurnItemJson({ ...proposal, changedFields: ["password"] }),
+    ).toThrow();
+  });
+
+  it("carries how each proposal ended, and still reads requests stored before it existed", () => {
+    for (const botDesign of [
+      { type: "created", botId: "bot-scout", slug: "scout" },
+      { type: "superseded" },
+      { type: "failed", error: "Slug @scout is taken" },
+    ]) {
+      const ended = { ...request, botDesign };
+      expect(roundTrip(OrchestrationV2RuntimeRequest, ended)).toEqual(ended);
+    }
+    expect(roundTrip(OrchestrationV2RuntimeRequest, request)).toEqual(request);
+  });
+
+  it("lets the user create a proposed Bot, and still reads responses without it", () => {
+    const respond = {
+      type: "runtime-request.respond",
+      commandId: "command-1",
+      threadId: "thread-1",
+      requestId: "request-1",
+    };
+    const create = { ...respond, botDesign: { action: "create" } };
+    expect(roundTrip(OrchestrationV2Command, create)).toEqual(create);
+    expect(roundTrip(OrchestrationV2Command, respond)).toEqual(respond);
   });
 });

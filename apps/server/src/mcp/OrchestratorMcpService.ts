@@ -1292,6 +1292,8 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return `Asked the user to link ${item.url ?? "an environment"}: ${item.status}.`;
     case "card_request":
       return `Asked the user "${item.title ?? ""}": ${item.status}.`;
+    case "bot_design_request":
+      return `Proposed the Bot ${item.design.name}: ${item.status}.`;
     case "subagent":
       return item.result ?? item.progress ?? item.prompt;
     case "dynamic_tool":

@@ -295,6 +295,7 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
     "slug_conflict",
     "handoff_refused",
     "invalid_request",
+    "capability_denied",
     "operation_failed",
   ]),
   message: Schema.String,

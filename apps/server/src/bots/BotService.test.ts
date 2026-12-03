@@ -56,7 +56,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as BotHarnessResolver from "../orchestration-v2/Adapters/BotHarnessResolver.ts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -616,9 +616,8 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       );
       const agentsFile = yield* fileSystem.readFileString(path.join(engineerFolder, "AGENTS.md"));
       assert.include(agentsFile, "`SOUL.md`");
-      assert.include(agentsFile, "`NOW.md`");
       assert.include(agentsFile, "`notes/`");
-      assert.include(agentsFile, "If `delegate_task` started you, you are a worker");
+      assert.notInclude(agentsFile, "You are");
       assert.isTrue(yield* fileSystem.exists(path.join(engineerFolder, "notes")));
       assert.isTrue(yield* fileSystem.exists(path.join(harness.baseDir, "bots", "_shared")));
       // Empty, so a fresh primary Bot doesn't start background check-ins.
@@ -628,6 +627,27 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       yield* fileSystem.remove(path.join(engineerFolder, "NOW.md"));
       yield* bots.get({ botId: engineer.id });
       assert.strictEqual(yield* fileSystem.readFileString(path.join(engineerFolder, "NOW.md")), "");
+    }),
+  ),
+);
+
+it.effect("rewrites each Bot's AGENTS.md on start, without recreating a deleted folder", () =>
+  withBots((_harness, bots) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const scout = (yield* bots.create({ name: "Scout", modelSelection })).bot;
+      const agentsPath = path.join(scout.folderPath, "AGENTS.md");
+      const current = yield* fileSystem.readFileString(agentsPath);
+      yield* fileSystem.writeFileString(
+        agentsPath,
+        "# Scout\n\nYou are Scout, a persistent T3 Code Bot.\n",
+      );
+      const gone = (yield* bots.create({ name: "Gone", modelSelection })).bot;
+      yield* fileSystem.remove(gone.folderPath, { recursive: true });
+      yield* bots.start();
+      assert.strictEqual(yield* fileSystem.readFileString(agentsPath), current);
+      assert.isFalse(yield* fileSystem.exists(gone.folderPath));
     }),
   ),
 );
@@ -654,10 +674,6 @@ it.effect(
         assert.strictEqual(updated.bot.folderPath, scout.folderPath);
         assert.isTrue(updated.bot.muted);
         assert.include(updated.documents.memory, "Prefers primary sources.");
-        assert.include(
-          yield* fileSystem.readFileString(path.join(scout.folderPath, "AGENTS.md")),
-          "Researcher",
-        );
         assert.deepStrictEqual(
           harness.dispatched.map((command) => [
             command.type,
@@ -750,7 +766,7 @@ it.effect(
     withBots((harness, bots) =>
       Effect.gen(function* () {
         const bot = (yield* bots.create({ name: "Scout", modelSelection })).bot;
-        yield* bots.startReactor();
+        yield* bots.start();
         const updates = yield* bots
           .subscribeList({})
           .pipe(Stream.toQueue({ capacity: "unbounded" }));
@@ -959,6 +975,7 @@ it.effect(
           threadRoute,
           "The user has asked you to launch one whenever your work needs it.",
         );
+        assert.lengthOf(linesNaming("t3_thread_organize"), 1);
         assert.include(subagentRoute, "in your folder");
         assert.notInclude(codingWorkLines.join("\n"), "target.environmentId");
         assert.notInclude(codingWorkLines.join("\n"), "git worktree");
@@ -1264,7 +1281,7 @@ it.effect.each(Object.entries(humanInputs))(
   ([, humanInput]) =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const chain = yield* createBots(
           bots,
           Array.from({ length: 7 }, (_, index) => `Bot ${index}`),
@@ -1334,7 +1351,7 @@ it.effect("keeps the heartbeat thread across Bot edits", () =>
 it.effect("wakes the sender once when the peer's run ends", () =>
   withBots((harness, bots, store) =>
     Effect.gen(function* () {
-      yield* bots.startReactor();
+      yield* bots.start();
       const alpha = (yield* bots.create({ name: "Alpha", modelSelection })).bot;
       const beta = (yield* bots.create({ name: "Beta", modelSelection })).bot;
       const { exchange } = yield* bots.sendMessage({
@@ -1377,7 +1394,7 @@ it.effect(
   () =>
     withBots((harness, bots, store) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const alpha = (yield* bots.create({ name: "Alpha", modelSelection })).bot;
         const beta = (yield* bots.create({ name: "Beta", modelSelection })).bot;
         const askAndEndQuietly = (status: OrchestrationV2Run["status"]) =>
@@ -1434,7 +1451,7 @@ it.effect(
 it.live("announces a one-way message as replied only after the exchange is resolved", () =>
   withBots((harness, bots, store) =>
     Effect.gen(function* () {
-      yield* bots.startReactor();
+      yield* bots.start();
       const alpha = (yield* bots.create({ name: "Alpha", modelSelection })).bot;
       const beta = (yield* bots.create({ name: "Beta", modelSelection })).bot;
       const { exchange } = yield* bots.sendMessage({
@@ -1472,7 +1489,7 @@ it.live("announces a one-way message as replied only after the exchange is resol
 it.effect("skips the wake when the peer already replied with bot_message", () =>
   withBots((harness, bots, store) =>
     Effect.gen(function* () {
-      yield* bots.startReactor();
+      yield* bots.start();
       const alpha = (yield* bots.create({ name: "Alpha", modelSelection })).bot;
       const beta = (yield* bots.create({ name: "Beta", modelSelection })).bot;
       const { exchange } = yield* bots.sendMessage({
@@ -1500,7 +1517,7 @@ it.effect(
   () =>
     withBots((harness, bots, store) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
         const updates = yield* bots
           .subscribeList({})
@@ -1622,7 +1639,7 @@ it.effect(
 it.effect("leaves a delegate_task child to wake its parent itself", () =>
   withBots((harness, bots, store) =>
     Effect.gen(function* () {
-      yield* bots.startReactor();
+      yield* bots.start();
       const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
       const childThreadId = harness.addThread("Delegated fix", "subagent");
       const runId = RunId.make(harness.nextId("run"));
@@ -1657,7 +1674,7 @@ it.effect(
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
         const childThreadId = harness.addThread("Delegated fix", "subagent");
         harness.threads.get(childThreadId)!.parentThreadId = engineer.threadId;
@@ -1706,7 +1723,7 @@ it.effect(
 it.effect("wakes the Bot on every request a coding thread's run raises, with what it asks", () =>
   withBots((harness, bots) =>
     Effect.gen(function* () {
-      yield* bots.startReactor();
+      yield* bots.start();
       const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
       const codingThreadId = harness.addThread("Fix login");
       const runId = RunId.make(harness.nextId("run"));
@@ -1855,7 +1872,7 @@ it.effect(
   () =>
     withBots((harness, bots, store) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
         const threadId = ThreadId.make("thread:on-mac");
         const runId = RunId.make("run:on-mac");
@@ -1916,7 +1933,7 @@ it.effect.each([
   ([, showsCard]) =>
     withBots((harness, bots, store) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
         const threadId = ThreadId.make("thread:asking-on-mac");
         const runId = RunId.make("run:asking-on-mac");
@@ -1989,7 +2006,7 @@ it.effect("wakes a Bot once with its linked run unavailable when the thread ther
 it.effect("leaves a task a Bot delegated to a linked environment to wake the Bot itself", () =>
   withBots((harness, bots, store) =>
     Effect.gen(function* () {
-      yield* bots.startReactor();
+      yield* bots.start();
       const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
       const threadId = ThreadId.make("thread:delegated-on-mac");
       const runId = RunId.make("run:delegated-on-mac");
@@ -2091,7 +2108,7 @@ it.effect(
   () =>
     withBots((harness, bots, store) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const reviewer = (yield* bots.create({
           name: "Reviewer",
           role: "Reviews PRs",
@@ -2212,7 +2229,7 @@ it.effect(
 it.effect("ignores mentions of an archived Bot, of a Bot in its own thread, and from a guest", () =>
   withBots((harness, bots, store) =>
     Effect.gen(function* () {
-      yield* bots.startReactor();
+      yield* bots.start();
       const reviewer = (yield* bots.create({ name: "Reviewer", modelSelection })).bot;
       const retired = (yield* bots.create({ name: "Retired", modelSelection })).bot;
       yield* bots.update({ botId: retired.id, archived: true });
