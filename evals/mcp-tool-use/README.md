@@ -404,19 +404,19 @@ cd evals
 pnpm mcp-tool-use --cases mcp-tool-use/cases/bot-replies.ndjson --samples 3 --out runs/bot-base
 ```
 
-Then, from this checkout's `evals/`, run the same cases with the earlier run as the baseline, and remove the scratch worktree:
+Then, from this checkout's `evals/`, run the same cases with the earlier run as the baseline. Remove the scratch worktree with `--force`, since it holds the older text as a local change:
 
 ```sh
 pnpm mcp-tool-use --cases mcp-tool-use/cases/bot-replies.ndjson --samples 3 \
   --baseline ../../t3code-bot-base/evals/runs/bot-base/results.jsonl --out runs/bot-new
-git worktree remove ../t3code-bot-base
+git worktree remove --force ../t3code-bot-base
 ```
 
 Add `--model claude-opus-5-5` to both runs for Opus. `--dry-run` and `--context` cost $0 and show what each case sends.
 
 ### Cost estimate
 
-Not yet run. A dry run measures each case's first request at about 7,300 tokens: 1,850 of system prompt, 4,550 of tool schemas, and 900 of messages. The wake-up case's prior turns bring it to 8,750. One sample of each case is expected to take 14 model calls and about 126,000 input tokens:
+Not yet run. Measured from `--dry-run` bodies at 4 characters a token, each case's first request is about 7,300 tokens: 1,850 of system prompt, 4,550 of tool schemas, and 900 of messages. The older text's system prompt is 450 tokens shorter. The wake-up case's prior turns bring it to 8,750. One sample of each case is expected to take 14 model calls and about 126,000 input tokens:
 
 | Case     | Model calls | Input tokens | Output tokens               |
 | -------- | ----------- | ------------ | --------------------------- |
