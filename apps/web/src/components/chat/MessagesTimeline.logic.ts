@@ -1611,13 +1611,13 @@ export function withoutBotNoReplyAnswers(
   );
 }
 
-/** Of a Bot's background runs, only errors, pending approvals, action cards and a check-in's answer show. */
+/** Of a Bot's background runs, only errors, pending approvals and action cards show. */
 function withoutBotBackgroundRuns(
   entries: ReadonlyArray<TimelineEntry>,
   pendingApprovalRequestIds: ReadonlySet<RuntimeRequestId> | undefined,
   activeRunId: RunId | null,
 ): ReadonlyArray<TimelineEntry> {
-  const { backgroundRunIds, checkInAnswerIds } = botBackgroundRuns(
+  const backgroundRunIds = botBackgroundRuns(
     entries.flatMap((entry) => (entry.kind === "message" ? [entry.message] : [])),
     (runId) => runId === activeRunId,
   );
@@ -1625,7 +1625,7 @@ function withoutBotBackgroundRuns(
   return entries.filter((entry) => {
     const runId = timelineEntryOwnerRunId(entry);
     if (runId === null || !backgroundRunIds.has(runId)) return true;
-    if (entry.kind === "message") return checkInAnswerIds.has(entry.message.id);
+    if (entry.kind === "message") return false;
     if (timelineEntryIsPersistentResourceCard(entry)) return true;
     if (entry.kind !== "work") return false;
     const item = entry.entry.projectedItem?.item;

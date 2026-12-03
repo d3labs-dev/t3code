@@ -10,7 +10,6 @@ import {
   BotTaskId,
   type BotTaskStatus,
   ClaudeSettings,
-  DEFAULT_BOT_PROACTIVE_CONFIG,
   EnvironmentId,
   EventId,
   GuestMessageId,
@@ -55,6 +54,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
@@ -394,9 +394,20 @@ const makeHarness = Effect.gen(function* () {
       ),
   });
 
+  const schedulerPasses = new Map<string, Effect.Effect<void>>();
   const layer = BotService.layer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(
+        Layer.succeed(Scheduler.Scheduler, {
+          register: <E, R>(name: string, runDueWork: Effect.Effect<void, E, R>) =>
+            Effect.gen(function* () {
+              const context = yield* Effect.context<R>();
+              schedulerPasses.set(
+                name,
+                runDueWork.pipe(Effect.provideContext(context), Effect.orDie),
+              );
+            }),
+        }),
         BotStore.layerMemory,
         BotFolders.layer.pipe(
           Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
@@ -465,6 +476,8 @@ const makeHarness = Effect.gen(function* () {
     nextId,
     sentUntilFlushed,
     flushReactor,
+    /** One pass of the server scheduler's stale-task check, as the 5-second tick runs it. */
+    staleTaskPass: Effect.suspend(() => schedulerPasses.get("bot-stale-tasks") ?? Effect.void),
     layer,
   };
 });
@@ -489,9 +502,6 @@ const withBots = <A, E>(
     }).pipe(Effect.scoped, Effect.provide(harness.layer));
   }).pipe(Effect.provide(NodeServices.layer));
 
-const readBot = (store: BotStore.BotStore["Service"], bot: BotRecord) =>
-  store.get(bot.id).pipe(Effect.map(Option.getOrThrow));
-
 it.effect("creates bots with unique slugs, one primary, an idle thread and seeded documents", () =>
   withBots((harness, bots) =>
     Effect.gen(function* () {
@@ -512,7 +522,6 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       })).bot;
       assert.strictEqual(engineer.slug, "engineer");
       assert.isTrue(engineer.isPrimary);
-      assert.deepStrictEqual(engineer.proactive, DEFAULT_BOT_PROACTIVE_CONFIG);
       assert.deepStrictEqual(engineer.tools, [
         "Read",
         "Write",
@@ -596,10 +605,8 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       assert.notInclude(agentsFile, "You are");
       assert.isTrue(yield* fileSystem.exists(path.join(engineerFolder, "notes")));
       assert.isTrue(yield* fileSystem.exists(path.join(harness.baseDir, "bots", "_shared")));
-      // Empty, so a fresh primary Bot doesn't start background check-ins.
-      for (const file of ["NOW.md", "HEARTBEAT.md"]) {
-        assert.strictEqual(yield* fileSystem.readFileString(path.join(engineerFolder, file)), "");
-      }
+      assert.strictEqual(yield* fileSystem.readFileString(path.join(engineerFolder, "NOW.md")), "");
+      assert.isFalse(yield* fileSystem.exists(path.join(engineerFolder, "HEARTBEAT.md")));
       yield* fileSystem.remove(path.join(engineerFolder, "NOW.md"));
       yield* bots.get({ botId: engineer.id });
       assert.strictEqual(yield* fileSystem.readFileString(path.join(engineerFolder, "NOW.md")), "");
@@ -697,8 +704,6 @@ it.effect(
           closedAt: "2026-11-26T00:00:00.000Z",
         });
 
-        const checkInThreadId = ThreadId.make("thread:bot-scout:check-in");
-        yield* store.setHeartbeatThreadId({ botId: scout.id, threadId: checkInThreadId });
         assert.deepStrictEqual(yield* bots.delete({ botId: scout.id }), { botId: scout.id });
         assert.deepStrictEqual(
           (yield* bots.listTasks({ botId: planner.id })).tasks.map(({ status }) => status),
@@ -706,12 +711,9 @@ it.effect(
         );
         assert.deepStrictEqual(
           harness.dispatched
-            .slice(-2)
+            .slice(-1)
             .map((command) => [command.type, "threadId" in command ? command.threadId : null]),
-          [
-            ["thread.delete", scout.threadId],
-            ["thread.delete", checkInThreadId],
-          ],
+          [["thread.delete", scout.threadId]],
         );
         assert.strictEqual(
           (yield* bots.get({ botId: scout.id }).pipe(Effect.flip)).code,
@@ -870,7 +872,7 @@ it.effect(
 it.effect(
   "builds a harness profile only for bot threads, with the bot's tools, MCP servers and auth",
   () =>
-    withBots((harness, bots, store) =>
+    withBots((harness, bots) =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
@@ -913,11 +915,7 @@ it.effect(
             memory: "- The repo uses vp.",
           },
         })).bot;
-        const reviewer = (yield* bots.create({
-          name: "Reviewer",
-          role: "Reviews PRs",
-          modelSelection,
-        })).bot;
+        yield* bots.create({ name: "Reviewer", role: "Reviews PRs", modelSelection });
 
         const available = (yield* bots.list({})).availableMcpServers;
         assert.deepStrictEqual(available, [
@@ -1005,63 +1003,27 @@ it.effect(
         assert.include(bothOverCap, "`MEMORY.md` is 4097 bytes, over its 4096-byte soft cap");
         const underCap = yield* housekeepingFor({ now: "", memory: "x".repeat(4_096) });
         assert.notInclude(underCap, "Memory housekeeping");
-
-        yield* bots.update({
-          botId: engineer.id,
-          tools: ["Read", "Write", "Edit", "Bash", "Grep", "WebFetch"],
-          documents: { now: "- Ship 2.0.", heartbeat: "- Watch CI on main." },
-        });
-        yield* bots.update({ botId: reviewer.id, documents: { heartbeat: "- Watch reviews." } });
-        const primaryContext = Option.getOrThrow(
-          yield* resolveBotHarnessProfile(engineer.threadId),
-        ).dynamicContext;
-        assert.include(primaryContext, "## HEARTBEAT.md\n\n- Watch CI on main.");
-        const specialistContext = Option.getOrThrow(
-          yield* resolveBotHarnessProfile(reviewer.threadId),
-        ).dynamicContext;
-        assert.notInclude(specialistContext, "HEARTBEAT.md");
-
-        const scoutThreadId = harness.addThread("Engineer check-in");
-        yield* store.setHeartbeatThreadId({ botId: engineer.id, threadId: scoutThreadId });
-        const scout = Option.getOrThrow(yield* resolveBotHarnessProfile(scoutThreadId));
-        assert.strictEqual(scout.botId, engineer.id);
-        assert.strictEqual(scout.systemPromptMode, "custom");
-        assert.deepStrictEqual(scout.tools, ["Read", "Grep", "WebFetch"]);
-        assert.deepStrictEqual(scout.mcpServers, profile.mcpServers);
-        assert.include(scout.staticInstructions, "NO_REPLY");
-        assert.include(scout.dynamicContext, "## SOUL.md\n\nI ship small PRs.");
-        assert.include(scout.dynamicContext, "## NOW.md\n\n- Ship 2.0.");
-        assert.include(scout.dynamicContext, "## HEARTBEAT.md\n\n- Watch CI on main.");
-        assert.notInclude(scout.dynamicContext, "MEMORY.md");
-        assert.notInclude(scout.dynamicContext, "Bot roster");
       }),
     ),
 );
 
-it.effect(
-  "lets a default Bot ask structured questions in Claude while its check-ins stay read-only",
-  () =>
-    withBots((harness, bots, store) =>
-      Effect.gen(function* () {
-        const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
-        const profile = Option.getOrThrow(yield* resolveBotHarnessProfile(engineer.threadId));
+it.effect("lets a default Bot ask structured questions in Claude", () =>
+  withBots((_harness, bots) =>
+    Effect.gen(function* () {
+      const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+      const profile = Option.getOrThrow(yield* resolveBotHarnessProfile(engineer.threadId));
 
-        const options = makeClaudeQueryOptions({
-          modelSelection,
-          nativeThreadId: "bot-native-thread",
-          resume: false,
-          cwd: null,
-          settings: defaultClaudeSettings,
-          botProfile: profile,
-        });
-        assert.isTrue(Array.isArray(options.tools) && options.tools.includes("AskUserQuestion"));
-
-        const scoutThreadId = harness.addThread("Engineer check-in");
-        yield* store.setHeartbeatThreadId({ botId: engineer.id, threadId: scoutThreadId });
-        const scout = Option.getOrThrow(yield* resolveBotHarnessProfile(scoutThreadId));
-        assert.notInclude(scout.tools, "AskUserQuestion");
-      }),
-    ),
+      const options = makeClaudeQueryOptions({
+        modelSelection,
+        nativeThreadId: "bot-native-thread",
+        resume: false,
+        cwd: null,
+        settings: defaultClaudeSettings,
+        botProfile: profile,
+      });
+      assert.isTrue(Array.isArray(options.tools) && options.tools.includes("AskUserQuestion"));
+    }),
+  ),
 );
 
 it.effect(
@@ -1108,62 +1070,87 @@ it.effect(
     ),
 );
 
-it.effect(
-  "defers MCP schemas for a Bot and its check-ins whenever the session has MCP servers",
-  () =>
-    withBots((harness, bots, store) =>
-      Effect.gen(function* () {
-        const engineer = (yield* bots.create({
-          name: "Engineer",
-          modelSelection,
-          tools: ["Read", "Bash"],
-        })).bot;
-        const scoutThreadId = harness.addThread("Engineer check-in");
-        yield* store.setHeartbeatThreadId({ botId: engineer.id, threadId: scoutThreadId });
-        const claudeOptions = (threadId: ThreadId, withT3Mcp: boolean) =>
-          resolveBotHarnessProfile(threadId).pipe(
-            Effect.map((profile) =>
-              makeClaudeQueryOptions({
-                modelSelection,
-                nativeThreadId: "bot-native-thread",
-                resume: false,
-                cwd: null,
-                settings: defaultClaudeSettings,
-                botProfile: Option.getOrThrow(profile),
-                toolSearchOverride: "true",
-                ...(withT3Mcp
-                  ? {
-                      mcpServers: {
-                        "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" },
-                      },
-                    }
-                  : {}),
-              }),
-            ),
-          );
-
-        const bot = yield* claudeOptions(engineer.threadId, true);
-        assert.deepStrictEqual(bot.tools, ["Read", "Bash", "ToolSearch"]);
-        assert.strictEqual(
-          typeof bot.settings === "object" ? bot.settings.env?.ENABLE_TOOL_SEARCH : undefined,
-          "true",
+it.effect("defers MCP schemas for a Bot whenever the session has MCP servers", () =>
+  withBots((_harness, bots) =>
+    Effect.gen(function* () {
+      const engineer = (yield* bots.create({
+        name: "Engineer",
+        modelSelection,
+        tools: ["Read", "Bash"],
+      })).bot;
+      const claudeOptions = (threadId: ThreadId, withT3Mcp: boolean) =>
+        resolveBotHarnessProfile(threadId).pipe(
+          Effect.map((profile) =>
+            makeClaudeQueryOptions({
+              modelSelection,
+              nativeThreadId: "bot-native-thread",
+              resume: false,
+              cwd: null,
+              settings: defaultClaudeSettings,
+              botProfile: Option.getOrThrow(profile),
+              toolSearchOverride: "true",
+              ...(withT3Mcp
+                ? {
+                    mcpServers: {
+                      "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" },
+                    },
+                  }
+                : {}),
+            }),
+          ),
         );
-        assert.deepStrictEqual((yield* claudeOptions(scoutThreadId, true)).tools, [
-          "Read",
-          "ToolSearch",
-        ]);
-        assert.deepStrictEqual((yield* claudeOptions(engineer.threadId, false)).tools, [
-          "Read",
-          "Bash",
-        ]);
-      }),
-    ),
+
+      const bot = yield* claudeOptions(engineer.threadId, true);
+      assert.deepStrictEqual(bot.tools, ["Read", "Bash", "ToolSearch"]);
+      assert.strictEqual(
+        typeof bot.settings === "object" ? bot.settings.env?.ENABLE_TOOL_SEARCH : undefined,
+        "true",
+      );
+      assert.deepStrictEqual((yield* claudeOptions(engineer.threadId, false)).tools, [
+        "Read",
+        "Bash",
+      ]);
+    }),
+  ),
 );
 
 const createBots = (bots: BotService.BotService["Service"], names: ReadonlyArray<string>) =>
   Effect.forEach(names, (name) =>
     bots.create({ name, modelSelection }).pipe(Effect.map(({ bot }) => bot)),
   );
+
+it.effect("wakes a stale open task's owner and requester once each, a day after it opened", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      const [alpha, beta] = yield* createBots(bots, ["Alpha", "Beta"]);
+      const { task } = yield* bots.createTask({
+        fromBotId: alpha!.id,
+        to: beta!.slug,
+        brief: "Review the plan.",
+      });
+      yield* Queue.take(harness.sent);
+      yield* bots.start();
+
+      yield* TestClock.adjust("23 hours");
+      yield* harness.staleTaskPass;
+      const beforeStale = yield* Queue.clear(harness.sent);
+      yield* TestClock.adjust("2 hours");
+      yield* harness.staleTaskPass;
+      yield* harness.staleTaskPass;
+      const woken = yield* Queue.clear(harness.sent);
+
+      assert.deepStrictEqual(beforeStale, []);
+      assert.deepStrictEqual(
+        woken.map((wake) => [wake.threadId, wake.text.includes(`task ${task.id}`)]).toSorted(),
+        [
+          [alpha!.threadId, true],
+          [beta!.threadId, true],
+        ].toSorted(),
+      );
+      assert.isTrue(woken.every((wake) => wake.text.includes("Review the plan.")));
+    }),
+  ),
+);
 
 it.effect(
   "frames a task brief and a woken peer message, and refuses ones to itself, an unknown Bot or an archived one",
@@ -1800,32 +1787,6 @@ it.effect(
         assert.notInclude(yield* nextPrompt(beta!), "Thanks, and one more question.");
       }).pipe(Effect.provide(layerBotHarnessResolver)),
     ),
-);
-
-it.effect("keeps the heartbeat thread across Bot edits", () =>
-  withBots((_harness, bots, store) =>
-    Effect.gen(function* () {
-      const bot = (yield* bots.create({ name: "Matcha", modelSelection })).bot;
-      const heartbeatThreadId = ThreadId.make("thread-heartbeat");
-      yield* store.setHeartbeatThreadId({ botId: bot.id, threadId: heartbeatThreadId });
-      const proactive = {
-        ...DEFAULT_BOT_PROACTIVE_CONFIG,
-        enabled: true,
-        intervalMinutes: 60,
-        timezone: "Europe/Madrid",
-      };
-      yield* store.update({ ...bot, name: "Renamed", proactive });
-
-      assert.deepStrictEqual((yield* readBot(store, bot)).proactive, proactive);
-      assert.deepStrictEqual(
-        yield* store.getHeartbeatThreadId(bot.id),
-        Option.some(heartbeatThreadId),
-      );
-      const scouting = Option.getOrThrow(yield* store.findByHeartbeatThreadId(heartbeatThreadId));
-      assert.strictEqual(scouting.name, "Renamed");
-      assert.isTrue(Option.isNone(yield* store.findByHeartbeatThreadId(bot.threadId)));
-    }),
-  ),
 );
 
 it.effect(

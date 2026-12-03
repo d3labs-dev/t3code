@@ -45,10 +45,7 @@ import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
-import {
-  BOT_MENTION_NOTICE_PREFIX,
-  buildBotCheckInHandoffPrompt,
-} from "@t3tools/shared/botProactive";
+import { BOT_MENTION_NOTICE_PREFIX } from "@t3tools/shared/botProactive";
 import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 
@@ -89,7 +86,6 @@ const modelSelection = {
   model: "gpt-5.4",
 } satisfies ModelSelection;
 const driver = ProviderDriverKind.make("codex");
-const CHECK_IN_PROMPT = buildBotCheckInHandoffPrompt("- PR #286 is ready to merge");
 const MENTION_NOTICE = `${BOT_MENTION_NOTICE_PREFIX} Fix login (thread-source). This is a notice, not a task.]\n\nAsk Kelsier to review this.`;
 const providerInstanceId = modelSelection.instanceId;
 const encodeUnknownJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -8595,8 +8591,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       ` \u00a0${BOT_DREAMING_PROMPT}`,
     ],
     ["a typed consolidation prefix", "user", "web", undefined, false, BOT_DREAMING_PROMPT],
-    ["a Bot check-in", "agent", "server", undefined, true, CHECK_IN_PROMPT],
-    ["a typed check-in prefix", "user", "web", undefined, false, CHECK_IN_PROMPT],
   ] as const)(
     "keeps the shell on the user's last turn only during %s",
     ([name, createdBy, creationSource, idleCompaction, silent, text]) =>
@@ -8792,12 +8786,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
   );
 
   it.effect.each([
-    ["check-in", CHECK_IN_PROMPT, "NO_REPLY", true],
-    ["check-in", CHECK_IN_PROMPT, "  **NO_REPLY.**  ", true],
-    ["check-in", CHECK_IN_PROMPT, "```\nNO_REPLY\n```", true],
-    ["check-in", CHECK_IN_PROMPT, "", true],
-    ["check-in", CHECK_IN_PROMPT, "PR #286 is ready to merge", false],
     ["mention", MENTION_NOTICE, "NO_REPLY", true],
+    ["mention", MENTION_NOTICE, "  **NO_REPLY.**  ", true],
+    ["mention", MENTION_NOTICE, "```\nNO_REPLY\n```", true],
+    ["mention", MENTION_NOTICE, "", true],
     ["mention", MENTION_NOTICE, "Noted. I'll review it when you ask.", false],
   ] as const)(
     "keeps a completed Bot %s out of the shell unless it replies %j",
@@ -8806,9 +8798,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
         const now = yield* DateTime.now;
         const key = `${kind}-${reply.replaceAll(/\W+/g, "-")}-${silent}`;
-        const threadId = ThreadId.make(`thread:projection-shell-checkin:${key}`);
-        const runId = RunId.make(`run:projection-shell-checkin:${key}`);
-        const promptId = MessageId.make(`message:projection-shell-checkin:${key}:prompt`);
+        const threadId = ThreadId.make(`thread:projection-shell-mention:${key}`);
+        const runId = RunId.make(`run:projection-shell-mention:${key}`);
+        const promptId = MessageId.make(`message:projection-shell-mention:${key}:prompt`);
         const message = {
           threadId,
           runId,
@@ -8819,7 +8811,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           updatedAt: now,
         };
         yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-checkin:${key}:thread`),
+          id: EventId.make(`event:projection-shell-mention:${key}:thread`),
           type: "thread.created",
           threadId,
           occurredAt: now,
@@ -8827,7 +8819,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             createdBy: "user",
             creationSource: "web",
             id: threadId,
-            projectId: ProjectId.make("project:projection-shell-checkin"),
+            projectId: ProjectId.make("project:projection-shell-mention"),
             title: "Kelsier",
             providerInstanceId,
             modelSelection,
@@ -8848,7 +8840,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           },
         });
         yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-checkin:${key}:prompt`),
+          id: EventId.make(`event:projection-shell-mention:${key}:prompt`),
           type: "message.updated",
           threadId,
           occurredAt: now,
@@ -8862,11 +8854,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           },
         });
         yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-checkin:${key}:run`),
+          id: EventId.make(`event:projection-shell-mention:${key}:run`),
           type: "run.created",
           threadId,
           runId,
-          nodeId: NodeId.make(`node:projection-shell-checkin:${key}`),
+          nodeId: NodeId.make(`node:projection-shell-mention:${key}`),
           driver,
           occurredAt: now,
           payload: {
@@ -8888,13 +8880,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           },
         });
         yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-checkin:${key}:reply`),
+          id: EventId.make(`event:projection-shell-mention:${key}:reply`),
           type: "message.updated",
           threadId,
           occurredAt: now,
           payload: {
             ...message,
-            id: MessageId.make(`message:projection-shell-checkin:${key}:reply`),
+            id: MessageId.make(`message:projection-shell-mention:${key}:reply`),
             createdBy: "agent",
             creationSource: "provider",
             role: "assistant",

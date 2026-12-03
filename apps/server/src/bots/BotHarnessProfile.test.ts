@@ -18,7 +18,6 @@ it.layer(
       Layer.mergeAll(
         Layer.mock(BotStore.BotStore)({
           findByThreadId: () => Effect.fail(unreadable),
-          findByHeartbeatThreadId: () => Effect.fail(unreadable),
         }),
         Layer.mock(BotFolders.BotFolders)({
           root: "/home/user/.t3/bots",

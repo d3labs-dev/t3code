@@ -118,6 +118,10 @@ export type BotStatus = typeof BotStatus.Type;
 
 /** Only `open` is open: `blocked` waits for the target's `bot_done`, the rest are final. */
 export const BotTaskStatus = Schema.Literals(["open", "done", "blocked", "cancelled"]);
+
+/** How long a task may stay open or blocked before its owner and requester are woken about it. */
+export const BOT_TASK_DEFAULT_STALE_AFTER_MINUTES = 24 * 60;
+const BOT_TASK_MAX_STALE_AFTER_MINUTES = 30 * 24 * 60;
 export type BotTaskStatus = typeof BotTaskStatus.Type;
 
 const BotEditableFields = {
@@ -136,30 +140,10 @@ const BotEditableFields = {
   systemPromptMode: BotSystemPromptMode,
 };
 
-export const BOT_CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-export const BotProactiveConfig = Schema.Struct({
-  enabled: Schema.Boolean,
-  intervalMinutes: Schema.Int.check(Schema.isBetween({ minimum: 5, maximum: 1440 })),
-  activeHoursStart: Schema.String.check(Schema.isPattern(BOT_CLOCK_TIME)),
-  activeHoursEnd: Schema.String.check(Schema.isPattern(BOT_CLOCK_TIME)),
-  timezone: TrimmedNonEmptyString,
-});
-export type BotProactiveConfig = typeof BotProactiveConfig.Type;
-
-export const DEFAULT_BOT_PROACTIVE_CONFIG: BotProactiveConfig = {
-  enabled: false,
-  intervalMinutes: 30,
-  activeHoursStart: "08:00",
-  activeHoursEnd: "22:00",
-  timezone: "UTC",
-};
-
 export const BotRecord = Schema.Struct({
   id: BotId,
   slug: BotSlug,
   ...BotEditableFields,
-  proactive: BotProactiveConfig,
   muted: Schema.Boolean,
   threadId: ThreadId,
   folderPath: TrimmedNonEmptyString,
@@ -254,21 +238,18 @@ export const BotDocuments = Schema.Struct({
   soul: Schema.String,
   now: Schema.String,
   memory: Schema.String,
-  heartbeat: Schema.String,
 });
 export type BotDocuments = typeof BotDocuments.Type;
 
 /** Where each document lives in a Bot's folder, and the size past which the Bot is asked to prune it. */
 export const BOT_DOCUMENTS = {
-  soul: { file: "SOUL.md", softCapBytes: null, primaryOnly: false },
-  now: { file: "NOW.md", softCapBytes: 2_048, primaryOnly: false },
-  memory: { file: "MEMORY.md", softCapBytes: 4_096, primaryOnly: false },
-  heartbeat: { file: "HEARTBEAT.md", softCapBytes: 2_048, primaryOnly: true },
+  soul: { file: "SOUL.md", softCapBytes: null },
+  now: { file: "NOW.md", softCapBytes: 2_048 },
+  memory: { file: "MEMORY.md", softCapBytes: 4_096 },
 } as const satisfies {
   readonly [Name in keyof BotDocuments]: {
     readonly file: string;
     readonly softCapBytes: number | null;
-    readonly primaryOnly: boolean;
   };
 };
 
@@ -338,13 +319,11 @@ export const BotDocumentsPatch = Schema.Struct({
   soul: Schema.optionalKey(Schema.String),
   now: Schema.optionalKey(Schema.String),
   memory: Schema.optionalKey(Schema.String),
-  heartbeat: Schema.optionalKey(Schema.String),
 });
 
 export const BotCreateInput = Schema.Struct({
   ...Struct.mapOmit(BotEditableFields, ["name", "modelSelection"], Schema.optionalKey),
   slug: Schema.optionalKey(BotSlug).annotate({ description: "Default: derived from the name." }),
-  proactive: Schema.optionalKey(BotProactiveConfig),
   documents: Schema.optionalKey(BotDocumentsPatch),
 });
 export type BotCreateInput = typeof BotCreateInput.Type;
@@ -372,7 +351,6 @@ export const BotUpdateInput = Schema.Struct({
   ...Struct.map(BotEditableFields, Schema.optionalKey),
   muted: Schema.optionalKey(Schema.Boolean),
   archived: Schema.optionalKey(Schema.Boolean),
-  proactive: Schema.optionalKey(BotProactiveConfig),
   documents: Schema.optionalKey(BotDocumentsPatch),
 });
 export type BotUpdateInput = typeof BotUpdateInput.Type;
@@ -394,6 +372,11 @@ export const BotTaskInput = Schema.Struct({
   to: BotSlug,
   brief: TrimmedNonEmptyString,
   parentTaskId: Schema.optionalKey(BotTaskId),
+  staleAfterMinutes: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: BOT_TASK_MAX_STALE_AFTER_MINUTES })),
+  ).annotate({
+    description: "Minutes before an unfinished task wakes both Bots. Default: 1440 (24 hours).",
+  }),
 });
 export type BotTaskInput = typeof BotTaskInput.Type;
 

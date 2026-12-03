@@ -14,7 +14,8 @@ import * as BotFolders from "./bots/BotFolders.ts";
 import * as BotMcpEventPublisher from "./bots/BotMcpEventPublisher.ts";
 import { layerBotHarnessResolver } from "./bots/BotHarnessProfile.ts";
 import * as BotDreamingService from "./bots/BotDreamingService.ts";
-import * as BotHeartbeatService from "./bots/BotHeartbeatService.ts";
+import { retireBotHeartbeat } from "./bots/BotHeartbeatRetirement.ts";
+import * as Scheduler from "./scheduling/Scheduler.ts";
 import * as BotService from "./bots/BotService.ts";
 import * as BotStore from "./bots/BotStore.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
@@ -713,16 +714,18 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
   IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(ProjectionStoreV2.layer), Layer.provide(layerBotStorage));
 
-// Also exposes the store, so MCP tool access can recognize Bot check-in scout threads.
-const layerBotService = BotService.layer.pipe(Layer.provideMerge(layerBotStorage));
+const layerBotService = BotService.layer.pipe(
+  Layer.provideMerge(layerBotStorage),
+  Layer.provide(Scheduler.layer),
+);
 
 const layerBotDreamingWorker = Layer.effectDiscard(
   BotDreamingService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(ProjectionStoreV2.layer), Layer.provide(layerBotService));
 
-const layerBotHeartbeatWorker = Layer.effectDiscard(
-  BotHeartbeatService.make.pipe(Effect.flatMap((service) => service.start())),
-).pipe(Layer.provide(ProjectionStoreV2.layer), Layer.provide(layerBotService));
+const layerBotHeartbeatRetirement = Layer.effectDiscard(retireBotHeartbeat).pipe(
+  Layer.provide(layerBotStorage),
+);
 
 const layerThreadPullRequestWorker = Layer.effectDiscard(
   ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
@@ -783,7 +786,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadSettlementWorker,
   layerIdleCompactionWorker,
   layerBotDreamingWorker,
-  layerBotHeartbeatWorker,
+  layerBotHeartbeatRetirement,
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),

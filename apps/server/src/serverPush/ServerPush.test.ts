@@ -151,13 +151,6 @@ function bot(threadId: ThreadId, overrides: Partial<BotRecord> = {}): BotRecord 
     customMcpServers: {},
     skills: [],
     systemPromptMode: "preset",
-    proactive: {
-      enabled: false,
-      intervalMinutes: 30,
-      activeHoursStart: "08:00",
-      activeHoursEnd: "22:00",
-      timezone: "UTC",
-    },
     muted: false,
     threadId,
     folderPath: "/bots/kelsier",
