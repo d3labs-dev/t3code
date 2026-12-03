@@ -1,8 +1,8 @@
 import {
+  BOT_TASK_DEFAULT_STALE_AFTER_MINUTES,
   BotCodingThreadLink,
   BotId,
   BotMcpServerConfig,
-  BotProactiveConfig,
   BotRecord,
   BotSlug,
   BotTask,
@@ -17,6 +17,7 @@ import {
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -54,7 +55,6 @@ const BotDbRow = Schema.Struct({
   mcpServerNames: BotNamesJson,
   customMcpServers: Schema.fromJsonString(Schema.Record(TrimmedNonEmptyString, BotMcpServerConfig)),
   skills: BotNamesJson,
-  proactive: Schema.fromJsonString(BotProactiveConfig),
 });
 
 /** A message one Bot sent another without waking it, kept for the target's next turn. */
@@ -112,7 +112,6 @@ const BOT_COLUMNS = `
   custom_mcp_servers_json AS "customMcpServers",
   skills_json AS "skills",
   system_prompt_mode AS "systemPromptMode",
-  proactive_json AS "proactive",
   muted,
   thread_id AS "threadId",
   folder_path AS "folderPath",
@@ -164,21 +163,29 @@ export class BotStore extends Context.Service<
     readonly findByThreadId: (
       threadId: ThreadId,
     ) => Effect.Effect<Option.Option<BotRecord>, BotStoreError>;
-    readonly findByHeartbeatThreadId: (
-      threadId: ThreadId,
-    ) => Effect.Effect<Option.Option<BotRecord>, BotStoreError>;
-    readonly getHeartbeatThreadId: (
-      botId: BotId,
-    ) => Effect.Effect<Option.Option<ThreadId>, BotStoreError>;
-    readonly setHeartbeatThreadId: (input: {
-      readonly botId: BotId;
-      readonly threadId: ThreadId | null;
-    }) => Effect.Effect<void, BotStoreError>;
     readonly list: (options: {
       readonly includeArchived: boolean;
     }) => Effect.Effect<ReadonlyArray<BotRecord>, BotStoreError>;
-    /** False when a task with the same id, or a watch of the same coding-thread run, exists. */
-    readonly insertTask: (task: StoredTask) => Effect.Effect<boolean, BotStoreError>;
+    /**
+     * False when a task with the same id, or a watch of the same coding-thread run, exists. The
+     * task goes stale `staleAfterMinutes` after it was created.
+     */
+    readonly insertTask: (
+      task: StoredTask,
+      staleAfterMinutes?: number,
+    ) => Effect.Effect<boolean, BotStoreError>;
+    /**
+     * Open tasks, and Bot tasks still blocked on their target, that went stale by `now` and have not
+     * woken anyone yet.
+     */
+    readonly listStaleTasks: (
+      now: IsoDateTime,
+    ) => Effect.Effect<ReadonlyArray<BotTask>, BotStoreError>;
+    /** Records that a stale task woke its Bots; false when an earlier pass already did. */
+    readonly markStaleWoken: (input: {
+      readonly taskId: BotTaskId;
+      readonly at: IsoDateTime;
+    }) => Effect.Effect<boolean, BotStoreError>;
     readonly getTask: (taskId: BotTaskId) => Effect.Effect<Option.Option<BotTask>, BotStoreError>;
     /** Returns the task only when it moved from one of `from`, so each close acts once. */
     readonly closeTask: (input: {
@@ -266,6 +273,23 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
       if (!(yield* hasColumn(sql, "bot_tasks", "watched_environment_id"))) {
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN watched_environment_id TEXT`;
       }
+      // The check-in is retired: its scout thread and settings go with it.
+      if (yield* hasColumn(sql, "bots", "heartbeat_thread_id")) {
+        yield* sql`DROP INDEX IF EXISTS bots_heartbeat_thread_id`;
+        yield* sql`ALTER TABLE bots DROP COLUMN heartbeat_thread_id`;
+      }
+      if (yield* hasColumn(sql, "bots", "proactive_json")) {
+        yield* sql`ALTER TABLE bots DROP COLUMN proactive_json`;
+      }
+      // Tasks from before stale wakes get the default from now, so an upgrade wakes no one at once.
+      if (!(yield* hasColumn(sql, "bot_tasks", "stale_at"))) {
+        yield* sql`ALTER TABLE bot_tasks ADD COLUMN stale_at TEXT`;
+        yield* sql`ALTER TABLE bot_tasks ADD COLUMN stale_woken_at TEXT`;
+        yield* sql`
+          UPDATE bot_tasks
+          SET stale_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ${`+${BOT_TASK_DEFAULT_STALE_AFTER_MINUTES} minutes`})
+        `;
+      }
     }),
   );
 });
@@ -335,8 +359,6 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       custom_mcp_servers_json TEXT NOT NULL,
       skills_json TEXT NOT NULL,
       system_prompt_mode TEXT NOT NULL,
-      proactive_json TEXT NOT NULL,
-      heartbeat_thread_id TEXT,
       inbox_seen_at TEXT,
       muted INTEGER NOT NULL DEFAULT 0,
       thread_id TEXT NOT NULL,
@@ -348,10 +370,6 @@ const setup = Effect.fn("BotStore.setup")(function* () {
   `;
   yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS bots_slug ON bots (slug)`;
   yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS bots_thread_id ON bots (thread_id)`;
-  yield* sql`
-    CREATE UNIQUE INDEX IF NOT EXISTS bots_heartbeat_thread_id
-    ON bots (heartbeat_thread_id) WHERE heartbeat_thread_id IS NOT NULL
-  `;
   // Deleting a target Bot cancels its open and blocked tasks, which outlive it for their requester.
   yield* sql`
     CREATE TABLE IF NOT EXISTS bot_tasks (
@@ -367,7 +385,9 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       watched_run_id TEXT,
       watched_environment_id TEXT,
       created_at TEXT NOT NULL,
-      closed_at TEXT
+      closed_at TEXT,
+      stale_at TEXT,
+      stale_woken_at TEXT
     )
   `;
   yield* sql`
@@ -382,6 +402,9 @@ const setup = Effect.fn("BotStore.setup")(function* () {
     WHERE kind = 'thread'
   `;
   yield* migrateColumns(sql);
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS bot_tasks_stale ON bot_tasks (stale_at) WHERE stale_woken_at IS NULL
+  `;
   yield* sql`
     CREATE TABLE IF NOT EXISTS bot_messages (
       message_id TEXT PRIMARY KEY,
@@ -430,7 +453,6 @@ const make = Effect.gen(function* () {
       botId: Schema.optional(BotId),
       slug: Schema.optional(BotSlug),
       threadId: Schema.optional(ThreadId),
-      heartbeatThreadId: Schema.optional(ThreadId),
       includeArchived: Schema.Boolean,
     }),
     Result: BotDbRow,
@@ -442,21 +464,8 @@ const make = Effect.gen(function* () {
         ...(request.botId === undefined ? [] : [sql`bot_id = ${request.botId}`]),
         ...(request.slug === undefined ? [] : [sql`slug = ${request.slug}`]),
         ...(request.threadId === undefined ? [] : [sql`thread_id = ${request.threadId}`]),
-        ...(request.heartbeatThreadId === undefined
-          ? []
-          : [sql`heartbeat_thread_id = ${request.heartbeatThreadId}`]),
       ])}
       ORDER BY created_at ASC, rowid ASC
-    `,
-  });
-
-  const selectHeartbeatThreadId = SqlSchema.findAll({
-    Request: BotId,
-    Result: Schema.Struct({ heartbeatThreadId: ThreadId }),
-    execute: (botId) => sql`
-      SELECT heartbeat_thread_id AS "heartbeatThreadId"
-      FROM bots
-      WHERE bot_id = ${botId} AND heartbeat_thread_id IS NOT NULL
     `,
   });
 
@@ -631,7 +640,6 @@ const make = Effect.gen(function* () {
     custom_mcp_servers_json: encoded.customMcpServers,
     skills_json: encoded.skills,
     system_prompt_mode: encoded.systemPromptMode,
-    proactive_json: encoded.proactive,
     muted: encoded.muted,
     thread_id: encoded.threadId,
     folder_path: encoded.folderPath,
@@ -707,7 +715,11 @@ const make = Effect.gen(function* () {
 
   const insertTask: BotStore["Service"]["insertTask"] = Effect.fn("BotStore.insertTask")(function* (
     task,
+    staleAfterMinutes = BOT_TASK_DEFAULT_STALE_AFTER_MINUTES,
   ) {
+    const staleAt = DateTime.formatIso(
+      DateTime.add(DateTime.makeUnsafe(task.createdAt), { minutes: staleAfterMinutes }),
+    );
     const inserted = yield* sql`
         INSERT INTO bot_tasks ${sql.insert({
           task_id: task.id,
@@ -723,12 +735,41 @@ const make = Effect.gen(function* () {
           watched_environment_id: task.kind === "thread" ? task.watchedEnvironmentId : null,
           created_at: task.createdAt,
           closed_at: task.closedAt,
+          stale_at: staleAt,
         })}
         ON CONFLICT DO NOTHING
         RETURNING task_id
       `;
     return inserted.length > 0;
   }, mapError("insertTask"));
+
+  const selectStaleTasks = SqlSchema.findAll({
+    Request: Schema.String,
+    Result: BotTask,
+    execute: (now) => sql`
+      SELECT ${sql.literal(TASK_COLUMNS)} FROM bot_tasks
+      WHERE stale_woken_at IS NULL AND stale_at <= ${now}
+        AND (status = 'open' OR (status = 'blocked' AND kind = 'bot'))
+      ORDER BY stale_at ASC
+    `,
+  });
+
+  const listStaleTasks: BotStore["Service"]["listStaleTasks"] = Effect.fn(
+    "BotStore.listStaleTasks",
+  )(function* (now) {
+    return yield* selectStaleTasks(now).pipe(NodeSqliteClient.readOnly);
+  }, mapError("listStaleTasks"));
+
+  const markStaleWoken: BotStore["Service"]["markStaleWoken"] = Effect.fn(
+    "BotStore.markStaleWoken",
+  )(function* (input) {
+    const marked = yield* sql`
+      UPDATE bot_tasks SET stale_woken_at = ${input.at}
+      WHERE task_id = ${input.taskId} AND stale_woken_at IS NULL
+      RETURNING task_id
+    `;
+    return marked.length > 0;
+  }, mapError("markStaleWoken"));
 
   const getTask: BotStore["Service"]["getTask"] = Effect.fn("BotStore.getTask")(function* (taskId) {
     const [task] = yield* selectTask(taskId).pipe(NodeSqliteClient.readOnly);
@@ -847,27 +888,6 @@ const make = Effect.gen(function* () {
     return yield* findOne({ threadId, includeArchived: true });
   }, mapError("findByThreadId"));
 
-  const findByHeartbeatThreadId: BotStore["Service"]["findByHeartbeatThreadId"] = Effect.fn(
-    "BotStore.findByHeartbeatThreadId",
-  )(function* (heartbeatThreadId) {
-    return yield* findOne({ heartbeatThreadId, includeArchived: true });
-  }, mapError("findByHeartbeatThreadId"));
-
-  const getHeartbeatThreadId: BotStore["Service"]["getHeartbeatThreadId"] = Effect.fn(
-    "BotStore.getHeartbeatThreadId",
-  )(function* (botId) {
-    const rows = yield* selectHeartbeatThreadId(botId).pipe(NodeSqliteClient.readOnly);
-    return Option.fromUndefinedOr(rows[0]?.heartbeatThreadId);
-  }, mapError("getHeartbeatThreadId"));
-
-  const setHeartbeatThreadId: BotStore["Service"]["setHeartbeatThreadId"] = Effect.fn(
-    "BotStore.setHeartbeatThreadId",
-  )(function* (input) {
-    yield* sql`
-      UPDATE bots SET heartbeat_thread_id = ${input.threadId} WHERE bot_id = ${input.botId}
-    `;
-  }, mapError("setHeartbeatThreadId"));
-
   const list: BotStore["Service"]["list"] = Effect.fn("BotStore.list")(function* (options) {
     return yield* selectBots({ includeArchived: options.includeArchived }).pipe(
       NodeSqliteClient.readOnly,
@@ -923,11 +943,10 @@ const make = Effect.gen(function* () {
     get,
     findBySlug,
     findByThreadId,
-    findByHeartbeatThreadId,
-    getHeartbeatThreadId,
-    setHeartbeatThreadId,
     list,
     insertTask,
+    listStaleTasks,
+    markStaleWoken,
     getTask,
     closeTask,
     listTasksForBot,

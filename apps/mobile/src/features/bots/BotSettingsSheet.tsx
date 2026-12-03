@@ -2,7 +2,7 @@ import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   type BotDocumentDrafts,
   type BotSettingsPatch,
-  botDocumentFields,
+  BOT_DOCUMENT_FIELDS,
   botGroupSuggestions,
   botSettingsForm,
 } from "@t3tools/client-runtime/bot-form";
@@ -15,15 +15,7 @@ import {
   botKey,
   listedBotTasks,
 } from "@t3tools/client-runtime/state/bots";
-import {
-  BOT_CLOCK_TIME,
-  BOT_DOCUMENTS,
-  BotId,
-  type BotProactiveConfig,
-  type BotTask,
-  EnvironmentId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { BotId, type BotTask, EnvironmentId, type ThreadId } from "@t3tools/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
@@ -60,15 +52,6 @@ import {
 import { BotIdentityPicker } from "./BotIdentityPicker";
 
 type BotSettingsTab = "profile" | "soul" | "activity";
-
-const PROACTIVE_INTERVALS = [
-  { value: 15, label: msg("15m", { $context: "check-in interval, 15 minutes" }) },
-  { value: 30, label: msg("30m", { $context: "check-in interval, 30 minutes" }) },
-  { value: 60, label: msg("1h", { $context: "check-in interval, 1 hour" }) },
-  { value: 120, label: msg("2h", { $context: "check-in interval, 2 hours" }) },
-] as const;
-
-const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 const formatKilobytes = (bytes: number) => String(Math.ceil((bytes * 10) / 1024) / 10);
 
@@ -463,13 +446,6 @@ function BotSettingsSheetBody(props: {
                   disabled={!editable}
                   onValueChange={(value) => setField({ isPrimary: value })}
                 />
-                {shown.isPrimary ? (
-                  <ProactiveCheckInRows
-                    proactive={shown.proactive}
-                    editable={editable}
-                    onChange={(proactive) => setField({ proactive })}
-                  />
-                ) : null}
                 <View className="h-px bg-border-subtle" />
                 <ListToggleRow
                   label={gt("Muted", { $context: "Bot setting that pauses its notifications" })}
@@ -526,7 +502,7 @@ function BotSettingsSheetBody(props: {
                   </View>
                 )
               ) : (
-                botDocumentFields(shown.isPrimary).map((doc) => {
+                BOT_DOCUMENT_FIELDS.map((doc) => {
                   const value = documentDrafts[doc.id] ?? savedDocuments[doc.id];
                   const isDirty = dirtyDocuments.includes(doc.id);
                   const bytes = new TextEncoder().encode(value).length;
@@ -638,110 +614,6 @@ function BotSettingsSheetBody(props: {
         </ScrollView>
       </ScreenContent>
     </KeyboardAvoidingView>
-  );
-}
-
-function ProactiveCheckInRows(props: {
-  readonly proactive: BotProactiveConfig;
-  readonly editable: boolean;
-  readonly onChange: (proactive: BotProactiveConfig) => void;
-}) {
-  const { proactive, editable, onChange } = props;
-  const gt = useGT();
-  const resolve = useMessages();
-  return (
-    <>
-      <View className="h-px bg-border-subtle" />
-      <ListToggleRow
-        label={gt("Proactive check-ins")}
-        description={gt(
-          "Periodically check {now} and {heartbeat} in the background and message you only when something needs attention.",
-          { now: BOT_DOCUMENTS.now.file, heartbeat: BOT_DOCUMENTS.heartbeat.file },
-        )}
-        value={proactive.enabled}
-        disabled={!editable}
-        onValueChange={(enabled) =>
-          onChange({
-            ...proactive,
-            enabled,
-            timezone:
-              enabled && proactive.timezone === "UTC" ? localTimeZone() : proactive.timezone,
-          })
-        }
-      />
-      {proactive.enabled ? (
-        <View className="gap-3 border-t border-border-subtle px-4 py-3">
-          <SegmentedControl
-            variant="card"
-            size="compact"
-            selected={proactive.intervalMinutes}
-            options={PROACTIVE_INTERVALS.map((option) => ({
-              value: option.value,
-              label: resolve(option.label),
-              accessibilityLabel: gt("Check in every {interval}", {
-                interval: resolve(option.label),
-              }),
-            }))}
-            onSelect={(intervalMinutes) => {
-              if (editable) onChange({ ...proactive, intervalMinutes });
-            }}
-          />
-          <View className="flex-row items-center gap-2">
-            <Text className="text-sm text-foreground-muted">
-              {gt("Active", { $context: "starts the active hours range: Active 09:00 to 18:00" })}
-            </Text>
-            <ClockTimeInput
-              label={gt("Active hours start")}
-              value={proactive.activeHoursStart}
-              editable={editable}
-              onChange={(activeHoursStart) => onChange({ ...proactive, activeHoursStart })}
-            />
-            <Text className="text-sm text-foreground-muted">
-              {gt("to", { $context: "joins the active hours range: Active 09:00 to 18:00" })}
-            </Text>
-            <ClockTimeInput
-              label={gt("Active hours end")}
-              value={proactive.activeHoursEnd}
-              editable={editable}
-              onChange={(activeHoursEnd) => onChange({ ...proactive, activeHoursEnd })}
-            />
-          </View>
-          <Text textRole="caption" className="text-foreground-muted">
-            {proactive.timezone}
-          </Text>
-        </View>
-      ) : null}
-    </>
-  );
-}
-
-function ClockTimeInput(props: {
-  readonly label: string;
-  readonly value: string;
-  readonly editable: boolean;
-  readonly onChange: (value: string) => void;
-}) {
-  const gt = useGT();
-  const [draft, setDraft] = useState<{ readonly base: string; readonly text: string } | null>(null);
-  const text = draft !== null && draft.base === props.value ? draft.text : props.value;
-  return (
-    <TextInput
-      accessibilityLabel={props.label}
-      placeholder={gt("HH:MM", { $context: "time input placeholder, hours and minutes" })}
-      value={text}
-      editable={props.editable}
-      keyboardType="numbers-and-punctuation"
-      maxLength={5}
-      onChangeText={(next) => {
-        if (BOT_CLOCK_TIME.test(next)) {
-          setDraft(null);
-          props.onChange(next);
-        } else {
-          setDraft({ base: props.value, text: next });
-        }
-      }}
-      className="min-h-10 min-w-0 flex-1 text-center font-mono text-sm"
-    />
   );
 }
 

@@ -5,7 +5,6 @@ import {
   type BotRecord,
   BotSlug,
   BotTaskId,
-  DEFAULT_BOT_PROACTIVE_CONFIG,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -37,7 +36,6 @@ const bot = (slug: string): BotRecord => ({
   customMcpServers: {},
   skills: [],
   systemPromptMode: "custom",
-  proactive: DEFAULT_BOT_PROACTIVE_CONFIG,
   muted: false,
   threadId: ThreadId.make(`thread-${slug}`),
   folderPath: `/bots/${slug}`,

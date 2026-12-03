@@ -20,7 +20,6 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import {
   BotId,
   BotSlug,
-  DEFAULT_BOT_PROACTIVE_CONFIG,
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   IssueTrackerKind,
@@ -1452,7 +1451,6 @@ describe("sidebar Bots shelf", () => {
       customMcpServers: {},
       skills: [],
       systemPromptMode: "custom" as const,
-      proactive: DEFAULT_BOT_PROACTIVE_CONFIG,
       muted: false,
       threadId: ThreadId.make("manet-chat"),
       folderPath: "/bots/manet",

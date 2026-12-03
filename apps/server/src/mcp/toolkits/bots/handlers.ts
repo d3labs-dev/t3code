@@ -47,12 +47,10 @@ const documentsPatch = (documents: {
   readonly soul?: string | undefined;
   readonly now?: string | undefined;
   readonly memory?: string | undefined;
-  readonly heartbeat?: string | undefined;
 }) => ({
   ...(documents.soul === undefined ? {} : { soul: documents.soul }),
   ...(documents.now === undefined ? {} : { now: documents.now }),
   ...(documents.memory === undefined ? {} : { memory: documents.memory }),
-  ...(documents.heartbeat === undefined ? {} : { heartbeat: documents.heartbeat }),
 });
 
 const savedBot = (scope: McpInvocationContext.McpInvocationScope, bot: BotRecord) => ({
@@ -341,7 +339,7 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
     }),
   ),
   // Whatever the caller's runtime mode, a new Bot is the user's call, made from the card.
-  bot_create: McpToolAccess.writesEnvironment(({ soul, now, memory, heartbeat, ...input }, check) =>
+  bot_create: McpToolAccess.writesEnvironment(({ soul, now, memory, ...input }, check) =>
     Effect.gen(function* () {
       yield* check;
       const { bot: proposer } = yield* callingBot("bot_create");
@@ -349,21 +347,21 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
       const { design } = yield* bots
         .propose({
           proposer,
-          design: { ...input, documents: documentsPatch({ soul, now, memory, heartbeat }) },
+          design: { ...input, documents: documentsPatch({ soul, now, memory }) },
         })
         .pipe(Effect.mapError(toMcpFailure));
       return { status: "proposed" as const, name: design.name, slug: design.slug ?? null };
     }),
   ),
   bot_update: McpToolAccess.writesEnvironment(
-    ({ botId, slug, soul, now, memory, heartbeat, ...input }, check) =>
+    ({ botId, slug, soul, now, memory, ...input }, check) =>
       Effect.gen(function* () {
         yield* check;
         const bots = yield* BotService.BotService;
         const change = {
           ...input,
           botId: yield* findBotId(botId, slug),
-          documents: documentsPatch({ soul, now, memory, heartbeat }),
+          documents: documentsPatch({ soul, now, memory }),
         };
         // The user's approval is the only gate on widening, even when a Bot changes its own.
         const { bot: held } = yield* bots

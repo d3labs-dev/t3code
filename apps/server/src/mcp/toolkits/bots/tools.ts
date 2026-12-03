@@ -44,8 +44,7 @@ const shared = {
   ],
 };
 
-// Proactive check-ins are the user's opt-in, so they stay out.
-const botSettings = Struct.omit(BotUpdateInput.fields, ["botId", "slug", "proactive", "documents"]);
+const botSettings = Struct.omit(BotUpdateInput.fields, ["botId", "slug", "documents"]);
 
 const BotSaved = Schema.Struct({
   botId: BotId,
@@ -86,7 +85,7 @@ const BotListTool = Tool.make("bot_list", {
 const BotTaskTool = Tool.make("bot_task", {
   ...shared,
   description:
-    "Hand a peer Bot work, as this Bot. Wakes it with `brief` and opens a task that stays open until it calls `bot_done`. Its result arrives later as a message here, so end your turn. Pass `parentTaskId` when this serves a task you received.",
+    "Hand a peer Bot work, as this Bot. Wakes it with `brief` and opens a task that stays open until it calls `bot_done`. Its result arrives later as a message here, so end your turn. Pass `parentTaskId` when this serves a task you received. A task still unfinished after `staleAfterMinutes` wakes you both once.",
   parameters: Schema.Struct(Struct.omit(BotTaskInput.fields, ["fromBotId"])),
   success: Schema.Struct({
     taskId: BotTask.members[0].fields.id,
@@ -135,7 +134,7 @@ const BotMessageTool = Tool.make("bot_message", {
 const BotCreateTool = Tool.make("bot_create", {
   ...shared,
   description:
-    "Propose a Bot (Bot threads only). The user creates it from a card, and you get a message. A user message withdraws waiting proposals, so propose again. Its thread starts idle until messaged. `modelSelection` parts you omit default to this Bot's own. `soul`, `now`, `memory` and `heartbeat` seed its SOUL.md, NOW.md, MEMORY.md and HEARTBEAT.md.",
+    "Propose a Bot (Bot threads only). The user creates it from a card, and you get a message. A user message withdraws waiting proposals, so propose again. Its thread starts idle until messaged. `modelSelection` parts you omit default to this Bot's own. `soul`, `now` and `memory` seed its SOUL.md, NOW.md and MEMORY.md.",
   parameters: Schema.Struct({
     name: BotCreateInput.fields.name,
     slug: BotCreateInput.fields.slug,
@@ -169,7 +168,7 @@ const BotUpdateTool = Tool.make("bot_update", {
   ...shared,
   dependencies: [...shared.dependencies, ProviderRegistry.ProviderRegistry],
   description:
-    "Change a Bot found by `botId` or `slug`. Omitted fields stay. `soul`, `now`, `memory` and `heartbeat` replace its SOUL.md, NOW.md, MEMORY.md and HEARTBEAT.md. `archived: true` hides it from the roster. `customMcpServers` replaces all its custom MCP servers and `{}` clears them. That, and adding `tools` or `mcpServerNames`, a broader `runtimeMode` or another agent mode in `modelSelection`, waits for the user's approval. A Bot can't move a Bot to another provider.",
+    "Change a Bot found by `botId` or `slug`. Omitted fields stay. `soul`, `now` and `memory` replace its SOUL.md, NOW.md and MEMORY.md. `archived: true` hides it from the roster. `customMcpServers` replaces all its custom MCP servers and `{}` clears them. That, and adding `tools` or `mcpServerNames`, a broader `runtimeMode` or another agent mode in `modelSelection`, waits for the user's approval. A Bot can't move a Bot to another provider.",
   parameters: Schema.Struct({
     botId: Schema.optionalKey(BotId),
     slug: Schema.optionalKey(BotSlug),

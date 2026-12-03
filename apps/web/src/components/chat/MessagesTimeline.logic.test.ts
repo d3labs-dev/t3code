@@ -41,7 +41,6 @@ import {
 } from "./MessagesTimeline.logic";
 import { workEntryIconName } from "./TimelineWorkEntryRow.logic";
 import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
-import { buildBotCheckInHandoffPrompt } from "@t3tools/shared/botProactive";
 
 describe("resolveTimelineMinimapHitStrip", () => {
   it.each([
@@ -3445,62 +3444,6 @@ describe("v2 run and attempt history", () => {
       "working-indicator-row",
       "live-activity-row",
     ]);
-  });
-  it("hides a Bot check-in prompt and shows only a real reply", () => {
-    const at = "2026-01-01T00:00:00Z";
-    const checkInRun = RunId.make("check-in");
-    const prompt = buildBotCheckInHandoffPrompt("- PR #286 is green");
-    const message = (id: string, role: "user" | "assistant", text: string): TimelineEntry => ({
-      id,
-      kind: "message",
-      createdAt: at,
-      message: {
-        id: MessageId.make(id),
-        role,
-        text,
-        runId: checkInRun,
-        createdBy: "agent",
-        creationSource: "server",
-        createdAt: at,
-        updatedAt: at,
-        streaming: false,
-      },
-    });
-    const work = (id: string, tone: "tool" | "error"): TimelineEntry => ({
-      id,
-      kind: "work",
-      createdAt: at,
-      entry: {
-        id,
-        createdAt: at,
-        runId: checkInRun,
-        label: id,
-        tone,
-        itemType: tone === "error" ? "error" : "file_change",
-      },
-    });
-    const rows = (timelineEntries: ReadonlyArray<TimelineEntry>, running = false) =>
-      deriveMessagesTimelineRows({
-        timelineEntries,
-        isWorking: running,
-        runningRunId: running ? checkInRun : null,
-        turnDiffSummaries: [],
-        supportsConversationRollback: false,
-        toolCallVisibility: "zen",
-      }).map((row) => row.id);
-    const checkIn = message("check-in", "user", prompt);
-    const preamble = message("preamble", "assistant", "Checking PR...");
-
-    expect(
-      rows([
-        checkIn,
-        preamble,
-        work("read", "tool"),
-        message("reply", "assistant", "Heads up — PR #286 is green."),
-      ]),
-    ).toEqual(["reply"]);
-    expect(rows([checkIn, preamble], true)).toEqual(["working-indicator-row", "live-activity-row"]);
-    expect(liveAnswerPreview([checkIn, preamble])).toBeNull();
   });
   it("reads a Bot thread as a DM: peer cards stay out of folds, NO_REPLY never shows", () => {
     const [userRun, peerRun, quietRun, stoppedRun] = [

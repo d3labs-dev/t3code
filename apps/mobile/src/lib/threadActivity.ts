@@ -2553,7 +2553,6 @@ interface ThreadFeedBuild {
   readonly foldedAnswerRunIdByMessageId: ReadonlyMap<string, RunId | null>;
   readonly delegatedChildrenByRun: ReadonlyMap<RunId, ReadonlySet<string>>;
   readonly backgroundRunIds: ReadonlySet<RunId>;
-  readonly checkInAnswerIds: ReadonlySet<MessageId>;
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
   /** Grouping is empty before `row`: the rows before it produced `feed.slice(0, feedLength)`. */
   readonly restarts: ReadonlyArray<{ readonly row: number; readonly feedLength: number }>;
@@ -2669,7 +2668,7 @@ export function buildThreadFeed(
       delegatedChildrenByRun.set(item.runId, children);
     }
   }
-  const { backgroundRunIds, checkInAnswerIds } = botBackgroundRuns(
+  const backgroundRunIds = botBackgroundRuns(
     visibleTurnItems.flatMap(({ item }) =>
       item.type === "user_message"
         ? [
@@ -2709,8 +2708,7 @@ export function buildThreadFeed(
     previous.nodes === options?.nodes &&
     mapsEqual(previous.foldedAnswerRunIdByMessageId, foldedAnswerRunIdByMessageId) &&
     setMapsEqual(previous.delegatedChildrenByRun, delegatedChildrenByRun) &&
-    setsEqual(previous.backgroundRunIds, backgroundRunIds) &&
-    setsEqual(previous.checkInAnswerIds, checkInAnswerIds)
+    setsEqual(previous.backgroundRunIds, backgroundRunIds)
   ) {
     const firstChanged = firstChangedIndex(previous.rows, visibleTurnItems);
     restartIndex = previous.restarts.length - 1;
@@ -2743,8 +2741,8 @@ export function buildThreadFeed(
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "todo_list" || item.type === "checkpoint") continue;
-    // Bot consolidations and check-ins run in the background: only errors, pending requests, link,
-    // secret and feedback cards and a check-in's answer show.
+    // Bot consolidations run in the background: only errors, pending requests, link, secret and
+    // feedback cards show.
     if (
       item.runId !== null &&
       backgroundRunIds.has(item.runId) &&
@@ -2754,7 +2752,6 @@ export function buildThreadFeed(
       item.type !== "feedback_request" &&
       item.type !== "card_request" &&
       item.type !== "bot_design_request" &&
-      !(item.type === "assistant_message" && checkInAnswerIds.has(item.messageId)) &&
       !(
         (item.type === "approval_request" || item.type === "user_input_request") &&
         (item.status === "pending" || item.status === "waiting")
@@ -2951,7 +2948,6 @@ export function buildThreadFeed(
             foldedAnswerRunIdByMessageId,
             delegatedChildrenByRun,
             backgroundRunIds,
-            checkInAnswerIds,
             feed,
             restarts,
           };
