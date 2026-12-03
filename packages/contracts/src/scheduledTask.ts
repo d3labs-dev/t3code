@@ -214,7 +214,7 @@ const ScheduledTaskMcpEventFields = {
     Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3600 })),
   ).annotate({
     description:
-      "Wait this long after an event and fold the ones that follow into one run. Default 0: run at once. Omitted: keep stored.",
+      "Seconds to hold an event so later ones join its run. Default 0. Omitted: keep stored.",
   }),
 };
 
