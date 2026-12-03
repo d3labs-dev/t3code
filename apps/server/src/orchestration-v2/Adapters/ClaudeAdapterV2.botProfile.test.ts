@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import * as BotHarnessResolver from "./BotHarnessResolver.ts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 
 const MODEL_SELECTION = {
