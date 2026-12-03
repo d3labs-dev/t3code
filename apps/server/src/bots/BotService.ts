@@ -1087,9 +1087,16 @@ const make = Effect.gen(function* () {
   const listIconRules: BotService["Service"]["listIconRules"] = Effect.fn(
     "BotService.listIconRules",
   )(function* (input) {
-    return yield* store
+    const stored = yield* store
       .listIconRules({ includeArchived: input.includeArchived === true })
       .pipe(Effect.mapError(failed("Couldn't list the Bots' icon rules.")));
+    // A state this server no longer knows stays out, so the next save drops it instead of failing.
+    return Object.fromEntries(
+      Object.entries(stored).flatMap(([botId, rules]) => {
+        const known = Object.entries(rules).filter(([state]) => isBotAvatarState(state));
+        return known.length === 0 ? [] : [[botId, Object.fromEntries(known)]];
+      }),
+    );
   });
 
   const deleteBot: BotService["Service"]["delete"] = Effect.fn("BotService.delete")(
