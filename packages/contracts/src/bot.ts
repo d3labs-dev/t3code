@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
@@ -297,8 +298,8 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
 export const BotRosterEntry = Schema.Struct({
   bot: BotRecord,
   status: BotStatus,
-  /** Server epoch seconds when the Bot entered its current avatar state. */
-  since: NonNegativeInt,
+  /** Server epoch seconds when the Bot entered its current avatar state. Older servers omit it. */
+  since: NonNegativeInt.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
   /** An idle Bot whose latest reply came after the last visit to its thread. */
   unread: Schema.optionalKey(Schema.Literal(true)),
 });

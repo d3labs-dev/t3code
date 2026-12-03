@@ -85,4 +85,43 @@ describe("BotListResult", () => {
     });
     expect(decoded.codingThreads.map(({ threadId }) => threadId)).toEqual(["thread-2"]);
   });
+
+  it("decodes a roster from a server that predates avatar states", () => {
+    const decoded = decodeListResult({
+      bots: [
+        {
+          bot: {
+            id: "bot-1",
+            slug: "ada",
+            name: "Ada",
+            role: "",
+            groupName: null,
+            icon: "circle",
+            color: "theme",
+            isPrimary: true,
+            modelSelection: { instanceId: "claudeAgent", model: "claude-haiku" },
+            runtimeMode: "full-access",
+            tools: [],
+            mcpServerNames: [],
+            customMcpServers: {},
+            skills: [],
+            systemPromptMode: "custom",
+            muted: false,
+            threadId: "thread-1",
+            folderPath: "/bots/bot-1",
+            archivedAt: null,
+            createdAt: "2026-11-26T00:00:00.000Z",
+            updatedAt: "2026-11-26T00:00:00.000Z",
+          },
+          status: "working",
+        },
+      ],
+      availableMcpServers: [],
+      backingProjectId: null,
+      codingThreads: [],
+    });
+    expect(decoded.bots.map(({ status, since }) => ({ status, since }))).toEqual([
+      { status: "working", since: 0 },
+    ]);
+  });
 });
