@@ -16,7 +16,7 @@ import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
-import { Button } from "../../components/ui/Button";
+import { IconButton } from "../../components/ui/IconButton";
 import * as Dialog from "../../components/ui/Dialog";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { useControlTheme } from "../../components/ui/useControlTheme";
@@ -78,10 +78,9 @@ function BotImageChoice(props: BotIconChoiceProps) {
         </Text>
       </Pressable>
       {hasImage ? (
-        <Button
-          tone="text"
-          size="compact"
-          label={gt("Remove image")}
+        <IconButton
+          accessibilityLabel={gt("Remove image")}
+          icon="trash"
           disabled={disabled}
           onPress={() => props.onIconChange(DEFAULT_BOT_AVATAR_SHAPE.id)}
         />
