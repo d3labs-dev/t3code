@@ -174,7 +174,12 @@ const withBotTools = <A, E>(
                 return { run: { id: RunId.make(`run:${sent.length}`) } } as never;
               }),
             getThreadRecords: () =>
-              Effect.succeed({ runs: [liveRun], turnItems: [], runtimeRequests: [] } as never),
+              Effect.succeed({
+                runs: [liveRun],
+                messages: [],
+                turnItems: [],
+                runtimeRequests: [],
+              } as never),
             dispatch: (command) =>
               Effect.sync(() => {
                 if (command.type === "bot_design_request.record") proposed.push(command);

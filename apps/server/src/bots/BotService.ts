@@ -252,7 +252,8 @@ const askedByCard = (card: RequestCard): AskedRequest => ({
 });
 
 // A delivered brief keeps this id, so the run that carries it can be found after a steer moves it.
-const taskMessageId = (taskId: BotTaskId) => MessageId.make(`bot-task:${taskId}`);
+const TASK_MESSAGE_PREFIX = "bot-task:";
+const taskMessageId = (taskId: BotTaskId) => MessageId.make(`${TASK_MESSAGE_PREFIX}${taskId}`);
 
 // A woken peer message's id carries its wake depth, so the turn it starts can read how deep it is.
 const wokenMessageId = (depth: number, id: string) => MessageId.make(`bot-msg:${depth}:${id}`);
@@ -995,37 +996,59 @@ const make = Effect.gen(function* () {
     return { sender, target };
   });
 
-  /** The parent task and its own parents, up to one past the depth limit. */
-  const parentChain = Effect.fn("BotService.parentChain")(function* (
-    sender: BotRecord,
-    parentTaskId: BotTaskId | undefined,
-  ) {
-    const ancestors: Array<Extract<BotTask, { readonly kind: "bot" }>> = [];
-    let next = parentTaskId ?? null;
-    while (next !== null && ancestors.length <= MAX_HANDOFF_DEPTH) {
+  /** The user messages that started the sender's current turn; none outside a turn. */
+  const currentTurnMessageIds = Effect.fn("BotService.currentTurnMessageIds")(
+    function* (sender: BotRecord) {
+      const runId = (yield* threads.getThreadShell(sender.threadId))?.activeRunId ?? null;
+      if (runId === null) return [];
+      const { messages } = yield* threads.getThreadRecords(sender.threadId, ["messages"], {
+        messageRunIds: [runId],
+        messageRoles: ["user"],
+      });
+      return messages.map(({ id }) => id);
+    },
+    Effect.mapError(failed("Couldn't read the sender's turn.")),
+  );
+
+  /** The task and its own parents, up to one past the depth limit. */
+  const taskChain = Effect.fn("BotService.taskChain")(function* (taskId: BotTaskId | undefined) {
+    const chain: Array<Extract<BotTask, { readonly kind: "bot" }>> = [];
+    let next = taskId ?? null;
+    while (next !== null && chain.length <= MAX_HANDOFF_DEPTH) {
       const task = Option.getOrUndefined(
         yield* store.getTask(next).pipe(Effect.mapError(failed("Couldn't read the task."))),
       );
       if (task?.kind !== "bot") break;
-      ancestors.push(task);
+      chain.push(task);
       next = task.parentTaskId;
     }
-    const [parent] = ancestors;
-    if (
-      parentTaskId !== undefined &&
-      (parent?.targetBotId !== sender.id || !["open", "blocked"].includes(parent.status))
-    ) {
-      return yield* invalidRequest(`Task ${parentTaskId} isn't an open task you received.`);
-    }
-    return ancestors;
+    return chain;
   });
 
   const createTask: BotService["Service"]["createTask"] = Effect.fn("BotService.createTask")(
     function* (input) {
       const { sender, target } = yield* requirePeers(input.fromBotId, input.to);
+      // Work handed on in a turn a brief started serves that task, unless the Bot names another.
+      const briefId = (yield* currentTurnMessageIds(sender)).find((id) =>
+        id.startsWith(TASK_MESSAGE_PREFIX),
+      );
+      const ancestors = yield* taskChain(
+        input.parentTaskId ??
+          (briefId === undefined
+            ? undefined
+            : BotTaskId.make(briefId.slice(TASK_MESSAGE_PREFIX.length))),
+      );
+      const [first] = ancestors;
+      const parent =
+        first?.targetBotId === sender.id && (first.status === "open" || first.status === "blocked")
+          ? first
+          : undefined;
+      if (input.parentTaskId !== undefined && parent === undefined) {
+        return yield* invalidRequest(`Task ${input.parentTaskId} isn't an open task you received.`);
+      }
       const verdict = checkTaskChain({
         toBotId: target.id,
-        ancestors: yield* parentChain(sender, input.parentTaskId),
+        ancestors: parent === undefined ? [] : ancestors,
       });
       if (Result.isFailure(verdict)) {
         return yield* new BotError({
@@ -1039,7 +1062,7 @@ const make = Effect.gen(function* () {
         requesterBotId: sender.id,
         targetBotId: target.id,
         targetThreadId: target.threadId,
-        parentTaskId: input.parentTaskId ?? null,
+        parentTaskId: parent?.id ?? null,
         brief: input.brief,
         status: "open",
         result: null,
@@ -1110,20 +1133,6 @@ const make = Effect.gen(function* () {
     }
     return { task: closed.value };
   });
-
-  /** The user messages that started the sender's current turn; none outside a turn. */
-  const currentTurnMessageIds = Effect.fn("BotService.currentTurnMessageIds")(
-    function* (sender: BotRecord) {
-      const runId = (yield* threads.getThreadShell(sender.threadId))?.activeRunId ?? null;
-      if (runId === null) return [];
-      const { messages } = yield* threads.getThreadRecords(sender.threadId, ["messages"], {
-        messageRunIds: [runId],
-        messageRoles: ["user"],
-      });
-      return messages.map(({ id }) => id);
-    },
-    Effect.mapError(failed("Couldn't read the sender's turn.")),
-  );
 
   const sendMessage: BotService["Service"]["sendMessage"] = Effect.fn("BotService.sendMessage")(
     function* (input) {

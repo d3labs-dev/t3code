@@ -1513,7 +1513,7 @@ it.effect("settles on start the tasks whose runs ended while no reactor ran, wak
 it.effect(
   "refuses a task only for a loop or a depth over 4 in its own parent chain, not for other open tasks",
   () =>
-    withBots((_harness, bots) =>
+    withBots((harness, bots) =>
       Effect.gen(function* () {
         const [alpha, beta, gamma] = yield* createBots(bots, ["Alpha", "Beta", "Gamma"]);
         const handOff = (from: BotRecord, to: BotRecord, parent?: { readonly id: BotTaskId }) =>
@@ -1531,7 +1531,7 @@ it.effect(
             }),
           );
 
-        const alphaToBeta = (yield* handOff(alpha!, beta!)).task;
+        const { task: alphaToBeta, delivery } = yield* handOff(alpha!, beta!);
         const betaToGamma = (yield* handOff(beta!, gamma!, alphaToBeta)).task;
         const gammaToAlpha = (yield* handOff(gamma!, alpha!)).task;
         assert.strictEqual((yield* verdict(handOff(alpha!, beta!, gammaToAlpha))).code, "accepted");
@@ -1543,6 +1543,9 @@ it.effect(
           (yield* verdict(handOff(gamma!, beta!, alphaToBeta))).code,
           "invalid_request",
         );
+        // A turn a brief started serves its task, so handing work back without a parent loops too.
+        harness.threads.get(beta!.threadId)!.activeRunId = delivery.runId;
+        assert.strictEqual((yield* verdict(handOff(beta!, alpha!))).code, "handoff_refused");
 
         const chain = yield* createBots(
           bots,
