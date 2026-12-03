@@ -7,6 +7,7 @@ import {
   type BotHarnessProfile,
   type BotId,
   BotMcpServerConfig,
+  type BotSkillLibraryResult,
   type BotRecord,
   type BotSkillPlugin,
   botAvatarFileName,
@@ -28,8 +29,11 @@ import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+
 import * as ServerConfig from "../config.ts";
-import { materializeBotSkills } from "./BotSkills.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { listBotSkillLibrary, materializeBotSkills } from "./BotSkills.ts";
 
 export type BotAuthSettings = NonNullable<BotHarnessProfile["authSettings"]>;
 export interface BotAvatarImage {
@@ -47,6 +51,7 @@ export class BotFolderError extends Schema.TaggedError<BotFolderError>()("BotFol
     "write-avatar",
     "remove-avatar",
     "link-skills",
+    "list-skills",
   ]),
   path: Schema.String,
   cause: Schema.Defect(),
@@ -73,9 +78,9 @@ export class BotFolders extends Context.Service<
       documents: Partial<BotDocuments>,
       mode: "replace" | "seed",
     ) => Effect.Effect<void, BotFolderError>;
-    /** Points providers that read AGENTS.md, not Claude's harness profile, at the bot's files. */
+    /** Tells an agent started in the folder whose files these are; a deleted folder stays deleted. */
     readonly writeAgentsFile: (
-      bot: Pick<BotRecord, "folderPath" | "name" | "role">,
+      bot: Pick<BotRecord, "folderPath">,
     ) => Effect.Effect<void, BotFolderError>;
     /** The file holding a stored avatar, or null when the folder doesn't hold it. */
     readonly findAvatar: (
@@ -100,7 +105,11 @@ export class BotFolders extends Context.Service<
       custom: BotMcpServers,
     ) => Effect.Effect<BotMcpServers>;
     readonly readAuthSettings: Effect.Effect<BotAuthSettings | undefined>;
-    /** Links the named skills from `~/.agents` into the Bot's folder; none when it has none. */
+    /** The shared library the server settings name, and the skills in the Bot's own folder. */
+    readonly listSkillLibrary: (
+      folderPath: string,
+    ) => Effect.Effect<BotSkillLibraryResult, BotFolderError>;
+    /** Links the named library skills and the Bot's own into its folder; none when it has none. */
     readonly linkSkills: (
       folderPath: string,
       names: ReadonlyArray<string>,
@@ -108,24 +117,8 @@ export class BotFolders extends Context.Service<
   }
 >()("t3/bots/BotFolders") {}
 
-const agentsFileContents = (bot: Pick<BotRecord, "name" | "role">) =>
-  [
-    `# ${bot.name}`,
-    "",
-    `You are ${bot.name}, a persistent T3 Code Bot.${bot.role.trim() === "" ? "" : ` Role: ${bot.role.trim()}`}`,
-    "",
-    "Before you act, read these files in this folder:",
-    "",
-    "- `SOUL.md`: your identity, voice and standing rules.",
-    "- `NOW.md`: your hot working state: active coding threads, open commitments, pending decisions and next actions. Keep it concise (about 2 KB) and drop finished items.",
-    "- `MEMORY.md`: your curated long-term index of durable facts, preferences and decisions. Keep it under 4 KB and link to topic files in `notes/`.",
-    "- `notes/`: detailed per-project or per-topic notes. Read them on demand.",
-    "",
-    "`../_shared/` holds handoff files shared with the other Bots.",
-    "",
-    "If you are the primary Bot, `HEARTBEAT.md` may hold an optional checklist for your background check-ins.",
-    "",
-  ].join("\n");
+const AGENTS_FILE_CONTENTS =
+  "This is a T3 Code Bot's folder: `SOUL.md`, `NOW.md`, `MEMORY.md` and `notes/` belong to the Bot's own thread, so change them only on its behalf.\n";
 
 const decodeJsonObject = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
@@ -145,6 +138,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
   const homeDirectory = yield* HostProcess.HomeDirectory;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
 
   const root = path.resolve(config.baseDir, "bots");
   const sharedDir = path.join(root, "_shared");
@@ -196,19 +190,18 @@ const make = Effect.gen(function* () {
   const readDocuments: BotFolders["Service"]["readDocuments"] = Effect.fn(
     "BotFolders.readDocuments",
   )(function* (folderPath) {
-    const [soul, now, memory, heartbeat] = yield* Effect.all([
+    const [soul, now, memory] = yield* Effect.all([
       readDocument(documentPath(folderPath, "soul")),
       readDocument(documentPath(folderPath, "now")),
       readDocument(documentPath(folderPath, "memory")),
-      readDocument(documentPath(folderPath, "heartbeat")),
     ]);
-    return { soul, now, memory, heartbeat };
+    return { soul, now, memory };
   });
 
   const writeDocuments: BotFolders["Service"]["writeDocuments"] = Effect.fn(
     "BotFolders.writeDocuments",
   )(function* (folderPath, documents, mode) {
-    for (const name of ["soul", "now", "memory", "heartbeat"] as const) {
+    for (const name of ["soul", "now", "memory"] as const) {
       const contents = documents[name];
       if (contents === undefined) continue;
       const filePath = documentPath(folderPath, name);
@@ -223,7 +216,13 @@ const make = Effect.gen(function* () {
   });
 
   const writeAgentsFile: BotFolders["Service"]["writeAgentsFile"] = (bot) =>
-    writeFile(path.join(bot.folderPath, "AGENTS.md"), agentsFileContents(bot)).pipe(
+    fileSystem.exists(bot.folderPath).pipe(
+      Effect.orElseSucceed(() => false),
+      Effect.flatMap((exists) =>
+        exists
+          ? writeFile(path.join(bot.folderPath, "AGENTS.md"), AGENTS_FILE_CONTENTS)
+          : Effect.void,
+      ),
       Effect.withSpan("BotFolders.writeAgentsFile"),
     );
 
@@ -346,12 +345,39 @@ const make = Effect.gen(function* () {
     return authSettings;
   }).pipe(Effect.withSpan("BotFolders.readAuthSettings"));
 
+  const skillStoreRoot = serverSettings.getSettings.pipe(
+    Effect.map(({ botSkillsLibrary }) =>
+      path.resolve(expandHomePath(botSkillsLibrary || "~/.agents", homeDirectory)),
+    ),
+  );
+
+  const listSkillLibrary: BotFolders["Service"]["listSkillLibrary"] = Effect.fn(
+    "BotFolders.listSkillLibrary",
+  )(
+    function* (folderPath) {
+      const storeRoot = yield* skillStoreRoot;
+      return yield* Effect.all(
+        {
+          libraryPath: Effect.succeed(TrimmedNonEmptyString.make(path.join(storeRoot, "skills"))),
+          skills: listBotSkillLibrary(storeRoot),
+          botSkills: listBotSkillLibrary(folderPath),
+        },
+        { concurrency: "unbounded" },
+      );
+    },
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(Path.Path, path),
+    (effect, folderPath) =>
+      Effect.mapError(
+        effect,
+        (cause) => new BotFolderError({ operation: "list-skills", path: folderPath, cause }),
+      ),
+  );
+
   const linkSkills: BotFolders["Service"]["linkSkills"] = (folderPath, names) =>
-    materializeBotSkills({
-      folderPath,
-      names,
-      storeRoot: path.join(homeDirectory, ".agents"),
-    }).pipe(
+    Effect.flatMap(skillStoreRoot, (storeRoot) =>
+      materializeBotSkills({ folderPath, names, storeRoot }),
+    ).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
       Effect.mapError(
@@ -373,6 +399,7 @@ const make = Effect.gen(function* () {
     listAvailableMcpServers,
     resolveMcpServers,
     readAuthSettings,
+    listSkillLibrary,
     linkSkills,
   });
 });

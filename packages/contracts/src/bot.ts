@@ -2,9 +2,10 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import {
+  EnvironmentId,
   ForwardCompatibleArray,
   IsoDateTime,
-  NonNegativeInt,
+  OmittedWhenNull,
   ProjectId,
   RunId,
   ThreadId,
@@ -17,8 +18,8 @@ import { ServerProviderSkill } from "./server.ts";
 export const BotId = TrimmedNonEmptyString.pipe(Schema.brand("BotId"));
 export type BotId = typeof BotId.Type;
 
-export const BotExchangeId = TrimmedNonEmptyString.pipe(Schema.brand("BotExchangeId"));
-export type BotExchangeId = typeof BotExchangeId.Type;
+export const BotTaskId = TrimmedNonEmptyString.pipe(Schema.brand("BotTaskId"));
+export type BotTaskId = typeof BotTaskId.Type;
 
 const BOT_SLUG_MAX_LENGTH = 40;
 const BOT_FALLBACK_SLUG = "bot";
@@ -53,21 +54,6 @@ export const BOT_DEFAULT_TOOLS = [
 ] as const;
 export const BOT_DEFAULT_ICON = "squircle";
 export const BOT_DEFAULT_COLOR = "#6366f1";
-
-/** A Bot as `bot_create` would make it, shown as the approval card's body. */
-export const BotDesignApproval = Schema.Struct({
-  name: Schema.String,
-  role: Schema.String,
-  color: Schema.String,
-  model: Schema.String,
-  runtimeMode: RuntimeMode,
-  tools: Schema.Array(Schema.String),
-  /** Named and custom MCP servers alike. */
-  mcpServers: Schema.Array(Schema.String),
-  soul: Schema.optional(Schema.String),
-  isPrimary: Schema.optional(Schema.Boolean),
-});
-export type BotDesignApproval = typeof BotDesignApproval.Type;
 
 const BOT_AVATAR_IMAGE_TYPES = ["webp", "png", "jpeg", "gif"] as const;
 export const BotAvatarImageType = Schema.Literals(BOT_AVATAR_IMAGE_TYPES);
@@ -130,11 +116,13 @@ export type BotSystemPromptMode = typeof BotSystemPromptMode.Type;
 export const BotStatus = Schema.Literals(["idle", "working", "waiting", "error"]);
 export type BotStatus = typeof BotStatus.Type;
 
-export const BotExchangeKind = Schema.Literals(["bot_message", "coding_thread", "mention"]);
-export type BotExchangeKind = typeof BotExchangeKind.Type;
+/** Only `open` is open: `blocked` waits for the target's `bot_done`, the rest are final. */
+export const BotTaskStatus = Schema.Literals(["open", "done", "blocked", "cancelled"]);
 
-export const BotExchangeStatus = Schema.Literals(["pending", "replied", "woken", "cancelled"]);
-export type BotExchangeStatus = typeof BotExchangeStatus.Type;
+/** How long a task may stay open or blocked before its owner and requester are woken about it. */
+export const BOT_TASK_DEFAULT_STALE_AFTER_MINUTES = 24 * 60;
+const BOT_TASK_MAX_STALE_AFTER_MINUTES = 30 * 24 * 60;
+export type BotTaskStatus = typeof BotTaskStatus.Type;
 
 const BotEditableFields = {
   name: TrimmedNonEmptyString,
@@ -152,30 +140,10 @@ const BotEditableFields = {
   systemPromptMode: BotSystemPromptMode,
 };
 
-export const BOT_CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-export const BotProactiveConfig = Schema.Struct({
-  enabled: Schema.Boolean,
-  intervalMinutes: Schema.Int.check(Schema.isBetween({ minimum: 5, maximum: 1440 })),
-  activeHoursStart: Schema.String.check(Schema.isPattern(BOT_CLOCK_TIME)),
-  activeHoursEnd: Schema.String.check(Schema.isPattern(BOT_CLOCK_TIME)),
-  timezone: TrimmedNonEmptyString,
-});
-export type BotProactiveConfig = typeof BotProactiveConfig.Type;
-
-export const DEFAULT_BOT_PROACTIVE_CONFIG: BotProactiveConfig = {
-  enabled: false,
-  intervalMinutes: 30,
-  activeHoursStart: "08:00",
-  activeHoursEnd: "22:00",
-  timezone: "UTC",
-};
-
 export const BotRecord = Schema.Struct({
   id: BotId,
   slug: BotSlug,
   ...BotEditableFields,
-  proactive: BotProactiveConfig,
   muted: Schema.Boolean,
   threadId: ThreadId,
   folderPath: TrimmedNonEmptyString,
@@ -185,28 +153,37 @@ export const BotRecord = Schema.Struct({
 });
 export type BotRecord = typeof BotRecord.Type;
 
-export const BotExchange = Schema.Struct({
-  id: BotExchangeId,
-  kind: BotExchangeKind,
-  /**
-   * The Bot this exchange belongs to: the sender of a bot_message, the watcher of a coding thread,
-   * the Bot a person mentioned.
-   */
-  fromBotId: BotId,
-  toBotId: Schema.NullOr(BotId),
-  watchedThreadId: ThreadId,
-  /** The thread where a mention was typed; null for other kinds. */
-  sourceThreadId: Schema.NullOr(ThreadId),
-  targetRunId: Schema.NullOr(RunId),
-  /** Open handoffs that led to this one; 0 when nothing handed off to its sender. */
-  depth: NonNegativeInt,
-  expectReply: Schema.Boolean,
-  status: BotExchangeStatus,
-  summary: Schema.NullOr(Schema.String),
+const BotTaskFields = {
+  id: BotTaskId,
+  requesterBotId: BotId,
+  targetThreadId: ThreadId,
+  brief: Schema.String,
+  status: BotTaskStatus,
+  result: Schema.NullOr(Schema.String),
   createdAt: IsoDateTime,
-  resolvedAt: Schema.NullOr(IsoDateTime),
-});
-export type BotExchange = typeof BotExchange.Type;
+  closedAt: Schema.NullOr(IsoDateTime),
+};
+
+/**
+ * Work a Bot waits on. A peer Bot closes a `bot` task with `bot_done`; a supervised coding
+ * thread can't speak, so its `thread` task closes when the watched run ends.
+ */
+export const BotTask = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("bot"),
+    targetBotId: BotId,
+    /** The task the requester was serving when it handed this one on. */
+    parentTaskId: Schema.NullOr(BotTaskId),
+    ...BotTaskFields,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("thread"),
+    /** The linked environment the watched thread runs in; null when it runs here. */
+    watchedEnvironmentId: OmittedWhenNull(EnvironmentId),
+    ...BotTaskFields,
+  }),
+]);
+export type BotTask = typeof BotTask.Type;
 
 export const BotSkillPlugin = Schema.Struct({
   /** A Claude Code plugin folder that links only the Bot's chosen skills. */
@@ -217,6 +194,25 @@ export const BotSkillPlugin = Schema.Struct({
   readRoots: BotNames,
 });
 export type BotSkillPlugin = typeof BotSkillPlugin.Type;
+
+export const BotLibrarySkill = Schema.Struct({
+  ...Struct.pick(ServerProviderSkill.fields, ["name", "description", "userInvocationOnly"]),
+  /** Where the skills installer got it: the repo, then the plugin inside it. Absent if added by hand. */
+  pack: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type BotLibrarySkill = typeof BotLibrarySkill.Type;
+
+export const BotSkillLibraryInput = Schema.Struct({ botId: BotId });
+export type BotSkillLibraryInput = typeof BotSkillLibraryInput.Type;
+
+export const BotSkillLibraryResult = Schema.Struct({
+  /** The `skills/` folder of the library the server settings name, resolved on its host. */
+  libraryPath: TrimmedNonEmptyString,
+  skills: ForwardCompatibleArray(BotLibrarySkill),
+  /** In the Bot's own `skills/` folder: always on for it, and over a shared skill of the same name. */
+  botSkills: ForwardCompatibleArray(BotLibrarySkill),
+});
+export type BotSkillLibraryResult = typeof BotSkillLibraryResult.Type;
 
 export const BotHarnessProfile = Schema.Struct({
   botId: BotId,
@@ -242,21 +238,18 @@ export const BotDocuments = Schema.Struct({
   soul: Schema.String,
   now: Schema.String,
   memory: Schema.String,
-  heartbeat: Schema.String,
 });
 export type BotDocuments = typeof BotDocuments.Type;
 
 /** Where each document lives in a Bot's folder, and the size past which the Bot is asked to prune it. */
 export const BOT_DOCUMENTS = {
-  soul: { file: "SOUL.md", softCapBytes: null, primaryOnly: false },
-  now: { file: "NOW.md", softCapBytes: 2_048, primaryOnly: false },
-  memory: { file: "MEMORY.md", softCapBytes: 4_096, primaryOnly: false },
-  heartbeat: { file: "HEARTBEAT.md", softCapBytes: 2_048, primaryOnly: true },
+  soul: { file: "SOUL.md", softCapBytes: null },
+  now: { file: "NOW.md", softCapBytes: 2_048 },
+  memory: { file: "MEMORY.md", softCapBytes: 4_096 },
 } as const satisfies {
   readonly [Name in keyof BotDocuments]: {
     readonly file: string;
     readonly softCapBytes: number | null;
-    readonly primaryOnly: boolean;
   };
 };
 
@@ -272,6 +265,7 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
     "slug_conflict",
     "handoff_refused",
     "invalid_request",
+    "capability_denied",
     "operation_failed",
   ]),
   message: Schema.String,
@@ -289,13 +283,15 @@ export const BotListInput = Schema.Struct({
 });
 export type BotListInput = typeof BotListInput.Type;
 
-/** The latest exchange through which a Bot watches a coding thread it messaged. */
+/** The latest task through which a Bot supervises a coding thread it messaged. */
 export const BotCodingThreadLink = Schema.Struct({
   botId: BotId,
   threadId: ThreadId,
-  status: BotExchangeStatus,
+  /** The linked environment the thread runs in; null when it runs beside the Bot. */
+  environmentId: OmittedWhenNull(EnvironmentId),
+  status: BotTaskStatus,
   createdAt: IsoDateTime,
-  resolvedAt: Schema.NullOr(IsoDateTime),
+  closedAt: Schema.NullOr(IsoDateTime),
 });
 export type BotCodingThreadLink = typeof BotCodingThreadLink.Type;
 
@@ -323,16 +319,28 @@ export const BotDocumentsPatch = Schema.Struct({
   soul: Schema.optionalKey(Schema.String),
   now: Schema.optionalKey(Schema.String),
   memory: Schema.optionalKey(Schema.String),
-  heartbeat: Schema.optionalKey(Schema.String),
 });
 
 export const BotCreateInput = Schema.Struct({
   ...Struct.mapOmit(BotEditableFields, ["name", "modelSelection"], Schema.optionalKey),
   slug: Schema.optionalKey(BotSlug).annotate({ description: "Default: derived from the name." }),
-  proactive: Schema.optionalKey(BotProactiveConfig),
   documents: Schema.optionalKey(BotDocumentsPatch),
 });
 export type BotCreateInput = typeof BotCreateInput.Type;
+
+/** A design as `bot_create` resolved it: grants and mode set, and no custom MCP servers. */
+export const BotDesign = Schema.Struct({
+  ...Struct.omit(BotCreateInput.fields, [
+    "runtimeMode",
+    "tools",
+    "mcpServerNames",
+    "customMcpServers",
+  ]),
+  runtimeMode: BotEditableFields.runtimeMode,
+  tools: BotEditableFields.tools,
+  mcpServerNames: BotEditableFields.mcpServerNames,
+});
+export type BotDesign = typeof BotDesign.Type;
 
 export const BotUpdateInput = Schema.Struct({
   botId: BotId,
@@ -343,7 +351,6 @@ export const BotUpdateInput = Schema.Struct({
   ...Struct.map(BotEditableFields, Schema.optionalKey),
   muted: Schema.optionalKey(Schema.Boolean),
   archived: Schema.optionalKey(Schema.Boolean),
-  proactive: Schema.optionalKey(BotProactiveConfig),
   documents: Schema.optionalKey(BotDocumentsPatch),
 });
 export type BotUpdateInput = typeof BotUpdateInput.Type;
@@ -358,28 +365,71 @@ export const BotDeleteResult = Schema.Struct({
 });
 export type BotDeleteResult = typeof BotDeleteResult.Type;
 
+const BotDelivery = Schema.Struct({ botId: BotId, threadId: ThreadId, runId: RunId });
+
+export const BotTaskInput = Schema.Struct({
+  fromBotId: BotId,
+  to: BotSlug,
+  brief: TrimmedNonEmptyString,
+  parentTaskId: Schema.optionalKey(BotTaskId),
+  staleAfterMinutes: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: BOT_TASK_MAX_STALE_AFTER_MINUTES })),
+  ).annotate({
+    description: "Minutes before an unfinished task wakes both Bots. Default: 1440 (24 hours).",
+  }),
+});
+export type BotTaskInput = typeof BotTaskInput.Type;
+
+export const BotTaskResult = Schema.Struct({
+  task: BotTask,
+  /** The Bot that received the brief, its thread, and the run that carries it. */
+  delivery: BotDelivery,
+});
+export type BotTaskResult = typeof BotTaskResult.Type;
+
+export const BotDoneNotify = Schema.Literals(["requester", "none"]);
+export type BotDoneNotify = typeof BotDoneNotify.Type;
+
+export const BotDoneInput = Schema.Struct({
+  fromBotId: BotId,
+  taskId: BotTaskId,
+  result: TrimmedNonEmptyString,
+  notify: BotDoneNotify,
+});
+export type BotDoneInput = typeof BotDoneInput.Type;
+
+export const BotDoneResult = Schema.Struct({ task: BotTask });
+export type BotDoneResult = typeof BotDoneResult.Type;
+
 export const BotMessageInput = Schema.Struct({
   fromBotId: BotId,
   to: BotSlug,
   message: TrimmedNonEmptyString,
-  expectReply: Schema.optionalKey(Schema.Boolean),
+  wake: Schema.optionalKey(Schema.Boolean),
 });
 export type BotMessageInput = typeof BotMessageInput.Type;
 
 export const BotMessageResult = Schema.Struct({
-  /** The new handoff, or the open one this message answered and closed. */
-  exchange: BotExchange,
-  /** The Bot that received the message, its thread, and the run that carries the message. */
-  delivery: Schema.Struct({ botId: BotId, threadId: ThreadId, runId: RunId }),
+  botId: BotId,
+  threadId: ThreadId,
+  delivery: Schema.Union([
+    Schema.Struct({ when: Schema.Literal("now"), runId: RunId }),
+    Schema.Struct({
+      when: Schema.Literal("next_turn"),
+      /** `too_deep`: a wake asked past the wake-depth limit, so it waits like a quiet message. */
+      reason: Schema.Literals(["quiet", "too_deep"]),
+    }),
+  ]),
 });
 export type BotMessageResult = typeof BotMessageResult.Type;
 
-export const BotListExchangesInput = Schema.Struct({
+export const BotListTasksInput = Schema.Struct({
   botId: BotId,
 });
-export type BotListExchangesInput = typeof BotListExchangesInput.Type;
+export type BotListTasksInput = typeof BotListTasksInput.Type;
 
-export const BotListExchangesResult = Schema.Struct({
-  exchanges: ForwardCompatibleArray(BotExchange),
+export const BotListTasksResult = Schema.Struct({
+  /** Tasks the Bot requested or received, newest first. */
+  tasks: ForwardCompatibleArray(BotTask),
 });
-export type BotListExchangesResult = typeof BotListExchangesResult.Type;
+export type BotListTasksResult = typeof BotListTasksResult.Type;

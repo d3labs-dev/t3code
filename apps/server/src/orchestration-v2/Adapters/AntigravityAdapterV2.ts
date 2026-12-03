@@ -51,6 +51,7 @@ import {
   antigravityApprovalOptions,
   antigravitySwarmAddChildSessionId,
   antigravitySwarmAddModel,
+  antigravityToolMayChangeOutlivingSubagents,
   antigravityToolOutlivesPrompt,
   antigravityCommandOutlivesPrompt,
   antigravitySubagentOutput,
@@ -69,7 +70,7 @@ import {
   type AcpAdapterV2Flavor,
   type AcpAdapterV2RuntimeInput,
 } from "@t3tools/provider-acp/server/adapter";
-import * as BotHarnessResolver from "./BotHarnessResolver.ts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 
 const ANTIGRAVITY_PROVIDER = ProviderDriverKind.make("antigravity");
 
@@ -79,8 +80,8 @@ const AntigravityExtraFileRoots = Context.Reference<ReadonlyArray<string>>(
 );
 
 function antigravityBotSessionSystemPromptAppend(profile: BotHarnessProfile): string {
-  return [PULL_REQUEST_LINKING_INSTRUCTIONS, profile.staticInstructions, profile.dynamicContext]
-    .filter((section) => section.trim().length > 0)
+  return [PULL_REQUEST_LINKING_INSTRUCTIONS, BotHarnessResolver.botProfileInstructions(profile)]
+    .filter((section) => section.length > 0)
     .join("\n\n");
 }
 
@@ -386,7 +387,7 @@ export function makeAntigravityAcpAdapterFlavor(
     mcpOverHttp: true,
     // Antigravity freezes its toolbox per turn, so optional T3 tools run through `tool_call`.
     deferMcpTools: "proxy",
-    sessionCarriesPullRequestLinking: antigravityAppendsSystemPrompt,
+    sessionAppendsSystemPrompt: antigravityAppendsSystemPrompt,
     makeRuntime,
     buildAttachmentPrompt: ({ text, attachments, resolveAttachmentPath, promptCapabilities }) =>
       buildAntigravityPrompt({
@@ -473,12 +474,14 @@ export function makeAntigravityAcpAdapterFlavor(
       : {
           watchPromptOutcome: (sessionId, turnStart) =>
             watchAntigravityPromptOutcome(profileDirectory, sessionId, turnStart),
-          subagentsOutlivingPrompt: ({ sessionId, nativeTaskIds }) =>
+          subagentsOutlivingPrompt: ({ sessionId, nativeTaskIds, childSessionIds }) =>
             readAntigravityChildrenAtWork({
               profileDirectory,
               rootSessionId: sessionId,
               toolCallIds: nativeTaskIds,
+              ...(childSessionIds === undefined ? {} : { childSessionIds }),
             }),
+          toolMayChangeOutlivingSubagents: antigravityToolMayChangeOutlivingSubagents,
           readSubagentTranscript: ({
             sessionId,
             nativeTaskId,

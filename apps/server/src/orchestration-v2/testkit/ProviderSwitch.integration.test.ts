@@ -44,9 +44,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as BotFolders from "../../bots/BotFolders.ts";
 import { layerBotHarnessResolver } from "../../bots/BotHarnessProfile.ts";
-import { primaryBot } from "../../bots/BotHeartbeat.testFixtures.ts";
+import { primaryBot } from "../../bots/Bot.testFixtures.ts";
 import * as BotStore from "../../bots/BotStore.ts";
 import * as ServerConfig from "../../config.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import { CommandPolicyCapabilityUnsupportedError } from "../CommandPolicy.ts";
 import {
   ClaudeAgentSdkQueryRunnerError,
@@ -7683,6 +7684,7 @@ describe("orchestration v2 provider switching", () => {
           Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-bot-update-" })),
           Layer.provide(Layer.succeed(HostProcess.HomeDirectory, "/nonexistent-home")),
           Layer.provide(NodeCrypto.layer),
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
         ),
       ).pipe(Layer.provideMerge(NodeServices.layer));
       yield* Effect.gen(function* () {

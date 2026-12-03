@@ -69,7 +69,10 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
-import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import {
+  collectComposerContextReferences,
+  formatComposerContextReference,
+} from "@t3tools/shared/composerContextReferences";
 
 const environmentQuery = vi.hoisted(() => ({
   error: "Pull request not found" as string | null,
@@ -418,6 +421,41 @@ describe("MessagesTimeline work rows", () => {
       expect(group.scrollHeight).toBeGreaterThanOrEqual(count * 24);
       expect(group.scrollHeight > group.clientHeight).toBe(shouldScroll);
     });
+  });
+
+  it("settles an expanded group whose scrollHeight rounds 1px above its clientHeight", async () => {
+    // Under 105% page zoom the rows' fractional height made Chromium report 313/312 for a
+    // content-sized group (and 313/288 without the allowance). Pin that rounding here.
+    const scrollHeight = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight")!;
+    Object.defineProperty(Element.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: Element) {
+        const height = scrollHeight.get!.call(this) as number;
+        return this.hasAttribute("data-tool-group-scroll") ? height + 1 : height;
+      },
+    });
+    onTestFinished(() => {
+      Object.defineProperty(Element.prototype, "scrollHeight", scrollHeight);
+    });
+    await using screen = await renderTimeline(
+      Array.from({ length: 13 }, (_, index) =>
+        work(`tool-${index}`, {
+          tone: "tool",
+          itemType: "dynamic_tool",
+          label: `Tool ${index}`,
+          toolLifecycleStatus: "completed",
+        }),
+      ),
+    );
+    await click(
+      screen.container.querySelector<HTMLElement>('[data-timeline-row-kind="work-toggle"] button')!,
+    );
+    await vi.waitFor(() => {
+      expect(
+        screen.container.querySelector<HTMLElement>("[data-tool-group-scroll]")?.clientHeight,
+      ).toBeGreaterThan(0);
+    });
+    expect(screen.text()).not.toContain("Maximum update depth exceeded");
   });
 
   it("wraps a clipped notice in place and collapses it again", async () => {
@@ -1356,6 +1394,48 @@ describe("MessagesTimeline messages", () => {
       expect(jump.getBoundingClientRect().right).toBeLessThanOrEqual(
         lane.getBoundingClientRect().left,
       );
+    });
+  });
+
+  it("wraps long history errors inside the chat lane without horizontal timeline overflow", async () => {
+    setup();
+    const props = baseProps();
+    const longCursor =
+      "eyJ2IjoxLCJzZXEiOjEwMDAyMDEwLCJzdCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsInNpIjoidHVybi1pdGVtOnByb3ZpZGVyOmV4YW1wbGU6bmF0aXZlLWl0ZW06cHJvdmlkZXItaW5zdGFuY2UlM0FleGFtcGxlJTNBMTIzNDU2NzgtMTIzNC0xMjM0LTEyMzQtMTIzNDU2Nzg5MDEyJTNBdHVybiUzQTg0JTNBam9iJTNBMTcyIiwicCI6Mn0";
+    const error = `Remote environment endpoint http://127.0.0.1:3783/api/orchestration/threads/00000000-0000-4000-8000-000000000001/history?cursor=${longCursor}&deferWork=1&compactIds=1 timed out after 6000ms.`;
+    await using screen = await renderElement(
+      <div
+        data-chat-canvas
+        style={{ display: "flex", flexDirection: "column", height: 420, width: 920 }}
+        className="[--chat-lane-inset-end:240px]"
+      >
+        <MessagesTimeline
+          {...props}
+          timelineEntries={[message("Latest turn")]}
+          historyControls={{
+            hasMoreHistory: true,
+            loading: false,
+            error,
+            onLoadEarlier: () => {},
+          }}
+        />
+      </div>,
+    );
+
+    const status = await vi.waitFor(() => {
+      const node = screen.container.querySelector<HTMLElement>(
+        '.chat-content-lane > p[role="status"]',
+      );
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    const lane = status.closest<HTMLElement>(".chat-content-lane")!;
+    const viewport = props.listRef.current!.getScrollableNode()!;
+
+    await vi.waitFor(() => {
+      expect(getComputedStyle(viewport).overflowX).toBe("hidden");
+      expect(viewport.scrollWidth).toBeLessThanOrEqual(viewport.clientWidth);
+      expect(status.scrollWidth).toBeLessThanOrEqual(lane.clientWidth);
     });
   });
 
@@ -2386,6 +2466,126 @@ describe("MessagesTimeline agent messages", () => {
 });
 
 describe("MessagesTimeline attachments", () => {
+  const annotation = {
+    version: 1 as const,
+    kind: "preview-annotation" as const,
+    contextId: ComposerContextId.make("preview-annotation_sidebar"),
+    label: "Sidebar feedback",
+    annotationId: "sidebar",
+    pageUrl: "https://example.com/",
+    pageTitle: "Example",
+    comment: "Leave more space by the sidebar",
+    targetSummary: "1 marked region",
+    styleChanges: [],
+    regionCount: 1,
+  };
+  it("shows an attached image whose file name starts with preview-annotation-", async () => {
+    const name = "preview-annotation-1.png";
+    const src =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    await using screen = await renderTimeline([
+      message("", {
+        attachments: [
+          {
+            type: "image",
+            id: "shot",
+            name,
+            mimeType: "image/png",
+            sizeBytes: 70,
+            previewUrl: src,
+          },
+        ],
+      }),
+    ]);
+    await expect.element(screen.getByRole("img", { name })).toBeVisible();
+  });
+
+  const legacyAnnotationText = [
+    "Review this sidebar",
+    "",
+    "<preview_annotation>",
+    "Preview annotation:",
+    "Id: sidebar",
+    "Page: Example",
+    "Comment: Leave more space by the sidebar",
+    "Targets: 1 marked region",
+    "The attached screenshot is the annotated preview crop.",
+    "</preview_annotation>",
+  ].join("\n");
+  it.each([
+    {
+      label: "shows the screenshot its record names inside the annotation",
+      screenshotContextId: "image_shot",
+      name: "shot.png",
+      legacy: false,
+      inAnnotation: true,
+    },
+    {
+      label: "shows a legacy message's screenshot named after the annotation inside the annotation",
+      screenshotContextId: undefined,
+      name: "preview-annotation-sidebar.png",
+      legacy: true,
+      inAnnotation: true,
+    },
+    {
+      label: "keeps a preview-annotation- upload beside a screenshotless annotation in the gallery",
+      screenshotContextId: undefined,
+      name: "preview-annotation-mockup.png",
+      legacy: false,
+      inAnnotation: false,
+    },
+    {
+      label: "keeps an upload named after a screenshotless annotation in the gallery",
+      screenshotContextId: undefined,
+      name: "preview-annotation-sidebar.png",
+      legacy: false,
+      inAnnotation: false,
+    },
+  ])("$label", async ({ screenshotContextId, name, legacy, inAnnotation }) => {
+    const image = {
+      version: 1 as const,
+      kind: "image" as const,
+      contextId: ComposerContextId.make("image_shot"),
+      label: name,
+      attachmentId: "shot",
+      name,
+      mimeType: "image/png",
+      sizeBytes: 70,
+    };
+    const record = screenshotContextId
+      ? { ...annotation, screenshotContextId: ComposerContextId.make(screenshotContextId) }
+      : annotation;
+    await using screen = await renderTimeline([
+      message(
+        legacy
+          ? legacyAnnotationText
+          : `Review this sidebar\n\n${formatComposerContextReference(annotation)}`,
+        {
+          attachments: [
+            {
+              type: "image",
+              id: "shot",
+              name,
+              mimeType: "image/png",
+              sizeBytes: 70,
+              previewUrl:
+                "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+            },
+          ],
+          ...(legacy ? {} : { context: { version: 1, records: [record, image] } }),
+        },
+      ),
+    ]);
+    await click(screen.button(/^Preview annotation,/));
+    if (inAnnotation) {
+      await expect.element(page.getByRole("dialog").getByRole("img")).toBeVisible();
+      expect(screen.buttons(`Preview ${name}`)).toHaveLength(0);
+    } else {
+      await expect.element(page.getByText("Screenshot unavailable")).toBeVisible();
+      expect(screen.buttons(`Preview ${name}`)).toHaveLength(1);
+    }
+  });
+
   it.each(["image", "file"] as const)(
     "copies only matching context records for a wordless %s attachment",
     async (kind) => {
@@ -2859,6 +3059,63 @@ describe("MessagesTimeline thread find", () => {
       await click(button);
     }
     expect(onLoadGap.mock.calls).toEqual([["hidden-row"], ["after-gap"]]);
+  });
+
+  it("reveals the next unloaded find match after loading skipped turns fails", async () => {
+    setup();
+    const base = baseProps();
+    const firstText = "Needle in the loaded turn";
+    const skippedText = "Needle in the skipped turn";
+    const first = message(firstText, {}, "loaded");
+    const skipped = message(skippedText, {}, "skipped");
+    const latest = message("Latest turn", {}, "latest");
+
+    function Timeline() {
+      const [error, setError] = useState<string | null>(null);
+      const [loaded, setLoaded] = useState(false);
+      const [match, setMatch] = useState(first);
+      return (
+        <>
+          <button type="button" onClick={() => setMatch(skipped)}>
+            Next match
+          </button>
+          <MessagesTimeline
+            {...base}
+            timelineEntries={loaded ? [first, skipped, latest] : [first, latest]}
+            liveFollowEnabled={false}
+            findOpen
+            findExpanded
+            findQuery="Needle"
+            findNavigationId={match === first ? 1 : 2}
+            activeFindMatch={{ entryId: match.id, runId: null, occurrence: 0 }}
+            historyControls={{
+              hasMoreHistory: false,
+              loading: false,
+              error,
+              gaps: loaded ? [] : [{ seamItemId: "latest", ordinal: 9 }],
+              onLoadGap: async () => setError("Could not load skipped turns"),
+              onLoadEarlier: (target) => {
+                if (target !== skipped.id) return;
+                setError(null);
+                setLoaded(true);
+              },
+            }}
+          />
+        </>
+      );
+    }
+
+    await using screen = await renderElement(<Timeline />);
+    await expect.element(screen.getByText(firstText, { exact: true })).toBeVisible();
+    await click(screen.button("Load skipped turns"));
+    await expect.element(screen.getByText("Could not load skipped turns")).toBeVisible();
+    await click(screen.button("Next match"));
+
+    await vi.waitFor(() =>
+      expect(screen.getByText(skippedText, { exact: true }).query()?.textContent ?? null).toBe(
+        skippedText,
+      ),
+    );
   });
 
   it("reveals the previous match in a table without scrolling a sibling table", async () => {
@@ -3349,54 +3606,6 @@ it("shows a character a screen would not draw at the very end of an approval", a
   }
 });
 
-it("shows a Bot to create by who it is, with its grants and SOUL behind Details", async () => {
-  setup();
-  const fixture = makeStreamingTimelineFixture();
-  await using screen = await renderElement(
-    <MessagesTimeline
-      {...baseProps()}
-      timelineEntries={[]}
-      pendingApprovals={[
-        {
-          requestId: RuntimeRequestId.make("create-spook"),
-          requestKind: "mcp-elicitation",
-          createdAt: fixture.time(6),
-          detail: 'Create the Bot "Spook"?\nTools: Read, Bash',
-          botDesign: {
-            name: "Spook",
-            role: "Intake Scout",
-            color: "#6b4f9e",
-            model: "claude-opus-5-5",
-            runtimeMode: "full-access",
-            tools: ["Read", "Bash"],
-            mcpServers: ["gmail"],
-            soul: "# Spook, Intake Scout\n\nYou read Diego's message channels. Each morning you sort them.",
-          },
-          responseCapability: "live",
-        },
-      ]}
-      canOperateThread
-      onRespondToApproval={vi.fn(async () => {})}
-    />,
-  );
-
-  const card = screen.getByRole("group", { name: "Create a Bot" });
-  await expect.element(card.getByText("Spook", { exact: true })).toBeVisible();
-  await expect.element(card.getByText("Intake Scout", { exact: true })).toBeVisible();
-  await expect
-    .element(card.getByText("You read Diego's message channels.", { exact: true }))
-    .toBeVisible();
-  await expect.element(card.getByText("Waiting for approval")).toBeVisible();
-  // The plain-text design another client would show is not on the card.
-  expect(card.element().textContent).not.toContain("Tools: Read, Bash\n");
-  expect(card.element().textContent).not.toContain("Access: Full access");
-
-  await card.getByRole("button", { name: "Details" }).click();
-  await expect.element(card.getByText(/Access: Full access/)).toBeVisible();
-  await expect.element(card.getByText(/MCP servers: gmail/)).toBeVisible();
-  await expect.element(card.getByText(/Each morning you sort them/)).toBeVisible();
-});
-
 it("shows T3 Code's push hooks approval as its own question and another server's as before", async () => {
   setup();
   const fixture = makeStreamingTimelineFixture();
@@ -3677,4 +3886,68 @@ it("opens adjacent subagent previews without repeating the hover delay", async (
   await userEvent.hover(second);
   await act(() => vi.advanceTimersByTime(1));
   expect(second.element()).toHaveAttribute("data-popup-open");
+});
+
+describe("MessagesTimeline Bot proposals", () => {
+  it("draws a waiting proposal under the reply that made it, and nothing for one a user message withdrew", async () => {
+    setup();
+    const proposal = (name: string, role: string) =>
+      v2Item("bot_design_request", {
+        id: `proposal-${name}`,
+        status: "waiting",
+        requestId: RuntimeRequestId.make(`request-${name}`),
+        proposerBotId: "bot-eilrich",
+        design: {
+          name,
+          role,
+          modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+          runtimeMode: "approval-required",
+          tools: ["Read"],
+          mcpServerNames: [],
+        },
+        updatedAt: DateTime.makeUnsafe(CREATED_AT),
+      });
+    using _threadAtom = vi.spyOn(environmentThreadDetails, "threadAtom").mockReturnValue(
+      Atom.make({
+        projection: {
+          runtimeRequests: [
+            {
+              id: RuntimeRequestId.make("request-Writer"),
+              status: "cancelled",
+              botDesign: { type: "superseded" },
+            },
+            { id: RuntimeRequestId.make("request-Warden"), status: "pending" },
+            { id: RuntimeRequestId.make("request-Scout"), status: "pending" },
+          ],
+        },
+      }) as never,
+    );
+    // The Bot calls bot_create before its reply. After a steer it proposes again, with no reply yet.
+    await using screen = await renderTimeline([
+      ...deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [proposal("Writer", "Guild Scribe"), proposal("Warden", "Reviewer")],
+        optimisticMessages: [],
+      }),
+      message(
+        "Here's the crew I'd start with.",
+        { role: "assistant", runId: RunId.make("run-1") },
+        "reply",
+      ),
+      message("Make the Warden stricter.", { runId: RunId.make("run-1") }, "steer"),
+      ...deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [proposal("Scout", "Researcher")],
+        optimisticMessages: [],
+      }),
+    ]);
+    await expect.element(screen.getByText("Warden")).toBeVisible();
+    expect(screen.buttons("Create")).toHaveLength(2);
+    expect(screen.text()).not.toContain("Writer");
+    expect(screen.text()).not.toContain("Guild Scribe");
+    const top = (text: string) => screen.getByText(text).element().getBoundingClientRect().top;
+    await vi.waitFor(() => {
+      expect(top("Warden")).toBeGreaterThan(top("Here's the crew I'd start with."));
+      expect(top("Warden")).toBeLessThan(top("Make the Warden stricter."));
+      expect(top("Scout")).toBeGreaterThan(top("Make the Warden stricter."));
+    });
+  });
 });

@@ -3,7 +3,8 @@ import type {
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
-import { isBotNoReplyAnswer } from "@t3tools/shared/botProactive";
+import type { BotProposalOrderRole } from "@t3tools/client-runtime/bot-proposal";
+import { isBotNoReplyAnswer } from "@t3tools/shared/botPrompts";
 import { linkRequestTargetName } from "@t3tools/client-runtime/link-request";
 import {
   turnItemIsWithdrawnReply,
@@ -222,6 +223,17 @@ export type ThreadFeedEntry = ThreadFeedEntryContent & {
   readonly continuesWorkLog?: boolean;
   readonly historyEndOrdinal?: number | undefined;
 };
+
+export function feedBotProposalOrderRole(entry: ThreadFeedEntry): BotProposalOrderRole {
+  if (entry.type === "message") {
+    if (entry.message.role === "user") return { role: "user" };
+    return entry.message.runId ? { role: "reply", runId: entry.message.runId } : null;
+  }
+  const item = entry.type === "activity-group" ? entry.activities[0]?.projectedItem.item : null;
+  return item?.type === "bot_design_request" && item.runId !== null
+    ? { role: "proposal", runId: item.runId }
+    : null;
+}
 
 export function feedEntryHistoryEndOrdinal(entry: ThreadFeedEntry): number | undefined {
   if (entry.type === "message") return entry.message.projectedItem?.item.ordinal;
@@ -507,7 +519,8 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
     item.type === "feedback_request" ||
     item.type === "handoff_request" ||
     item.type === "link_request" ||
-    item.type === "card_request"
+    item.type === "card_request" ||
+    item.type === "bot_design_request"
   );
 }
 
@@ -631,6 +644,7 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
       return "lock";
     case "feedback_request":
     case "card_request":
+    case "bot_design_request":
       return "message";
     case "handoff_request":
       return "computer";
@@ -716,6 +730,8 @@ function itemSummary(
       return resolve(msg("Link {target}", { target: linkRequestTargetName(item, resolve) }));
     case "card_request":
       return item.title ?? "";
+    case "bot_design_request":
+      return item.design.name;
     case "dynamic_tool": {
       const classified = classifyToolActivity({
         itemType: "dynamic_tool_call",
@@ -789,6 +805,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: MessageResolver): s
       return item.preview.subject;
     case "card_request":
       return item.body ?? null;
+    case "bot_design_request":
+      return null;
     case "handoff_request":
       return item.acceptedLabel ?? item.label ?? null;
     case "subagent":
@@ -1163,8 +1181,22 @@ export function failedFeedRunIds(
   return failed;
 }
 
+export function threadFeedEntryMatchesSource(
+  entry: {
+    readonly type: string;
+    readonly id: string;
+    readonly activities?: ReadonlyArray<ThreadFeedActivity>;
+  },
+  sourceId: string,
+): boolean {
+  if (entry.type === "message") return entry.id === sourceId;
+  if (entry.type !== "activity-group") return false;
+  const item = entry.activities?.[0]?.projectedItem.item;
+  return item?.type === "proposed_plan" && item.id === sourceId;
+}
+
 /**
- * The key a run fold uses for the message `entryId`: its run, or for an
+ * The key a run fold uses for the source `entryId`: its run, or for an
  * imported message with no run, the runless key of the user message before
  * it, or the segment after its run's last steer when `presented` shows that
  * fold. Null for user messages, which never fold.
@@ -1177,15 +1209,14 @@ export function messageFoldRunId(
   let runlessKey: RunId | null = null;
   const lastSteerIdByRunId = new Map<RunId, string>();
   for (const entry of feed) {
-    if (entry.type !== "message") continue;
-    if (entry.message.role === "user") {
+    if (entry.type === "message" && entry.message.role === "user") {
       if (entry.id === entryId) return null;
       if (isSteerMessage(entry.message) && entry.message.runId != null) {
         lastSteerIdByRunId.set(entry.message.runId, entry.id);
       }
       runlessKey = entry.message.runId == null ? RunId.make(`runless:${entry.id}`) : null;
-    } else if (entry.id === entryId) {
-      const runId = entry.message.runId ?? runlessKey;
+    } else if (threadFeedEntryMatchesSource(entry, entryId)) {
+      const runId = feedEntryFoldRunId(entry, runlessKey);
       const steerId = runId === null ? undefined : lastSteerIdByRunId.get(runId);
       if (runId === null || steerId === undefined) return runId;
       // Tool visibility can drop all output before the steer, leaving no split.
@@ -1559,6 +1590,7 @@ const BACKGROUND_RUN_KEPT_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>(
   "secret_request",
   "feedback_request",
   "card_request",
+  "bot_design_request",
 ]);
 
 function entryStaysFromBackgroundRun(entry: ThreadFeedEntry): boolean {
@@ -2521,7 +2553,6 @@ interface ThreadFeedBuild {
   readonly foldedAnswerRunIdByMessageId: ReadonlyMap<string, RunId | null>;
   readonly delegatedChildrenByRun: ReadonlyMap<RunId, ReadonlySet<string>>;
   readonly backgroundRunIds: ReadonlySet<RunId>;
-  readonly checkInAnswerIds: ReadonlySet<MessageId>;
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
   /** Grouping is empty before `row`: the rows before it produced `feed.slice(0, feedLength)`. */
   readonly restarts: ReadonlyArray<{ readonly row: number; readonly feedLength: number }>;
@@ -2637,7 +2668,7 @@ export function buildThreadFeed(
       delegatedChildrenByRun.set(item.runId, children);
     }
   }
-  const { backgroundRunIds, checkInAnswerIds } = botBackgroundRuns(
+  const backgroundRunIds = botBackgroundRuns(
     visibleTurnItems.flatMap(({ item }) =>
       item.type === "user_message"
         ? [
@@ -2677,8 +2708,7 @@ export function buildThreadFeed(
     previous.nodes === options?.nodes &&
     mapsEqual(previous.foldedAnswerRunIdByMessageId, foldedAnswerRunIdByMessageId) &&
     setMapsEqual(previous.delegatedChildrenByRun, delegatedChildrenByRun) &&
-    setsEqual(previous.backgroundRunIds, backgroundRunIds) &&
-    setsEqual(previous.checkInAnswerIds, checkInAnswerIds)
+    setsEqual(previous.backgroundRunIds, backgroundRunIds)
   ) {
     const firstChanged = firstChangedIndex(previous.rows, visibleTurnItems);
     restartIndex = previous.restarts.length - 1;
@@ -2711,8 +2741,8 @@ export function buildThreadFeed(
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "todo_list" || item.type === "checkpoint") continue;
-    // Bot consolidations and check-ins run in the background: only errors, pending requests, link,
-    // secret and feedback cards and a check-in's answer show.
+    // Bot consolidations run in the background: only errors, pending requests, link, secret and
+    // feedback cards show.
     if (
       item.runId !== null &&
       backgroundRunIds.has(item.runId) &&
@@ -2721,7 +2751,7 @@ export function buildThreadFeed(
       item.type !== "secret_request" &&
       item.type !== "feedback_request" &&
       item.type !== "card_request" &&
-      !(item.type === "assistant_message" && checkInAnswerIds.has(item.messageId)) &&
+      item.type !== "bot_design_request" &&
       !(
         (item.type === "approval_request" || item.type === "user_input_request") &&
         (item.status === "pending" || item.status === "waiting")
@@ -2918,7 +2948,6 @@ export function buildThreadFeed(
             foldedAnswerRunIdByMessageId,
             delegatedChildrenByRun,
             backgroundRunIds,
-            checkInAnswerIds,
             feed,
             restarts,
           };

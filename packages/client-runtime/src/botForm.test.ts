@@ -3,7 +3,6 @@ import {
   type BotDocuments,
   type BotRecord,
   BotSlug,
-  DEFAULT_BOT_PROACTIVE_CONFIG,
   EnvironmentId,
   ProviderInstanceId,
   ThreadId,
@@ -35,7 +34,6 @@ const bot = (
   customMcpServers: {},
   skills: [],
   systemPromptMode: "custom",
-  proactive: DEFAULT_BOT_PROACTIVE_CONFIG,
   muted: false,
   threadId: ThreadId.make(`thread-${slug}`),
   folderPath: `/bots/${slug}`,
@@ -45,7 +43,7 @@ const bot = (
   ...overrides,
 });
 
-const saved: BotDocuments = { soul: "soul", now: "", memory: "memory", heartbeat: "" };
+const saved: BotDocuments = { soul: "soul", now: "", memory: "memory" };
 
 describe("botSettingsForm", () => {
   it("saves only what changed, with the name and group trimmed", () => {
@@ -55,7 +53,6 @@ describe("botSettingsForm", () => {
       {
         name: " Ada Lovelace ",
         tools: ["Read"],
-        proactive: { ...DEFAULT_BOT_PROACTIVE_CONFIG },
       },
       saved,
       { soul: "new soul", memory: "memory" },

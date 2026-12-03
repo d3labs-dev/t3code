@@ -873,6 +873,9 @@ function ScheduledTaskRow({
       description={<span className="line-clamp-2">{task.prompt}</span>}
       status={
         <div className="flex flex-wrap items-center gap-2">
+          {task.creationSource === "server" ? (
+            <Badge variant="outline">{gt("System")}</Badge>
+          ) : null}
           <span>
             {scheduleLabel(
               task.schedule,
@@ -1275,7 +1278,7 @@ function WebhookEndpointField({
           disabled={rotating || !canRotate}
           onClick={() => void rotateUrl()}
         >
-          <T>Rotate</T>
+          <T context="verb, replace the webhook URL">Rotate</T>
         </Button>
       </div>
       {note !== null ? <p className="text-xs text-muted-foreground">{note}</p> : null}

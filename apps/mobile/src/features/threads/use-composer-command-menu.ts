@@ -10,7 +10,9 @@ import type {
 } from "@t3tools/contracts";
 import {
   type ComposerEnvironmentCandidate,
+  type ComposerProjectCandidate,
   matchComposerEnvironmentItems,
+  matchComposerProjectItems,
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -18,6 +20,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = [];
 const EMPTY_ENVIRONMENTS: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 const EMPTY_BOTS: ReadonlyArray<ScopedBotEntry> = [];
+const EMPTY_PROJECTS: ReadonlyArray<ComposerProjectCandidate> = [];
 const NO_LINKED_ENVIRONMENTS: ReadonlyMap<EnvironmentId, string> = new Map();
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@t3tools/contracts";
 import {
@@ -262,6 +265,7 @@ export function useComposerCommandMenu({
   ownerKey,
   environmentId,
   threadShells = EMPTY_THREAD_SHELLS,
+  projects = EMPTY_PROJECTS,
   environments = EMPTY_ENVIRONMENTS,
   bots = EMPTY_BOTS,
   linkedEnvironments = NO_LINKED_ENVIRONMENTS,
@@ -287,6 +291,7 @@ export function useComposerCommandMenu({
   readonly ownerKey: string | null;
   readonly environmentId: EnvironmentId | null;
   readonly threadShells?: ReadonlyArray<EnvironmentThreadShell>;
+  readonly projects?: ReadonlyArray<ComposerProjectCandidate>;
   readonly environments?: ReadonlyArray<ComposerEnvironmentCandidate>;
   readonly bots?: ReadonlyArray<ScopedBotEntry>;
   /** The machines `environmentId` links to, by name, whose threads the picker also offers. */
@@ -568,6 +573,11 @@ export function useComposerCommandMenu({
         ...threadItems,
         ...environmentItems,
         ...modelItems,
+        ...(environmentId
+          ? matchComposerProjectItems({ projects, environmentId, query: trigger.query }).map(
+              (item) => ({ ...item, kind: "directory" as const }),
+            )
+          : []),
         ...pathSearch.entries.map((entry) => {
           const parts = entry.path.normalize("NFC").split("/");
           return {

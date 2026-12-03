@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import * as BotHarnessResolver from "../orchestration-v2/Adapters/BotHarnessResolver.ts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as BotFolders from "./BotFolders.ts";
 import { layerBotHarnessResolver } from "./BotHarnessProfile.ts";
 import * as BotStore from "./BotStore.ts";
@@ -18,7 +18,6 @@ it.layer(
       Layer.mergeAll(
         Layer.mock(BotStore.BotStore)({
           findByThreadId: () => Effect.fail(unreadable),
-          findByHeartbeatThreadId: () => Effect.fail(unreadable),
         }),
         Layer.mock(BotFolders.BotFolders)({
           root: "/home/user/.t3/bots",

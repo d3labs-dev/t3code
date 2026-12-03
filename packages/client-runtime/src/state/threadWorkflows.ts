@@ -5,7 +5,7 @@ import {
   type OrchestrationV2ProviderCapabilities,
 } from "@t3tools/contracts";
 import { copySorted } from "@t3tools/shared/Array";
-import { serverBotPromptKind } from "@t3tools/shared/botProactive";
+import { serverBotPromptKind } from "@t3tools/shared/botPrompts";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";

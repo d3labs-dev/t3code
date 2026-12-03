@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import * as BotHarnessResolver from "./BotHarnessResolver.ts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 
 const MODEL_SELECTION = {
@@ -166,10 +166,10 @@ describe("ClaudeAdapterV2 bot harness profile", () => {
     const policy = { permissionMode: "default" as const, installPermissionCallback: false };
     const key = (botProfile?: BotHarnessProfile) =>
       ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(policy, {}, undefined, botProfile);
-    assert.equal(key({ ...BOT_PROFILE, dynamicContext: "Roster changed." }), key(BOT_PROFILE));
-    assert.notEqual(key({ ...BOT_PROFILE, tools: ["Read"] }), key(BOT_PROFILE));
-    assert.notEqual(key(BOT_PROFILE_WITHOUT_SKILLS), key(BOT_PROFILE));
-    assert.notEqual(key(BOT_PROFILE), key());
+    assert.deepEqual(key({ ...BOT_PROFILE, dynamicContext: "Roster changed." }), key(BOT_PROFILE));
+    assert.notDeepEqual(key({ ...BOT_PROFILE, tools: ["Read"] }), key(BOT_PROFILE));
+    assert.notDeepEqual(key(BOT_PROFILE_WITHOUT_SKILLS), key(BOT_PROFILE));
+    assert.notDeepEqual(key(BOT_PROFILE), key());
   });
 
   it.effect("resolves no bot profile by default", () =>

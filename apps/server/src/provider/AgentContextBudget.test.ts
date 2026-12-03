@@ -157,6 +157,8 @@ it.effect("only user prompts and a Bot's daily tools ask Claude Code to load the
       ["t3_thread_read", { "anthropic/alwaysLoad": true }],
       ["t3_thread_send", { "anthropic/alwaysLoad": true }],
       ["send_to_user", { "anthropic/alwaysLoad": true }],
+      ["bot_task", { "anthropic/alwaysLoad": true }],
+      ["bot_done", { "anthropic/alwaysLoad": true }],
       ["bot_message", { "anthropic/alwaysLoad": true }],
     ]);
   }).pipe(Effect.provide(layerAdvertisedTools)),

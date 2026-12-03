@@ -21,19 +21,14 @@ const DOCUMENT_PLACEHOLDERS: { readonly [Name in BotDocumentName]: string } = {
   soul: "Who is this Bot? How should it think, talk and decide?",
   now: "Active threads, open commitments, and next actions (kept concise).",
   memory: "What should this Bot remember between conversations?",
-  heartbeat: "What should this Bot keep an eye on during proactive check-ins?",
 };
 
-const DOCUMENT_FIELDS = Record.toEntries(BOT_DOCUMENTS).map(([id, document]) => ({
+/** The documents a Bot's settings show. */
+export const BOT_DOCUMENT_FIELDS = Record.toEntries(BOT_DOCUMENTS).map(([id, document]) => ({
   id,
   ...document,
   placeholder: DOCUMENT_PLACEHOLDERS[id],
 }));
-
-/** The documents a Bot's settings show; only the primary Bot has a heartbeat. */
-export function botDocumentFields(isPrimary: boolean) {
-  return DOCUMENT_FIELDS.filter((document) => isPrimary || !document.primaryOnly);
-}
 
 function changedFields(bot: BotRecord, patch: BotSettingsPatch): BotSettingsPatch {
   const changes: { [field: string]: unknown } = {};
@@ -82,7 +77,9 @@ export function botSettingsForm(
   savedDocuments: BotDocuments | null,
   drafts: BotDocumentDrafts,
 ) {
-  const draftedIds = DOCUMENT_FIELDS.map(({ id }) => id).filter((id) => drafts[id] !== undefined);
+  const draftedIds = BOT_DOCUMENT_FIELDS.map(({ id }) => id).filter(
+    (id) => drafts[id] !== undefined,
+  );
   const settled = draftedIds.filter((id) => savedDocuments?.[id] === drafts[id]);
   const dirtyDocuments = draftedIds.filter((id) => savedDocuments?.[id] !== drafts[id]);
   const changes = changedFields(bot, patch);

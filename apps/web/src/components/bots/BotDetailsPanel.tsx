@@ -1,44 +1,49 @@
 import { useAtomValue } from "@effect/atom-react";
+import { botHandoffPreviewLine } from "@t3tools/client-runtime/bot-handoff-message";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
-  BOT_EXCHANGE_STATUS_LABEL,
+  BOT_TASK_STATUS_LABEL,
   type ScopedBotEntry,
   type ScopedCodingThreadLink,
   botKey,
-  listedBotExchanges,
+  listedBotTasks,
 } from "@t3tools/client-runtime/state/bots";
 import {
-  type BotExchange,
-  type BotExchangeStatus,
   type BotStatus,
+  type BotTask,
+  type BotTaskStatus,
   type EditorId,
-  type EnvironmentId,
   type ResolvedKeybindingsConfig,
-  type ThreadId,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
-  AtSignIcon,
   BellIcon,
   BellOffIcon,
   CodeXmlIcon,
   CornerDownRightIcon,
+  ListTodoIcon,
   MessagesSquareIcon,
   RefreshCwIcon,
   Settings2Icon,
   SettingsIcon,
   StarIcon,
 } from "lucide-react";
+import { useState } from "react";
 
 import { cn } from "../../lib/utils";
-import { botsEnvironment, useBotExchanges, useBotsIndex } from "../../state/bots";
+import { botsEnvironment, useBotTasks, useBotsIndex } from "../../state/bots";
 import { useQuietThreadShell } from "../../state/entities";
 import { OpenInPicker } from "../chat/OpenInPicker";
 import { ThreadAutomationsPanel } from "../chat/ThreadAutomationsPanel";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import { ThreadDetailsDisclosure } from "../chat/ThreadDetailsDisclosure";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
-import { ThreadRelationshipsPanel } from "../chat/ThreadRelationshipsControl";
+import {
+  resolveThreadLineageWindow,
+  THREAD_LINEAGE_PAGE_COUNT,
+  ThreadLineageRowList,
+  ThreadRelationshipsPanel,
+} from "../chat/ThreadRelationshipsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
@@ -62,10 +67,10 @@ const STATUS_DOT_CLASS: Record<Exclude<BotStatus, "idle">, string> = {
   error: "bg-destructive",
 };
 
-const EXCHANGE_STATUS_VARIANT: Record<BotExchangeStatus, "info" | "success" | "secondary"> = {
-  pending: "info",
-  woken: "success",
-  replied: "success",
+const TASK_STATUS_VARIANT: Record<BotTaskStatus, "info" | "success" | "warning" | "secondary"> = {
+  open: "info",
+  done: "success",
+  blocked: "warning",
   cancelled: "secondary",
 };
 
@@ -116,34 +121,14 @@ export function BotDetailsPanel({
           </ThreadDetailsControl>
         </div>
       </ThreadDetailsSection>
-      {links.length > 0 ? (
-        <ThreadDetailsSection
-          headingId="bot-details-coding-threads-heading"
-          title={gt("Coding threads")}
-          showHeading={false}
-        >
-          <ThreadDetailsDisclosure
-            icon={CodeXmlIcon}
-            label={gt("Coding threads")}
-            count={links.length}
-          >
-            <ul className="m-0 max-h-56 list-none overflow-y-auto p-0">
-              {links.map((scoped) => (
-                <li key={`${scoped.environmentId}:${scoped.link.threadId}`}>
-                  <CodingThreadLinkRow scoped={scoped} />
-                </li>
-              ))}
-            </ul>
-          </ThreadDetailsDisclosure>
-        </ThreadDetailsSection>
-      ) : null}
-      <BotExchangesSection entry={entry} />
+      <BotTasksSection entry={entry} />
       <ThreadAutomationsPanel environmentId={entry.environmentId} threadId={entry.bot.threadId} />
       <ThreadRelationshipsPanel
         environmentId={entry.environmentId}
         threadId={entry.bot.threadId}
         showLineage
         showSideChats
+        launchedThreads={links.length > 0 ? <CodingThreadsDisclosure links={links} /> : null}
       />
     </div>
   );
@@ -262,8 +247,35 @@ function BotDetailsHeader(props: {
   );
 }
 
+const CODING_THREADS_INITIAL_COUNT = 5;
+
+function CodingThreadsDisclosure(props: { readonly links: ReadonlyArray<ScopedCodingThreadLink> }) {
+  const gt = useGT();
+  const [visibleCount, setVisibleCount] = useState(CODING_THREADS_INITIAL_COUNT);
+  const { visibleRows, hiddenCount } = resolveThreadLineageWindow(props.links, visibleCount);
+  return (
+    <ThreadDetailsDisclosure
+      icon={CodeXmlIcon}
+      label={gt("Coding threads")}
+      count={props.links.length}
+    >
+      <ThreadLineageRowList
+        hiddenCount={hiddenCount}
+        onShowMore={() => setVisibleCount((count) => count + THREAD_LINEAGE_PAGE_COUNT)}
+      >
+        {visibleRows.map((scoped) => (
+          <li key={`${scoped.environmentId}:${scoped.link.threadId}`}>
+            <CodingThreadLinkRow scoped={scoped} />
+          </li>
+        ))}
+      </ThreadLineageRowList>
+    </ThreadDetailsDisclosure>
+  );
+}
+
 function CodingThreadLinkRow({ scoped }: { readonly scoped: ScopedCodingThreadLink }) {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId, link } = scoped;
   const shell = useQuietThreadShell(scopeThreadRef(environmentId, link.threadId));
   const openThread = useOpenThreadInMode();
@@ -274,48 +286,27 @@ function CodingThreadLinkRow({ scoped }: { readonly scoped: ScopedCodingThreadLi
     >
       <CornerDownRightIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
       <span className="min-w-0 flex-1 truncate">{shell?.title ?? gt("Thread not loaded")}</span>
-      <Badge size="sm" variant={EXCHANGE_STATUS_VARIANT[link.status]}>
-        {BOT_EXCHANGE_STATUS_LABEL.coding_thread[link.status]}
+      <Badge size="sm" variant={TASK_STATUS_VARIANT[link.status]}>
+        {m(BOT_TASK_STATUS_LABEL.thread[link.status])}
       </Badge>
     </ThreadDetailsControl>
   );
 }
 
-function MentionSourceTitle(props: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId | null;
-}) {
+function BotTasksSection({ entry }: { readonly entry: ScopedBotEntry }) {
   const gt = useGT();
-  const shell = useQuietThreadShell(
-    props.threadId === null ? null : scopeThreadRef(props.environmentId, props.threadId),
-  );
-  return shell === null
-    ? gt("Mentioned in a thread")
-    : gt("Mentioned in {title}", { title: shell.title });
-}
-
-function BotExchangesSection({ entry }: { readonly entry: ScopedBotEntry }) {
-  const gt = useGT();
-  const exchanges = useBotExchanges(entry.environmentId, entry.bot.id);
-  const index = useBotsIndex();
-  const nameOf = (botId: BotExchange["fromBotId"] | null) =>
-    botId === null
-      ? null
-      : (index.bots.find(
-          (candidate) =>
-            candidate.environmentId === entry.environmentId && candidate.bot.id === botId,
-        )?.bot.name ?? null);
-  const listed = listedBotExchanges(exchanges.data?.exchanges ?? []);
-  if (exchanges.error === null && listed.length === 0) return null;
+  const tasks = useBotTasks(entry.environmentId, entry.bot.id);
+  const listed = listedBotTasks(tasks.data?.tasks ?? []);
+  if (tasks.error === null && listed.length === 0) return null;
   return (
     <ThreadDetailsSection
-      headingId="bot-details-exchanges-heading"
-      title={gt("Bot exchanges")}
+      headingId="bot-details-tasks-heading"
+      title={gt("Tasks")}
       showHeading={false}
     >
       <ThreadDetailsDisclosure
-        icon={MessagesSquareIcon}
-        label={gt("Bot exchanges")}
+        icon={ListTodoIcon}
+        label={gt("Tasks")}
         count={listed.length}
         actions={
           <Tooltip>
@@ -325,9 +316,9 @@ function BotExchangesSection({ entry }: { readonly entry: ScopedBotEntry }) {
                   size="icon-xs"
                   variant="ghost"
                   part="icon"
-                  aria-label={gt("Refresh exchanges")}
-                  disabled={exchanges.isPending}
-                  onClick={exchanges.refresh}
+                  aria-label={gt("Refresh tasks")}
+                  disabled={tasks.isPending}
+                  onClick={tasks.refresh}
                 >
                   <RefreshCwIcon className="size-3.5" aria-hidden />
                 </ThreadDetailsControl>
@@ -340,74 +331,67 @@ function BotExchangesSection({ entry }: { readonly entry: ScopedBotEntry }) {
         }
       >
         <ul className="m-0 flex max-h-64 list-none flex-col gap-1 overflow-y-auto p-0">
-          {listed.map((exchange) => {
-            const outgoing = exchange.fromBotId === entry.bot.id;
-            const peer = nameOf(outgoing ? exchange.toBotId : exchange.fromBotId);
-            const title =
-              exchange.kind === "coding_thread"
-                ? gt("Coding thread")
-                : outgoing
-                  ? peer === null
-                    ? gt("To another Bot")
-                    : gt("To {name}", { name: peer })
-                  : peer === null
-                    ? gt("From another Bot")
-                    : gt("From {name}", { name: peer });
-            return (
-              <li key={exchange.id} className="flex min-w-0 gap-2.5 rounded-lg px-2.5 py-1.5">
-                {exchange.kind === "mention" ? (
-                  <AtSignIcon
-                    className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")}
-                    aria-hidden
-                  />
-                ) : exchange.kind === "coding_thread" ? (
-                  <CodeXmlIcon
-                    className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")}
-                    aria-hidden
-                  />
-                ) : (
-                  <MessagesSquareIcon
-                    className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")}
-                    aria-hidden
-                  />
-                )}
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <span className="min-w-0 truncate text-xs font-medium text-foreground/80">
-                      {exchange.kind === "mention" ? (
-                        <MentionSourceTitle
-                          environmentId={entry.environmentId}
-                          threadId={exchange.sourceThreadId}
-                        />
-                      ) : (
-                        title
-                      )}
-                    </span>
-                    <Badge size="sm" variant={EXCHANGE_STATUS_VARIANT[exchange.status]}>
-                      {BOT_EXCHANGE_STATUS_LABEL[exchange.kind][exchange.status]}
-                    </Badge>
-                  </span>
-                  {exchange.summary ? (
-                    <p className="line-clamp-2 text-2xs text-muted-foreground">
-                      {exchange.summary}
-                    </p>
-                  ) : null}
-                  <span className="text-2xs text-muted-foreground tabular-nums">
-                    <RelativeTime timestamp={exchange.createdAt} />
-                  </span>
-                </div>
-              </li>
-            );
-          })}
+          {listed.map((task) => (
+            <BotTaskRow key={task.id} entry={entry} task={task} />
+          ))}
         </ul>
       </ThreadDetailsDisclosure>
-      {exchanges.error !== null ? (
+      {tasks.error !== null ? (
         <p className="px-2.5 text-2xs text-destructive">
           <T>
-            Could not load exchanges: <Var>{exchanges.error}</Var>
+            Could not load tasks: <Var>{tasks.error}</Var>
           </T>
         </p>
       ) : null}
     </ThreadDetailsSection>
+  );
+}
+
+function BotTaskRow({ entry, task }: { readonly entry: ScopedBotEntry; readonly task: BotTask }) {
+  const gt = useGT();
+  const m = useMessages();
+  const index = useBotsIndex();
+  const shell = useQuietThreadShell(
+    task.kind === "thread" ? scopeThreadRef(entry.environmentId, task.targetThreadId) : null,
+  );
+  const outgoing = task.requesterBotId === entry.bot.id;
+  const peerId = task.kind === "bot" ? (outgoing ? task.targetBotId : task.requesterBotId) : null;
+  const peer =
+    index.bots.find(
+      (candidate) => candidate.environmentId === entry.environmentId && candidate.bot.id === peerId,
+    )?.bot.name ?? null;
+  const title =
+    task.kind === "thread"
+      ? (shell?.title ?? gt("Coding thread"))
+      : outgoing
+        ? peer === null
+          ? gt("To another Bot")
+          : gt("To {name}", { name: peer })
+        : peer === null
+          ? gt("From another Bot")
+          : gt("From {name}", { name: peer });
+  const Icon = task.kind === "thread" ? CodeXmlIcon : MessagesSquareIcon;
+  const brief = botHandoffPreviewLine(task.brief);
+  const result =
+    task.status === "open" || task.result === null ? "" : botHandoffPreviewLine(task.result);
+  return (
+    <li className="flex min-w-0 gap-2.5 rounded-lg px-2.5 py-1.5">
+      <Icon className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")} aria-hidden />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate text-xs font-medium text-foreground/80">{title}</span>
+          <Badge size="sm" variant={TASK_STATUS_VARIANT[task.status]}>
+            {m(BOT_TASK_STATUS_LABEL[task.kind][task.status])}
+          </Badge>
+        </span>
+        {brief !== "" ? <p className="truncate text-2xs text-foreground/70">{brief}</p> : null}
+        {result !== "" ? (
+          <p className="line-clamp-2 text-2xs text-muted-foreground">{result}</p>
+        ) : null}
+        <span className="text-2xs text-muted-foreground tabular-nums">
+          <RelativeTime timestamp={task.createdAt} />
+        </span>
+      </div>
+    </li>
   );
 }

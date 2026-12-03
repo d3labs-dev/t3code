@@ -27,7 +27,6 @@ import {
   declinePendingApprovals,
   sendApprovalFeedback,
   pushHooksApprovalRows,
-  botDesignCard,
   makeThreadRequestsResolvedAnnouncer,
   onThreadRequestsResolved,
   pruneResolvedUserInputDrafts,
@@ -137,29 +136,13 @@ describe("declining approvals before sending", () => {
   });
 });
 
-const botDesign = {
-  name: "Sazed",
-  role: "Researcher",
-  model: "claude-opus-5-5",
-  runtimeMode: "full-access",
-  color: "#8b5e3c",
-  tools: ["Read", "Grep", "Write", "WebFetch", "Bash", "AskUserQuestion"],
-  mcpServers: [],
-  soul: "# Sazed, Researcher\n\nYou research questions\nfor the crew.\n\n## Your job\n\nRead first.",
-} as const;
-
 describe("a push hooks approval", () => {
   const pushHooks = {
     branch: "feature/greeting",
     files: [".husky/pre-push"],
     commands: [{ name: "checks", command: "pnpm run checks" }],
   };
-  const pending = (
-    item:
-      | { readonly pushHooks: typeof pushHooks }
-      | { readonly appName: string }
-      | { readonly botDesign: typeof botDesign },
-  ) =>
+  const pending = (item: { readonly pushHooks: typeof pushHooks } | { readonly appName: string }) =>
     derivePendingThreadRequests({
       runtimeRequests: [{ ...projection.runtimeRequests[0]!, kind: "mcp-elicitation" }],
       turnItems: [
@@ -198,8 +181,6 @@ describe("a push hooks approval", () => {
     const other = pending({ appName: "deploys" });
     expect(other.appName).toBe("deploys");
     expect(other).not.toHaveProperty("pushHooks");
-
-    expect(pending({ botDesign }).botDesign).toEqual(botDesign);
   });
 
   it("lists the branch, then each hook file and configured hook", () => {
@@ -208,27 +189,6 @@ describe("a push hooks approval", () => {
       { label: "Hook file", code: ".husky/pre-push" },
       { label: "Configured hook", name: "checks", code: "pnpm run checks" },
     ]);
-  });
-});
-
-describe("a Bot design approval", () => {
-  it("shows the job and lists the grants as plain text", () => {
-    expect(botDesignCard(botDesign)).toEqual({
-      initial: "S",
-      role: "Researcher",
-      job: "You research questions for the crew.",
-      details: [
-        "Model: Claude Opus 5.5",
-        "Access: Full access",
-        "Tools: Read, Grep, Write, WebFetch, Bash, AskUserQuestion",
-        "MCP servers: none",
-      ],
-    });
-  });
-
-  it("says where a default SOUL comes from", () => {
-    const { soul: _soul, ...withoutSoul } = botDesign;
-    expect(botDesignCard(withoutSoul).job).toBe("Its SOUL will be written from its name and role.");
   });
 });
 
@@ -962,8 +922,9 @@ it("bounds the parts of a megabyte of approval text and still shows what it ends
   }
 });
 
-it("splits a megabyte of approval text the same way as a short one", () => {
-  const size = 1 << 20;
+it("splits long approval text the same way as a short one", () => {
+  // Long enough that work growing faster than the text times out; a megabyte took a second.
+  const size = 1 << 16;
   const fill = (unit: string) => unit.repeat(size / unit.length);
   const count = (text: string) => {
     const { parts } = approvalTextParts(text, {

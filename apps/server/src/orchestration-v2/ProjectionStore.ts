@@ -15,7 +15,7 @@ import {
   isBotNoReplyMessage,
   SERVER_BOT_PROMPT_PREFIXES,
   serverBotPromptKind,
-} from "@t3tools/shared/botProactive";
+} from "@t3tools/shared/botPrompts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
@@ -814,7 +814,7 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     runId: RunId,
     nodeId: NodeId,
-    cardType: "secret_request" | "link_request" | "card_request",
+    cardType: "secret_request" | "link_request" | "card_request" | "bot_design_request",
   ) => Effect.Effect<
     ProjectionRecords<
       | "runs"
@@ -2065,7 +2065,7 @@ function isSilentShellPrompt(message: OrchestrationV2ThreadProjection["messages"
   );
 }
 
-/** A check-in or mention the Bot answered with a real message reaches the user like any reply. */
+/** A mention the Bot answered with a real message reaches the user like any reply. */
 function isAnsweredRun(
   run: OrchestrationV2ThreadProjection["runs"][number],
   messages: OrchestrationV2ThreadProjection["messages"],
@@ -2091,10 +2091,7 @@ function isSilentRunForShell(
     run.status !== "failed" &&
     prompt !== undefined &&
     isSilentShellPrompt(prompt) &&
-    !(
-      (serverBotPromptKind(prompt) === "checkIn" || isBotMentionNotice(prompt)) &&
-      isAnsweredRun(run, projection.messages)
-    ) &&
+    !(isBotMentionNotice(prompt) && isAnsweredRun(run, projection.messages)) &&
     !projection.turnItems.some(
       (item) => item.runId === run.id && item.type === "compaction" && item.status === "failed",
     )
@@ -8625,7 +8622,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   ON item.node_id = request.node_id
                   AND item.type IN (
                     'approval_request', 'user_input_request', 'secret_request', 'link_request',
-                    'feedback_request', 'card_request'
+                    'feedback_request', 'card_request', 'bot_design_request'
                   )
                   AND json_extract(item.payload_json, '$.requestId') = request.runtime_request_id
                 WHERE request.thread_id = ${threadId} AND request.status = 'pending'
@@ -8712,12 +8709,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return sql`(
         ${run}.status = 'completed'
         AND EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_messages checkin
-          WHERE checkin.message_id = json_extract(${run}.payload_json, '$.userMessageId')
-            AND (
-              ${isServerPrefixedMessage("checkin", SERVER_BOT_PROMPT_PREFIXES.checkIn)}
-              OR ${isServerPrefixedMessage("checkin", BOT_MENTION_NOTICE_PREFIX)}
-            )
+          SELECT 1 FROM orchestration_v2_projection_messages mention
+          WHERE mention.message_id = json_extract(${run}.payload_json, '$.userMessageId')
+            AND ${isServerPrefixedMessage("mention", BOT_MENTION_NOTICE_PREFIX)}
         )
         AND EXISTS (
           SELECT 1 FROM (
@@ -9448,17 +9442,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const getThreadsWithPullRequests: ProjectionStoreV2Shape["getThreadsWithPullRequests"] =
       Effect.fn("ProjectionStore.getThreadsWithPullRequests")(
         function* (threadId, options) {
+          // Keep the pull request filter identical to the PullRequestThreadIndex migration's WHERE so sweeps walk that index.
           const rows = yield* sql<PayloadRow & { readonly thread_id: string }>`
           SELECT thread_id, payload_json
           FROM orchestration_v2_projection_threads
           WHERE deleted_at IS NULL${threadId === undefined ? sql`` : sql` AND thread_id = ${threadId}`}
-            ${
-              options?.includeArchived === true
-                ? sql`AND json_type(payload_json, '$.pullRequests[0]') IS NOT NULL`
-                : // Keep identical to migration 098's active_shell_idx expression and WHERE so sweeps walk that index.
-                  sql`AND archived_at IS NULL
-                    AND (CASE WHEN json_valid(payload_json) THEN json_type(payload_json, '$.pullRequests[0]') END) IS NOT NULL`
-            }
+            ${options?.includeArchived === true ? sql`` : sql`AND archived_at IS NULL`}
+            AND (CASE WHEN json_valid(payload_json) THEN json_type(payload_json, '$.pullRequests[0]') END) IS NOT NULL
           ORDER BY updated_at ASC, thread_id ASC
         `;
           let cacheHits = 0;

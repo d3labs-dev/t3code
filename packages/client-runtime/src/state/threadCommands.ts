@@ -51,6 +51,7 @@ import {
   respondToThreadApproval,
   respondToThreadUserInput,
   answerThreadCard,
+  createProposedBot,
   dismissThreadRequest,
   revertThreadCheckpoint,
   setThreadInteractionMode,
@@ -464,6 +465,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     answerCard: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:answer-card",
       execute: answerThreadCard,
+      scheduler,
+      concurrency,
+    }),
+    createProposedBot: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:create-proposed-bot",
+      execute: createProposedBot,
       scheduler,
       concurrency,
     }),

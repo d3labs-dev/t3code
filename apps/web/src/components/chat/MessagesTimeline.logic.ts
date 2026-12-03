@@ -4,6 +4,12 @@ import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setu
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
 import {
+  isBotProposalRow,
+  placeBotProposalsUnderReply,
+  type BotProposalOrderRole,
+  type BotProposalRow,
+} from "@t3tools/client-runtime/bot-proposal";
+import {
   isLiveSubagentTurnItem,
   waitingOnSubagentsLabel,
 } from "@t3tools/client-runtime/state/subagentRuntime";
@@ -66,7 +72,7 @@ import {
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
-import { isBotNoReplyAnswer, serverBotPromptKind } from "@t3tools/shared/botProactive";
+import { isBotNoReplyAnswer, serverBotPromptKind } from "@t3tools/shared/botPrompts";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
@@ -531,7 +537,9 @@ export function timelineRowHistoryEndOrdinal(row: MessagesTimelineRow): number |
     case "message":
       return row.projectedItem?.item.ordinal;
     case "event":
-      return row.subagents?.at(-1)?.item.ordinal ?? row.projectedItem.item.ordinal;
+      return (
+        (row.subagents ?? row.botProposals)?.at(-1)?.item.ordinal ?? row.projectedItem.item.ordinal
+      );
     case "work":
     case "work-live":
       return row.groupedEntries.findLast((entry) => entry.projectedItem)?.projectedItem?.item
@@ -680,6 +688,8 @@ type MessagesTimelineRowContent =
       createdAt: string;
       projectedItem: OrchestrationV2ProjectedTurnItem;
       subagents?: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+      /** Bots one run proposed, drawn as one grid of cards. */
+      botProposals?: ReadonlyArray<BotProposalRow>;
       resourceSummary?: boolean;
     }
   | {
@@ -1601,13 +1611,13 @@ export function withoutBotNoReplyAnswers(
   );
 }
 
-/** Of a Bot's background runs, only errors, pending approvals, action cards and a check-in's answer show. */
+/** Of a Bot's background runs, only errors, pending approvals and action cards show. */
 function withoutBotBackgroundRuns(
   entries: ReadonlyArray<TimelineEntry>,
   pendingApprovalRequestIds: ReadonlySet<RuntimeRequestId> | undefined,
   activeRunId: RunId | null,
 ): ReadonlyArray<TimelineEntry> {
-  const { backgroundRunIds, checkInAnswerIds } = botBackgroundRuns(
+  const backgroundRunIds = botBackgroundRuns(
     entries.flatMap((entry) => (entry.kind === "message" ? [entry.message] : [])),
     (runId) => runId === activeRunId,
   );
@@ -1615,7 +1625,7 @@ function withoutBotBackgroundRuns(
   return entries.filter((entry) => {
     const runId = timelineEntryOwnerRunId(entry);
     if (runId === null || !backgroundRunIds.has(runId)) return true;
-    if (entry.kind === "message") return checkInAnswerIds.has(entry.message.id);
+    if (entry.kind === "message") return false;
     if (timelineEntryIsPersistentResourceCard(entry)) return true;
     if (entry.kind !== "work") return false;
     const item = entry.entry.projectedItem?.item;
@@ -1691,7 +1701,21 @@ function timelineRowEntries(
         entry.kind !== "work" || !workEntryHiddenByToolCallVisibility(entry.entry, visibility),
     );
   }
-  return withoutSubagentDelegationRows(settleSupersededReasoning(shown));
+  return placeBotProposalsUnderReply(
+    withoutSubagentDelegationRows(settleSupersededReasoning(shown)),
+    botProposalOrderRole,
+  );
+}
+
+function botProposalOrderRole(entry: TimelineEntry): BotProposalOrderRole {
+  if (entry.kind === "message") {
+    if (entry.message.role === "user") return { role: "user" };
+    return entry.message.runId ? { role: "reply", runId: entry.message.runId } : null;
+  }
+  const item = entry.kind === "event" ? entry.projectedItem.item : null;
+  return item?.type === "bot_design_request" && item.runId !== null
+    ? { role: "proposal", runId: item.runId }
+    : null;
 }
 
 function deriveTimelineTurnFolds(
@@ -2411,6 +2435,28 @@ export function deriveMessagesTimelineRows(
         };
         continue;
       }
+      const { projectedItem } = timelineEntry;
+      if (isBotProposalRow(projectedItem)) {
+        if (
+          previous?.kind === "event" &&
+          previous.botProposals !== undefined &&
+          previous.projectedItem.item.runId === projectedItem.item.runId
+        ) {
+          nextRows[nextRows.length - 1] = {
+            ...previous,
+            botProposals: [...previous.botProposals, projectedItem],
+          };
+        } else {
+          nextRows.push({
+            kind: "event",
+            id: timelineEntry.id,
+            createdAt: timelineEntry.createdAt,
+            projectedItem,
+            botProposals: [projectedItem],
+          });
+        }
+        continue;
+      }
       nextRows.push({
         kind: "event",
         id: timelineEntry.id,
@@ -2518,7 +2564,10 @@ export function deriveMessagesTimelineRows(
     }
   }
 
-  const latestTimelineEntry = timelineEntries.at(-1);
+  // Proposal cards sit under the reply, so the reply may stream above them.
+  const latestTimelineEntry = timelineEntries.findLast(
+    (entry) => botProposalOrderRole(entry)?.role !== "proposal",
+  );
   const replyIsStreaming =
     latestTimelineEntry?.kind === "message" &&
     latestTimelineEntry.message.role === "assistant" &&
@@ -3011,7 +3060,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return (
         a.projectedItem === (b as typeof a).projectedItem &&
         a.resourceSummary === (b as typeof a).resourceSummary &&
-        Equal.equals(a.subagents, (b as typeof a).subagents)
+        Equal.equals(a.subagents, (b as typeof a).subagents) &&
+        Equal.equals(a.botProposals, (b as typeof a).botProposals)
       );
 
     case "work": {

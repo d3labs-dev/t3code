@@ -2,10 +2,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
-  BotExchangeId,
-  BotSlug,
+  BotTaskId,
   EnvironmentId,
   MessageId,
+  NodeId,
+  type OrchestrationV2InternalCommand,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -29,6 +30,8 @@ import * as BotHarnessProfile from "../../../bots/BotHarnessProfile.ts";
 import * as BotService from "../../../bots/BotService.ts";
 import * as BotStore from "../../../bots/BotStore.ts";
 import * as ServerConfig from "../../../config.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
+import * as Scheduler from "../../../scheduling/Scheduler.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
@@ -93,6 +96,19 @@ const askingClient = (answer: () => Effect.Effect<ApprovalAction, string>) => {
 
 const approving = () => askingClient(() => Effect.succeed("accept"));
 
+type BotDesignRecord = Extract<
+  OrchestrationV2InternalCommand,
+  { readonly type: "bot_design_request.record" }
+>;
+
+/** The turn a Bot's `bot_create` runs in. */
+const liveRun = {
+  id: RunId.make("run:live"),
+  rootNodeId: NodeId.make("node:live"),
+  ordinal: 1,
+  status: "running",
+};
+
 const lastResult = <A, E1, R1, E2, R2>(
   handled: Effect.Effect<Stream.Stream<{ readonly result: A }, E2, R2>, E1, R1>,
 ) =>
@@ -108,6 +124,8 @@ const withBotTools = <A, E>(
     readonly bots: BotService.BotService["Service"];
     readonly store: BotStore.BotStore["Service"];
     readonly sent: ReadonlyArray<ThreadManagement.ThreadManagementSendInput>;
+    /** The cards `bot_create` posted. */
+    readonly proposed: ReadonlyArray<BotDesignRecord>;
     readonly launched: ReadonlyArray<string>;
     /** The Bot folders on disk. */
     readonly folders: Effect.Effect<ReadonlyArray<string>>;
@@ -125,6 +143,7 @@ const withBotTools = <A, E>(
     const fileSystem = yield* FileSystem.FileSystem;
     const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-tools-" });
     const sent: Array<ThreadManagement.ThreadManagementSendInput> = [];
+    const proposed: Array<BotDesignRecord> = [];
     const launched: Array<string> = [];
     const botsRoot = (yield* Path.Path).join(baseDir, "bots");
     const folders = fileSystem.readDirectory(botsRoot).pipe(
@@ -140,11 +159,13 @@ const withBotTools = <A, E>(
     const dependencies = BotService.layer.pipe(
       Layer.provideMerge(
         Layer.mergeAll(
+          Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
           BotStore.layerMemory,
           BotFolders.layer.pipe(
             Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
             Layer.provide(Layer.succeed(HostProcess.HomeDirectory, baseDir)),
             Layer.provide(NodeCrypto.layer),
+            Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
           ),
           Layer.mock(ThreadManagement.ThreadManagementService)({
             getThreadShell: (threadId) =>
@@ -154,8 +175,16 @@ const withBotTools = <A, E>(
                 sent.push(input);
                 return { run: { id: RunId.make(`run:${sent.length}`) } } as never;
               }),
+            getThreadRecords: () =>
+              Effect.succeed({
+                runs: [liveRun],
+                messages: [],
+                turnItems: [],
+                runtimeRequests: [],
+              } as never),
             dispatch: (command) =>
               Effect.sync(() => {
+                if (command.type === "bot_design_request.record") proposed.push(command);
                 if (command.type === "thread.model-selection.set") {
                   setThreadModes(command.threadId, { modelSelection: command.modelSelection });
                 } else if (command.type === "thread.runtime-mode.set") {
@@ -217,6 +246,7 @@ const withBotTools = <A, E>(
         bots: yield* BotService.BotService,
         store: yield* BotStore.BotStore,
         sent,
+        proposed,
         launched,
         folders,
       });
@@ -229,16 +259,14 @@ const withBotTools = <A, E>(
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
-it.effect("creates a Bot on the calling thread's model, lists it, and updates it by slug", () =>
+it.effect("lists a Bot and updates it by slug", () =>
   withBotTools(({ toolkit, bots }) =>
     Effect.gen(function* () {
-      const created = yield* toolkit
-        .handle("bot_create", { name: "Scout", soul: "I cite primary sources." })
-        .pipe(lastResult, approving().provide, asCaller(userThreadId));
-      const scout = Option.getOrThrow(yield* bots.getBySlug(BotSlug.make("scout")));
-      expect(created).toMatchObject({ botId: scout.id, threadId: "thread:bot:Scout" });
-      expect(scout.modelSelection).toEqual(liveThreadShell(userThreadId).modelSelection);
-      expect((yield* bots.get({ botId: scout.id })).documents.soul).toBe("I cite primary sources.");
+      const scout = (yield* bots.create({
+        name: "Scout",
+        modelSelection: botModel,
+        documents: { soul: "I cite primary sources." },
+      })).bot;
 
       expect(
         yield* toolkit.handle("bot_list", {}).pipe(lastResult, asCaller(userThreadId)),
@@ -260,7 +288,7 @@ it.effect("creates a Bot on the calling thread's model, lists it, and updates it
             slug: "scout",
             role: "Checks sources",
             muted: true,
-            heartbeat: "- Watch CI.",
+            now: "- Watch CI.",
           })
           .pipe(lastResult, asCaller(userThreadId)),
       ).toMatchObject({ botId: scout.id, slug: "scout" });
@@ -268,7 +296,7 @@ it.effect("creates a Bot on the calling thread's model, lists it, and updates it
       expect(updated.bot).toMatchObject({ role: "Checks sources", muted: true });
       expect(updated.documents).toMatchObject({
         soul: "I cite primary sources.",
-        heartbeat: "- Watch CI.",
+        now: "- Watch CI.",
       });
       expect(
         yield* toolkit
@@ -280,39 +308,55 @@ it.effect("creates a Bot on the calling thread's model, lists it, and updates it
 );
 
 it.effect(
-  "sends bot_message only as the calling Bot and returns a refused handoff as an error",
+  "hands a peer a task and closes it only as a Bot, and messages it without waking it",
   () =>
     withBotTools(({ toolkit, bots, sent }) =>
       Effect.gen(function* () {
         const alpha = (yield* bots.create({ name: "Alpha", modelSelection: botModel })).bot;
         const beta = (yield* bots.create({ name: "Beta", modelSelection: botModel })).bot;
-        const gamma = (yield* bots.create({ name: "Gamma", modelSelection: botModel })).bot;
-        const message = (caller: ThreadId, to: string, text: string) =>
-          toolkit.handle("bot_message", { to, message: text }).pipe(lastResult, asCaller(caller));
+        const handOff = (caller: ThreadId, to: string, brief: string) =>
+          toolkit.handle("bot_task", { to, brief }).pipe(lastResult, asCaller(caller));
 
-        expect(yield* message(userThreadId, "beta", "Review the plan.")).toMatchObject({
+        expect(yield* handOff(userThreadId, "beta", "Review the plan.")).toMatchObject({
           code: "invalid_request",
         });
         expect(sent).toHaveLength(0);
 
-        expect(yield* message(alpha.threadId, "beta", "Review the plan.")).toMatchObject({
-          targetBotId: beta.id,
+        const opened = yield* handOff(alpha.threadId, "beta", "Review the plan.");
+        expect(opened).toMatchObject({
           targetSlug: "beta",
           targetThreadId: beta.threadId,
           runId: "run:1",
-          depth: 0,
         });
         expect(sent.map(({ threadId, senderThreadId }) => ({ threadId, senderThreadId }))).toEqual([
           { threadId: beta.threadId, senderThreadId: alpha.threadId },
         ]);
-
-        yield* message(beta.threadId, "gamma", "Check the tests.");
-        const loop = yield* message(gamma.threadId, "alpha", "Alpha, take a look.");
+        const taskId = (opened as { readonly taskId: string }).taskId;
+        const loop = yield* toolkit
+          .handle("bot_task", { to: "alpha", brief: "Check it for me.", parentTaskId: taskId })
+          .pipe(lastResult, asCaller(beta.threadId));
         expect(loop).toMatchObject({ code: "invalid_request" });
         expect(loop).toHaveProperty(
           "message",
           expect.stringContaining("Summarize for the user and wait."),
         );
+        expect(
+          yield* toolkit
+            .handle("bot_done", { taskId, result: "Approved.", notify: "none" })
+            .pipe(lastResult, asCaller(beta.threadId)),
+        ).toEqual({ taskId, status: "done" });
+
+        expect(
+          yield* toolkit
+            .handle("bot_message", { to: "beta", message: "FYI, it shipped." })
+            .pipe(lastResult, asCaller(alpha.threadId)),
+        ).toMatchObject({
+          targetSlug: "beta",
+          targetThreadId: beta.threadId,
+          delivered: "next_turn",
+          note: "Stored for beta's next turn; nothing woke it.",
+        });
+        expect(sent).toHaveLength(1);
       }),
     ),
 );
@@ -322,20 +366,18 @@ it.effect("searches a Bot's own thread and the coding threads it messaged, only 
     Effect.gen(function* () {
       const scout = (yield* bots.create({ name: "Scout", modelSelection: botModel })).bot;
       const codingThreadId = ThreadId.make("thread:coding");
-      yield* store.insertExchange({
-        id: BotExchangeId.make("exchange:coding"),
-        kind: "coding_thread",
-        fromBotId: scout.id,
-        toBotId: null,
-        watchedThreadId: codingThreadId,
-        sourceThreadId: null,
-        targetRunId: RunId.make("run:coding"),
-        depth: 0,
-        expectReply: true,
-        status: "pending",
-        summary: null,
+      yield* store.insertTask({
+        kind: "thread",
+        id: BotTaskId.make("task:coding"),
+        requesterBotId: scout.id,
+        targetThreadId: codingThreadId,
+        watchedEnvironmentId: null,
+        brief: "Ship the release plan.",
+        status: "open",
+        result: null,
+        watchedRunId: RunId.make("run:coding"),
         createdAt: "2026-11-26T00:00:00.000Z",
-        resolvedAt: null,
+        closedAt: null,
       });
       const search = (input: { readonly includeCodingThreads?: boolean }, caller: ThreadId) =>
         toolkit
@@ -364,102 +406,75 @@ it.effect("searches a Bot's own thread and the coding threads it messaged, only 
   ),
 );
 
-it.effect("lets a primary Bot's check-in scout read Bots but not change them", () =>
-  withBotTools(({ toolkit, bots, store }) =>
+it.effect("proposes a Bot as a card without asking, only from a Bot, and makes nothing yet", () =>
+  withBotTools(({ toolkit, bots, proposed, launched }) =>
     Effect.gen(function* () {
-      const kelsier = (yield* bots.create({ name: "Kelsier", modelSelection: botModel })).bot;
-      const scoutThreadId = ThreadId.make("thread:bot-scout:kelsier");
-      yield* store.setHeartbeatThreadId({ botId: kelsier.id, threadId: scoutThreadId });
+      const lead = (yield* bots.create({ name: "Lead", modelSelection: botModel })).bot;
+      const client = approving();
+      const propose = (caller: ThreadId) =>
+        toolkit
+          .handle("bot_create", {
+            name: "Scout",
+            role: "Checks sources",
+            tools: ["Read", "WebSearch"],
+            soul: "I cite primary sources.",
+          })
+          .pipe(lastResult, client.provide, asCaller(caller));
 
-      expect(
-        yield* toolkit.handle("bot_list", {}).pipe(lastResult, asCaller(scoutThreadId)),
-      ).toEqual({ bots: [expect.objectContaining({ slug: "kelsier" })] });
-      for (const denied of [
-        toolkit.handle("bot_update", { slug: "kelsier", muted: true }),
-        toolkit.handle("bot_create", { name: "Vin" }),
-      ]) {
-        expect(yield* denied.pipe(lastResult, asCaller(scoutThreadId))).toEqual(
-          expect.objectContaining({
-            code: "capability_denied",
-            message: "Background check-in scouts have read-only access to T3 Code.",
+      expect(yield* propose(userThreadId)).toMatchObject({ code: "invalid_request" });
+      expect(yield* propose(lead.threadId)).toMatchObject({
+        status: "proposed",
+        name: "Scout",
+        slug: "scout",
+      });
+      expect(client.asked).toEqual([]);
+      expect(proposed).toEqual([
+        expect.objectContaining({
+          threadId: lead.threadId,
+          runId: liveRun.id,
+          nodeId: liveRun.rootNodeId,
+          proposerBotId: lead.id,
+          design: expect.objectContaining({
+            name: "Scout",
+            slug: "scout",
+            role: "Checks sources",
+            modelSelection: botModel,
+            tools: ["Read", "WebSearch"],
+            documents: { soul: "I cite primary sources." },
           }),
-        );
-      }
-      expect((yield* bots.get({ botId: kelsier.id })).bot.muted).toBe(false);
-      expect((yield* bots.list({})).bots).toHaveLength(1);
-    }),
-  ),
-);
-
-it.effect("asks the user to approve the design, and makes nothing until they do", () =>
-  withBotTools(({ toolkit, bots, launched, folders }) =>
-    Effect.gen(function* () {
-      const reached = yield* Deferred.make<void>();
-      const decided = yield* Deferred.make<ApprovalAction>();
-      const client = askingClient(() =>
-        Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(decided))),
-      );
-      const creating = yield* toolkit
-        .handle("bot_create", {
-          name: "Scout",
-          role: "Checks sources",
-          tools: ["Read", "WebSearch"],
-          soul: "I cite primary sources.",
-        })
-        .pipe(lastResult, client.provide, asCaller(userThreadId), Effect.forkChild);
-      yield* Deferred.await(reached);
-
-      expect(client.asked).toEqual([
-        [
-          'Create the Bot "Scout"?',
-          "Role: Checks sources",
-          "Model: gpt-5 (codex)",
-          "Runtime mode: full-access",
-          "Tools: Read, WebSearch",
-          "MCP servers: none",
-          "SOUL: I cite primary sources.",
-        ].join("\n"),
+        }),
       ]);
-      expect((yield* bots.list({})).bots).toEqual([]);
-      expect(launched).toEqual([]);
-      expect(yield* folders).toEqual([]);
-
-      yield* Deferred.succeed(decided, "accept");
-      const created = yield* Fiber.join(creating);
-      const scout = Option.getOrThrow(yield* bots.getBySlug(BotSlug.make("scout")));
-      expect(created).toMatchObject({ botId: scout.id });
-      expect(scout).toMatchObject({ role: "Checks sources", tools: ["Read", "WebSearch"] });
-      expect(yield* folders).toEqual([scout.id]);
+      expect(launched).toEqual(["Lead"]);
+      expect((yield* bots.list({})).bots.map(({ bot }) => bot.slug)).toEqual(["lead"]);
     }),
   ),
 );
 
-it.effect("makes nothing when the user declines, the request expires, or no one can be asked", () =>
-  withBotTools(({ toolkit, bots, launched, folders }) =>
+it.effect("fills a model-only selection from the Bot and never stores custom MCP servers", () =>
+  withBotTools(({ toolkit, bots, proposed }) =>
     Effect.gen(function* () {
-      const refusals = [
-        askingClient(() => Effect.succeed("decline")).provide,
-        askingClient(() => Effect.succeed("cancel")).provide,
-        askingClient(() => Effect.fail("request timed out")).provide,
-        // A client without elicitation cannot show the user anything.
-        <A, E, R>(effect: Effect.Effect<A, E, R>) => effect,
-      ];
-      for (const provide of refusals) {
-        expect(
-          yield* toolkit
-            .handle("bot_create", { name: "Scout" })
-            .pipe(lastResult, provide, asCaller(userThreadId)),
-        ).toMatchObject({ code: "capability_denied" });
-      }
-      expect((yield* bots.list({ includeArchived: true })).bots).toEqual([]);
-      expect(launched).toEqual([]);
-      expect(yield* folders).toEqual([]);
+      const lead = (yield* bots.create({ name: "Lead", modelSelection: botModel })).bot;
+      const withSecrets = {
+        name: "Relay",
+        modelSelection: { model: "claude-sonnet-5-5" },
+        customMcpServers: { linear },
+      };
+      expect(
+        yield* toolkit.handle("bot_create", withSecrets).pipe(lastResult, asCaller(lead.threadId)),
+      ).toMatchObject({ status: "proposed", slug: "relay" });
+
+      const [relay] = proposed.map(({ design }) => design);
+      expect(relay?.modelSelection).toEqual({
+        instanceId: botModel.instanceId,
+        model: "claude-sonnet-5-5",
+      });
+      expect(relay).not.toHaveProperty("customMcpServers");
     }),
   ),
 );
 
 it.effect("refuses a Bot broader than the calling Bot, and caps omitted grants at its own", () =>
-  withBotTools(({ toolkit, bots }) =>
+  withBotTools(({ toolkit, bots, proposed }) =>
     Effect.gen(function* () {
       const lead = (yield* bots.create({
         name: "Lead",
@@ -467,52 +482,46 @@ it.effect("refuses a Bot broader than the calling Bot, and caps omitted grants a
         tools: ["Read", "Grep"],
         mcpServerNames: ["github"],
       })).bot;
-      const client = approving();
-      const create = (input: Parameters<typeof toolkit.handle<"bot_create">>[1]) =>
-        toolkit
-          .handle("bot_create", input)
-          .pipe(lastResult, client.provide, asCaller(lead.threadId));
+      const propose = (input: Parameters<typeof toolkit.handle<"bot_create">>[1]) =>
+        toolkit.handle("bot_create", input).pipe(lastResult, asCaller(lead.threadId));
 
       for (const [input, outside] of [
         [{ name: "Wide", tools: ["Read", "Bash"] }, "Bash"],
         [{ name: "Wide", mcpServerNames: ["github", "linear"] }, "linear"],
       ] as const) {
-        expect(yield* create(input)).toMatchObject({
+        expect(yield* propose(input)).toMatchObject({
           code: "capability_denied",
           message: expect.stringContaining(outside),
         });
       }
-      expect(client.asked).toEqual([]);
-      expect(Option.isNone(yield* bots.getBySlug(BotSlug.make("wide")))).toBe(true);
+      expect(proposed).toEqual([]);
 
-      yield* create({ name: "Narrow", mcpServerNames: ["github"] });
-      expect(client.asked[0]).toContain("Tools: Read, Grep\nMCP servers: github\n");
-      expect(Option.getOrThrow(yield* bots.getBySlug(BotSlug.make("narrow")))).toMatchObject({
-        tools: ["Read", "Grep"],
-        mcpServerNames: ["github"],
-      });
+      yield* propose({ name: "Narrow", mcpServerNames: ["github"] });
+      expect(proposed.map(({ design }) => design)).toEqual([
+        expect.objectContaining({ tools: ["Read", "Grep"], mcpServerNames: ["github"] }),
+      ]);
     }),
   ),
 );
 
-it.effect(`refuses a thread's Bot past ${BotService.BOT_CREATIONS_PER_THREAD} without asking`, () =>
-  withBotTools(({ toolkit, bots }) =>
-    Effect.gen(function* () {
-      const client = approving();
-      const create = (name: string, caller: ThreadId) =>
-        toolkit.handle("bot_create", { name }).pipe(lastResult, client.provide, asCaller(caller));
-      for (let index = 0; index < BotService.BOT_CREATIONS_PER_THREAD; index++) {
-        expect(yield* create(`Bot ${index}`, userThreadId)).toHaveProperty("botId");
-      }
+it.effect(
+  `refuses a proposal from a thread that made ${BotService.BOT_CREATIONS_PER_THREAD} Bots`,
+  () =>
+    withBotTools(({ toolkit, bots, proposed }) =>
+      Effect.gen(function* () {
+        const lead = (yield* bots.create({ name: "Lead", modelSelection: botModel })).bot;
+        const other = (yield* bots.create({ name: "Other", modelSelection: botModel })).bot;
+        for (let index = 0; index < BotService.BOT_CREATIONS_PER_THREAD; index++) {
+          yield* bots.create({ name: `Bot ${index}`, modelSelection: botModel }, lead.threadId);
+        }
+        const propose = (caller: ThreadId) =>
+          toolkit.handle("bot_create", { name: "One more" }).pipe(lastResult, asCaller(caller));
 
-      expect(yield* create("One too many", userThreadId)).toMatchObject({
-        code: "invalid_request",
-      });
-      expect(client.asked).toHaveLength(BotService.BOT_CREATIONS_PER_THREAD);
-      expect((yield* bots.list({})).bots).toHaveLength(BotService.BOT_CREATIONS_PER_THREAD);
-      expect(yield* create("Elsewhere", ThreadId.make("thread:other"))).toHaveProperty("botId");
-    }),
-  ),
+        expect(yield* propose(lead.threadId)).toMatchObject({ code: "invalid_request" });
+        expect(proposed).toEqual([]);
+        expect(yield* propose(other.threadId)).toMatchObject({ status: "proposed" });
+      }),
+    ),
 );
 
 const whatsapp = {
@@ -698,7 +707,7 @@ it.effect("narrows a Bot's grants, or edits anything else, without asking", () =
       const client = approving();
       for (const narrow of [
         { tools: ["Read"], mcpServerNames: ["github"], runtimeMode: "approval-required" },
-        { tools: ["Read"], role: "Watches CI", muted: true, heartbeat: "- Watch CI." },
+        { tools: ["Read"], role: "Watches CI", muted: true, now: "- Watch CI." },
       ] as const) {
         expect(
           yield* toolkit
@@ -830,39 +839,25 @@ it.effect("asks before a Bot picks another agent mode, but not for its other mod
   ),
 );
 
-it.effect("refuses a Bot making a Bot on another provider, and lets anyone else", () =>
-  withBotTools(({ toolkit, bots }) =>
+it.effect("refuses a Bot proposing a Bot on another provider", () =>
+  withBotTools(({ toolkit, bots, proposed }) =>
     Effect.gen(function* () {
       const spook = (yield* bots.create({ name: "Spook", modelSelection: botModel })).bot;
       const toCodex = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" };
+      const propose = (name: string, modelSelection: ModelSelection) =>
+        toolkit
+          .handle("bot_create", { name, modelSelection })
+          .pipe(lastResult, asCaller(spook.threadId));
 
-      const fromBot = approving();
-      const refused = yield* toolkit
-        .handle("bot_create", { name: "Shell", modelSelection: toCodex })
-        .pipe(lastResult, fromBot.provide, asCaller(spook.threadId));
+      const refused = yield* propose("Shell", toCodex);
       expect(refused).toMatchObject({ code: "capability_denied" });
       expect((refused as { readonly message: string }).message).toContain(
         "Provider changes are made by the user in the UI.",
       );
-      expect(fromBot.asked).toEqual([]);
-      expect((yield* bots.list({})).bots.map((entry) => entry.bot.slug)).toEqual(["spook"]);
+      expect(proposed).toEqual([]);
 
-      const sameProvider = approving();
-      yield* toolkit
-        .handle("bot_create", { name: "Helper", modelSelection: botModel })
-        .pipe(lastResult, sameProvider.provide, asCaller(spook.threadId));
-      const fromUser = approving();
-      yield* toolkit
-        .handle("bot_create", { name: "Coder", modelSelection: toCodex })
-        .pipe(lastResult, fromUser.provide, asCaller(userThreadId));
-      expect(
-        (yield* bots.list({})).bots.map(({ bot }) => [bot.slug, bot.modelSelection.instanceId]),
-      ).toEqual(
-        expect.arrayContaining([
-          ["helper", "claudeAgent"],
-          ["coder", "codex"],
-        ]),
-      );
+      yield* propose("Helper", botModel);
+      expect(proposed.map(({ design }) => design.modelSelection)).toEqual([botModel]);
     }),
   ),
 );

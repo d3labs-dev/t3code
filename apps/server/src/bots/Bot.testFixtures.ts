@@ -3,7 +3,6 @@ import * as DateTime from "effect/DateTime";
 
 import { at, botThreadId } from "./BotDreaming.testFixtures.ts";
 
-/** A proactive primary Bot active all day in UTC, checking in every 30 minutes. */
 export const primaryBot: BotRecord = {
   id: BotId.make("kelsier"),
   slug: BotSlug.make("kelsier"),
@@ -24,13 +23,6 @@ export const primaryBot: BotRecord = {
   customMcpServers: {},
   skills: [],
   systemPromptMode: "custom",
-  proactive: {
-    enabled: true,
-    intervalMinutes: 30,
-    activeHoursStart: "00:00",
-    activeHoursEnd: "00:00",
-    timezone: "UTC",
-  },
   muted: false,
   threadId: botThreadId,
   folderPath: "/bots/kelsier",

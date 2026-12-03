@@ -90,7 +90,7 @@ import {
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as LaunchedChild from "../../process/launchedChild.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
-import * as BotHarnessResolver from "./BotHarnessResolver.ts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { applyClaudePromptEffortPrefix } from "@t3tools/shared/model";
@@ -140,7 +140,6 @@ import {
   ProviderMcpSignInError,
   type ProviderApprovalOption,
   type ProviderApprovalPushHooks,
-  type BotDesignApproval,
   ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderRuntimeModeLimitReason,
@@ -4361,6 +4360,12 @@ function claudeRuntimeQueryPolicyKey(policy: ClaudeRuntimeQueryPolicy): string {
   });
 }
 
+interface ClaudeQueryPolicyKey {
+  readonly process: string;
+  /** A Bot's skills, kept apart so a change to them alone can wait for background work. */
+  readonly skills: string;
+}
+
 // Live-query reuse must include MCP pre-approvals, which can differ for the same policy key.
 export function claudeEffectiveQueryPolicyKey(
   queryPolicy: ClaudeRuntimeQueryPolicy,
@@ -4372,8 +4377,8 @@ export function claudeEffectiveQueryPolicyKey(
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["workspace"],
   botProfile?: BotHarnessProfile,
-): string {
-  return JSON.stringify({
+): ClaudeQueryPolicyKey {
+  const processKey = JSON.stringify({
     workspace,
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
@@ -4390,13 +4395,13 @@ export function claudeEffectiveQueryPolicyKey(
             systemPromptMode: botProfile.systemPromptMode,
             tools: botProfile.tools,
             mcpServers: botProfile.mcpServers,
-            skillPlugin: botProfile.skillPlugin,
             additionalDirectories: botProfile.additionalDirectories,
             authSettings: botProfile.authSettings,
           },
     // Skill switches load at process start, so a change reopens the query.
     sdkSettings: mcpOverrides.sdkSettings,
   });
+  return { process: processKey, skills: JSON.stringify(botProfile?.skillPlugin ?? null) };
 }
 
 type ClaudeToolItemType = Extract<
@@ -6030,7 +6035,7 @@ interface ClaudeLiveQueryContext {
   readonly settingsCwd: string | null;
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
   readonly query: ClaudeAgentSdkQuerySession;
-  readonly queryPolicyKey: string;
+  readonly queryPolicyKey: ClaudeQueryPolicyKey;
   readonly botProfile: BotHarnessProfile | undefined;
   selection: CompiledClaudeModelSelection;
   // A model change made during a turn; applied when the turn settles, before a wake can start.
@@ -10134,7 +10139,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           readonly prompt?: string;
           readonly appName?: string;
           readonly pushHooks?: ProviderApprovalPushHooks | undefined;
-          readonly botDesign?: BotDesignApproval | undefined;
           readonly options?: ReadonlyArray<ProviderApprovalOption>;
           readonly presentation?: ReturnType<typeof claudeApprovalPresentation>;
 
@@ -10229,7 +10233,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
                   ...(input.appName === undefined ? {} : { appName: input.appName }),
                   ...(input.pushHooks === undefined ? {} : { pushHooks: input.pushHooks }),
-                  ...(input.botDesign === undefined ? {} : { botDesign: input.botDesign }),
                   ...(input.options === undefined ? {} : { options: input.options }),
                   ...input.presentation,
                 }
@@ -14103,7 +14106,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             // T3 Code asking is the app itself, so there is no other app to name.
             ...(ownRequest === undefined
               ? { appName: request.displayName ?? request.title ?? request.serverName }
-              : { pushHooks: ownRequest.pushHooks, botDesign: ownRequest.botDesign }),
+              : { pushHooks: ownRequest.pushHooks }),
             options:
               ownRequest === undefined
                 ? CLAUDE_MCP_ELICITATION_OPTIONS
@@ -14481,7 +14484,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
-          const queryPolicyKey = claudeEffectiveQueryPolicyKey(
+          const latestPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
             mcpOverrides,
             turnInput.runtimePolicy.workspace,
@@ -14489,6 +14492,21 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
+          // A Bot can change its own skills mid-run. While its process runs background work, the
+          // change waits for the first turn after that work settles instead of refusing this one.
+          const queryPolicyKey =
+            existing !== null &&
+            existing.nativeThreadId === nativeThreadId &&
+            !existing.stopping &&
+            existing.queryPolicyKey.process === latestPolicyKey.process &&
+            existing.queryPolicyKey.skills !== latestPolicyKey.skills &&
+            (yield* liveProcessRunsBackgroundWork(existing))
+              ? existing.queryPolicyKey
+              : latestPolicyKey;
+          const keepsQueryPolicy =
+            existing !== null &&
+            existing.queryPolicyKey.process === queryPolicyKey.process &&
+            existing.queryPolicyKey.skills === queryPolicyKey.skills;
           // Continuations keep the live process regardless of selection; one the process can
           // run live still applies, so a thread that only wakes follows its model change.
           if (
@@ -14518,7 +14536,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             !turnInput.resume &&
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
-            existing.queryPolicyKey === queryPolicyKey &&
+            keepsQueryPolicy &&
             !existing.stopping &&
             // A pinned head already decides where a fresh process resumes.
             resumeSessionAt === undefined
@@ -14545,7 +14563,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           const reuseLaunchSettings =
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
-            existing.queryPolicyKey === queryPolicyKey &&
+            keepsQueryPolicy &&
             !existing.stopping;
           const readLaunchSettings = readClaudeLaunchArgSettings({
             settings: adapterOptions.settings,
@@ -14569,7 +14587,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             !turnInput.resume &&
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
-            existing.queryPolicyKey === queryPolicyKey &&
+            keepsQueryPolicy &&
             !existing.stopping &&
             existing.startedWithApiModelId !== compiledSelection.apiModelId &&
             claudeProgramWasReplaced(existing.program, yield* readProgram) &&
@@ -14579,7 +14597,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             !turnInput.resume &&
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
-            existing.queryPolicyKey === queryPolicyKey &&
+            keepsQueryPolicy &&
             !existing.stopping &&
             !replaceStaleProcess &&
             existing.selection.queryIdentity !== compiledSelection.queryIdentity &&
@@ -14594,7 +14612,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             !turnInput.resume &&
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
-            existing.queryPolicyKey === queryPolicyKey &&
+            keepsQueryPolicy &&
             !existing.stopping &&
             !replaceStaleProcess &&
             existing.selection.queryIdentity === compiledSelection.queryIdentity

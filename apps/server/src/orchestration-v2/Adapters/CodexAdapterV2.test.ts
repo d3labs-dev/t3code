@@ -7,6 +7,9 @@ import {
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  BotId,
+  type BotHarnessProfile,
+  BotSlug,
   CommandId,
   CheckpointId,
   CodexSettings,
@@ -65,11 +68,13 @@ import { TestClock } from "effect/testing";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Scope from "effect/Scope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { AgentScope, type AgentScopeShape } from "@t3tools/shared/AgentScope";
 
 import packageJson from "../../../package.json" with { type: "json" };
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as EffectWorker from "../EffectWorker.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
@@ -83,6 +88,17 @@ import { withCodexReplayChildMetadata } from "./CodexAdapterV2.testkit.ts";
 import * as CodexAdapterV2Testkit from "./CodexAdapterV2.testkit.ts";
 
 const replayTranscriptJson = Schema.fromJsonString(CodexReplay.CodexAppServerReplayTranscript);
+const CODEX_BOT_PROFILE: BotHarnessProfile = {
+  botId: BotId.make("bot-scout"),
+  slug: BotSlug.make("scout"),
+  name: "Scout",
+  systemPromptMode: "custom",
+  staticInstructions: "You are Scout.",
+  dynamicContext: "Roster: scout, builder.",
+  tools: [],
+  mcpServers: {},
+  additionalDirectories: [],
+};
 const encodeReplayTranscriptJson = Schema.encodeEffect(replayTranscriptJson);
 const decodeReplayTranscriptJson = Schema.decodeUnknownEffect(replayTranscriptJson);
 const encodeStringJson = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
@@ -726,6 +742,7 @@ function codexReplayPreamble(input: {
   readonly nativeTurnId: string;
   readonly prompt: string;
   readonly sentPrompt?: string;
+  readonly developerInstructions?: string;
   readonly effort?: string;
   readonly interactionMode?: "plan" | "default";
   readonly turnPolicy?: Pick<
@@ -772,7 +789,12 @@ function codexReplayPreamble(input: {
       frame: {
         id: 2,
         method: "thread/start",
-        params: { config: CodexAdapterV2.CODEX_THREAD_CONFIG },
+        params: {
+          config: CodexAdapterV2.CODEX_THREAD_CONFIG,
+          ...(input.developerInstructions === undefined
+            ? {}
+            : { developerInstructions: input.developerInstructions }),
+        },
       },
     },
     {
@@ -1198,6 +1220,66 @@ describe("CodexAdapterV2 process exit", () => {
       );
       assert.equal(runningAgents, 0);
     }).pipe(Effect.provide(factoryLayer));
+  });
+
+  it.effect("stops the app-server's systemd scope once its session closes", () => {
+    const stoppedUnits: Array<string> = [];
+    const agentScope: AgentScopeShape = {
+      wrap: ({ command, args }) =>
+        Effect.succeed({ command, args, unit: "t3code-codex-test.scope" }),
+      oomKilled: () => Effect.succeed(false),
+      stop: (unit) => Effect.sync(() => void stoppedUnits.push(unit)),
+      kill: () => Effect.succeed(false),
+      controlGroups: Effect.undefined,
+      clear: () => Effect.void,
+    };
+    const factoryLayer = CodexAdapterV2.layerAppServerClientFactory.pipe(
+      Layer.provide(Layer.mock(PortScanner.PortDiscovery)({ trackAgent: () => () => {} })),
+      Layer.provide(
+        Layer.succeed(ProviderEventLoggers.ProviderEventLoggers, {
+          native: undefined,
+          canonical: undefined,
+        }),
+      ),
+      Layer.provide(
+        Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.gen(function* () {
+              const exited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+              return ChildProcessSpawner.makeHandle({
+                pid: ChildProcessSpawner.ProcessId(999_999_998),
+                exitCode: Deferred.await(exited),
+                isRunning: Deferred.isDone(exited).pipe(Effect.map((done) => !done)),
+                kill: () => Deferred.succeed(exited, ChildProcessSpawner.ExitCode(0)),
+                unref: Effect.succeed(Effect.void),
+                stdin: Sink.drain,
+                stdout: Stream.never,
+                stderr: Stream.empty,
+                all: Stream.empty,
+                getInputFd: () => Sink.drain,
+                getOutputFd: () => Stream.empty,
+              });
+            }),
+          ),
+        ),
+      ),
+    );
+    return Effect.gen(function* () {
+      const factory = yield* CodexAdapterV2.CodexAppServerClientFactory;
+      yield* Effect.scoped(
+        factory.open({
+          instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+          threadId: ThreadId.make("thread-codex-scope"),
+          providerSessionId: ProviderSessionId.make("session-codex-scope"),
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+          settings: DEFAULT_CODEX_SETTINGS,
+          environment: {},
+        }),
+      );
+      // A daemon the agent detached with setsid stays in this scope after the app-server exits.
+      assert.deepStrictEqual(stoppedUnits, ["t3code-codex-test.scope"]);
+    }).pipe(Effect.provide(factoryLayer), Effect.provideService(AgentScope, agentScope));
   });
 });
 
@@ -3164,6 +3246,78 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         },
       ]);
     }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("resends a Bot's profile as developer instructions when it resumes the thread", () =>
+    Effect.gen(function* () {
+      const scenario = "bot-profile-resume";
+      const nativeThreadId = `native-${scenario}`;
+      const developerInstructions = "You are Scout.\n\nRoster: scout, builder.";
+      const resumes: Array<unknown> = [];
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario,
+          entries: [
+            ...codexReplayPreamble({
+              nativeThreadId,
+              nativeTurnId: "unused",
+              prompt: "unused",
+              developerInstructions,
+            }).slice(0, 5),
+            {
+              type: "expect_outbound",
+              label: "thread/resume",
+              frame: {
+                id: 3,
+                method: "thread/resume",
+                params: {
+                  threadId: nativeThreadId,
+                  excludeTurns: true,
+                  config: CodexAdapterV2.CODEX_THREAD_CONFIG,
+                  developerInstructions,
+                },
+              },
+            },
+            {
+              type: "emit_inbound",
+              label: "thread/resume",
+              frame: { id: 3, result: { thread: { id: nativeThreadId, updatedAt: 1782622450 } } },
+            },
+          ],
+        }),
+        () => Effect.void,
+        (method, params) =>
+          Effect.sync(() => {
+            if (method === "thread/resume") resumes.push(params);
+          }),
+      );
+      yield* harness.runtime.resumeThread({
+        providerThread: harness.providerThread,
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+      });
+      assert.lengthOf(resumes, 1);
+      assert.deepInclude(resumes[0], { developerInstructions });
+    }).pipe(
+      Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+        resolve: ({ threadId }) =>
+          Effect.succeed(
+            threadId === ThreadId.make("thread-bot-profile-resume")
+              ? Option.some(CODEX_BOT_PROFILE)
+              : Option.none(),
+          ),
+        pendingUpdate: () => Effect.succeedNone,
+      }),
       Effect.scoped,
       Effect.provide(
         Layer.mergeAll(
@@ -10125,6 +10279,191 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
+  const rootInterruptIndex = interruptSubagentCommandTranscript.entries.findIndex(
+    (entry) => entry.type === "expect_outbound" && entry.label === "turn/interrupt/root",
+  );
+  const rollbackWithRunningSubagentTranscript = () =>
+    makeCodexReplayTranscript({
+      scenario: "codex-rollback-running-subagent",
+      entries: [
+        ...interruptSubagentCommandTranscript.entries.slice(0, rootInterruptIndex),
+        {
+          type: "emit_inbound",
+          label: "turn/completed/root",
+          frame: {
+            method: "turn/completed",
+            params: {
+              threadId: INTERRUPT_NATIVE_THREAD,
+              turn: makeCodexReplayTurn({ id: INTERRUPT_NATIVE_TURN, status: "completed" }),
+            },
+          },
+        },
+        {
+          type: "expect_outbound",
+          label: "turn/interrupt/child",
+          frame: {
+            id: 4,
+            method: "turn/interrupt",
+            params: {
+              threadId: INTERRUPT_CHILD_NATIVE_THREAD,
+              turnId: INTERRUPT_CHILD_NATIVE_TURN,
+            },
+          },
+        },
+        { type: "emit_inbound", label: "turn/interrupt/child", frame: { id: 4, result: {} } },
+        {
+          type: "expect_outbound",
+          label: "thread/backgroundTerminals/terminate/child",
+          frame: {
+            id: 5,
+            method: "thread/backgroundTerminals/terminate",
+            params: { threadId: INTERRUPT_CHILD_NATIVE_THREAD, processId: "57682" },
+          },
+        },
+        {
+          type: "emit_inbound",
+          label: "thread/backgroundTerminals/terminate/child",
+          frame: { id: 5, result: { terminated: true } },
+        },
+        {
+          type: "expect_outbound",
+          label: "thread/read",
+          frame: {
+            id: 6,
+            method: "thread/read",
+            params: { threadId: INTERRUPT_NATIVE_THREAD, includeTurns: false },
+          },
+        },
+        {
+          type: "emit_inbound",
+          label: "thread/read",
+          frame: {
+            id: 6,
+            result: {
+              thread: {
+                id: INTERRUPT_NATIVE_THREAD,
+                historyMode: "paginated",
+                status: { type: "idle" },
+              },
+            },
+          },
+        },
+        {
+          type: "expect_outbound",
+          label: "thread/turns/list",
+          frame: {
+            id: 7,
+            method: "thread/turns/list",
+            params: {
+              threadId: INTERRUPT_NATIVE_THREAD,
+              cursor: null,
+              limit: 100,
+              sortDirection: "desc",
+              itemsView: "summary",
+            },
+          },
+        },
+        {
+          type: "emit_inbound",
+          label: "thread/turns/list",
+          frame: {
+            id: 7,
+            result: {
+              data: [{ id: INTERRUPT_NATIVE_TURN, items: [], status: "completed", error: null }],
+              nextCursor: null,
+            },
+          },
+        },
+        {
+          type: "expect_outbound",
+          label: "thread/revert",
+          frame: {
+            id: 8,
+            method: "thread/revert",
+            params: { threadId: INTERRUPT_NATIVE_THREAD, beforeTurnId: INTERRUPT_NATIVE_TURN },
+          },
+        },
+        {
+          type: "emit_inbound",
+          label: "thread/revert",
+          frame: {
+            id: 8,
+            result: codexReplayThreadResult({
+              nativeThreadId: INTERRUPT_NATIVE_THREAD,
+              forkedFromId: null,
+            }),
+          },
+        },
+        { type: "runtime_exit", status: "success" },
+      ],
+    });
+
+  it.effect(
+    "rolling back a thread interrupts a native subagent still running after its parent turn",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeCodexReplayHarness(rollbackWithRunningSubagentTranscript());
+        const now = yield* DateTime.now;
+
+        yield* harness.runtime.startTurn(
+          makeCodexTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now,
+            attemptId: RunAttemptId.make("attempt-codex-rollback-running-subagent"),
+            text: INTERRUPT_PROMPT,
+          }),
+        );
+        yield* harness.until(() =>
+          harness.events.some(
+            (event) =>
+              event.type === "provider_turn.updated" &&
+              event.threadId === harness.threadId &&
+              event.providerTurn.status === "completed",
+          ),
+        );
+        const rootTurn = codexReplaySourceTurn({
+          id: "provider-turn-rollback-running-subagent",
+          ordinal: 1,
+          nativeId: INTERRUPT_NATIVE_TURN,
+          providerThreadId: harness.providerThread.id,
+          now,
+        });
+
+        yield* harness.runtime.rollbackThread({
+          providerThread: harness.providerThread,
+          target: {
+            type: "thread_start",
+            checkpointId: CheckpointId.make("checkpoint-rollback-running-subagent"),
+            appRunOrdinal: 0,
+          },
+          providerThreadTurns: [rootTurn],
+        });
+
+        const childTurnUpdates = harness.events.filter(
+          (
+            event,
+          ): event is Extract<
+            ProviderAdapter.ProviderAdapterV2Event,
+            { type: "provider_turn.updated" }
+          > =>
+            event.type === "provider_turn.updated" &&
+            event.providerTurn.nativeTurnRef?.nativeId === INTERRUPT_CHILD_NATIVE_TURN,
+        );
+        assert.equal(childTurnUpdates.at(-1)?.providerTurn.status, "interrupted");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
   const interruptSubagentTurnAfterStopTranscript = makeCodexReplayTranscript({
     scenario: "codex-interrupt-subagent-turn-after-stop",
     entries: [
@@ -15581,6 +15920,50 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
     );
 
+    it.effect("records a lone added file's patch-like contents as added lines", () =>
+      Effect.gen(function* () {
+        const contents = "--- /dev/null\n+++ b//w/note.patch\n@@ -0,0 +1 @@\n+payload\n";
+        const changes: Array<FileUpdateChange> = [
+          { path: "/w/note.patch", kind: { type: "add" }, diff: contents },
+        ];
+        const { harness } = yield* startApprovalTurn("file-change-single-patch-contents", [
+          fileChange("started", nativeTurnId, "patch-a", changes),
+          fileChange("completed", nativeTurnId, "patch-a", changes),
+          turnCompleted(nativeTurnId),
+        ]);
+        yield* harness.firstTerminal;
+
+        const diffStrs = harness.events.flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "file_change"
+            ? [event.turnItem.diffStr]
+            : [],
+        );
+        assert.deepEqual(diffStrs, [
+          [
+            'diff --git "a//w/note.patch" "b//w/note.patch"',
+            "--- /dev/null",
+            '+++ "b//w/note.patch"',
+            "@@ -0,0 +1,4 @@",
+            "+--- /dev/null",
+            "++++ b//w/note.patch",
+            "+@@ -0,0 +1 @@",
+            "++payload",
+            "",
+          ].join("\n"),
+        ]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
+
     it.effect("gives empty added and deleted files no hunk in a multi-file patch", () =>
       Effect.gen(function* () {
         const changes: Array<FileUpdateChange> = [
@@ -15842,7 +16225,7 @@ describe("CodexAdapterV2 app-server process", () => {
     "stops an app-server that ignores SIGTERM within its kill deadline",
     () =>
       Effect.gen(function* () {
-        const command = yield* CodexAdapterV2.makeCodexAppServerSpawnCommand({
+        const { command } = yield* CodexAdapterV2.makeCodexAppServerSpawnCommand({
           command: "/bin/sh",
           args: ["-c", "trap '' TERM; echo ready; while :; do sleep 1; done"],
         });

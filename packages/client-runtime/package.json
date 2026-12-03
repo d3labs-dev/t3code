@@ -7,9 +7,9 @@
       "types": "./src/pullRequestDiffFold.ts",
       "default": "./src/pullRequestDiffFold.ts"
     },
-    "./assembly-highlighting": {
-      "types": "./src/assemblyHighlighting.ts",
-      "default": "./src/assemblyHighlighting.ts"
+    "./highlighting-extensions": {
+      "types": "./src/highlightingExtensions.ts",
+      "default": "./src/highlightingExtensions.ts"
     },
     "./zip/bounded-zip": {
       "types": "./src/zip/boundedZip.ts",
@@ -119,6 +119,10 @@
       "types": "./src/botForm.ts",
       "default": "./src/botForm.ts"
     },
+    "./bot-skills": {
+      "types": "./src/botSkills.ts",
+      "default": "./src/botSkills.ts"
+    },
     "./bot-handoff-message": {
       "types": "./src/botHandoffMessage.ts",
       "default": "./src/botHandoffMessage.ts"
@@ -134,6 +138,10 @@
     "./card-request": {
       "types": "./src/cardRequest.ts",
       "default": "./src/cardRequest.ts"
+    },
+    "./bot-proposal": {
+      "types": "./src/botProposal.ts",
+      "default": "./src/botProposal.ts"
     },
     "./secret-request": {
       "types": "./src/secretRequest.ts",

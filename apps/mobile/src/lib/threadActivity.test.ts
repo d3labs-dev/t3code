@@ -16,7 +16,6 @@ import {
 } from "@t3tools/contracts";
 import { summarizeToolGroup } from "@t3tools/client-runtime/work-log/presentation";
 import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
-import { buildBotCheckInHandoffPrompt } from "@t3tools/shared/botProactive";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -27,6 +26,7 @@ import {
   createThreadFeedCache,
   deriveThreadFeedPresentation,
   messageFoldRunId,
+  threadFeedEntryMatchesSource,
   type ThreadFeedCache,
   type ThreadFeedEntry,
   type ThreadFeedLatestRun,
@@ -134,6 +134,11 @@ it("keeps historical plan detail accessible from its paged turn item", () => {
     "message",
   ]);
   expect(presented[2]).toMatchObject({ activities: [{ projectedItem: { item } }] });
+  expect(presented.findIndex((entry) => threadFeedEntryMatchesSource(entry, item.id))).toBe(2);
+  expect(presented.some((entry) => threadFeedEntryMatchesSource(entry, "missing-plan"))).toBe(
+    false,
+  );
+  expect(messageFoldRunId(entries, item.id, presented)).toBe(runId);
 });
 
 it("shows a compact command as one mobile divider before, during, and after compaction", () => {
@@ -612,50 +617,6 @@ describe("buildThreadFeed", () => {
       "secret-answered",
       "feedback-sent",
     ]);
-  });
-
-  it("hides a Bot check-in prompt and shows only a real reply", () => {
-    const checkInRunId = RunId.make("check-in-run");
-    const prompt: OrchestrationV2TurnItem = {
-      ...userMessage("2026-06-20T00:00:04.000Z"),
-      id: TurnItemId.make("check-in-prompt"),
-      runId: checkInRunId,
-      messageId: MessageId.make("check-in-prompt"),
-      createdBy: "agent",
-      creationSource: "server",
-      text: buildBotCheckInHandoffPrompt("- PR #286 is green"),
-    };
-    const read: OrchestrationV2TurnItem = {
-      ...command("2026-06-20T00:00:05.000Z"),
-      id: TurnItemId.make("check-in-read"),
-      runId: checkInRunId,
-    };
-    const reply = (text: string): OrchestrationV2TurnItem => ({
-      ...assistantMessage("2026-06-20T00:00:06.000Z"),
-      id: TurnItemId.make("check-in-reply"),
-      runId: checkInRunId,
-      messageId: MessageId.make("check-in-reply"),
-      text,
-    });
-    const preamble: OrchestrationV2TurnItem = {
-      ...assistantMessage("2026-06-20T00:00:04.500Z"),
-      id: TurnItemId.make("check-in-preamble"),
-      runId: checkInRunId,
-      messageId: MessageId.make("check-in-preamble"),
-      text: "Checking PR...",
-    };
-    const runningRead: OrchestrationV2TurnItem = { ...read, status: "running" };
-    const feedIds = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>
-      buildThreadFeed(items.map((item, index) => projected(item, index))).flatMap((entry) =>
-        entry.type === "activity-group"
-          ? entry.activities.map((activity) => activity.projectedItem.item.id)
-          : [entry.id],
-      );
-
-    expect(feedIds([prompt, preamble, read, reply("Heads up — PR #286 is green.")])).toEqual([
-      "check-in-reply",
-    ]);
-    expect(feedIds([prompt, preamble, runningRead])).toEqual([]);
   });
 
   it("reads a Bot thread as a DM: peer cards stay out of folds, NO_REPLY never shows", () => {

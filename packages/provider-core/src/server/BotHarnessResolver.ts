@@ -1,8 +1,10 @@
-import { ThreadId, type BotHarnessProfile } from "@t3tools/contracts";
+import { ThreadId, type BotHarnessProfile, type ProviderDriverKind } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
+import { ProviderAdapterProtocolError } from "./ProviderAdapter.ts";
 
 export class BotHarnessUnavailableError extends Schema.TaggedError<BotHarnessUnavailableError>()(
   "BotHarnessUnavailableError",
@@ -19,13 +21,19 @@ export interface BotHarnessThread {
   readonly cwd: string | null;
 }
 
-/** What changed in a Bot's setup since a native session last saw it. */
+/** What changed in a Bot's setup since a native session last saw it, and what reached it since. */
 export interface BotUpdate {
-  /** The `<bot-update>` part; empty when nothing changed or on the session's first prompt. */
+  /** Empty when nothing changed and nothing reached the Bot; setup changes skip a first prompt. */
   readonly text: string;
-  /** Marks this setup and the Bot's own edits seen; run it when an accepted turn ends. */
+  /** Marks this setup, the Bot's own edits and its news seen; run it when an accepted turn ends. */
   readonly record: (nativeThreadId: string) => Effect.Effect<void>;
 }
+
+/** For a provider whose session has no system prompt of its own to carry the profile. */
+export const botProfileInstructions = (profile: BotHarnessProfile): string =>
+  [profile.staticInstructions, profile.dynamicContext]
+    .filter((section) => section.trim().length > 0)
+    .join("\n\n");
 
 const none = () => Effect.succeedNone;
 
@@ -39,3 +47,17 @@ export class BotHarnessResolver extends Context.Reference<{
 }>("t3/orchestration-v2/BotHarnessResolver", {
   defaultValue: () => ({ resolve: none, pendingUpdate: none }),
 }) {}
+
+/** A Bot thread's profile as instruction text, empty for any other thread. */
+export const readBotInstructions = (
+  resolver: Effect.Success<typeof BotHarnessResolver>,
+  driver: ProviderDriverKind,
+  thread: BotHarnessThread,
+) =>
+  resolver.resolve(thread).pipe(
+    Effect.map(Option.match({ onNone: () => "", onSome: botProfileInstructions })),
+    Effect.mapError(
+      (cause) =>
+        new ProviderAdapterProtocolError({ driver, detail: cause.message, payload: cause }),
+    ),
+  );

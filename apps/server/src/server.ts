@@ -14,7 +14,8 @@ import * as BotFolders from "./bots/BotFolders.ts";
 import * as BotMcpEventPublisher from "./bots/BotMcpEventPublisher.ts";
 import { layerBotHarnessResolver } from "./bots/BotHarnessProfile.ts";
 import * as BotDreamingService from "./bots/BotDreamingService.ts";
-import * as BotHeartbeatService from "./bots/BotHeartbeatService.ts";
+import { retireBotHeartbeat } from "./bots/BotHeartbeatRetirement.ts";
+import * as Scheduler from "./scheduling/Scheduler.ts";
 import * as BotService from "./bots/BotService.ts";
 import * as BotStore from "./bots/BotStore.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
@@ -105,6 +106,7 @@ import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrid
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
+import * as LinkedRunFollower from "./peer/LinkedRunFollower.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerClientPairingHttp from "./peer/http.ts";
@@ -624,7 +626,10 @@ const layerCloudManagedEndpointRuntime = Layer.mergeAll(
 );
 
 // One store and folder cache for the Claude adapter's profile reads and BotService: layers memoize by reference.
-const layerBotStorage = Layer.mergeAll(BotStore.layer, BotFolders.layer);
+const layerBotStorage = Layer.mergeAll(
+  BotStore.layer,
+  BotFolders.layer.pipe(Layer.provide(layerServerSettings)),
+);
 const layerBotHarness = layerBotHarnessResolver.pipe(Layer.provide(layerBotStorage));
 
 const layerScheduledTaskWebhookOrigin = Layer.effect(
@@ -709,16 +714,18 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
   IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(ProjectionStoreV2.layer), Layer.provide(layerBotStorage));
 
+const layerBotService = BotService.layer.pipe(
+  Layer.provideMerge(layerBotStorage),
+  Layer.provide(Scheduler.layer),
+);
+
 const layerBotDreamingWorker = Layer.effectDiscard(
   BotDreamingService.make.pipe(Effect.flatMap((service) => service.start())),
-).pipe(Layer.provide(ProjectionStoreV2.layer), Layer.provide(layerBotStorage));
-
-// Also exposes the store, so MCP tool access can recognize Bot check-in scout threads.
-const layerBotService = BotService.layer.pipe(Layer.provideMerge(layerBotStorage));
-
-const layerBotHeartbeatWorker = Layer.effectDiscard(
-  BotHeartbeatService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(ProjectionStoreV2.layer), Layer.provide(layerBotService));
+
+const layerBotHeartbeatRetirement = Layer.effectDiscard(retireBotHeartbeat).pipe(
+  Layer.provide(layerBotStorage),
+);
 
 const layerThreadPullRequestWorker = Layer.effectDiscard(
   ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
@@ -779,7 +786,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadSettlementWorker,
   layerIdleCompactionWorker,
   layerBotDreamingWorker,
-  layerBotHeartbeatWorker,
+  layerBotHeartbeatRetirement,
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),
@@ -815,7 +822,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     }),
   ).pipe(Layer.provide(DelegatedTaskQuestionReactor.layer), Layer.provide(ProjectionStoreV2.layer)),
   Layer.effectDiscard(
-    BotService.BotService.pipe(Effect.flatMap((service) => service.startReactor())),
+    BotService.BotService.pipe(Effect.flatMap((service) => service.start())),
   ).pipe(Layer.provideMerge(layerBotService)),
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -985,6 +992,10 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
+  // Wakes Bots when runs they started in linked environments end, including after a restart.
+  Layer.effectDiscard(
+    LinkedRunFollower.LinkedRunFollower.pipe(Effect.flatMap((follower) => follower.start())),
+  ),
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
@@ -993,8 +1004,13 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
   ),
-  // delegate_task to a linked environment, from /mcp and the follower above.
-  Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+  // delegate_task, and runs Bots start, in a linked environment, from /mcp and the followers above.
+  Layer.provide(
+    Layer.merge(
+      RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+      LinkedRunFollower.layer,
+    ),
+  ),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
   // Moving a thread to a linked environment, from Settings, menus and agents,

@@ -2,26 +2,20 @@ import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   type BotDocumentDrafts,
   type BotSettingsPatch,
-  botDocumentFields,
+  BOT_DOCUMENT_FIELDS,
   botGroupSuggestions,
   botSettingsForm,
 } from "@t3tools/client-runtime/bot-form";
+import { botHandoffPreviewLine } from "@t3tools/client-runtime/bot-handoff-message";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
-  BOT_EXCHANGE_STATUS_LABEL,
+  BOT_TASK_STATUS_LABEL,
   type ScopedBotEntry,
   type ScopedCodingThreadLink,
   botKey,
-  listedBotExchanges,
+  listedBotTasks,
 } from "@t3tools/client-runtime/state/bots";
-import {
-  BOT_CLOCK_TIME,
-  BOT_DOCUMENTS,
-  BotId,
-  type BotExchange,
-  type BotProactiveConfig,
-  EnvironmentId,
-} from "@t3tools/contracts";
+import { BotId, type BotTask, EnvironmentId, type ThreadId } from "@t3tools/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
@@ -30,6 +24,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { RelativeTime } from "../../components/RelativeTime";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
@@ -43,12 +38,12 @@ import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { m } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
-import { botsEnvironment, useBotDetail, useBotExchanges, useBotsIndex } from "../../state/bots";
+import { botsEnvironment, useBotDetail, useBotTasks, useBotsIndex } from "../../state/bots";
 import { useQuietThreadShell } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BotAvatar } from "./BotAvatar";
 import {
-  botModelPicksFamily,
+  botSheetPicksFamily,
   reportBotCommandFailure,
   useBotModelChoice,
   useBotVisualStyle,
@@ -57,15 +52,6 @@ import {
 import { BotIdentityPicker } from "./BotIdentityPicker";
 
 type BotSettingsTab = "profile" | "soul" | "activity";
-
-const PROACTIVE_INTERVALS = [
-  { value: 15, label: msg("15m", { $context: "check-in interval, 15 minutes" }) },
-  { value: 30, label: msg("30m", { $context: "check-in interval, 30 minutes" }) },
-  { value: 60, label: msg("1h", { $context: "check-in interval, 1 hour" }) },
-  { value: 120, label: msg("2h", { $context: "check-in interval, 2 hours" }) },
-] as const;
-
-const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 const formatKilobytes = (bytes: number) => String(Math.ceil((bytes * 10) / 1024) / 10);
 
@@ -139,21 +125,21 @@ function BotSettingsSheetBody(props: {
   });
 
   const detail = useBotDetail(environmentId, bot.id);
-  const exchanges = useBotExchanges(environmentId, bot.id);
-  const listedExchanges = listedBotExchanges(exchanges.data?.exchanges ?? []);
+  const tasks = useBotTasks(environmentId, bot.id);
+  const listedTasks = listedBotTasks(tasks.data?.tasks ?? []);
 
   const [tab, setTab] = useState<BotSettingsTab>(props.initialTab);
   const [patch, setPatch] = useState<BotSettingsPatch>({});
   const [documentDrafts, setDocumentDrafts] = useState<BotDocumentDrafts>({});
   const formKey = useId();
-  const [modelPicks, setModelPicks] = useAtom(botModelPicksFamily(formKey));
+  const [sheetPicks, setSheetPicks] = useAtom(botSheetPicksFamily(formKey));
   const [busy, setBusy] = useState(false);
   const [codingThreadsExpanded, setCodingThreadsExpanded] = useState(false);
-  const [exchangesExpanded, setExchangesExpanded] = useState(false);
+  const [tasksExpanded, setTasksExpanded] = useState(false);
 
   const savedDocuments = detail.data?.documents ?? null;
   const { shown, nameMissing, changeCount, dirtyDocuments, pendingDrafts, saveInput } =
-    botSettingsForm(bot, { ...patch, ...modelPicks }, savedDocuments, documentDrafts);
+    botSettingsForm(bot, { ...patch, ...sheetPicks }, savedDocuments, documentDrafts);
   if (pendingDrafts !== documentDrafts) setDocumentDrafts(pendingDrafts);
   const editable = canUpdate && !busy;
 
@@ -188,7 +174,7 @@ function BotSettingsSheetBody(props: {
     }
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setPatch({});
-    setModelPicks({});
+    setSheetPicks({});
   };
 
   const handleToggleArchive = async () => {
@@ -418,6 +404,40 @@ function BotSettingsSheetBody(props: {
                 </Pressable>
               </ListSection>
 
+              <ListSection title={gt("Skills")}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    navigation.navigate("BotSkills", {
+                      formKey,
+                      environmentId: String(environmentId),
+                      botId: String(bot.id),
+                      botName: shown.name.trim() || bot.name,
+                      skills: shown.skills,
+                      editable,
+                    });
+                  }}
+                  className="flex-row items-center justify-between gap-2 px-4 py-3 active:opacity-75"
+                >
+                  <View className="min-w-0 flex-1 gap-1">
+                    <Text className="text-sm text-foreground">
+                      {gt("{count} on", { count: shown.skills.length })}
+                    </Text>
+                    {shown.skills.length > 0 ? (
+                      <Text className="text-xs text-foreground-muted" numberOfLines={2}>
+                        {shown.skills.join(" · ")}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <SymbolView
+                    name="chevron.right"
+                    size={12}
+                    tintColorClassName="accent-foreground-muted"
+                  />
+                </Pressable>
+              </ListSection>
+
               <ListSection title={gt("Behavior")}>
                 <ListToggleRow
                   label={gt("Primary Bot")}
@@ -426,13 +446,6 @@ function BotSettingsSheetBody(props: {
                   disabled={!editable}
                   onValueChange={(value) => setField({ isPrimary: value })}
                 />
-                {shown.isPrimary ? (
-                  <ProactiveCheckInRows
-                    proactive={shown.proactive}
-                    editable={editable}
-                    onChange={(proactive) => setField({ proactive })}
-                  />
-                ) : null}
                 <View className="h-px bg-border-subtle" />
                 <ListToggleRow
                   label={gt("Muted", { $context: "Bot setting that pauses its notifications" })}
@@ -489,7 +502,7 @@ function BotSettingsSheetBody(props: {
                   </View>
                 )
               ) : (
-                botDocumentFields(shown.isPrimary).map((doc) => {
+                BOT_DOCUMENT_FIELDS.map((doc) => {
                   const value = documentDrafts[doc.id] ?? savedDocuments[doc.id];
                   const isDirty = dirtyDocuments.includes(doc.id);
                   const bytes = new TextEncoder().encode(value).length;
@@ -559,32 +572,39 @@ function BotSettingsSheetBody(props: {
               </CollapsibleListSection>
 
               <CollapsibleListSection
-                title={gt("Exchanges")}
-                count={listedExchanges.length}
-                expanded={exchangesExpanded}
-                onToggle={() => setExchangesExpanded((value) => !value)}
+                title={gt("Tasks")}
+                count={listedTasks.length}
+                expanded={tasksExpanded}
+                onToggle={() => setTasksExpanded((value) => !value)}
               >
-                {exchanges.isPending && exchanges.data === null ? (
+                {tasks.isPending && tasks.data === null ? (
                   <View className="items-center py-5">
                     <AppActivityIndicator colorClassName="accent-foreground-muted" />
                   </View>
-                ) : exchanges.error && exchanges.data === null ? (
+                ) : tasks.error && tasks.data === null ? (
                   <View className="px-4 py-4">
-                    <Text className="text-sm text-danger-foreground">{exchanges.error}</Text>
+                    <Text className="text-sm text-danger-foreground">{tasks.error}</Text>
                   </View>
-                ) : listedExchanges.length === 0 ? (
+                ) : listedTasks.length === 0 ? (
                   <View className="px-4 py-4">
                     <Text className="text-sm text-foreground-muted">
-                      <T>No exchanges yet.</T>
+                      <T>No tasks yet.</T>
                     </Text>
                   </View>
                 ) : (
-                  listedExchanges.map((exchange, idx, list) => (
-                    <BotExchangeRow
-                      key={exchange.id}
-                      exchange={exchange}
+                  listedTasks.map((task, idx, list) => (
+                    <BotTaskRow
+                      key={task.id}
+                      entry={props.entry}
+                      task={task}
                       showDivider={idx < list.length - 1}
-                      onOpen={() => openThread(environmentId, String(exchange.watchedThreadId))}
+                      onOpen={(threadId) =>
+                        openThread(
+                          (task.kind === "thread" ? task.watchedEnvironmentId : null) ??
+                            environmentId,
+                          String(threadId),
+                        )
+                      }
                     />
                   ))
                 )}
@@ -594,110 +614,6 @@ function BotSettingsSheetBody(props: {
         </ScrollView>
       </ScreenContent>
     </KeyboardAvoidingView>
-  );
-}
-
-function ProactiveCheckInRows(props: {
-  readonly proactive: BotProactiveConfig;
-  readonly editable: boolean;
-  readonly onChange: (proactive: BotProactiveConfig) => void;
-}) {
-  const { proactive, editable, onChange } = props;
-  const gt = useGT();
-  const resolve = useMessages();
-  return (
-    <>
-      <View className="h-px bg-border-subtle" />
-      <ListToggleRow
-        label={gt("Proactive check-ins")}
-        description={gt(
-          "Periodically check {now} and {heartbeat} in the background and message you only when something needs attention.",
-          { now: BOT_DOCUMENTS.now.file, heartbeat: BOT_DOCUMENTS.heartbeat.file },
-        )}
-        value={proactive.enabled}
-        disabled={!editable}
-        onValueChange={(enabled) =>
-          onChange({
-            ...proactive,
-            enabled,
-            timezone:
-              enabled && proactive.timezone === "UTC" ? localTimeZone() : proactive.timezone,
-          })
-        }
-      />
-      {proactive.enabled ? (
-        <View className="gap-3 border-t border-border-subtle px-4 py-3">
-          <SegmentedControl
-            variant="card"
-            size="compact"
-            selected={proactive.intervalMinutes}
-            options={PROACTIVE_INTERVALS.map((option) => ({
-              value: option.value,
-              label: resolve(option.label),
-              accessibilityLabel: gt("Check in every {interval}", {
-                interval: resolve(option.label),
-              }),
-            }))}
-            onSelect={(intervalMinutes) => {
-              if (editable) onChange({ ...proactive, intervalMinutes });
-            }}
-          />
-          <View className="flex-row items-center gap-2">
-            <Text className="text-sm text-foreground-muted">
-              {gt("Active", { $context: "starts the active hours range: Active 09:00 to 18:00" })}
-            </Text>
-            <ClockTimeInput
-              label={gt("Active hours start")}
-              value={proactive.activeHoursStart}
-              editable={editable}
-              onChange={(activeHoursStart) => onChange({ ...proactive, activeHoursStart })}
-            />
-            <Text className="text-sm text-foreground-muted">
-              {gt("to", { $context: "joins the active hours range: Active 09:00 to 18:00" })}
-            </Text>
-            <ClockTimeInput
-              label={gt("Active hours end")}
-              value={proactive.activeHoursEnd}
-              editable={editable}
-              onChange={(activeHoursEnd) => onChange({ ...proactive, activeHoursEnd })}
-            />
-          </View>
-          <Text textRole="caption" className="text-foreground-muted">
-            {proactive.timezone}
-          </Text>
-        </View>
-      ) : null}
-    </>
-  );
-}
-
-function ClockTimeInput(props: {
-  readonly label: string;
-  readonly value: string;
-  readonly editable: boolean;
-  readonly onChange: (value: string) => void;
-}) {
-  const gt = useGT();
-  const [draft, setDraft] = useState<{ readonly base: string; readonly text: string } | null>(null);
-  const text = draft !== null && draft.base === props.value ? draft.text : props.value;
-  return (
-    <TextInput
-      accessibilityLabel={props.label}
-      placeholder={gt("HH:MM", { $context: "time input placeholder, hours and minutes" })}
-      value={text}
-      editable={props.editable}
-      keyboardType="numbers-and-punctuation"
-      maxLength={5}
-      onChangeText={(next) => {
-        if (BOT_CLOCK_TIME.test(next)) {
-          setDraft(null);
-          props.onChange(next);
-        } else {
-          setDraft({ base: props.value, text: next });
-        }
-      }}
-      className="min-h-10 min-w-0 flex-1 text-center font-mono text-sm"
-    />
   );
 }
 
@@ -724,7 +640,7 @@ function ActivityCodingThreadRow(props: {
           {shell?.title ?? gt("Thread not loaded")}
         </Text>
         <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-          {resolve(BOT_EXCHANGE_STATUS_LABEL.coding_thread[link.status])}
+          {resolve(BOT_TASK_STATUS_LABEL.thread[link.status])}
           {shell?.branch ? ` · ${shell.branch}` : ""}
         </Text>
       </View>
@@ -733,24 +649,44 @@ function ActivityCodingThreadRow(props: {
   );
 }
 
-function BotExchangeRow(props: {
-  readonly exchange: BotExchange;
+function BotTaskRow(props: {
+  readonly entry: ScopedBotEntry;
+  readonly task: BotTask;
   readonly showDivider: boolean;
-  readonly onOpen: () => void;
+  readonly onOpen: (threadId: ThreadId) => void;
 }) {
-  const { exchange } = props;
+  const { entry, task } = props;
   const gt = useGT();
   const resolve = useMessages();
-  const kindLabel =
-    exchange.kind === "coding_thread"
-      ? gt("Coding thread")
-      : exchange.kind === "mention"
-        ? gt("Mention", { $context: "a person mentioned this Bot in a thread" })
-        : gt("Bot message");
+  const index = useBotsIndex();
+  const shell = useQuietThreadShell(
+    task.kind === "thread" ? scopeThreadRef(entry.environmentId, task.targetThreadId) : null,
+  );
+  const outgoing = task.requesterBotId === entry.bot.id;
+  const peerId = task.kind === "bot" ? (outgoing ? task.targetBotId : task.requesterBotId) : null;
+  const peer =
+    index.bots.find(
+      (candidate) => candidate.environmentId === entry.environmentId && candidate.bot.id === peerId,
+    )?.bot ?? null;
+  const title =
+    task.kind === "thread"
+      ? (shell?.title ?? gt("Coding thread"))
+      : outgoing
+        ? peer === null
+          ? gt("To another Bot")
+          : gt("To {name}", { name: peer.name })
+        : peer === null
+          ? gt("From another Bot")
+          : gt("From {name}", { name: peer.name });
+  const brief = botHandoffPreviewLine(task.brief);
+  const result =
+    task.status === "open" || task.result === null ? "" : botHandoffPreviewLine(task.result);
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={props.onOpen}
+      onPress={() =>
+        props.onOpen(outgoing ? task.targetThreadId : (peer?.threadId ?? task.targetThreadId))
+      }
       className={cn(
         "flex-row items-center gap-3 px-4 py-3 active:opacity-75",
         props.showDivider && "border-b border-border-subtle",
@@ -758,18 +694,28 @@ function BotExchangeRow(props: {
     >
       <View className="min-w-0 flex-1 gap-0.5">
         <View className="flex-row items-center gap-2">
-          <Text className="text-sm font-t3-medium text-foreground">{kindLabel}</Text>
+          <Text className="shrink text-sm font-t3-medium text-foreground" numberOfLines={1}>
+            {title}
+          </Text>
           <View className="rounded-full bg-subtle px-2 py-0.5">
             <Text className="text-2xs font-t3-medium text-foreground-muted">
-              {resolve(BOT_EXCHANGE_STATUS_LABEL[exchange.kind][exchange.status])}
+              {resolve(BOT_TASK_STATUS_LABEL[task.kind][task.status])}
             </Text>
           </View>
         </View>
-        {exchange.summary ? (
-          <Text className="text-xs text-foreground-muted" numberOfLines={2}>
-            {exchange.summary}
+        {brief !== "" ? (
+          <Text className="text-xs text-foreground" numberOfLines={1}>
+            {brief}
           </Text>
         ) : null}
+        {result !== "" ? (
+          <Text className="text-xs text-foreground-muted" numberOfLines={2}>
+            {result}
+          </Text>
+        ) : null}
+        <Text className="text-2xs text-foreground-muted">
+          <RelativeTime timestamp={task.createdAt} />
+        </Text>
       </View>
       <SymbolView name="chevron.right" size={12} tintColorClassName="accent-foreground-muted" />
     </Pressable>
