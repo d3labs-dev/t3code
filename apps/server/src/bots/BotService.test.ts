@@ -49,7 +49,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as BotHarnessResolver from "../orchestration-v2/Adapters/BotHarnessResolver.ts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -554,11 +554,8 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       );
       const agentsFile = yield* fileSystem.readFileString(path.join(engineerFolder, "AGENTS.md"));
       assert.include(agentsFile, "`SOUL.md`");
-      const agentsNowLine = agentsFile.split("\n").find((line) => line.startsWith("- `NOW.md`"));
-      assert.include(agentsNowLine, "decision");
-      assert.notInclude(agentsNowLine, "coding thread");
       assert.include(agentsFile, "`notes/`");
-      assert.include(agentsFile, "If `delegate_task` started you, you are a worker");
+      assert.notInclude(agentsFile, "You are");
       assert.isTrue(yield* fileSystem.exists(path.join(engineerFolder, "notes")));
       assert.isTrue(yield* fileSystem.exists(path.join(harness.baseDir, "bots", "_shared")));
       // Empty, so a fresh primary Bot doesn't start background check-ins.
@@ -568,6 +565,27 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       yield* fileSystem.remove(path.join(engineerFolder, "NOW.md"));
       yield* bots.get({ botId: engineer.id });
       assert.strictEqual(yield* fileSystem.readFileString(path.join(engineerFolder, "NOW.md")), "");
+    }),
+  ),
+);
+
+it.effect("rewrites each Bot's AGENTS.md on start, without recreating a deleted folder", () =>
+  withBots((_harness, bots) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const scout = (yield* bots.create({ name: "Scout", modelSelection })).bot;
+      const agentsPath = path.join(scout.folderPath, "AGENTS.md");
+      const current = yield* fileSystem.readFileString(agentsPath);
+      yield* fileSystem.writeFileString(
+        agentsPath,
+        "# Scout\n\nYou are Scout, a persistent T3 Code Bot.\n",
+      );
+      const gone = (yield* bots.create({ name: "Gone", modelSelection })).bot;
+      yield* fileSystem.remove(gone.folderPath, { recursive: true });
+      yield* bots.start();
+      assert.strictEqual(yield* fileSystem.readFileString(agentsPath), current);
+      assert.isFalse(yield* fileSystem.exists(gone.folderPath));
     }),
   ),
 );
@@ -594,10 +612,6 @@ it.effect(
         assert.strictEqual(updated.bot.folderPath, scout.folderPath);
         assert.isTrue(updated.bot.muted);
         assert.include(updated.documents.memory, "Prefers primary sources.");
-        assert.include(
-          yield* fileSystem.readFileString(path.join(scout.folderPath, "AGENTS.md")),
-          "Researcher",
-        );
         assert.deepStrictEqual(
           harness.dispatched.map((command) => [
             command.type,
@@ -690,7 +704,7 @@ it.effect(
     withBots((harness, bots) =>
       Effect.gen(function* () {
         const bot = (yield* bots.create({ name: "Scout", modelSelection })).bot;
-        yield* bots.startReactor();
+        yield* bots.start();
         const updates = yield* bots
           .subscribeList({})
           .pipe(Stream.toQueue({ capacity: "unbounded" }));
@@ -899,6 +913,7 @@ it.effect(
           threadRoute,
           "The user has asked you to launch one whenever your work needs it.",
         );
+        assert.lengthOf(linesNaming("t3_thread_organize"), 1);
         assert.include(subagentRoute, "in your folder");
         assert.notInclude(codingWorkLines.join("\n"), "target.environmentId");
         assert.notInclude(codingWorkLines.join("\n"), "git worktree");
@@ -907,15 +922,6 @@ it.effect(
             (line) => line.includes("complete brief") && line.includes("end your turn"),
           ),
         );
-        const nowGuidance = (profile.staticInstructions.split("## Your folder").at(1) ?? "")
-          .split("\n## ")[0]!
-          .split("\n")
-          .filter((line) => line.startsWith("- `NOW.md`"))
-          .join("\n");
-        for (const kind of ["decision", "commitment", "next action"]) {
-          assert.include(nowGuidance, kind);
-        }
-        assert.notInclude(nowGuidance, "coding thread");
         assert.include(profile.staticInstructions, "notes/<topic>.md");
         assert.include(profile.staticInstructions, "bot_search_history");
         assert.include(profile.dynamicContext, `- Folder: ${engineer.folderPath}`);
@@ -1176,7 +1182,7 @@ const reply = (harness: Harness, bot: BotRecord, runId: RunId, text: string) =>
 it.effect("leaves the requester asleep when the target's run completes", () =>
   withBots((harness, bots) =>
     Effect.gen(function* () {
-      yield* bots.startReactor();
+      yield* bots.start();
       const [alpha, beta, scribe] = yield* createBots(bots, ["Alpha", "Beta", "Scribe"]);
       const { task } = yield* bots.createTask({
         fromBotId: alpha!.id,
@@ -1201,7 +1207,7 @@ it.effect(
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const [lead, engineer, scribe] = yield* createBots(bots, ["Lead", "Engineer", "Scribe"]);
         const { task } = yield* bots.createTask({
           fromBotId: lead!.id,
@@ -1306,7 +1312,7 @@ it.effect(
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const [lead, engineer, scribe] = yield* createBots(bots, ["Lead", "Engineer", "Scribe"]);
         yield* nextPrompt(lead!);
         const { task } = yield* bots.createTask({
@@ -1335,7 +1341,7 @@ it.effect(
 it.effect("blocks a task once when the target's run fails or is interrupted", () =>
   withBots((harness, bots) =>
     Effect.gen(function* () {
-      yield* bots.startReactor();
+      yield* bots.start();
       const [lead, engineer, scribe] = yield* createBots(bots, ["Lead", "Engineer", "Scribe"]);
       yield* nextPrompt(engineer!);
       for (const status of ["failed", "interrupted"] as const) {
@@ -1434,7 +1440,7 @@ it.effect(
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const [engineer, scribe] = yield* createBots(bots, ["Engineer", "Scribe"]);
         yield* nextPrompt(engineer!);
         const codingThreadId = harness.addThread("Fix login");
@@ -1476,7 +1482,7 @@ it.effect(
 it.effect("keeps a quiet peer message for the target's next turn, once, without starting one", () =>
   withBots((harness, bots) =>
     Effect.gen(function* () {
-      yield* bots.startReactor();
+      yield* bots.start();
       const [lead, engineer, scribe] = yield* createBots(bots, ["Lead", "Engineer", "Scribe"]);
       yield* nextPrompt(engineer!);
       const sent = yield* bots.sendMessage({
@@ -1501,7 +1507,7 @@ it.effect(
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const [alpha, beta, scribe] = yield* createBots(bots, ["Alpha", "Beta", "Scribe"]);
         yield* nextPrompt(beta!);
         const wake = (from: BotRecord, to: BotRecord, text: string) =>
@@ -1564,7 +1570,7 @@ it.effect(
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
         const updates = yield* bots
           .subscribeList({})
@@ -1691,7 +1697,7 @@ it.effect(
 it.effect("leaves a delegate_task child to wake its parent itself", () =>
   withBots((harness, bots) =>
     Effect.gen(function* () {
-      yield* bots.startReactor();
+      yield* bots.start();
       const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
       const childThreadId = harness.addThread("Delegated fix", "subagent");
       const runId = RunId.make(harness.nextId("run"));
@@ -1726,7 +1732,7 @@ it.effect(
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
         const childThreadId = harness.addThread("Delegated fix", "subagent");
         harness.threads.get(childThreadId)!.parentThreadId = engineer.threadId;
@@ -1777,7 +1783,7 @@ it.effect(
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
         const codingThreadId = harness.addThread("Fix login");
         const runId = RunId.make(harness.nextId("run"));
@@ -1900,7 +1906,7 @@ it.effect(
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
-        yield* bots.startReactor();
+        yield* bots.start();
         const [reviewer, scribe] = yield* createBots(bots, ["Reviewer", "Scribe"]);
         const sourceThreadId = harness.addThread("Fix login");
         const mention = messageUpdated(
@@ -1953,7 +1959,7 @@ it.effect(
 it.effect("ignores mentions of an archived Bot, of a Bot in its own thread, and from a guest", () =>
   withBots((harness, bots) =>
     Effect.gen(function* () {
-      yield* bots.startReactor();
+      yield* bots.start();
       const reviewer = (yield* bots.create({ name: "Reviewer", modelSelection })).bot;
       const retired = (yield* bots.create({ name: "Retired", modelSelection })).bot;
       yield* bots.update({ botId: retired.id, archived: true });

@@ -8,6 +8,7 @@ import {
   BotSlug,
   ChatFileAttachment,
   EnvironmentId,
+  McpServerName,
   MessageId,
   NodeId,
   ProjectId,
@@ -58,7 +59,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeTurnInput } from "./AcpAdapterV2.testkit.ts";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import * as BotHarnessResolver from "./BotHarnessResolver.ts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import {
   type AntigravityAdapterV2Options,
   type AntigravityAdapterV2RuntimeInput,
@@ -4172,7 +4173,7 @@ describe("AntigravityAdapterV2 session system prompt", () => {
 
 describe("AntigravityAdapterV2 bot harness profile", () => {
   it.effect(
-    "injects bot instructions, shared file roots, and per-bot MCP servers only for bot threads",
+    "gives a Bot's thread its shared file roots and per-bot MCP servers, and no other thread",
     () =>
       Effect.gen(function* () {
         const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -4205,12 +4206,7 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
           name: TrimmedNonEmptyString.make("Neon"),
           systemPromptMode: "custom",
           staticInstructions: "You are a persistent Bot in T3 Code.",
-          dynamicContext: [
-            "## Identity\n\n- Name: Neon",
-            "## SOUL.md\n\nStay crisp and direct.",
-            "## MEMORY.md\n\nUser prefers concise updates.",
-            "## Bot roster\n\n| neon (you) | Neon | Chief of Staff |",
-          ].join("\n\n"),
+          dynamicContext: "",
           tools: [],
           mcpServers: {
             // Built-in t3-code must not be overwritten by a bot config with the same name.
@@ -4244,6 +4240,29 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
             endpoint: `http://127.0.0.1:43123/mcp/${threadId}`,
             authorizationHeader: `Bearer t3-${threadId}`,
             browserToolsAvailable: false,
+            tools: {
+              servers:
+                threadId === plainThreadId
+                  ? [
+                      {
+                        name: McpServerName.make("linear"),
+                        transport: {
+                          type: "http",
+                          url: TrimmedNonEmptyString.make("https://mcp.linear.example/mcp"),
+                          headers: [
+                            {
+                              name: TrimmedNonEmptyString.make("Authorization"),
+                              value: "Bearer lin",
+                              sensitive: true,
+                            },
+                          ],
+                        },
+                      },
+                    ]
+                  : [],
+              disabledSkills: [],
+              fingerprint: threadId,
+            },
           });
         }
 
@@ -4251,7 +4270,6 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
         type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
         const readHandlers: Array<Parameters<RuntimeService["handleReadTextFile"]>[0]> = [];
         const requestLogs: Array<string> = [];
-        const systemPromptAppends: Array<string | undefined> = [];
         let runtimeCount = 0;
 
         const adapter = yield* makeAntigravityAdapterV2({
@@ -4260,7 +4278,6 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
           makeRuntime: (input) => {
             const logPath = path.join(logs, `requests-${runtimeCount++}.ndjson`);
             requestLogs.push(logPath);
-            systemPromptAppends.push(input.sessionSystemPromptAppend);
             return makeAntigravityAcpRuntime({
               ...input,
               childProcessSpawner,
@@ -4271,7 +4288,6 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
                 env: {
                   T3_ACP_ANTIGRAVITY: "1",
                   T3_ACP_AGENT_VERSION: "1.5.1",
-                  T3_ACP_MCP_HTTP: "1",
                   T3_ACP_REQUEST_LOG_PATH: logPath,
                 },
               },
@@ -4347,32 +4363,15 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
         const botSessionNew = yield* readSessionNew(requestLogs[0]!);
         const plainSessionNew = yield* readSessionNew(requestLogs[1]!);
 
-        // The agent applies this append only when it advertises the extension.
-        // Bot thread: system prompt carries PR linking + static instructions + SOUL/MEMORY/roster.
-        const botAppend = systemPromptAppends[0] ?? "";
-        assert.include(botAppend, "<pull_request_linking>");
-        assert.include(botAppend, "You are a persistent Bot in T3 Code.");
-        assert.include(botAppend, "## SOUL.md");
-        assert.include(botAppend, "Stay crisp and direct.");
-        assert.include(botAppend, "## MEMORY.md");
-        assert.include(botAppend, "User prefers concise updates.");
-        assert.include(botAppend, "## Bot roster");
-        assert.include(botAppend, "neon (you)");
-
         // Bot thread: additionalDirectories carries _shared/ but never attachmentsDir.
         assert.deepEqual(botSessionNew?.additionalDirectories, [sharedDir]);
 
-        // Bot thread: MCP servers keep built-in t3-code and add converted http/sse/stdio servers.
-        assert.deepEqual(botSessionNew?.mcpServers, [
-          {
-            type: "http",
-            name: "t3-code",
-            url: `http://127.0.0.1:43123/mcp/${botThreadId}`,
-            headers: [
-              { name: "Authorization", value: `Bearer t3-${botThreadId}` },
-              { name: "t3-tool-exposure", value: "deferred-proxy" },
-            ],
-          },
+        // Like agy 1.5.17, the mock advertises no MCP capabilities, so t3-code stays on its
+        // stdio bridge while the Bot's http/sse/stdio servers still reach session/new.
+        const [botT3Code, ...botServers] = botSessionNew?.mcpServers ?? [];
+        assert.equal(botT3Code?.name, "t3-code");
+        assert.equal(botT3Code?.type, "stdio");
+        assert.deepEqual(botServers, [
           {
             type: "http",
             name: "whatsapp",
@@ -4409,22 +4408,17 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
         ).pipe(Effect.exit);
         assert.isTrue(Exit.isFailure(outsideAttempt));
 
-        // Non-bot thread: unchanged system prompt, directories, client roots, and MCP servers.
-        const plainAppend = systemPromptAppends[1] ?? "";
-        assert.include(plainAppend, "<pull_request_linking>");
-        assert.notInclude(plainAppend, "## SOUL.md");
-        assert.notInclude(plainAppend, "## MEMORY.md");
-        assert.notInclude(plainAppend, "## Bot roster");
+        // Non-bot thread: unchanged directories, client roots, and MCP servers.
         assert.isUndefined(plainSessionNew?.additionalDirectories);
-        assert.deepEqual(plainSessionNew?.mcpServers, [
+        const [plainT3Code, ...plainServers] = plainSessionNew?.mcpServers ?? [];
+        assert.equal(plainT3Code?.name, "t3-code");
+        assert.equal(plainT3Code?.type, "stdio");
+        assert.deepEqual(plainServers, [
           {
             type: "http",
-            name: "t3-code",
-            url: `http://127.0.0.1:43123/mcp/${plainThreadId}`,
-            headers: [
-              { name: "Authorization", value: `Bearer t3-${plainThreadId}` },
-              { name: "t3-tool-exposure", value: "deferred-proxy" },
-            ],
+            name: "linear",
+            url: "https://mcp.linear.example/mcp",
+            headers: [{ name: "Authorization", value: "Bearer lin" }],
           },
         ]);
         const plainSharedAttempt = yield* plainRead(
