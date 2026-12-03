@@ -181,12 +181,12 @@ export function indexBotsAcrossEnvironments(
       const key = botKey(environmentId, link.botId);
       const botEntry = botByKey.get(key);
       if (botEntry === undefined || botEntry.bot.archivedAt !== null) continue;
-      const scoped = { environmentId, link };
+      const scoped = { environmentId: link.environmentId ?? environmentId, link };
       const botLinks = codingThreadsByBotKey.get(key);
       if (botLinks === undefined) codingThreadsByBotKey.set(key, [scoped]);
       else botLinks.push(scoped);
       if (link.status === "open") activeCodingThreadCount++;
-      const threadKey = scopedThreadKey({ environmentId, threadId: link.threadId });
+      const threadKey = scopedThreadKey({ ...scoped, threadId: link.threadId });
       const current = supervisorByCodingThreadKey.get(threadKey);
       if (current === undefined || isNewer(link, current.link)) {
         supervisorByCodingThreadKey.set(threadKey, { botEntry, link });

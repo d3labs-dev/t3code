@@ -369,6 +369,7 @@ it.effect("searches a Bot's own thread and the coding threads it messaged, only 
         id: BotTaskId.make("task:coding"),
         requesterBotId: scout.id,
         targetThreadId: codingThreadId,
+        watchedEnvironmentId: null,
         brief: "Ship the release plan.",
         status: "open",
         result: null,

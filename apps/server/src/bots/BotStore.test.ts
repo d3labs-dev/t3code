@@ -132,6 +132,7 @@ it.effect(
             id: BotTaskId.make("coding"),
             requesterBotId: engineer.id,
             targetThreadId: codingThreadId,
+            watchedEnvironmentId: null,
             brief,
             status: "done",
             result: "Fixed it.",

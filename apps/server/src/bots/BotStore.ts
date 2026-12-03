@@ -8,6 +8,7 @@ import {
   BotTask,
   type BotTaskId,
   type BotTaskStatus,
+  type EnvironmentId,
   IsoDateTime,
   ModelSelection,
   RunId,
@@ -74,6 +75,11 @@ const StoredTask = Schema.Union([
 ]);
 export type StoredTask = typeof StoredTask.Type;
 
+/** A coding-thread task watching a run in a linked environment. */
+export type LinkedThreadTask = Extract<StoredTask, { readonly kind: "thread" }> & {
+  readonly watchedEnvironmentId: EnvironmentId;
+};
+
 const QuietMessageRow = Schema.Struct({
   fromBotId: BotId,
   text: Schema.String,
@@ -125,6 +131,7 @@ const TASK_COLUMNS = `
   brief,
   status,
   result,
+  watched_environment_id AS "watchedEnvironmentId",
   created_at AS "createdAt",
   closed_at AS "closedAt"
 `;
@@ -185,9 +192,16 @@ export class BotStore extends Context.Service<
     readonly listTasksForBot: (
       botId: BotId,
     ) => Effect.Effect<ReadonlyArray<BotTask>, BotStoreError>;
+    /** Open coding-thread tasks watching runs in linked environments, which no run here ends. */
+    readonly listOpenLinkedThreadTasks: () => Effect.Effect<
+      ReadonlyArray<LinkedThreadTask>,
+      BotStoreError
+    >;
+    /** Open tasks on a thread here; a linked environment's runs end there. */
     readonly findOpenTasksByTargetThread: (
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<StoredTask>, BotStoreError>;
+    /** Open tasks whose runs end here. */
     readonly listOpenTasks: () => Effect.Effect<ReadonlyArray<StoredTask>, BotStoreError>;
     /**
      * The newest open tasks the Bot requested or received, oldest first, and how many older ones.
@@ -231,20 +245,26 @@ export class BotStore extends Context.Service<
   }
 >()("t3/bots/BotStore") {}
 
+const hasColumn = (sql: SqlClient.SqlClient, table: string, column: string) =>
+  sql`SELECT 1 FROM pragma_table_info(${table}) WHERE name = ${column}`.pipe(
+    Effect.map((rows) => rows.length > 0),
+  );
+
 // `CREATE TABLE IF NOT EXISTS` leaves an older database's columns as they were.
 const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlClient.SqlClient) {
-  const hasColumn = (table: string, column: string) =>
-    sql`SELECT 1 FROM pragma_table_info(${table}) WHERE name = ${column}`.pipe(
-      Effect.map((rows) => rows.length > 0),
-    );
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      if (yield* hasColumn("bots", "hop_count")) yield* sql`ALTER TABLE bots DROP COLUMN hop_count`;
-      if (yield* hasColumn("bots", "chain_started_at")) {
+      if (yield* hasColumn(sql, "bots", "hop_count")) {
+        yield* sql`ALTER TABLE bots DROP COLUMN hop_count`;
+      }
+      if (yield* hasColumn(sql, "bots", "chain_started_at")) {
         yield* sql`ALTER TABLE bots DROP COLUMN chain_started_at`;
       }
-      if (!(yield* hasColumn("bots", "inbox_seen_at"))) {
+      if (!(yield* hasColumn(sql, "bots", "inbox_seen_at"))) {
         yield* sql`ALTER TABLE bots ADD COLUMN inbox_seen_at TEXT`;
+      }
+      if (!(yield* hasColumn(sql, "bot_tasks", "watched_environment_id"))) {
+        yield* sql`ALTER TABLE bot_tasks ADD COLUMN watched_environment_id TEXT`;
       }
     }),
   );
@@ -257,12 +277,15 @@ const migrateExchanges = Effect.fn("BotStore.migrateExchanges")(function* (
   const legacy =
     yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'bot_exchanges'`;
   if (legacy.length === 0) return;
+  const watchedEnvironmentId = (yield* hasColumn(sql, "bot_exchanges", "watched_environment_id"))
+    ? "watched_environment_id"
+    : "NULL";
   yield* sql.withTransaction(
     Effect.all([
       sql`
         INSERT OR IGNORE INTO bot_tasks (
           task_id, kind, requester_bot_id, target_bot_id, target_thread_id, parent_task_id,
-          brief, status, result, watched_run_id, created_at, closed_at
+          brief, status, result, watched_run_id, watched_environment_id, created_at, closed_at
         )
         SELECT
           exchange_id,
@@ -275,6 +298,7 @@ const migrateExchanges = Effect.fn("BotStore.migrateExchanges")(function* (
           CASE status WHEN 'pending' THEN 'open' WHEN 'cancelled' THEN 'cancelled' ELSE 'done' END,
           summary,
           CASE kind WHEN 'bot_message' THEN NULL ELSE target_run_id END,
+          CASE kind WHEN 'bot_message' THEN NULL ELSE ${sql.literal(watchedEnvironmentId)} END,
           created_at,
           resolved_at
         FROM bot_exchanges
@@ -328,7 +352,6 @@ const setup = Effect.fn("BotStore.setup")(function* () {
     CREATE UNIQUE INDEX IF NOT EXISTS bots_heartbeat_thread_id
     ON bots (heartbeat_thread_id) WHERE heartbeat_thread_id IS NOT NULL
   `;
-  yield* migrateColumns(sql);
   // Deleting a target Bot cancels its open and blocked tasks, which outlive it for their requester.
   yield* sql`
     CREATE TABLE IF NOT EXISTS bot_tasks (
@@ -342,6 +365,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       status TEXT NOT NULL,
       result TEXT,
       watched_run_id TEXT,
+      watched_environment_id TEXT,
       created_at TEXT NOT NULL,
       closed_at TEXT
     )
@@ -357,6 +381,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
     ON bot_tasks (requester_bot_id, target_thread_id, watched_run_id)
     WHERE kind = 'thread'
   `;
+  yield* migrateColumns(sql);
   yield* sql`
     CREATE TABLE IF NOT EXISTS bot_messages (
       message_id TEXT PRIMARY KEY,
@@ -461,7 +486,7 @@ const make = Effect.gen(function* () {
     execute: (threadId) => sql`
       SELECT ${sql.literal(STORED_TASK_COLUMNS)}
       FROM bot_tasks
-      WHERE target_thread_id = ${threadId} AND status = 'open'
+      WHERE target_thread_id = ${threadId} AND status = 'open' AND watched_environment_id IS NULL
       ORDER BY created_at ASC, rowid ASC
     `,
   });
@@ -472,7 +497,7 @@ const make = Effect.gen(function* () {
     execute: () => sql`
       SELECT ${sql.literal(STORED_TASK_COLUMNS)}
       FROM bot_tasks
-      WHERE status = 'open'
+      WHERE status = 'open' AND watched_environment_id IS NULL
       ORDER BY created_at ASC, rowid ASC
     `,
   });
@@ -481,6 +506,17 @@ const make = Effect.gen(function* () {
     (requester_bot_id = ${botId} OR target_bot_id = ${botId})
     AND (status = 'open' OR (status = 'blocked' AND kind = 'bot'))
   `;
+
+  const selectOpenLinkedThreadTasks = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: StoredTask,
+    execute: () => sql`
+      SELECT ${sql.literal(STORED_TASK_COLUMNS)}
+      FROM bot_tasks
+      WHERE kind = 'thread' AND status = 'open' AND watched_environment_id IS NOT NULL
+      ORDER BY created_at ASC, rowid ASC
+    `,
+  });
 
   const selectOpenTasksForBot = SqlSchema.findAll({
     Request: BotId,
@@ -544,6 +580,7 @@ const make = Effect.gen(function* () {
       SELECT
         latest.requester_bot_id AS "botId",
         latest.target_thread_id AS "threadId",
+        latest.watched_environment_id AS "environmentId",
         latest.status,
         latest.created_at AS "createdAt",
         latest.closed_at AS "closedAt"
@@ -683,6 +720,7 @@ const make = Effect.gen(function* () {
           status: task.status,
           result: task.result,
           watched_run_id: task.kind === "thread" ? task.watchedRunId : null,
+          watched_environment_id: task.kind === "thread" ? task.watchedEnvironmentId : null,
           created_at: task.createdAt,
           closed_at: task.closedAt,
         })}
@@ -836,6 +874,17 @@ const make = Effect.gen(function* () {
     );
   }, mapError("list"));
 
+  const listOpenLinkedThreadTasks: BotStore["Service"]["listOpenLinkedThreadTasks"] = Effect.fn(
+    "BotStore.listOpenLinkedThreadTasks",
+  )(function* () {
+    const tasks = yield* selectOpenLinkedThreadTasks(undefined).pipe(NodeSqliteClient.readOnly);
+    return tasks.flatMap((task) =>
+      task.kind === "thread" && task.watchedEnvironmentId !== null
+        ? [{ ...task, watchedEnvironmentId: task.watchedEnvironmentId }]
+        : [],
+    );
+  }, mapError("listOpenLinkedThreadTasks"));
+
   const listCodingThreadLinks: BotStore["Service"]["listCodingThreadLinks"] = Effect.fn(
     "BotStore.listCodingThreadLinks",
   )(function* (options) {
@@ -883,6 +932,7 @@ const make = Effect.gen(function* () {
     closeTask,
     listTasksForBot,
     findOpenTasksByTargetThread,
+    listOpenLinkedThreadTasks,
     listOpenTasks,
     listOpenTasksForBot,
     readInbox,

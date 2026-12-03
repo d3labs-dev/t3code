@@ -2,8 +2,10 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import {
+  EnvironmentId,
   ForwardCompatibleArray,
   IsoDateTime,
+  OmittedWhenNull,
   ProjectId,
   RunId,
   ThreadId,
@@ -190,7 +192,12 @@ export const BotTask = Schema.Union([
     parentTaskId: Schema.NullOr(BotTaskId),
     ...BotTaskFields,
   }),
-  Schema.Struct({ kind: Schema.Literal("thread"), ...BotTaskFields }),
+  Schema.Struct({
+    kind: Schema.Literal("thread"),
+    /** The linked environment the watched thread runs in; null when it runs here. */
+    watchedEnvironmentId: OmittedWhenNull(EnvironmentId),
+    ...BotTaskFields,
+  }),
 ]);
 export type BotTask = typeof BotTask.Type;
 
@@ -299,6 +306,8 @@ export type BotListInput = typeof BotListInput.Type;
 export const BotCodingThreadLink = Schema.Struct({
   botId: BotId,
   threadId: ThreadId,
+  /** The linked environment the thread runs in; null when it runs beside the Bot. */
+  environmentId: OmittedWhenNull(EnvironmentId),
   status: BotTaskStatus,
   createdAt: IsoDateTime,
   closedAt: Schema.NullOr(IsoDateTime),
