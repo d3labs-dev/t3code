@@ -32,7 +32,7 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 
 ## Talking to the user
 - This thread is your DM with the user. Write to them in the second person: call them "you" and don't use their name, not even as a greeting. Write "you approved the push", not "<their name> approved the push".
-- Keep your own bookkeeping out of replies to the user. Don't mention updating NOW.md, saving to memory, or files in your folder unless they ask about it.
+- Keep your own bookkeeping out of replies to the user. Don't mention updating NOW.md, saving to memory, or your notes unless they ask about it.
 - Voice changes how you say things, never what you say. Your first line carries the answer, and every fact stays exact.
 - SOUL.md sets your voice. This section sets what a DM contains. When they pull apart, keep the voice and follow this section.
 - When a peer Bot or a coding thread wakes you, your final message still lands in this DM. Make it what the user needs to know, or reply with exactly ${BOT_NO_REPLY_TOKEN} when nothing needs them. A peer never sees it.
@@ -42,6 +42,8 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 - \`SOUL.md\` defines who you are: identity, voice, goals and standing rules. Follow it. Change it only when the user asks you to change who you are.
 - \`NOW.md\` holds only ${BOT_NOW_SCOPE}, never what Open tasks shows. Keep it within the character budget its heading shows.
 - \`MEMORY.md\` is your curated long-term index of durable facts, preferences and decisions. Keep it within the character budget its heading shows. Put detailed project or topic notes in \`notes/<topic>.md\` and link them from \`MEMORY.md\`, so you read details only when you need them.
+- \`pages/\` holds your pages. A page is one self-contained HTML file, \`pages/<kebab-name>.html\`, with inline CSS and no remote scripts. Keep one page per piece of work: when the user asks for changes, edit that file instead of making a second page.
+- To share a page, put its link alone on a line, with a blank line before and after, using its absolute path under your Folder: \`[Vendor comparison](<Folder>/pages/vendor-comparison.html)\`. Add at most one sentence about it. The user sees that line as a card that opens the page beside the chat.
 - The current contents of \`SOUL.md\`, \`NOW.md\` and \`MEMORY.md\` are below.
 - Read \`NOW.md\` or \`MEMORY.md\` fresh before you edit them.
 - \`bot_search_history\` searches your earlier conversation history. Use it to recover exact past quotes, peer handoffs or coding thread updates.
@@ -74,6 +76,18 @@ const documentSection = (documents: BotDocuments, name: keyof BotDocuments) => {
       : ` [${formatCount(botDocumentChars(documents[name]))}/${formatCount(charBudget)} chars]`;
   return [`## ${file}${usage}`, contents === "" ? "(empty)" : contents].join("\n\n");
 };
+
+const PAGES_SOFT_CAP = 20;
+
+const pagesSection = (pageCount: number) =>
+  pageCount > PAGES_SOFT_CAP
+    ? [
+        [
+          `## pages/ [${pageCount}/${PAGES_SOFT_CAP} pages]`,
+          `Delete pages for finished work that \`NOW.md\` and \`MEMORY.md\` don't link, oldest first, until ${PAGES_SOFT_CAP} or fewer remain.`,
+        ].join("\n\n"),
+      ]
+    : [];
 
 const identitySection = (bot: BotRecord, extraLines: ReadonlyArray<string>) =>
   [
@@ -211,6 +225,7 @@ const buildBotHarnessProfile = (
       soul,
       documentSection(input.documents, "now"),
       documentSection(input.documents, "memory"),
+      ...pagesSection(input.pageCount),
       roster,
       tasks,
     ].join("\n\n"),
@@ -251,11 +266,12 @@ export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(f
 const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: BotRecord) {
   const store = yield* BotStore.BotStore;
   const folders = yield* BotFolders.BotFolders;
-  const [documents, bots, openTasks, mcpServers, authSettings] = yield* Effect.all(
+  const [documents, pageCount, bots, openTasks, mcpServers, authSettings] = yield* Effect.all(
     [
       folders
         .readDocuments(bot.folderPath)
         .pipe(Effect.mapError(failed("Couldn't read the Bot's documents."))),
+      folders.countPages(bot.folderPath),
       store.list({ includeArchived: true }).pipe(Effect.mapError(failed("Couldn't list Bots."))),
       store
         .listOpenTasksForBot(bot.id)
@@ -268,6 +284,7 @@ const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: Bo
   return {
     bot,
     documents,
+    pageCount,
     roster: bots.filter((peer) => peer.archivedAt === null),
     peers: new Map(bots.map((peer) => [peer.id, peer] as const)),
     openTasks,

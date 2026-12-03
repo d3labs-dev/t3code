@@ -68,10 +68,12 @@ export class BotFolders extends Context.Service<
     readonly root: string;
     readonly sharedDir: string;
     readonly folderFor: (botId: BotId) => string;
-    /** Creates `_shared/`, the bot's folder and its `notes/`; returns the folder path. */
+    /** Creates `_shared/`, the bot's folder, its `notes/` and its `pages/`; returns the folder path. */
     readonly ensure: (folderPath: string) => Effect.Effect<string, BotFolderError>;
     /** A missing document reads as empty and is created empty, since the Bot reads it with its own tools. */
     readonly readDocuments: (folderPath: string) => Effect.Effect<BotDocuments, BotFolderError>;
+    /** The `.html` pages in `pages/`; a missing or unreadable folder holds none. */
+    readonly countPages: (folderPath: string) => Effect.Effect<number>;
     /** `seed` writes only documents that do not exist yet, so a kept folder keeps its memory. */
     readonly writeDocuments: (
       folderPath: string,
@@ -118,7 +120,7 @@ export class BotFolders extends Context.Service<
 >()("t3/bots/BotFolders") {}
 
 const AGENTS_FILE_CONTENTS =
-  "This is a T3 Code Bot's folder: `SOUL.md`, `NOW.md`, `MEMORY.md` and `notes/` belong to the Bot's own thread, so change them only on its behalf.\n";
+  "This is a T3 Code Bot's folder: `SOUL.md`, `NOW.md`, `MEMORY.md`, `notes/` and `pages/` belong to the Bot's own thread, so change them only on its behalf.\n";
 
 const decodeJsonObject = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
@@ -159,7 +161,12 @@ const make = Effect.gen(function* () {
 
   const ensure: BotFolders["Service"]["ensure"] = Effect.fn("BotFolders.ensure")(
     function* (folderPath) {
-      for (const directory of [sharedDir, folderPath, path.join(folderPath, "notes")]) {
+      for (const directory of [
+        sharedDir,
+        folderPath,
+        path.join(folderPath, "notes"),
+        path.join(folderPath, "pages"),
+      ]) {
         yield* fileSystem
           .makeDirectory(directory, { recursive: true })
           .pipe(
@@ -197,6 +204,13 @@ const make = Effect.gen(function* () {
     ]);
     return { soul, now, memory };
   });
+
+  const countPages: BotFolders["Service"]["countPages"] = (folderPath) =>
+    fileSystem.readDirectory(path.join(folderPath, "pages")).pipe(
+      Effect.map((names) => names.filter((name) => name.toLowerCase().endsWith(".html")).length),
+      Effect.orElseSucceed(() => 0),
+      Effect.withSpan("BotFolders.countPages"),
+    );
 
   const writeDocuments: BotFolders["Service"]["writeDocuments"] = Effect.fn(
     "BotFolders.writeDocuments",
@@ -391,6 +405,7 @@ const make = Effect.gen(function* () {
     folderFor,
     ensure,
     readDocuments,
+    countPages,
     writeDocuments,
     writeAgentsFile,
     findAvatar,
