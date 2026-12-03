@@ -140,7 +140,7 @@ export class BotStore extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<BotId>, BotStoreError>;
     /** Replaces every record column; a primary bot clears the others in the same write. */
     readonly update: (bot: BotRecord) => Effect.Effect<void, BotStoreError>;
-    /** Cancels the open tasks sent to the bot, then removes it with the tasks it sent. */
+    /** Cancels the open and blocked tasks sent to the bot, then removes it with the tasks it sent. */
     readonly delete: (botId: BotId, closedAt: IsoDateTime) => Effect.Effect<void, BotStoreError>;
     readonly get: (botId: BotId) => Effect.Effect<Option.Option<BotRecord>, BotStoreError>;
     readonly findBySlug: (slug: BotSlug) => Effect.Effect<Option.Option<BotRecord>, BotStoreError>;
@@ -319,7 +319,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
     ON bots (heartbeat_thread_id) WHERE heartbeat_thread_id IS NOT NULL
   `;
   yield* migrateColumns(sql);
-  // Deleting a target Bot cancels its open tasks, which outlive it for their requester.
+  // Deleting a target Bot cancels its open and blocked tasks, which outlive it for their requester.
   yield* sql`
     CREATE TABLE IF NOT EXISTS bot_tasks (
       task_id TEXT PRIMARY KEY,
@@ -622,7 +622,7 @@ const make = Effect.gen(function* () {
         sql`
           UPDATE bot_tasks
           SET status = 'cancelled', closed_at = ${closedAt}
-          WHERE status = 'open' AND target_bot_id = ${botId}
+          WHERE status IN ('open', 'blocked') AND target_bot_id = ${botId}
         `,
         sql`DELETE FROM bots WHERE bot_id = ${botId}`,
       ]),

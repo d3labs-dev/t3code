@@ -591,7 +591,7 @@ it.effect("rewrites each Bot's AGENTS.md on start, without recreating a deleted 
 );
 
 it.effect(
-  "updates a bot and its thread, archives it, and deletes it while keeping its folder",
+  "updates a bot and its thread, archives it, and deletes it while keeping its folder and cancelling its tasks",
   () =>
     withBots((harness, bots, store) =>
       Effect.gen(function* () {
@@ -647,9 +647,25 @@ it.effect(
         assert.lengthOf((yield* bots.list({ includeArchived: true })).bots, 2);
         assert.isNull((yield* bots.update({ botId: scout.id, archived: false })).bot.archivedAt);
 
+        const handTask = bots
+          .createTask({ fromBotId: planner.id, to: updated.bot.slug, brief: "Find sources." })
+          .pipe(Effect.map(({ task }) => task.id));
+        yield* handTask;
+        yield* store.closeTask({
+          taskId: yield* handTask,
+          from: ["open"],
+          status: "blocked",
+          result: "The run failed.",
+          closedAt: "2026-11-26T00:00:00.000Z",
+        });
+
         const checkInThreadId = ThreadId.make("thread:bot-scout:check-in");
         yield* store.setHeartbeatThreadId({ botId: scout.id, threadId: checkInThreadId });
         assert.deepStrictEqual(yield* bots.delete({ botId: scout.id }), { botId: scout.id });
+        assert.deepStrictEqual(
+          (yield* bots.listTasks({ botId: planner.id })).tasks.map(({ status }) => status),
+          ["cancelled", "cancelled"],
+        );
         assert.deepStrictEqual(
           harness.dispatched
             .slice(-2)
