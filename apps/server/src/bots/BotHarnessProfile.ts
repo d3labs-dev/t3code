@@ -132,7 +132,7 @@ const rosterSection = (bot: BotRecord, roster: ReadonlyArray<BotRosterLine>) =>
     }),
   ].join("\n");
 
-type BotSetup = Effect.Success<ReturnType<typeof readBotSetup>>;
+export type BotSetup = Effect.Success<ReturnType<typeof readBotSetup>>;
 
 type BotInbox = Effect.Success<ReturnType<BotStore.BotStore["Service"]["readInbox"]>>;
 
@@ -225,7 +225,7 @@ const setupSections = ({ bot, documents, roster, peers, openTasks, sharedDir }: 
   tasks: openTasksSection(bot, openTasks, peers),
 });
 
-const buildBotHarnessProfile = (
+export const buildBotHarnessProfile = (
   input: BotSetup & { readonly skillPlugin: BotSkillPlugin | undefined },
 ): BotHarnessProfile => {
   const { bot } = input;

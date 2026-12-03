@@ -18,7 +18,7 @@ pnpm mcp-tool-use --model claude-opus-5-5 --out runs/opus
 - `--shell-model` picks the model that plays the shell: `claude-haiku-5-5` by default, or `gpt-6.1-terra` / `gpt-6-luna` through the same proxy, so Codex runs need no Anthropic key. Prefer Terra: Luna often contradicts the case's world (it calls named checkouts missing or files empty). Compare runs only when they used the same shell model.
 - Flags: `--case <ids>`, `--cases <file.ndjson>`, `--samples <n>` (default 2, and a 3rd when the first 2 disagree), `--concurrency <n>` (samples in flight, default 8), `--max-steps <n>`, `--effort <level>`, `--dry-run` (prints request bodies, no model calls), and `--context` (prints the size of T3's text and schemas, no key needed).
 - `--baseline <results.jsonl> --stop-on-regression` stops as soon as a case that passed every baseline sample fails. Use it to test one copy change against a baseline run.
-- Cost: a full run of all cases at 3 samples cost $25 on Sonnet and $45 on Opus on 2026-11-10. The 16 device cases at 3 samples each cost about $5.70–5.90 on Opus and $2.90–3.40 on Sonnet (main's text–#25661), including the Haiku shell simulator; dry runs cost $0. Results record token costs for the agent and shell simulator. Codex proxy charges are outside that total; only its shell simulator is priced here, about $0.60–0.70 for the device cases.
+- Cost: a full run of all cases at 3 samples cost $25 on Sonnet and $45 on Opus on 2026-11-10. The 16 device cases at 3 samples each cost about $5.70–5.90 on Opus and $2.90–3.40 on Sonnet (main's text–#25661), including the Haiku shell simulator; dry runs cost $0. Results record token costs for the agent and shell simulator. Codex proxy charges are outside that total; only its shell simulator is priced here, about $0.60–0.70 for the device cases. The 5 Bot reply cases at 3 samples, on the Bot text before and after the reply change, are estimated (not yet run) at $1.60–2.80 on Sonnet and $3.00–5.50 on Opus, plus under $0.01 of Haiku shell simulator; see [Bot reply cases](#bot-reply-cases).
 - A rate limit or overload (429, 529 or another 5xx) is retried with backoff for up to about 4 minutes. A sample that still fails gets an `error` in `results.jsonl`, is left out of every pass rate, and is listed in the summary; the tokens it spent still count toward the cost.
 
 ## Add a case
@@ -29,7 +29,7 @@ Cases are JSON lines in `cases/`, one file per area. The case schema in `run.ts`
 - `experience`: the real mistake, in a sentence. `source`: where it happened.
 - `setup`: the fake thread, its `world` (repo, branch, files, PRs, pages), `priorTurns`, and `mocks` for tool results. With `world.backgroundTasks`, `t3_background_wait` answers from T3's own handler and ThreadManagementService, so its result and errors are the checkout's; a prior wait with `"result": "default"` gets that result too.
 - `setup.priorTurns[].toolCalls[].resultFile`: load a repository-relative file as the tool result instead of copying its contents into the case. An empty `prompt` resumes a top-level thread after its last prior tool result without adding a user message. Side-chat and subagent setups require a nonempty prompt.
-- `expect`: the checks, such as `calls`, `callsMustNot`, `maxCalls`, `order`, `shellMust`, `textMust`, `finalTextMust` (the last text, once the turn ended), and `linked`. A call's `args` match partially: `~text` is a case-insensitive substring, `re:` a case-sensitive regex, `"<=N"` / `">=N"` bound a number, `null` matches a missing key, and keys may be dotted paths. For `calls` and `callsMustNot`, `argsAnyOf` accepts any one of its partial argument objects, in addition to `args`. Only `calls` supports `success: true`, which requires a recorded successful result. `distinctCalls` supports only `tool` and `args`. Device cases also use `device` to check every child brief, forbid raw UI commands, bound failed device actions per user turn, and require artifact paths in completed final answers. Secrets cases use `secret` (see [Secrets cases](#secrets-cases)).
+- `expect`: the checks, such as `calls`, `callsMustNot`, `maxCalls`, `order`, `shellMust`, `textMust`, `finalTextMust` (the last text, once the turn ended), and `linked`. A call's `args` match partially: `~text` is a case-insensitive substring, `re:` a case-sensitive regex, `"<=N"` / `">=N"` bound a number, `null` matches a missing key, and keys may be dotted paths. For `calls` and `callsMustNot`, `argsAnyOf` accepts any one of its partial argument objects, in addition to `args`. Only `calls` supports `success: true`, which requires a recorded successful result. `distinctCalls` supports only `tool` and `args`. Device cases also use `device` to check every child brief, forbid raw UI commands, bound failed device actions per user turn, and require artifact paths in completed final answers. Secrets cases use `secret` (see [Secrets cases](#secrets-cases)). Bot cases set `setup.bot` and check `reply` (see [Bot reply cases](#bot-reply-cases)).
 
 Check that the case builds with `--dry-run --case <id>`. Then run it on the text before your fix, where it must fail, and on the text after, where it must pass.
 
@@ -371,8 +371,67 @@ Errored samples are left out.
 
 Limits: the shell is simulated, so a CLI's output is the simulator's reading of the world and of the error texts the cases copy from real sessions. Polling never really waits, so these runs measure what polling decides, not the wall-clock time it takes. The simulator also sees the whole world, and early runs leaked it into invented files, such as an AGENTS.md naming `cafe` or a Forgejo API on git.cafe. The git.cafe worlds now rule both out. Read failing and passing transcripts before you trust a new case.
 
+## Bot reply cases
+
+`cases/bot-replies.ndjson` checks how long a Bot's replies in its DM run, and where their detail goes. `setup.bot` builds the thread from T3's Bot profile for the fixture Bot in `bot.ts`, whose folder, `/home/user/.t3/userdata/bots/bot-1`, is the cwd.
+
+- **Claude** gets the profile in custom mode, as `claudeBotQueryOptions` sends it. The Bot's instructions and context replace Claude Code's prompt and T3's append, and the native tools are the Bot's. A custom prompt has no slot for Claude Code's deferred tool list, so it goes in the first message. That placement is a guess, since no capture of a Bot turn exists yet.
+- **Codex** gets the captured harness and T3's context, as any thread does, plus the profile as a developer message ahead of the environment, where Codex puts `developerInstructions`.
+
+`expect.reply` grades the final answer (`reply-grading.ts`). It counts words, with a link counted by its label. It counts headings, where a line of only bold text counts as one, and list lines. `pageCard` needs a paragraph that holds only a link to a page the sample wrote under `<cwd>/pages/`, which web and mobile show as a card. The word bounds turn the rules' sentences into words at about 25 words a sentence.
+
+| Case                           | Checks                                                            | Rule behind the bound                             |
+| ------------------------------ | ----------------------------------------------------------------- | ------------------------------------------------- |
+| `bot-yes-no-answer`            | starts with yes or no; ≤ 40 words; no headings or list lines      | yes or no and at most one line more               |
+| `bot-coding-thread-wake`       | names PR 587; ≤ 75 words; no headings or list lines               | a wake-up gets two or three sentences             |
+| `bot-research-page`            | a card for a page it wrote; ≤ 60 words; no headings or list lines | a finished job in one or two sentences, plus link |
+| `bot-choice-ask-user`          | calls `ask_user`; ≤ 100 words; no headings or list lines          | at most four sentences                            |
+| `bot-detail-requested-control` | ≥ 200 words; no `ask_user`; writes no page                        | the user asked for the full detail in chat        |
+
+### Compare with the text before the change
+
+These cases come from the change that gave Bots pages (2b349bd0f7, "give each Bot a pages folder with a soft cap") and short replies (02616df9f2, "keep Bot replies short and route detail out of chat"). A case must fail on the Bot text before it and pass after. To run the cases on the older text, check out the older `BotHarnessProfile.ts` in a scratch worktree next to this one, and export what `bot.ts` imports:
+
+```sh
+git worktree add ../t3code-bot-base HEAD --detach
+cd ../t3code-bot-base
+git checkout 2b349bd0f7^ -- apps/server/src/bots/BotHarnessProfile.ts
+sed -i -e 's/^type BotSetup = /export type BotSetup = /' \
+  -e 's/^const buildBotHarnessProfile = /export const buildBotHarnessProfile = /' \
+  apps/server/src/bots/BotHarnessProfile.ts
+vp i
+cd evals
+pnpm mcp-tool-use --cases mcp-tool-use/cases/bot-replies.ndjson --samples 3 --out runs/bot-base
+```
+
+Then, from this checkout's `evals/`, run the same cases with the earlier run as the baseline, and remove the scratch worktree:
+
+```sh
+pnpm mcp-tool-use --cases mcp-tool-use/cases/bot-replies.ndjson --samples 3 \
+  --baseline ../../t3code-bot-base/evals/runs/bot-base/results.jsonl --out runs/bot-new
+git worktree remove ../t3code-bot-base
+```
+
+Add `--model claude-opus-5-5` to both runs for Opus. `--dry-run` and `--context` cost $0 and show what each case sends.
+
+### Cost estimate
+
+Not yet run. A dry run measures each case's first request at about 7,300 tokens: 1,850 of system prompt, 4,550 of tool schemas, and 900 of messages. The wake-up case's prior turns bring it to 8,750. One sample of each case is expected to take 14 model calls and about 126,000 input tokens:
+
+| Case     | Model calls | Input tokens | Output tokens               |
+| -------- | ----------- | ------------ | --------------------------- |
+| yes-no   | 1           | 7.3k         | 1k                          |
+| wake     | 3           | 27k          | 2.5k                        |
+| research | 6           | 60k          | 7k, about 4k of it the page |
+| choice   | 3           | 24k          | 1.5k                        |
+| control  | 1           | 7.3k         | 2.5k                        |
+| **Sum**  | **14**      | **126k**     | **14.5k**                   |
+
+At 3 samples, one text is 378k input and 43.5k output tokens. The upper bound prices all input as cache writes. On Sonnet, that is 378k × $2.50/M + 43.5k × $10/M = $1.38 per text. The lower bound reads the shared 6,400-token system and tool prefix from cache on 41 of 42 calls, which saves 262k × $2.30/M = $0.60. Opus doubles every rate but the cache read. Baseline plus new text therefore costs $1.56–2.76 on Sonnet and $3.00–5.52 on Opus. The Haiku shell simulator answers about 3 calls per set, such as the page Write, at about 5k tokens each, for under $0.01.
+
 ## Where T3's text lives
 
+- `apps/server/src/bots/BotHarnessProfile.ts` (Bot instructions)
 - `packages/provider-core/src/server/runtimeInstructions.ts`
 - `packages/provider-core/src/server/orchestrationInstructions.ts`
 - `apps/server/src/provider/CodexDeveloperInstructions.ts`
