@@ -1354,11 +1354,12 @@ it.effect(
     ),
 );
 
-it.effect("blocks a task once when the target's run fails or is interrupted", () =>
+it.effect("blocks a task once when the target's run fails or is interrupted, for both Bots", () =>
   withBots((harness, bots) =>
     Effect.gen(function* () {
       yield* bots.start();
       const [lead, engineer, scribe] = yield* createBots(bots, ["Lead", "Engineer", "Scribe"]);
+      yield* nextPrompt(lead!);
       yield* nextPrompt(engineer!);
       for (const status of ["failed", "interrupted"] as const) {
         const { task } = yield* bots.createTask({
@@ -1386,6 +1387,10 @@ it.effect("blocks a task once when the target's run fails or is interrupted", ()
         assert.include(
           promptSection(yield* nextPrompt(engineer!), "Open tasks"),
           `Task ${task.id} from lead, blocked`,
+        );
+        assert.include(
+          promptSection(yield* nextPrompt(lead!), "Open tasks"),
+          `Task ${task.id} to engineer, blocked`,
         );
       }
     }).pipe(Effect.provide(layerBotHarnessResolver)),
@@ -1452,45 +1457,58 @@ const promptSection = (text: string, heading: string) => {
 };
 
 it.effect(
-  "lists a supervised coding thread in the Bot's open tasks until its run ends, then closes it",
+  "lists a supervised coding thread in the Bot's open tasks until its run ends, then closes it for good",
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
         yield* bots.start();
         const [engineer, scribe] = yield* createBots(bots, ["Engineer", "Scribe"]);
         yield* nextPrompt(engineer!);
-        const codingThreadId = harness.addThread("Fix login");
-        const runId = RunId.make(harness.nextId("run"));
-        const launched = messageUpdated(
-          message({
-            id: harness.nextId("message"),
-            threadId: codingThreadId,
-            runId,
-            role: "user",
-            text: "Fix the login redirect.\n\nThe callback drops the next param.",
-            createdBy: "agent",
-            senderThreadId: engineer!.threadId,
-          }),
+        const launch = (title: string, text: string) => {
+          const threadId = harness.addThread(title);
+          const runId = RunId.make(harness.nextId("run"));
+          const launched = messageUpdated(
+            message({
+              id: harness.nextId("message"),
+              threadId,
+              runId,
+              role: "user",
+              text,
+              createdBy: "agent",
+              senderThreadId: engineer!.threadId,
+            }),
+          );
+          return Queue.offer(harness.events, launched).pipe(
+            Effect.as({ threadId, runId, launched }),
+          );
+        };
+        const fix = yield* launch(
+          "Fix login",
+          "Fix the login redirect.\n\nThe callback drops the next param.",
         );
-        yield* Queue.offer(harness.events, launched);
+        const flaky = yield* launch("Flaky test", "Deflake the login test.");
         yield* harness.flushReactor(scribe!);
 
         const watching = promptSection(yield* nextPrompt(engineer!), "Open tasks");
-        assert.include(watching, `coding thread ${codingThreadId}`);
+        assert.include(watching, `coding thread ${fix.threadId}`);
         assert.include(watching, "Fix the login redirect.");
         assert.notInclude(watching, "The callback drops the next param.");
 
-        yield* Queue.offer(harness.events, runUpdated(codingThreadId, runId, "completed"));
+        yield* Queue.offer(harness.events, runUpdated(fix.threadId, fix.runId, "completed"));
+        yield* Queue.offer(harness.events, runUpdated(flaky.threadId, flaky.runId, "failed"));
         yield* harness.sentUntilFlushed(scribe!);
         // message.updated repeats for one message, even after its run ended.
-        yield* Queue.offer(harness.events, launched);
+        yield* Queue.offer(harness.events, fix.launched);
         yield* harness.flushReactor(scribe!);
         const closed = promptSection(yield* nextPrompt(engineer!), "Open tasks");
         assert.strictEqual(closed, "## Open tasks\n\n(none)");
         const { tasks } = yield* bots.listTasks({ botId: engineer!.id });
         assert.deepStrictEqual(
           tasks.map(({ targetThreadId, status }) => [targetThreadId, status]),
-          [[codingThreadId, "done"]],
+          [
+            [flaky.threadId, "blocked"],
+            [fix.threadId, "done"],
+          ],
         );
       }).pipe(Effect.provide(layerBotHarnessResolver)),
     ),
