@@ -210,6 +210,12 @@ const ScheduledTaskMcpEventFields = {
   }),
   event: TrimmedNonEmptyString.annotate({ description: "Event name the server publishes." }),
   filters: Schema.optional(ScheduledTaskWebhookFilters),
+  coalesceWindowSeconds: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3600 })),
+  ).annotate({
+    description:
+      "Wait this long after an event and fold the ones that follow into one run. Default 0: run at once. Omitted: keep stored.",
+  }),
 };
 
 const ScheduledTaskMcpEventSchedule = Schema.Struct({

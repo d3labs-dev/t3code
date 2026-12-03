@@ -75,7 +75,7 @@ const OrchestratorMcpSchedule = Schema.Union([
   OrchestratorMcpScheduleFromJsonString,
 ]).annotate({
   description:
-    "Trigger: {type:'interval',everyMs}, {type:'fixed_time',timeOfDay,weekdays?}, {type:'once',runAt}, {type:'webhook'}, or {type:'mcp_event',server,event,arguments?}.",
+    "Trigger: {type:'interval',everyMs}, {type:'fixed_time',timeOfDay,weekdays?}, {type:'once',runAt}, {type:'webhook'}, or {type:'mcp_event',server,event,arguments?,coalesceWindowSeconds?}.",
 });
 
 const OrchestratorMcpTargetOptionsFromRecord = Schema.Record(
