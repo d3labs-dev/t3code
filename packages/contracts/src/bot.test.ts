@@ -71,9 +71,9 @@ describe("BotListResult", () => {
   const link = {
     botId: "bot-1",
     threadId: "thread-2",
-    status: "pending",
+    status: "open",
     createdAt: "2026-11-26T00:00:00.000Z",
-    resolvedAt: null,
+    closedAt: null,
   };
 
   it("drops coding-thread links a newer server sends with an unknown status", () => {

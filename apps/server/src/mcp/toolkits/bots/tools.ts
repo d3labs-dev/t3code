@@ -1,13 +1,15 @@
 import {
   BotCreateInput,
   BotDocumentsPatch,
-  BotExchange,
+  BotDoneInput,
   BotId,
   BotListInput,
   BotMessageInput,
   BotRecord,
   BotSlug,
   BotStatus,
+  BotTask,
+  BotTaskInput,
   BotUpdateInput,
   clampedPositiveInt,
   IsoDateTime,
@@ -16,13 +18,16 @@ import {
   OrchestratorMcpFailure,
   ProviderInstanceId,
   ProviderOptionSelections,
+  RunId,
   ThreadId,
   TrimmedNonEmptyString,
+  BotTaskStatus,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import { MAX_WAKE_DEPTH } from "../../../bots/BotHandoff.ts";
 import * as BotService from "../../../bots/BotService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -53,7 +58,7 @@ const BotSaved = Schema.Struct({
 const BotListTool = Tool.make("bot_list", {
   ...shared,
   description:
-    "List Bots: persistent agents with their own thread, folder, and memory. Message one with `bot_message`.",
+    "List Bots: persistent agents with their own thread, folder, and memory. From a Bot, hand one work with `bot_task`.",
   parameters: BotListInput,
   success: Schema.Struct({
     bots: Schema.Array(
@@ -78,19 +83,48 @@ const BotListTool = Tool.make("bot_list", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
-const BotMessageTool = Tool.make("bot_message", {
+const BotTaskTool = Tool.make("bot_task", {
   ...shared,
   description:
-    "Message a peer Bot by slug, as this Bot. Only a Bot's thread can call it. Its reply arrives later as a new message here, so end your turn instead of waiting. `expectReply: false` skips that wake.",
+    "Hand a peer Bot work, as this Bot. Wakes it with `brief` and opens a task that stays open until it calls `bot_done`. Its result arrives later as a message here, so end your turn. Pass `parentTaskId` when this serves a task you received.",
+  parameters: Schema.Struct(Struct.omit(BotTaskInput.fields, ["fromBotId"])),
+  success: Schema.Struct({
+    taskId: BotTask.members[0].fields.id,
+    targetSlug: BotSlug,
+    targetThreadId: ThreadId,
+    link: Schema.String,
+    runId: RunId,
+  }),
+})
+  .annotate(Tool.Title, "Hand a Bot a task")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideBots);
+
+const BotDoneTool = Tool.make("bot_done", {
+  ...shared,
+  description:
+    "Close a task you received, once: with its result, a question that blocks it, or why you stopped. `notify: requester` wakes the Bot that asked; `none` leaves it for that Bot's next turn.",
+  parameters: Schema.Struct(Struct.omit(BotDoneInput.fields, ["fromBotId"])),
+  success: Schema.Struct({ taskId: BotDoneInput.fields.taskId, status: BotTaskStatus }),
+})
+  .annotate(Tool.Title, "Close a Bot task")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideBots);
+
+const BotMessageTool = Tool.make("bot_message", {
+  ...shared,
+  description: `Message a peer Bot by slug, as this Bot. Plain talk: it opens and closes no task. Without \`wake: true\` it waits for the peer's next turn. Past ${MAX_WAKE_DEPTH} wakes in a row, a wake waits too.`,
   parameters: Schema.Struct(Struct.omit(BotMessageInput.fields, ["fromBotId"])),
   success: Schema.Struct({
-    exchangeId: BotExchange.fields.id,
-    targetBotId: BotExchange.fields.toBotId,
     targetSlug: BotSlug,
-    targetThreadId: BotExchange.fields.watchedThreadId,
+    targetThreadId: ThreadId,
     link: Schema.String,
-    runId: BotExchange.fields.targetRunId,
-    depth: BotExchange.fields.depth,
+    delivered: Schema.Literals(["now", "next_turn"]),
+    note: Schema.String,
   }),
 })
   .annotate(Tool.Title, "Message a Bot")
@@ -178,6 +212,8 @@ const BotSearchHistoryTool = Tool.make("bot_search_history", {
 
 export const BotsToolkit = Toolkit.make(
   BotListTool,
+  BotTaskTool,
+  BotDoneTool,
   BotMessageTool,
   BotCreateTool,
   BotUpdateTool,

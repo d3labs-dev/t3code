@@ -42,7 +42,7 @@ export function botDreamingAction(
     contextTransfers,
   }: BotDreamingRecords,
   bot: Pick<BotRecord, "archivedAt" | "muted">,
-  options: { readonly hasPendingBotExchanges: boolean },
+  options: { readonly hasUnreadBotNews: boolean },
   nowMs: number,
 ): BotDreamingAction | null {
   if (bot.archivedAt !== null || bot.muted) return null;
@@ -54,7 +54,7 @@ export function botDreamingAction(
   const latestRun = startedRuns[0];
   if (latestRun?.status !== "completed" || latestRun.completedAt === null) return null;
   if (
-    options.hasPendingBotExchanges ||
+    options.hasUnreadBotNews ||
     runtimeRequests.some((request) => request.status === "pending") ||
     contextTransfers.some(
       (transfer) => transfer.targetThreadId === thread.id && transfer.status === "pending",

@@ -159,13 +159,11 @@ export const make = Effect.gen(function* () {
     const scoutThreadBusy = (yield* projections.getThreadRecords(scoutThreadId, ["runs"], {
       runStatuses: ACTIVE_RUN_STATUSES,
     })).runs.some((run) => ACTIVE_RUN_STATUSES.includes(run.status));
-    const exchanges = yield* bots.listExchangesForBot(bot.id);
     if (
       !shouldRunBotHeartbeatScout({
         bot,
         mainThreadRecords,
         scoutThreadBusy,
-        hasPendingBotExchanges: exchanges.some((exchange) => exchange.status === "pending"),
         documents: yield* folders.readDocuments(bot.folderPath),
         nowMs: DateTime.toEpochMillis(yield* DateTime.now),
       })

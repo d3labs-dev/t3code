@@ -96,7 +96,6 @@ const scoutHarness = Effect.gen(function* () {
     }),
     Layer.mock(BotStore.BotStore)({
       get: () => Effect.sync(() => Option.some(state.bot)),
-      listExchangesForBot: () => Effect.succeed([]),
       getHeartbeatThreadId: () => Effect.sync(() => Option.fromNullOr(state.scoutThreadId)),
       setHeartbeatThreadId: ({ threadId }) =>
         Effect.sync(() => {

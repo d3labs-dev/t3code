@@ -68,7 +68,6 @@ describe("shouldRunBotHeartbeatScout", () => {
     bot: primaryBot,
     mainThreadRecords: idle,
     scoutThreadBusy: false,
-    hasPendingBotExchanges: false,
     documents: { now: "- Ship PR #286", heartbeat: "" },
     nowMs: NOW_MS,
   };
@@ -97,7 +96,6 @@ describe("shouldRunBotHeartbeatScout", () => {
     ],
     ["empty NOW.md and HEARTBEAT.md", { documents: { now: "\n", heartbeat: "  " } }, false],
     ["a busy scout", { scoutThreadBusy: true }, false],
-    ["a pending Bot exchange", { hasPendingBotExchanges: true }, false],
     [
       "a running Bot turn",
       { mainThreadRecords: botRecords({ runs: [{ text: "Plan", status: "running" }] }) },

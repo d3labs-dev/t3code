@@ -83,7 +83,7 @@ const serverHarness = (initialBot: BotRecord = primaryBot) =>
           ),
       }),
       Layer.mock(BotStore.BotStore)({
-        listExchangesForBot: () => Effect.succeed([]),
+        readInbox: () => Effect.succeed({ items: [], olderCount: 0 }),
         getHeartbeatThreadId: () => Effect.sync(() => Option.fromNullOr(state.scoutThreadId)),
         setHeartbeatThreadId: ({ threadId }) =>
           Effect.sync(() => {

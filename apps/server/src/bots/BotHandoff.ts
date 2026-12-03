@@ -1,56 +1,32 @@
-import type { BotExchange, BotId, IsoDateTime } from "@t3tools/contracts";
+import type { BotId, BotTask } from "@t3tools/contracts";
 import * as Result from "effect/Result";
 
 export const MAX_HANDOFF_DEPTH = 4;
 
-type OpenHandoff = Pick<BotExchange, "fromBotId" | "toBotId" | "depth" | "createdAt">;
-
-// Ported from rohit3a/t3code@5012a601 (apps/server/src/bots/BotHandoffService.ts, MIT).
-const openPathExists = (open: ReadonlyArray<OpenHandoff>, fromBotId: BotId, toBotId: BotId) => {
-  const outgoing = new Map<BotId, Array<BotId>>();
-  for (const { fromBotId: from, toBotId: to } of open) {
-    if (to === null) continue;
-    outgoing.set(from, [...(outgoing.get(from) ?? []), to]);
-  }
-  const visited = new Set<BotId>();
-  const pending = [fromBotId];
-  while (pending.length > 0) {
-    const current = pending.pop()!;
-    if (current === toBotId) return true;
-    if (visited.has(current)) continue;
-    visited.add(current);
-    pending.push(...(outgoing.get(current) ?? []));
-  }
-  return false;
-};
+/**
+ * How many `bot_message` wakes may follow one another: a question and its answer. A turn that
+ * nothing woke this way counts as 0; a deeper wake waits for the peer's next turn instead.
+ */
+export const MAX_WAKE_DEPTH = 2;
 
 /**
- * The depth of a new handoff, or the sentence that refuses it. Only open handoffs to the sender
- * since a person last spoke to it (`chainStartedAt`) add depth.
+ * Refuses a task that would loop back to a Bot that asked for work up its own parent chain, or
+ * sit more than `MAX_HANDOFF_DEPTH` tasks deep. `ancestors` starts at the new task's parent.
+ * Other open tasks don't count, however long they stay open.
  */
-export function checkHandoff(input: {
-  readonly fromBotId: BotId;
+export function checkTaskChain(input: {
   readonly toBotId: BotId;
-  readonly open: ReadonlyArray<OpenHandoff>;
-  readonly chainStartedAt: IsoDateTime | null;
-}): Result.Result<number, string> {
-  const { fromBotId, toBotId, open, chainStartedAt } = input;
-  if (openPathExists(open, toBotId, fromBotId)) {
+  readonly ancestors: ReadonlyArray<Pick<BotTask, "requesterBotId">>;
+}): Result.Result<void, string> {
+  if (input.ancestors.some(({ requesterBotId }) => requesterBotId === input.toBotId)) {
     return Result.fail(
-      "That Bot is already part of open handoffs that lead back to you, so this message would make a loop.",
+      "That Bot already handed off work in this task's chain, so this task would loop back to it.",
     );
   }
-  const depth = open
-    .filter(
-      (handoff) =>
-        handoff.toBotId === fromBotId &&
-        (chainStartedAt === null || handoff.createdAt > chainStartedAt),
-    )
-    .reduce((deepest, handoff) => Math.max(deepest, handoff.depth + 1), 0);
-  if (depth > MAX_HANDOFF_DEPTH) {
+  if (input.ancestors.length > MAX_HANDOFF_DEPTH) {
     return Result.fail(
-      `This handoff would sit more than ${MAX_HANDOFF_DEPTH} Bots deep in a chain of open handoffs.`,
+      `This task would sit more than ${MAX_HANDOFF_DEPTH} tasks deep in its chain.`,
     );
   }
-  return Result.succeed(depth);
+  return Result.succeed(undefined);
 }

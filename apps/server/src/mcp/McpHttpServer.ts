@@ -1070,6 +1070,7 @@ const HANDOFF_TOOLS: ReadonlySet<string> = new Set([
   "t3_thread_send_attachments",
   "schedule_task",
   "run_scheduled_task_now",
+  "bot_task",
   "bot_message",
 ]);
 

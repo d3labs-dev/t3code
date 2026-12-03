@@ -1,13 +1,12 @@
 import {
   type BotAvailableMcpServer,
   type BotCodingThreadLink,
-  type BotExchange,
-  type BotExchangeKind,
-  type BotExchangeStatus,
   type BotId,
   BotListResult,
   type BotRecord,
   type BotStatus,
+  type BotTask,
+  type BotTaskStatus,
   type EnvironmentId,
   headlinePendingRequest,
   type OrchestrationV2PendingRequestSummary,
@@ -17,7 +16,6 @@ import {
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { isBotNoReplyMessage } from "@t3tools/shared/botProactive";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
@@ -48,9 +46,9 @@ export function createBotsEnvironmentAtoms<R, E>(
     tag: WS_METHODS.botsSubscribe,
     persistence: persistQuery(BotListResult),
   });
-  const botExchanges = createEnvironmentRpcQueryAtomFamily(runtime, {
-    label: "environment-data:bots:exchanges",
-    tag: WS_METHODS.botsListExchanges,
+  const botTasks = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:bots:tasks",
+    tag: WS_METHODS.botsListTasks,
     refreshTrigger: ({ environmentId }) =>
       botsLive({ environmentId, input: { includeArchived: true } }),
   });
@@ -61,7 +59,7 @@ export function createBotsEnvironmentAtoms<R, E>(
   return {
     botsLive,
     botDetail,
-    botExchanges,
+    botTasks,
     botSkillLibrary,
     createBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:bots:create",
@@ -99,39 +97,28 @@ export type ScopedCodingThreadSupervisor = {
   readonly link: BotCodingThreadLink;
 };
 
-/** A coding-thread exchange is the link through which a Bot watches a thread it messaged. */
-export const BOT_EXCHANGE_STATUS_LABEL: {
-  readonly [Kind in BotExchangeKind]: { readonly [Status in BotExchangeStatus]: string };
+/** A `thread` task is the link through which a Bot watches a coding thread it messaged. */
+export const BOT_TASK_STATUS_LABEL: {
+  readonly [Kind in BotTask["kind"]]: { readonly [Status in BotTaskStatus]: string };
 } = {
-  coding_thread: {
-    pending: "Watching",
-    woken: "Update sent",
-    replied: "Replied",
-    cancelled: "Stopped watching",
+  bot: {
+    open: msg("Open", { $context: "a task still in progress" }),
+    done: msg("Done", { $context: "a finished task" }),
+    blocked: msg("Blocked", { $context: "a task that cannot go on" }),
+    cancelled: msg("Cancelled", { $context: "a task called off" }),
   },
-  bot_message: {
-    pending: "Pending",
-    woken: "Delivered",
-    replied: "Replied",
-    cancelled: "Cancelled",
-  },
-  mention: {
-    pending: "Notified",
-    woken: "Acknowledged",
-    replied: "Acknowledged",
-    cancelled: "Not delivered",
+  thread: {
+    open: msg("Watching"),
+    done: msg("Finished"),
+    blocked: msg("Stopped", { $context: "a watched coding thread that stopped" }),
+    cancelled: msg("Stopped watching"),
   },
 };
 
-const LISTED_BOT_EXCHANGES = 12;
+const LISTED_BOT_TASKS = 12;
 
-/** A Bot panel's latest exchange rows, without the ones whose only news is a peer staying quiet. */
-export const listedBotExchanges = (
-  exchanges: ReadonlyArray<BotExchange>,
-): ReadonlyArray<BotExchange> =>
-  exchanges
-    .filter((exchange) => exchange.summary === null || !isBotNoReplyMessage(exchange.summary))
-    .slice(0, LISTED_BOT_EXCHANGES);
+export const listedBotTasks = (tasks: ReadonlyArray<BotTask>): ReadonlyArray<BotTask> =>
+  tasks.slice(0, LISTED_BOT_TASKS);
 
 export interface BotsIndex {
   readonly bots: ReadonlyArray<ScopedBotEntry>;
@@ -198,7 +185,7 @@ export function indexBotsAcrossEnvironments(
       const botLinks = codingThreadsByBotKey.get(key);
       if (botLinks === undefined) codingThreadsByBotKey.set(key, [scoped]);
       else botLinks.push(scoped);
-      if (link.status === "pending") activeCodingThreadCount++;
+      if (link.status === "open") activeCodingThreadCount++;
       const threadKey = scopedThreadKey({ ...scoped, threadId: link.threadId });
       const current = supervisorByCodingThreadKey.get(threadKey);
       if (current === undefined || isNewer(link, current.link)) {

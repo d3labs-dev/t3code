@@ -90,7 +90,6 @@ export function shouldRunBotHeartbeatScout(input: {
   readonly bot: Pick<BotRecord, "isPrimary" | "proactive" | "muted" | "archivedAt">;
   readonly mainThreadRecords: BotHeartbeatMainThreadRecords;
   readonly scoutThreadBusy: boolean;
-  readonly hasPendingBotExchanges: boolean;
   readonly documents: Pick<BotDocuments, "now" | "heartbeat">;
   readonly nowMs: number;
 }): boolean {
@@ -100,7 +99,7 @@ export function shouldRunBotHeartbeatScout(input: {
   }
   if (!isWithinActiveHours(bot.proactive, input.nowMs)) return false;
   if (input.documents.now.trim() === "" && input.documents.heartbeat.trim() === "") return false;
-  if (input.scoutThreadBusy || input.hasPendingBotExchanges) return false;
+  if (input.scoutThreadBusy) return false;
   if (records.thread.deletedAt !== null || records.thread.archivedAt !== null) return false;
   const latestRun = records.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0];
   return !(

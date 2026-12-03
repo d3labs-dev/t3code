@@ -2123,9 +2123,9 @@ describe("Bots shelf", () => {
       botId: owner.id,
       threadId: ThreadId.make(threadId),
       environmentId: null,
-      status: "pending" as const,
+      status: "open" as const,
       createdAt: NOW,
-      resolvedAt: null,
+      closedAt: null,
     });
     const index = indexBotsAcrossEnvironments([
       [

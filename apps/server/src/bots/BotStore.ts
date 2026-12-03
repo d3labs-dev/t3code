@@ -1,13 +1,13 @@
 import {
   BotCodingThreadLink,
-  BotExchange,
-  BotExchangeId,
-  type BotExchangeStatus,
   BotId,
   BotMcpServerConfig,
   BotProactiveConfig,
   BotRecord,
   BotSlug,
+  BotTask,
+  type BotTaskId,
+  type BotTaskStatus,
   type EnvironmentId,
   IsoDateTime,
   ModelSelection,
@@ -57,10 +57,44 @@ const BotDbRow = Schema.Struct({
   proactive: Schema.fromJsonString(BotProactiveConfig),
 });
 
-const ExchangeDbRow = Schema.Struct({
-  ...BotExchange.fields,
-  expectReply: Schema.BooleanFromBit,
+/** A message one Bot sent another without waking it, kept for the target's next turn. */
+export interface QueuedPeerMessage {
+  readonly id: string;
+  readonly fromBotId: BotId;
+  readonly toBotId: BotId;
+  readonly text: string;
+  readonly createdAt: IsoDateTime;
+}
+
+const [BotPeerTask, BotThreadTask] = BotTask.members;
+
+/** A task as the reactor reads it: a coding-thread task also names the run it watches. */
+const StoredTask = Schema.Union([
+  BotPeerTask,
+  Schema.Struct({ ...BotThreadTask.fields, watchedRunId: RunId }),
+]);
+export type StoredTask = typeof StoredTask.Type;
+
+/** A coding-thread task watching a run in a linked environment. */
+export type LinkedThreadTask = Extract<StoredTask, { readonly kind: "thread" }> & {
+  readonly watchedEnvironmentId: EnvironmentId;
+};
+
+const QuietMessageRow = Schema.Struct({
+  fromBotId: BotId,
+  text: Schema.String,
+  createdAt: IsoDateTime,
 });
+
+/** What reached a Bot without waking it: closed tasks it asked for and quiet messages. */
+export type BotInboxItem =
+  | { readonly kind: "task"; readonly at: IsoDateTime; readonly task: BotTask }
+  | {
+      readonly kind: "message";
+      readonly at: IsoDateTime;
+      readonly fromBotId: BotId;
+      readonly text: string;
+    };
 
 const BOT_COLUMNS = `
   bot_id AS "id",
@@ -87,31 +121,27 @@ const BOT_COLUMNS = `
   updated_at AS "updatedAt"
 `;
 
-const EXCHANGE_COLUMNS = `
-  exchange_id AS "id",
+const TASK_COLUMNS = `
+  task_id AS "id",
   kind,
-  from_bot_id AS "fromBotId",
-  to_bot_id AS "toBotId",
-  watched_thread_id AS "watchedThreadId",
-  watched_environment_id AS "watchedEnvironmentId",
-  source_thread_id AS "sourceThreadId",
-  target_run_id AS "targetRunId",
-  depth,
-  expect_reply AS "expectReply",
+  requester_bot_id AS "requesterBotId",
+  target_bot_id AS "targetBotId",
+  target_thread_id AS "targetThreadId",
+  parent_task_id AS "parentTaskId",
+  brief,
   status,
-  summary,
+  result,
+  watched_environment_id AS "watchedEnvironmentId",
   created_at AS "createdAt",
-  resolved_at AS "resolvedAt"
+  closed_at AS "closedAt"
 `;
 
-const RECENT_EXCHANGE_LIMIT = 50;
-const CODING_THREAD_LINK_LIMIT = 200;
+const STORED_TASK_COLUMNS = `${TASK_COLUMNS}, watched_run_id AS "watchedRunId"`;
 
-/** A run watched in a linked environment. */
-export type LinkedExchange = BotExchange & {
-  readonly watchedEnvironmentId: EnvironmentId;
-  readonly targetRunId: RunId;
-};
+const RECENT_TASK_LIMIT = 50;
+const CODING_THREAD_LINK_LIMIT = 200;
+const INBOX_LIMIT = 20;
+const OPEN_TASK_LIMIT = 30;
 
 export class BotStore extends Context.Service<
   BotStore,
@@ -127,8 +157,8 @@ export class BotStore extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<BotId>, BotStoreError>;
     /** Replaces every record column; a primary bot clears the others in the same write. */
     readonly update: (bot: BotRecord) => Effect.Effect<void, BotStoreError>;
-    /** Cancels pending exchanges that involve the bot, then removes it. */
-    readonly delete: (botId: BotId, resolvedAt: IsoDateTime) => Effect.Effect<void, BotStoreError>;
+    /** Cancels the open and blocked tasks sent to the bot, then removes it with the tasks it sent. */
+    readonly delete: (botId: BotId, closedAt: IsoDateTime) => Effect.Effect<void, BotStoreError>;
     readonly get: (botId: BotId) => Effect.Effect<Option.Option<BotRecord>, BotStoreError>;
     readonly findBySlug: (slug: BotSlug) => Effect.Effect<Option.Option<BotRecord>, BotStoreError>;
     readonly findByThreadId: (
@@ -147,41 +177,59 @@ export class BotStore extends Context.Service<
     readonly list: (options: {
       readonly includeArchived: boolean;
     }) => Effect.Effect<ReadonlyArray<BotRecord>, BotStoreError>;
-    /** When a person last spoke in the Bot's thread; older handoffs to it add no depth. */
-    readonly getChainStartedAt: (botId: BotId) => Effect.Effect<IsoDateTime | null, BotStoreError>;
-    /** A no-op for a thread that isn't a Bot's. */
-    readonly startFreshChain: (input: {
-      readonly threadId: ThreadId;
-      readonly at: IsoDateTime;
-    }) => Effect.Effect<void, BotStoreError>;
-    /** False when an exchange with the same id, or a coding-thread watch of the same run, exists. */
-    readonly insertExchange: (exchange: BotExchange) => Effect.Effect<boolean, BotStoreError>;
-    /** Moves a pending exchange to a final status; false when it was no longer pending. */
-    readonly resolveExchange: (input: {
-      readonly exchangeId: BotExchangeId;
-      readonly status: Exclude<BotExchangeStatus, "pending">;
-      readonly summary: string | null;
-      readonly resolvedAt: IsoDateTime;
-    }) => Effect.Effect<boolean, BotStoreError>;
-    readonly retargetExchange: (input: {
-      readonly exchangeId: BotExchangeId;
-      readonly targetRunId: RunId;
-    }) => Effect.Effect<void, BotStoreError>;
-    /** Newest first. */
-    readonly listExchangesForBot: (
+    /** False when a task with the same id, or a watch of the same coding-thread run, exists. */
+    readonly insertTask: (task: StoredTask) => Effect.Effect<boolean, BotStoreError>;
+    readonly getTask: (taskId: BotTaskId) => Effect.Effect<Option.Option<BotTask>, BotStoreError>;
+    /** Returns the task only when it moved from one of `from`, so each close acts once. */
+    readonly closeTask: (input: {
+      readonly taskId: BotTaskId;
+      readonly from: ReadonlyArray<BotTaskStatus>;
+      readonly status: Exclude<BotTaskStatus, "open">;
+      readonly result: string | null;
+      readonly closedAt: IsoDateTime;
+    }) => Effect.Effect<Option.Option<BotTask>, BotStoreError>;
+    /** Tasks the Bot requested or received, newest first. */
+    readonly listTasksForBot: (
       botId: BotId,
-    ) => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
-    /** Coding threads Bots watch in linked environments, which no run here ends. */
-    readonly listPendingLinkedCodingThreads: () => Effect.Effect<
-      ReadonlyArray<LinkedExchange>,
+    ) => Effect.Effect<ReadonlyArray<BotTask>, BotStoreError>;
+    /** Open coding-thread tasks watching runs in linked environments, which no run here ends. */
+    readonly listOpenLinkedThreadTasks: () => Effect.Effect<
+      ReadonlyArray<LinkedThreadTask>,
       BotStoreError
     >;
-    readonly findPendingExchangesByWatchedThread: (
+    /** Open tasks on a thread here; a linked environment's runs end there. */
+    readonly findOpenTasksByTargetThread: (
       threadId: ThreadId,
-    ) => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
-    /** Pending `bot_message` exchanges. */
-    readonly listOpenHandoffs: () => Effect.Effect<ReadonlyArray<BotExchange>, BotStoreError>;
-    /** The latest coding-thread exchange per bot and watched thread, newest first. */
+    ) => Effect.Effect<ReadonlyArray<StoredTask>, BotStoreError>;
+    /** Open tasks whose runs end here. */
+    readonly listOpenTasks: () => Effect.Effect<ReadonlyArray<StoredTask>, BotStoreError>;
+    /**
+     * The newest open tasks the Bot requested or received, oldest first, and how many older ones.
+     * A blocked Bot task still waits on its target's `bot_done`; a blocked coding-thread task is
+     * final.
+     */
+    readonly listOpenTasksForBot: (botId: BotId) => Effect.Effect<
+      {
+        readonly tasks: ReadonlyArray<BotTask>;
+        readonly olderCount: number;
+      },
+      BotStoreError
+    >;
+    /** The newest items since the Bot last saw its inbox, oldest first, and how many older ones. */
+    readonly readInbox: (botId: BotId) => Effect.Effect<
+      {
+        readonly items: ReadonlyArray<BotInboxItem>;
+        readonly olderCount: number;
+      },
+      BotStoreError
+    >;
+    /** Never moves the mark back. */
+    readonly markInboxSeen: (input: {
+      readonly botId: BotId;
+      readonly seenAt: IsoDateTime;
+    }) => Effect.Effect<void, BotStoreError>;
+    readonly insertPeerMessage: (message: QueuedPeerMessage) => Effect.Effect<void, BotStoreError>;
+    /** The latest coding-thread task per Bot and thread, newest first. */
     readonly listCodingThreadLinks: (options: {
       readonly includeArchived: boolean;
     }) => Effect.Effect<ReadonlyArray<BotCodingThreadLink>, BotStoreError>;
@@ -197,30 +245,69 @@ export class BotStore extends Context.Service<
   }
 >()("t3/bots/BotStore") {}
 
+const hasColumn = (sql: SqlClient.SqlClient, table: string, column: string) =>
+  sql`SELECT 1 FROM pragma_table_info(${table}) WHERE name = ${column}`.pipe(
+    Effect.map((rows) => rows.length > 0),
+  );
+
 // `CREATE TABLE IF NOT EXISTS` leaves an older database's columns as they were.
 const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlClient.SqlClient) {
-  const hasColumn = (table: string, column: string) =>
-    sql`SELECT 1 FROM pragma_table_info(${table}) WHERE name = ${column}`.pipe(
-      Effect.map((rows) => rows.length > 0),
-    );
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      if (yield* hasColumn("bots", "hop_count")) yield* sql`ALTER TABLE bots DROP COLUMN hop_count`;
-      if (!(yield* hasColumn("bots", "chain_started_at"))) {
-        yield* sql`ALTER TABLE bots ADD COLUMN chain_started_at TEXT`;
+      if (yield* hasColumn(sql, "bots", "hop_count")) {
+        yield* sql`ALTER TABLE bots DROP COLUMN hop_count`;
       }
-      if (yield* hasColumn("bot_exchanges", "hop_count")) {
-        yield* sql`ALTER TABLE bot_exchanges RENAME COLUMN hop_count TO depth`;
-        // A hop count was a per-Bot message counter, not a chain depth.
-        yield* sql`UPDATE bot_exchanges SET depth = 0`;
+      if (yield* hasColumn(sql, "bots", "chain_started_at")) {
+        yield* sql`ALTER TABLE bots DROP COLUMN chain_started_at`;
       }
-      if (!(yield* hasColumn("bot_exchanges", "source_thread_id"))) {
-        yield* sql`ALTER TABLE bot_exchanges ADD COLUMN source_thread_id TEXT`;
+      if (!(yield* hasColumn(sql, "bots", "inbox_seen_at"))) {
+        yield* sql`ALTER TABLE bots ADD COLUMN inbox_seen_at TEXT`;
       }
-      if (!(yield* hasColumn("bot_exchanges", "watched_environment_id"))) {
-        yield* sql`ALTER TABLE bot_exchanges ADD COLUMN watched_environment_id TEXT`;
+      if (!(yield* hasColumn(sql, "bot_tasks", "watched_environment_id"))) {
+        yield* sql`ALTER TABLE bot_tasks ADD COLUMN watched_environment_id TEXT`;
       }
     }),
+  );
+});
+
+/** Exchanges become tasks once. Mentions were notices, so they are dropped. */
+const migrateExchanges = Effect.fn("BotStore.migrateExchanges")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  const legacy =
+    yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'bot_exchanges'`;
+  if (legacy.length === 0) return;
+  const watchedEnvironmentId = (yield* hasColumn(sql, "bot_exchanges", "watched_environment_id"))
+    ? "watched_environment_id"
+    : "NULL";
+  yield* sql.withTransaction(
+    Effect.all([
+      sql`
+        INSERT OR IGNORE INTO bot_tasks (
+          task_id, kind, requester_bot_id, target_bot_id, target_thread_id, parent_task_id,
+          brief, status, result, watched_run_id, watched_environment_id, created_at, closed_at
+        )
+        SELECT
+          exchange_id,
+          CASE kind WHEN 'bot_message' THEN 'bot' ELSE 'thread' END,
+          from_bot_id,
+          CASE kind WHEN 'bot_message' THEN to_bot_id END,
+          watched_thread_id,
+          NULL,
+          '(sent before tasks)',
+          CASE status WHEN 'pending' THEN 'open' WHEN 'cancelled' THEN 'cancelled' ELSE 'done' END,
+          summary,
+          CASE kind WHEN 'bot_message' THEN NULL ELSE target_run_id END,
+          CASE kind WHEN 'bot_message' THEN NULL ELSE ${sql.literal(watchedEnvironmentId)} END,
+          created_at,
+          resolved_at
+        FROM bot_exchanges
+        WHERE kind = 'coding_thread' OR (kind = 'bot_message' AND to_bot_id IS NOT NULL)
+      `,
+      // What closed before tasks is old news, so no Bot's next prompt lists it.
+      sql`UPDATE bots SET inbox_seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+      sql`DROP TABLE bot_exchanges`,
+    ]),
   );
 });
 
@@ -250,7 +337,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       system_prompt_mode TEXT NOT NULL,
       proactive_json TEXT NOT NULL,
       heartbeat_thread_id TEXT,
-      chain_started_at TEXT,
+      inbox_seen_at TEXT,
       muted INTEGER NOT NULL DEFAULT 0,
       thread_id TEXT NOT NULL,
       folder_path TEXT NOT NULL,
@@ -265,30 +352,50 @@ const setup = Effect.fn("BotStore.setup")(function* () {
     CREATE UNIQUE INDEX IF NOT EXISTS bots_heartbeat_thread_id
     ON bots (heartbeat_thread_id) WHERE heartbeat_thread_id IS NOT NULL
   `;
+  // Deleting a target Bot cancels its open and blocked tasks, which outlive it for their requester.
   yield* sql`
-    CREATE TABLE IF NOT EXISTS bot_exchanges (
-      exchange_id TEXT PRIMARY KEY,
+    CREATE TABLE IF NOT EXISTS bot_tasks (
+      task_id TEXT PRIMARY KEY,
       kind TEXT NOT NULL,
-      from_bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
-      to_bot_id TEXT REFERENCES bots (bot_id) ON DELETE SET NULL,
-      watched_thread_id TEXT NOT NULL,
-      watched_environment_id TEXT,
-      source_thread_id TEXT,
-      target_run_id TEXT,
-      depth INTEGER NOT NULL,
-      expect_reply INTEGER NOT NULL,
+      requester_bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
+      target_bot_id TEXT,
+      target_thread_id TEXT NOT NULL,
+      parent_task_id TEXT,
+      brief TEXT NOT NULL,
       status TEXT NOT NULL,
-      summary TEXT,
+      result TEXT,
+      watched_run_id TEXT,
+      watched_environment_id TEXT,
       created_at TEXT NOT NULL,
-      resolved_at TEXT
+      closed_at TEXT
     )
+  `;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS bot_tasks_target_thread ON bot_tasks (target_thread_id, status)
+  `;
+  yield* sql`CREATE INDEX IF NOT EXISTS bot_tasks_requester ON bot_tasks (requester_bot_id)`;
+  yield* sql`CREATE INDEX IF NOT EXISTS bot_tasks_target_bot ON bot_tasks (target_bot_id)`;
+  // message.updated repeats for one message; a coding thread's run is watched once per Bot.
+  yield* sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS bot_tasks_thread_run
+    ON bot_tasks (requester_bot_id, target_thread_id, watched_run_id)
+    WHERE kind = 'thread'
   `;
   yield* migrateColumns(sql);
   yield* sql`
-    CREATE INDEX IF NOT EXISTS bot_exchanges_watched_thread
-    ON bot_exchanges (watched_thread_id, status)
+    CREATE TABLE IF NOT EXISTS bot_messages (
+      message_id TEXT PRIMARY KEY,
+      from_bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
+      to_bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
+      text TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )
   `;
-  yield* sql`CREATE INDEX IF NOT EXISTS bot_exchanges_status ON bot_exchanges (status)`;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS bot_messages_to_bot ON bot_messages (to_bot_id, created_at)
+  `;
+  yield* sql`CREATE INDEX IF NOT EXISTS bot_messages_from_bot ON bot_messages (from_bot_id)`;
+  yield* migrateExchanges(sql);
   // Its own table, so existing databases need no new column on bots.
   yield* sql`
     CREATE TABLE IF NOT EXISTS bot_creations (
@@ -306,21 +413,12 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       digests_json TEXT NOT NULL
     )
   `;
-  yield* sql`CREATE INDEX IF NOT EXISTS bot_exchanges_from_bot ON bot_exchanges (from_bot_id)`;
-  yield* sql`CREATE INDEX IF NOT EXISTS bot_exchanges_to_bot ON bot_exchanges (to_bot_id)`;
-  // message.updated repeats for one message; a coding thread's run is watched once per bot.
-  yield* sql`
-    CREATE UNIQUE INDEX IF NOT EXISTS bot_exchanges_coding_run
-    ON bot_exchanges (from_bot_id, watched_thread_id, target_run_id)
-    WHERE kind = 'coding_thread'
-  `;
 });
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* setup();
   const encodeBot = Schema.encodeEffect(BotDbRow);
-  const encodeExchange = Schema.encodeEffect(ExchangeDbRow);
 
   const mapError =
     (operation: string) =>
@@ -362,43 +460,116 @@ const make = Effect.gen(function* () {
     `,
   });
 
-  const selectExchanges = SqlSchema.findAll({
-    Request: Schema.Struct({
-      botId: Schema.optional(BotId),
-      pendingWatchedThreadId: Schema.optional(ThreadId),
-      pendingLinkedCodingThreads: Schema.optional(Schema.Literal(true)),
-    }),
-    Result: ExchangeDbRow,
-    execute: (request) => sql`
-      SELECT ${sql.literal(EXCHANGE_COLUMNS)}
-      FROM bot_exchanges
-      WHERE ${sql.and([
-        ...(request.botId === undefined
-          ? []
-          : [sql`(from_bot_id = ${request.botId} OR to_bot_id = ${request.botId})`]),
-        ...(request.pendingWatchedThreadId === undefined
-          ? []
-          : [sql`watched_thread_id = ${request.pendingWatchedThreadId}`, sql`status = 'pending'`]),
-        ...(request.pendingLinkedCodingThreads === undefined
-          ? []
-          : [
-              sql`kind = 'coding_thread'`,
-              sql`watched_environment_id IS NOT NULL`,
-              sql`status = 'pending'`,
-            ]),
-      ])}
-      ORDER BY created_at DESC, rowid DESC
-      ${request.botId === undefined ? sql.literal("") : sql`LIMIT ${RECENT_EXCHANGE_LIMIT}`}
+  const selectTask = SqlSchema.findAll({
+    Request: Schema.String,
+    Result: BotTask,
+    execute: (taskId) => sql`
+      SELECT ${sql.literal(TASK_COLUMNS)} FROM bot_tasks WHERE task_id = ${taskId}
     `,
   });
 
-  const selectOpenHandoffs = SqlSchema.findAll({
+  const selectRecentTasks = SqlSchema.findAll({
+    Request: BotId,
+    Result: BotTask,
+    execute: (botId) => sql`
+      SELECT ${sql.literal(TASK_COLUMNS)}
+      FROM bot_tasks
+      WHERE requester_bot_id = ${botId} OR target_bot_id = ${botId}
+      ORDER BY created_at DESC, rowid DESC
+      LIMIT ${RECENT_TASK_LIMIT}
+    `,
+  });
+
+  const selectOpenTasksByTargetThread = SqlSchema.findAll({
+    Request: ThreadId,
+    Result: StoredTask,
+    execute: (threadId) => sql`
+      SELECT ${sql.literal(STORED_TASK_COLUMNS)}
+      FROM bot_tasks
+      WHERE target_thread_id = ${threadId} AND status = 'open' AND watched_environment_id IS NULL
+      ORDER BY created_at ASC, rowid ASC
+    `,
+  });
+
+  const selectOpenTasks = SqlSchema.findAll({
     Request: Schema.Void,
-    Result: ExchangeDbRow,
+    Result: StoredTask,
     execute: () => sql`
-      SELECT ${sql.literal(EXCHANGE_COLUMNS)}
-      FROM bot_exchanges
-      WHERE status = 'pending' AND kind = 'bot_message'
+      SELECT ${sql.literal(STORED_TASK_COLUMNS)}
+      FROM bot_tasks
+      WHERE status = 'open' AND watched_environment_id IS NULL
+      ORDER BY created_at ASC, rowid ASC
+    `,
+  });
+
+  const openForBot = (botId: string) => sql`
+    (requester_bot_id = ${botId} OR target_bot_id = ${botId})
+    AND (status = 'open' OR (status = 'blocked' AND kind = 'bot'))
+  `;
+
+  const selectOpenLinkedThreadTasks = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: StoredTask,
+    execute: () => sql`
+      SELECT ${sql.literal(STORED_TASK_COLUMNS)}
+      FROM bot_tasks
+      WHERE kind = 'thread' AND status = 'open' AND watched_environment_id IS NOT NULL
+      ORDER BY created_at ASC, rowid ASC
+    `,
+  });
+
+  const selectOpenTasksForBot = SqlSchema.findAll({
+    Request: BotId,
+    Result: BotTask,
+    execute: (botId) => sql`
+      SELECT ${sql.literal(TASK_COLUMNS)}
+      FROM bot_tasks
+      WHERE ${openForBot(botId)}
+      ORDER BY created_at DESC, rowid DESC
+      LIMIT ${OPEN_TASK_LIMIT}
+    `,
+  });
+
+  const selectOpenTaskCount = SqlSchema.findOne({
+    Request: BotId,
+    Result: Schema.Struct({ count: Schema.Number }),
+    execute: (botId) => sql`SELECT COUNT(*) AS "count" FROM bot_tasks WHERE ${openForBot(botId)}`,
+  });
+
+  const selectInboxTasks = SqlSchema.findAll({
+    Request: Schema.Struct({ botId: BotId, seenAt: Schema.String }),
+    Result: BotTask,
+    execute: ({ botId, seenAt }) => sql`
+      SELECT ${sql.literal(TASK_COLUMNS)}
+      FROM bot_tasks
+      WHERE requester_bot_id = ${botId} AND status != 'open' AND closed_at > ${seenAt}
+      ORDER BY closed_at DESC, rowid DESC
+      LIMIT ${INBOX_LIMIT}
+    `,
+  });
+
+  const selectQuietMessages = SqlSchema.findAll({
+    Request: Schema.Struct({ botId: BotId, seenAt: Schema.String }),
+    Result: QuietMessageRow,
+    execute: ({ botId, seenAt }) => sql`
+      SELECT from_bot_id AS "fromBotId", text, created_at AS "createdAt"
+      FROM bot_messages
+      WHERE to_bot_id = ${botId} AND created_at > ${seenAt}
+      ORDER BY created_at DESC, rowid DESC
+      LIMIT ${INBOX_LIMIT}
+    `,
+  });
+
+  const selectInboxCount = SqlSchema.findOne({
+    Request: Schema.Struct({ botId: BotId, seenAt: Schema.String }),
+    Result: Schema.Struct({ count: Schema.Number }),
+    execute: ({ botId, seenAt }) => sql`
+      SELECT
+        (SELECT COUNT(*) FROM bot_tasks
+          WHERE requester_bot_id = ${botId} AND status != 'open' AND closed_at > ${seenAt})
+        + (SELECT COUNT(*) FROM bot_messages
+          WHERE to_bot_id = ${botId} AND created_at > ${seenAt})
+        AS "count"
     `,
   });
 
@@ -407,24 +578,24 @@ const make = Effect.gen(function* () {
     Result: BotCodingThreadLink,
     execute: (request) => sql`
       SELECT
-        latest.from_bot_id AS "botId",
-        latest.watched_thread_id AS "threadId",
+        latest.requester_bot_id AS "botId",
+        latest.target_thread_id AS "threadId",
         latest.watched_environment_id AS "environmentId",
         latest.status,
         latest.created_at AS "createdAt",
-        latest.resolved_at AS "resolvedAt"
+        latest.closed_at AS "closedAt"
       FROM (
         SELECT
-          exchange.*,
-          exchange.rowid AS insertion_order,
+          task.*,
+          task.rowid AS insertion_order,
           ROW_NUMBER() OVER (
-            PARTITION BY exchange.from_bot_id, exchange.watched_thread_id
-            ORDER BY exchange.created_at DESC, exchange.rowid DESC
+            PARTITION BY task.requester_bot_id, task.target_thread_id
+            ORDER BY task.created_at DESC, task.rowid DESC
           ) AS recency
-        FROM bot_exchanges AS exchange
-        JOIN bots ON bots.bot_id = exchange.from_bot_id
+        FROM bot_tasks AS task
+        JOIN bots ON bots.bot_id = task.requester_bot_id
         WHERE ${sql.and([
-          sql`exchange.kind = 'coding_thread'`,
+          sql`task.kind = 'thread'`,
           ...(request.includeArchived ? [] : [sql`bots.archived_at IS NULL`]),
         ])}
       ) AS latest
@@ -520,67 +691,145 @@ const make = Effect.gen(function* () {
 
   const deleteBot: BotStore["Service"]["delete"] = Effect.fn("BotStore.delete")(function* (
     botId,
-    resolvedAt,
+    closedAt,
   ) {
     yield* sql.withTransaction(
       Effect.all([
         sql`
-            UPDATE bot_exchanges
-            SET status = 'cancelled', resolved_at = ${resolvedAt}
-            WHERE status = 'pending' AND (from_bot_id = ${botId} OR to_bot_id = ${botId})
-          `,
+          UPDATE bot_tasks
+          SET status = 'cancelled', closed_at = ${closedAt}
+          WHERE status IN ('open', 'blocked') AND target_bot_id = ${botId}
+        `,
         sql`DELETE FROM bots WHERE bot_id = ${botId}`,
       ]),
     );
   }, mapError("delete"));
 
-  const insertExchange: BotStore["Service"]["insertExchange"] = Effect.fn(
-    "BotStore.insertExchange",
-  )(function* (exchange) {
-    const encoded = yield* encodeExchange(exchange);
+  const insertTask: BotStore["Service"]["insertTask"] = Effect.fn("BotStore.insertTask")(function* (
+    task,
+  ) {
     const inserted = yield* sql`
-      INSERT INTO bot_exchanges ${sql.insert({
-        exchange_id: encoded.id,
-        kind: encoded.kind,
-        from_bot_id: encoded.fromBotId,
-        to_bot_id: encoded.toBotId,
-        watched_thread_id: encoded.watchedThreadId,
-        watched_environment_id: exchange.watchedEnvironmentId,
-        source_thread_id: encoded.sourceThreadId,
-        target_run_id: encoded.targetRunId,
-        depth: encoded.depth,
-        expect_reply: encoded.expectReply,
-        status: encoded.status,
-        summary: encoded.summary,
-        created_at: encoded.createdAt,
-        resolved_at: encoded.resolvedAt,
-      })}
-      ON CONFLICT DO NOTHING
-      RETURNING exchange_id
-    `;
+        INSERT INTO bot_tasks ${sql.insert({
+          task_id: task.id,
+          kind: task.kind,
+          requester_bot_id: task.requesterBotId,
+          target_bot_id: task.kind === "bot" ? task.targetBotId : null,
+          target_thread_id: task.targetThreadId,
+          parent_task_id: task.kind === "bot" ? task.parentTaskId : null,
+          brief: task.brief,
+          status: task.status,
+          result: task.result,
+          watched_run_id: task.kind === "thread" ? task.watchedRunId : null,
+          watched_environment_id: task.kind === "thread" ? task.watchedEnvironmentId : null,
+          created_at: task.createdAt,
+          closed_at: task.closedAt,
+        })}
+        ON CONFLICT DO NOTHING
+        RETURNING task_id
+      `;
     return inserted.length > 0;
-  }, mapError("insertExchange"));
+  }, mapError("insertTask"));
 
-  const resolveExchange: BotStore["Service"]["resolveExchange"] = Effect.fn(
-    "BotStore.resolveExchange",
-  )(function* (input) {
-    const resolved = yield* sql`
-      UPDATE bot_exchanges
-      SET status = ${input.status}, summary = ${input.summary}, resolved_at = ${input.resolvedAt}
-      WHERE exchange_id = ${input.exchangeId} AND status = 'pending'
-      RETURNING exchange_id
-    `;
-    return resolved.length > 0;
-  }, mapError("resolveExchange"));
+  const getTask: BotStore["Service"]["getTask"] = Effect.fn("BotStore.getTask")(function* (taskId) {
+    const [task] = yield* selectTask(taskId).pipe(NodeSqliteClient.readOnly);
+    return Option.fromUndefinedOr(task);
+  }, mapError("getTask"));
 
-  const retargetExchange: BotStore["Service"]["retargetExchange"] = Effect.fn(
-    "BotStore.retargetExchange",
-  )(function* (input) {
+  const closeTask: BotStore["Service"]["closeTask"] = Effect.fn("BotStore.closeTask")(function* (
+    input,
+  ) {
+    const moved = yield* sql`
+        UPDATE bot_tasks
+        SET status = ${input.status}, result = ${input.result}, closed_at = ${input.closedAt}
+        WHERE task_id = ${input.taskId} AND ${sql.in("status", input.from)}
+        RETURNING task_id
+      `;
+    return moved.length === 0 ? Option.none() : yield* getTask(input.taskId);
+  }, mapError("closeTask"));
+
+  const listTasksForBot: BotStore["Service"]["listTasksForBot"] = Effect.fn(
+    "BotStore.listTasksForBot",
+  )(function* (botId) {
+    return yield* selectRecentTasks(botId).pipe(NodeSqliteClient.readOnly);
+  }, mapError("listTasksForBot"));
+
+  const findOpenTasksByTargetThread: BotStore["Service"]["findOpenTasksByTargetThread"] = Effect.fn(
+    "BotStore.findOpenTasksByTargetThread",
+  )(function* (threadId) {
+    return yield* selectOpenTasksByTargetThread(threadId).pipe(NodeSqliteClient.readOnly);
+  }, mapError("findOpenTasksByTargetThread"));
+
+  const listOpenTasks: BotStore["Service"]["listOpenTasks"] = Effect.fn("BotStore.listOpenTasks")(
+    function* () {
+      return yield* selectOpenTasks(undefined).pipe(NodeSqliteClient.readOnly);
+    },
+    mapError("listOpenTasks"),
+  );
+
+  const listOpenTasksForBot: BotStore["Service"]["listOpenTasksForBot"] = Effect.fn(
+    "BotStore.listOpenTasksForBot",
+  )(function* (botId) {
+    const [tasks, total] = yield* Effect.all([
+      selectOpenTasksForBot(botId),
+      selectOpenTaskCount(botId),
+    ]).pipe(NodeSqliteClient.readOnly);
+    return { tasks: tasks.toReversed(), olderCount: total.count - tasks.length };
+  }, mapError("listOpenTasksForBot"));
+
+  const readInbox: BotStore["Service"]["readInbox"] = Effect.fn("BotStore.readInbox")(function* (
+    botId,
+  ) {
+    const [row] = yield* sql<{ readonly seenAt: string | null }>`
+        SELECT inbox_seen_at AS "seenAt" FROM bots WHERE bot_id = ${botId}
+      `.pipe(NodeSqliteClient.readOnly);
+    const request = { botId, seenAt: row?.seenAt ?? "" };
+    const [tasks, messages, total] = yield* Effect.all([
+      selectInboxTasks(request),
+      selectQuietMessages(request),
+      selectInboxCount(request),
+    ]).pipe(NodeSqliteClient.readOnly);
+    const items = [
+      ...tasks.map((task): BotInboxItem => ({
+        kind: "task",
+        at: task.closedAt ?? task.createdAt,
+        task,
+      })),
+      ...messages.map(({ createdAt, ...message }): BotInboxItem => ({
+        kind: "message",
+        at: createdAt,
+        ...message,
+      })),
+    ]
+      .toSorted((left, right) => (left.at < right.at ? 1 : left.at > right.at ? -1 : 0))
+      .slice(0, INBOX_LIMIT)
+      .toReversed();
+    return { items, olderCount: total.count - items.length };
+  }, mapError("readInbox"));
+
+  const markInboxSeen: BotStore["Service"]["markInboxSeen"] = Effect.fn("BotStore.markInboxSeen")(
+    function* (input) {
+      yield* sql`
+        UPDATE bots SET inbox_seen_at = ${input.seenAt}
+        WHERE bot_id = ${input.botId}
+          AND (inbox_seen_at IS NULL OR inbox_seen_at < ${input.seenAt})
+      `;
+    },
+    mapError("markInboxSeen"),
+  );
+
+  const insertPeerMessage: BotStore["Service"]["insertPeerMessage"] = Effect.fn(
+    "BotStore.insertPeerMessage",
+  )(function* (message) {
     yield* sql`
-      UPDATE bot_exchanges SET target_run_id = ${input.targetRunId}
-      WHERE exchange_id = ${input.exchangeId} AND status = 'pending'
+      INSERT INTO bot_messages ${sql.insert({
+        message_id: message.id,
+        from_bot_id: message.fromBotId,
+        to_bot_id: message.toBotId,
+        text: message.text,
+        created_at: message.createdAt,
+      })}
     `;
-  }, mapError("retargetExchange"));
+  }, mapError("insertPeerMessage"));
 
   const get: BotStore["Service"]["get"] = Effect.fn("BotStore.get")(function* (botId) {
     return yield* findOne({ botId, includeArchived: true });
@@ -625,51 +874,16 @@ const make = Effect.gen(function* () {
     );
   }, mapError("list"));
 
-  const getChainStartedAt: BotStore["Service"]["getChainStartedAt"] = Effect.fn(
-    "BotStore.getChainStartedAt",
-  )(function* (botId) {
-    const [row] = yield* sql<{ readonly chainStartedAt: IsoDateTime | null }>`
-      SELECT chain_started_at AS "chainStartedAt" FROM bots WHERE bot_id = ${botId}
-    `.pipe(NodeSqliteClient.readOnly);
-    return row?.chainStartedAt ?? null;
-  }, mapError("getChainStartedAt"));
-
-  const startFreshChain: BotStore["Service"]["startFreshChain"] = Effect.fn(
-    "BotStore.startFreshChain",
-  )(function* (input) {
-    yield* sql`UPDATE bots SET chain_started_at = ${input.at} WHERE thread_id = ${input.threadId}`;
-  }, mapError("startFreshChain"));
-
-  const listExchangesForBot: BotStore["Service"]["listExchangesForBot"] = Effect.fn(
-    "BotStore.listExchangesForBot",
-  )(function* (botId) {
-    return yield* selectExchanges({ botId }).pipe(NodeSqliteClient.readOnly);
-  }, mapError("listExchangesForBot"));
-
-  const findPendingExchangesByWatchedThread: BotStore["Service"]["findPendingExchangesByWatchedThread"] =
-    Effect.fn("BotStore.findPendingExchangesByWatchedThread")(function* (threadId) {
-      return yield* selectExchanges({ pendingWatchedThreadId: threadId }).pipe(
-        NodeSqliteClient.readOnly,
-      );
-    }, mapError("findPendingExchangesByWatchedThread"));
-
-  const listPendingLinkedCodingThreads: BotStore["Service"]["listPendingLinkedCodingThreads"] =
-    Effect.fn("BotStore.listPendingLinkedCodingThreads")(function* () {
-      const exchanges = yield* selectExchanges({ pendingLinkedCodingThreads: true }).pipe(
-        NodeSqliteClient.readOnly,
-      );
-      return exchanges.flatMap(({ watchedEnvironmentId, targetRunId, ...exchange }) =>
-        watchedEnvironmentId === null || targetRunId === null
-          ? []
-          : [{ ...exchange, watchedEnvironmentId, targetRunId }],
-      );
-    }, mapError("listPendingLinkedCodingThreads"));
-
-  const listOpenHandoffs: BotStore["Service"]["listOpenHandoffs"] = Effect.fn(
-    "BotStore.listOpenHandoffs",
+  const listOpenLinkedThreadTasks: BotStore["Service"]["listOpenLinkedThreadTasks"] = Effect.fn(
+    "BotStore.listOpenLinkedThreadTasks",
   )(function* () {
-    return yield* selectOpenHandoffs(undefined).pipe(NodeSqliteClient.readOnly);
-  }, mapError("listOpenHandoffs"));
+    const tasks = yield* selectOpenLinkedThreadTasks(undefined).pipe(NodeSqliteClient.readOnly);
+    return tasks.flatMap((task) =>
+      task.kind === "thread" && task.watchedEnvironmentId !== null
+        ? [{ ...task, watchedEnvironmentId: task.watchedEnvironmentId }]
+        : [],
+    );
+  }, mapError("listOpenLinkedThreadTasks"));
 
   const listCodingThreadLinks: BotStore["Service"]["listCodingThreadLinks"] = Effect.fn(
     "BotStore.listCodingThreadLinks",
@@ -713,15 +927,17 @@ const make = Effect.gen(function* () {
     getHeartbeatThreadId,
     setHeartbeatThreadId,
     list,
-    getChainStartedAt,
-    startFreshChain,
-    insertExchange,
-    resolveExchange,
-    retargetExchange,
-    listExchangesForBot,
-    findPendingExchangesByWatchedThread,
-    listPendingLinkedCodingThreads,
-    listOpenHandoffs,
+    insertTask,
+    getTask,
+    closeTask,
+    listTasksForBot,
+    findOpenTasksByTargetThread,
+    listOpenLinkedThreadTasks,
+    listOpenTasks,
+    listOpenTasksForBot,
+    readInbox,
+    markInboxSeen,
+    insertPeerMessage,
     listCodingThreadLinks,
     getSeenSetup,
     recordSeenSetup,

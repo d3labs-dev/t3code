@@ -41,16 +41,16 @@ const make = Effect.gen(function* () {
   const retry = yield* RemoteDelegation.FollowRetrySchedule;
   // Followers live as long as this service, so shutting down stops them.
   const followers = yield* Scope.Scope;
-  const followOne = RemoteDelegation.makeFollowOne<BotStore.LinkedExchange["id"]>();
+  const followOne = RemoteDelegation.makeFollowOne<BotStore.LinkedThreadTask["id"]>();
 
   const readRun = Effect.fn("LinkedRunFollower.readRun")(function* (
     scope: McpInvocationContext.McpInvocationScope,
-    exchange: BotStore.LinkedExchange,
+    task: BotStore.LinkedThreadTask,
     runId: RunId,
     waiting: boolean,
   ) {
-    const read = yield* forwarding.readThread(scope, exchange.watchedEnvironmentId, {
-      threadId: exchange.watchedThreadId,
+    const read = yield* forwarding.readThread(scope, task.watchedEnvironmentId, {
+      threadId: task.targetThreadId,
       view: "activity",
       limit: 50,
       // One character over, so the wake marks a reply that was cut here.
@@ -71,7 +71,7 @@ const make = Effect.gen(function* () {
       error: ofRun.findLast((item) => item.type === "error")?.text ?? null,
       waitingOn: waiting
         ? [
-            `Waiting there. Only the user can approve a request; answer a question with t3_pending_request, environmentId ${exchange.watchedEnvironmentId}, threadId ${exchange.watchedThreadId}.`,
+            `Waiting there. Only the user can approve a request; answer a question with t3_pending_request, environmentId ${task.watchedEnvironmentId}, threadId ${task.targetThreadId}.`,
             asked?.title,
             asked?.text,
           ]
@@ -87,37 +87,37 @@ const make = Effect.gen(function* () {
 
   /** One wait on the run there; true once its end woke the Bot. */
   const lookOnce = Effect.fn("LinkedRunFollower.lookOnce")(function* (
-    exchange: BotStore.LinkedExchange,
+    task: BotStore.LinkedThreadTask,
   ) {
-    const runId = exchange.targetRunId;
-    // A Bot's deletion deletes its exchanges, so nothing is left to wake.
-    const bot = Option.getOrUndefined(yield* store.get(exchange.fromBotId));
+    const runId = task.watchedRunId;
+    // A Bot's deletion deletes the tasks it asked for, so nothing is left to wake.
+    const bot = Option.getOrUndefined(yield* store.get(task.requesterBotId));
     if (bot === undefined) return true;
     const scope = RemoteDelegation.followScope(
       hereId,
       { threadId: bot.threadId, providerInstanceId: bot.modelSelection.instanceId },
       "bot-link",
-      exchange.watchedThreadId,
+      task.targetThreadId,
     );
-    const waited = yield* forwarding.waitForThread(scope, exchange.watchedEnvironmentId, {
-      threadId: exchange.watchedThreadId,
+    const waited = yield* forwarding.waitForThread(scope, task.watchedEnvironmentId, {
+      threadId: task.targetThreadId,
       runId,
       timeoutMs: PeerForwarding.MAX_WAIT_TIMEOUT_MS,
     });
     if (waited.timedOut) {
       // A run waiting on a question never ends the wait; it shows once the wait runs out.
       if (waited.status !== "waiting") return false;
-      const { outcome, requestKey } = yield* readRun(scope, exchange, runId, true);
-      yield* bots.wakeForLinkedRun(exchange, { type: "waiting", requestKey, outcome });
+      const { outcome, requestKey } = yield* readRun(scope, task, runId, true);
+      yield* bots.wakeForLinkedRun(task, { type: "waiting", requestKey, outcome });
       return false;
     }
-    const { outcome } = yield* readRun(scope, exchange, runId, false);
-    yield* bots.wakeForLinkedRun(exchange, { type: "ended", status: waited.status, outcome });
+    const { outcome } = yield* readRun(scope, task, runId, false);
+    yield* bots.wakeForLinkedRun(task, { type: "ended", status: waited.status, outcome });
     return true;
   });
 
-  const unavailable = (exchange: BotStore.LinkedExchange, reason: string) =>
-    bots.wakeForLinkedRun(exchange, {
+  const unavailable = (task: BotStore.LinkedThreadTask, reason: string) =>
+    bots.wakeForLinkedRun(task, {
       type: "ended",
       status: "unavailable",
       outcome: {
@@ -129,19 +129,17 @@ const make = Effect.gen(function* () {
       },
     });
 
-  const followExchange = (exchange: BotStore.LinkedExchange) =>
+  const followTask = (task: BotStore.LinkedThreadTask) =>
     followOne(
-      exchange.id,
+      task.id,
       RemoteDelegation.follow({
         retry,
-        lookOnce: lookOnce(exchange),
+        lookOnce: lookOnce(task),
         onRefused: (error) =>
-          RemoteDelegation.isFinal(error)
-            ? unavailable(exchange, error.message)
-            : Effect.fail(error),
+          RemoteDelegation.isFinal(error) ? unavailable(task, error.message) : Effect.fail(error),
         onGaveUp: unavailable(
-          exchange,
-          `Following the thread ${exchange.watchedThreadId} there failed repeatedly, so it may still run.`,
+          task,
+          `Following the thread ${task.targetThreadId} there failed repeatedly, so it may still run.`,
         ),
       }),
     ).pipe(Effect.forkIn(followers), Effect.asVoid);
@@ -152,21 +150,21 @@ const make = Effect.gen(function* () {
     function* (environmentId, result) {
       const caller = (yield* McpInvocationContext.McpInvocationContext).thread;
       if (caller === undefined || result.runId === null) return;
-      const exchange = yield* bots.superviseLinkedRun({
+      const task = yield* bots.superviseLinkedRun({
         botThreadId: caller.threadId,
         environmentId,
         threadId: result.threadId,
         runId: result.runId,
       });
-      if (Option.isSome(exchange)) yield* followExchange(exchange.value);
+      if (Option.isSome(task)) yield* followTask(task.value);
     },
     Effect.catch((cause) => Effect.logWarning("Couldn't supervise a Bot's linked run.", { cause })),
   );
 
   const start: LinkedRunFollower["Service"]["start"] = () =>
     forkParked(
-      store.listPendingLinkedCodingThreads().pipe(
-        Effect.flatMap((pending) => Effect.forEach(pending, followExchange, { discard: true })),
+      store.listOpenLinkedThreadTasks().pipe(
+        Effect.flatMap((open) => Effect.forEach(open, followTask, { discard: true })),
         Effect.catch((cause) => Effect.logWarning("Couldn't resume Bots' linked runs.", { cause })),
       ),
     );
