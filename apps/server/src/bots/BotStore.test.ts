@@ -7,7 +7,6 @@ import {
   BotTaskId,
   DEFAULT_BOT_PROACTIVE_CONFIG,
   ProviderInstanceId,
-  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -136,7 +135,6 @@ it.effect(
             brief,
             status: "done",
             result: "Fixed it.",
-            carrierRunId: RunId.make("run-coding"),
             createdAt: at,
             closedAt: at,
           },
@@ -150,7 +148,6 @@ it.effect(
             brief,
             status: "open",
             result: null,
-            carrierRunId: RunId.make("run-pending"),
             createdAt: at,
             closedAt: null,
           },
@@ -164,7 +161,6 @@ it.effect(
             brief,
             status: "done",
             result: "LGTM.",
-            carrierRunId: RunId.make("run-replied"),
             createdAt: at,
             closedAt: at,
           },

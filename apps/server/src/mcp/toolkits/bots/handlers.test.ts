@@ -367,7 +367,7 @@ it.effect("searches a Bot's own thread and the coding threads it messaged, only 
         brief: "Ship the release plan.",
         status: "open",
         result: null,
-        carrierRunId: RunId.make("run:coding"),
+        watchedRunId: RunId.make("run:coding"),
         createdAt: "2026-11-26T00:00:00.000Z",
         closedAt: null,
       });

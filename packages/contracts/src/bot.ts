@@ -174,8 +174,6 @@ const BotTaskFields = {
   brief: Schema.String,
   status: BotTaskStatus,
   result: Schema.NullOr(Schema.String),
-  /** The run that carries the brief until it ends; null once the target holds the task. */
-  carrierRunId: Schema.NullOr(RunId),
   createdAt: IsoDateTime,
   closedAt: Schema.NullOr(IsoDateTime),
 };

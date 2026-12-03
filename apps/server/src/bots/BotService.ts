@@ -1042,7 +1042,6 @@ const make = Effect.gen(function* () {
         brief: input.brief,
         status: "open",
         result: null,
-        carrierRunId: null,
         createdAt: yield* nowIso,
         closedAt: null,
       };
@@ -1068,12 +1067,9 @@ const make = Effect.gen(function* () {
             .pipe(Effect.ignore),
         ),
       );
-      yield* store
-        .setTaskCarrier({ taskId: task.id, carrierRunId: sent.run.id })
-        .pipe(Effect.mapError(failed("Couldn't record the task.")));
       yield* notifyChanged;
       return {
-        task: { ...task, carrierRunId: sent.run.id },
+        task,
         delivery: { botId: target.id, threadId: target.threadId, runId: sent.run.id },
       };
     },
@@ -1263,24 +1259,10 @@ const make = Effect.gen(function* () {
   const codingThreadUpdate = (threadId: ThreadId, status: string, outcome: Outcome) =>
     `[Coding thread update: ${outcome.title} (${threadId}), status: ${status}]\n\n${outcomeBody(outcome, "(No final message.)")}`;
 
-  /**
-   * The run carrying a bot task's brief until it ends, or null once the target holds the task.
-   * The brief's message is the truth after a steer; `runId` carried it even before it was recorded.
-   */
-  const taskCarrier = (
-    task: Extract<BotTask, { readonly kind: "bot" }>,
-    messageRunIds: ReadonlyMap<MessageId, RunId | null>,
-    runId: RunId,
-  ): RunId | null => {
-    const messageRunId = messageRunIds.get(taskMessageId(task.id)) ?? null;
-    return task.carrierRunId === null && messageRunId !== runId
-      ? null
-      : (messageRunId ?? task.carrierRunId);
-  };
-
-  const loadMessageRunIds = Effect.fnUntraced(function* (
+  /** The run each Bot task's brief went out in; a steer moves a brief to another run. */
+  const loadBriefRunIds = Effect.fnUntraced(function* (
     threadId: ThreadId,
-    tasks: ReadonlyArray<BotTask>,
+    tasks: ReadonlyArray<BotStore.StoredTask>,
   ) {
     const botTasks = tasks.filter((task) => task.kind === "bot");
     if (botTasks.length === 0) return new Map<MessageId, RunId | null>();
@@ -1289,6 +1271,20 @@ const make = Effect.gen(function* () {
     });
     return new Map(messages.map((message) => [message.id, message.runId] as const));
   });
+
+  /**
+   * Whether a run in the task's target thread decides it: the run a coding-thread task watches, or
+   * for a Bot task the run carrying its brief or any run its target started after receiving it.
+   */
+  const runDecides = (
+    task: BotStore.StoredTask,
+    briefRunIds: ReadonlyMap<MessageId, RunId | null>,
+    run: Pick<OrchestrationV2Run, "id" | "startedAt">,
+  ) =>
+    task.kind === "thread"
+      ? task.watchedRunId === run.id
+      : briefRunIds.get(taskMessageId(task.id)) === run.id ||
+        (run.startedAt !== null && DateTime.formatIso(run.startedAt) > task.createdAt);
 
   // The target can't speak once its run stops short, so its task is blocked for it.
   const blockTask = Effect.fnUntraced(function* (
@@ -1448,7 +1444,7 @@ const make = Effect.gen(function* () {
       brief: truncate(message.text.trim()),
       status: "open",
       result: null,
-      carrierRunId: message.runId,
+      watchedRunId: message.runId,
       createdAt: yield* nowIso,
       closedAt: null,
     });
@@ -1467,28 +1463,12 @@ const make = Effect.gen(function* () {
   const onRunEnded = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
     const open = yield* store.findOpenTasksByTargetThread(run.threadId);
     if (open.length === 0) return;
-    const messageRunIds = yield* loadMessageRunIds(run.threadId, open);
+    const briefRunIds = yield* loadBriefRunIds(run.threadId, open);
     for (const task of open) {
-      if (task.kind === "thread") {
-        if (task.carrierRunId === run.id) yield* closeThreadTask(task, run);
-        continue;
-      }
-      const carrier = taskCarrier(task, messageRunIds, run.id);
-      if (carrier !== null && carrier !== run.id) {
-        // A steer moved the brief into another run; wait for that run instead.
-        if (carrier !== task.carrierRunId) {
-          yield* store.setTaskCarrier({ taskId: task.id, carrierRunId: carrier });
-        }
-        continue;
-      }
+      if (!runDecides(task, briefRunIds, run)) continue;
+      if (task.kind === "thread") yield* closeThreadTask(task, run);
       // Finishing a turn is not finishing the task: only the target's bot_done closes it.
-      if (run.status === "completed") {
-        if (carrier !== null) yield* store.setTaskCarrier({ taskId: task.id, carrierRunId: null });
-        continue;
-      }
-      // A queued run that never started, such as one a steer emptied, stopped nothing it held.
-      if (carrier === null && run.startedAt === null) continue;
-      yield* blockTask(task, run);
+      else if (run.status !== "completed") yield* blockTask(task, run);
     }
   });
 
@@ -1497,14 +1477,12 @@ const make = Effect.gen(function* () {
     if (runId === null) return;
     const open = yield* store.findOpenTasksByTargetThread(threadId);
     if (open.length === 0) return;
-    const messageRunIds = yield* loadMessageRunIds(threadId, open);
+    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
+    const [run] = runs;
+    if (run === undefined) return;
+    const briefRunIds = yield* loadBriefRunIds(threadId, open);
     for (const task of open) {
-      // A thread task waits on its watched run; a held bot task waits on whatever its target asks.
-      const asksForTask =
-        task.kind === "thread"
-          ? task.carrierRunId === runId
-          : [runId, null].includes(taskCarrier(task, messageRunIds, runId));
-      if (asksForTask) yield* wakeForRequest(task, runId, asked);
+      if (runDecides(task, briefRunIds, run)) yield* wakeForRequest(task, runId, asked);
     }
   });
 
