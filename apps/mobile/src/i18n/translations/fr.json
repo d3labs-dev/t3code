@@ -6098,5 +6098,38 @@
   "c27770fe5bdce180": "Remplace ton Bot principal.",
   "072b6967a98f7b55": "Afficher tout le SOUL",
   "2efbbd9bb89efd31": "Ouvrir dans {editor}",
-  "59dd8214466eb9f2": "Sujet"
+  "59dd8214466eb9f2": "Sujet",
+  "1a156f831dde64e1": "En cours",
+  "6fc955efb5f68b90": "A besoin de vous",
+  "2027d7298d9ffd56": "Erreur",
+  "72b8a3a027b00c25": "Inactif",
+  "21b365dd586fa274": "Temps dans l’état {state}",
+  "62d1071aea34b7b4": "Retirer l’étape",
+  "3ac3f0fb2f5320d0": "Avatar selon l’état",
+  "aa5440690d51cc14": "Affiche l’icône principale.",
+  "9cf0d3c328ff6751": [
+    "Un Bot a au plus ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " étapes d’avatar."
+  ],
+  "82c7139f47cd7140": "Impossible de lire l’image",
+  "d593bc45a9bd4397": "Lecture de l’image…",
+  "4f2bd1a1b408f714": "Remplacer l’image",
+  "b9aedc7f9333850c": "Choisir une image",
+  "ec9388fc860a64f6": "Retirer l’image",
+  "6f709f769e3db8c9": "Impossible de lire les données de l’image.",
+  "088d035acd228072": "Cette image dépasse 512 Ko même après redimensionnement. Choisissez-en une autre.",
+  "a6540d15e88c079d": "Temps écoulé depuis qu’il a commencé à travailler. Les pauses de moins de 15 minutes ne le remettent pas à zéro.",
+  "c1dcdc62c912c828": "Temps écoulé depuis qu’il vous a posé une question ou a répondu.",
+  "7898ce18e2cd4779": "Temps écoulé depuis l’échec de sa dernière exécution.",
+  "e1865fa2d0298990": "Temps écoulé depuis qu’il a fini et que vous avez vu sa réponse.",
+  "e7a09db4b464547a": "Changer l’icône de {state} à {time}",
+  "420b29cb2a71c6ca": "Ajouter une étape {state}",
+  "fbb9ff66796e28dc": "Changez l’avatar au fil du temps dans chaque état. Les Bots en sourdine et archivés gardent leur icône principale.",
+  "2c5c798252f91fdc": "Ajouter",
+  "1adc5499f6e4ef68": "Deux étapes commencent au même moment."
 }

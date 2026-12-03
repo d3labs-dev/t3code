@@ -6107,5 +6107,38 @@
   "c27770fe5bdce180": "Zastępuje twojego głównego Bota.",
   "072b6967a98f7b55": "Pokaż cały SOUL",
   "2efbbd9bb89efd31": "Otwórz w {editor}",
-  "59dd8214466eb9f2": "Temat"
+  "59dd8214466eb9f2": "Temat",
+  "1a156f831dde64e1": "Pracuje",
+  "6fc955efb5f68b90": "Potrzebuje ciebie",
+  "2027d7298d9ffd56": "Błąd",
+  "72b8a3a027b00c25": "Bezczynny",
+  "21b365dd586fa274": "Czas w stanie {state}",
+  "62d1071aea34b7b4": "Usuń krok",
+  "3ac3f0fb2f5320d0": "Awatar zależny od stanu",
+  "aa5440690d51cc14": "Pokazuje główną ikonę.",
+  "9cf0d3c328ff6751": [
+    "Bot może mieć najwyżej ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " kroków awatara."
+  ],
+  "82c7139f47cd7140": "Nie udało się odczytać obrazu",
+  "d593bc45a9bd4397": "Odczytywanie obrazu…",
+  "4f2bd1a1b408f714": "Zastąp obraz",
+  "b9aedc7f9333850c": "Wybierz obraz",
+  "ec9388fc860a64f6": "Usuń obraz",
+  "6f709f769e3db8c9": "Nie udało się odczytać danych obrazu.",
+  "088d035acd228072": "Ten obraz po zmniejszeniu nadal ma ponad 512 KB. Wybierz inny.",
+  "a6540d15e88c079d": "Czas od rozpoczęcia pracy. Przerwy krótsze niż 15 minut go nie zerują.",
+  "c1dcdc62c912c828": "Czas od pytania do ciebie lub odpowiedzi.",
+  "7898ce18e2cd4779": "Czas od nieudanego ostatniego uruchomienia.",
+  "e1865fa2d0298990": "Czas od zakończenia, gdy już widzisz odpowiedź.",
+  "e7a09db4b464547a": "Zmień ikonę dla stanu {state} po {time}",
+  "420b29cb2a71c6ca": "Dodaj krok dla stanu {state}",
+  "fbb9ff66796e28dc": "Zmieniaj awatar z upływem czasu w każdym stanie. Wyciszone i zarchiwizowane Boty zachowują główną ikonę.",
+  "2c5c798252f91fdc": "Dodaj",
+  "1adc5499f6e4ef68": "Dwa kroki zaczynają się w tym samym czasie."
 }

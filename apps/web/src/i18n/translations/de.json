@@ -13600,5 +13600,32 @@
   "7aa35bf615bee310": "Textbeschriftung hinzufügen (T)",
   "c0d2a2bfa7216eb5": "Textbeschriftung",
   "e3588d60727537d6": "Die Nachricht in der Warteschlange konnte nicht in den Stash verschoben werden",
-  "4cc9772e657ae667": "Die Nachricht ist weiterhin in der Warteschlange."
+  "4cc9772e657ae667": "Die Nachricht ist weiterhin in der Warteschlange.",
+  "1a156f831dde64e1": "Arbeitet",
+  "6fc955efb5f68b90": "Braucht dich",
+  "2027d7298d9ffd56": "Fehler",
+  "72b8a3a027b00c25": "Inaktiv",
+  "21b365dd586fa274": "Zeit im Zustand {state}",
+  "802fddadba384424": "Avatar je nach Zustand",
+  "8d374cb1fd49c13e": "Avatar-Schritte werden geladen…",
+  "aa5440690d51cc14": "Zeigt das Hauptsymbol.",
+  "9cf0d3c328ff6751": [
+    "Ein Bot hat höchstens ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " Avatar-Schritte."
+  ],
+  "de3a0ac1838418ce": "Zwei Avatar-Schritte eines Zustands beginnen zur selben Zeit.",
+  "a6540d15e88c079d": "Zeit, seit er arbeitet. Pausen unter 15 Minuten setzen sie nicht zurück.",
+  "c1dcdc62c912c828": "Zeit, seit er dich etwas gefragt oder geantwortet hat.",
+  "7898ce18e2cd4779": "Zeit, seit sein letzter Lauf fehlgeschlagen ist.",
+  "e1865fa2d0298990": "Zeit, seit er fertig ist und du seine Antwort gesehen hast.",
+  "420b29cb2a71c6ca": "Schritt für {state} hinzufügen",
+  "e7a09db4b464547a": "Symbol für {state} bei {time} ändern",
+  "262b30f7c5979dcf": "Schritt für {state} bei {time} entfernen",
+  "b628dcf82ee77d2d": "Wechsle das Avatar mit der Zeit in jedem Zustand. Stummgeschaltete und archivierte Bots behalten ihr Hauptsymbol.",
+  "1adc5499f6e4ef68": "Zwei Schritte beginnen zur selben Zeit."
 }

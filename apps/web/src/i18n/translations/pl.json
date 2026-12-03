@@ -13609,5 +13609,32 @@
   "7aa35bf615bee310": "Dodaj etykietę tekstową (T)",
   "c0d2a2bfa7216eb5": "Etykieta tekstowa",
   "e3588d60727537d6": "Nie udało się przenieść wiadomości z kolejki do schowka",
-  "4cc9772e657ae667": "Wiadomość nadal jest w kolejce."
+  "4cc9772e657ae667": "Wiadomość nadal jest w kolejce.",
+  "1a156f831dde64e1": "Pracuje",
+  "6fc955efb5f68b90": "Potrzebuje ciebie",
+  "2027d7298d9ffd56": "Błąd",
+  "72b8a3a027b00c25": "Bezczynny",
+  "21b365dd586fa274": "Czas w stanie {state}",
+  "802fddadba384424": "Awatar zależny od stanu",
+  "8d374cb1fd49c13e": "Wczytywanie kroków awatara…",
+  "aa5440690d51cc14": "Pokazuje główną ikonę.",
+  "9cf0d3c328ff6751": [
+    "Bot może mieć najwyżej ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " kroków awatara."
+  ],
+  "de3a0ac1838418ce": "Dwa kroki awatara jednego stanu zaczynają się w tym samym czasie.",
+  "a6540d15e88c079d": "Czas od rozpoczęcia pracy. Przerwy krótsze niż 15 minut go nie zerują.",
+  "c1dcdc62c912c828": "Czas od pytania do ciebie lub odpowiedzi.",
+  "7898ce18e2cd4779": "Czas od nieudanego ostatniego uruchomienia.",
+  "e1865fa2d0298990": "Czas od zakończenia, gdy już widzisz odpowiedź.",
+  "420b29cb2a71c6ca": "Dodaj krok dla stanu {state}",
+  "e7a09db4b464547a": "Zmień ikonę dla stanu {state} po {time}",
+  "262b30f7c5979dcf": "Usuń krok dla stanu {state} po {time}",
+  "b628dcf82ee77d2d": "Zmieniaj awatar z upływem czasu w każdym stanie. Wyciszone i zarchiwizowane Boty zachowują główną ikonę.",
+  "1adc5499f6e4ef68": "Dwa kroki zaczynają się w tym samym czasie."
 }

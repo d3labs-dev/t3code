@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { BotAvatarOwner } from "@t3tools/client-runtime/bot-avatar";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   type BotAttention,
@@ -12,6 +13,7 @@ import {
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type {
   BotContextRecord,
+  BotIconRules,
   BotId,
   BotListResult,
   EnvironmentId,
@@ -103,6 +105,18 @@ export function mentionedBotContexts(
   });
 }
 
+/** The icon the Bot's rules show now in place of its own, or null when its own applies. */
+export function useResolvedBotIcon(owner: BotAvatarOwner | null): string | null {
+  return useAtomValue(
+    owner === null
+      ? NULL_ATOM
+      : botsEnvironment.resolvedBotIcon({
+          environmentId: owner.environmentId,
+          botId: owner.bot.id,
+        }),
+  );
+}
+
 export function useBotForThread(ref: ScopedThreadRef | null): ScopedBotEntry | null {
   return useAtomValue(ref === null ? NULL_ATOM : botByThreadKeyAtom(scopedThreadKey(ref)));
 }
@@ -115,6 +129,14 @@ export function useSupervisorForThread(
 
 export function useBotDetail(environmentId: EnvironmentId, botId: BotId) {
   return useEnvironmentQuery(botsEnvironment.botDetail({ environmentId, input: { botId } }));
+}
+
+const NO_ICON_RULES: BotIconRules = {};
+
+/** Null until the environment answers, so an editor never saves over rules it hasn't seen. */
+export function useBotIconRules(environmentId: EnvironmentId, botId: BotId): BotIconRules | null {
+  const rules = useEnvironmentQuery(botsEnvironment.iconRulesOf(environmentId)).data;
+  return rules === null ? null : (rules[botId] ?? NO_ICON_RULES);
 }
 
 export function useBotSkillLibrary(environmentId: EnvironmentId, botId: BotId) {

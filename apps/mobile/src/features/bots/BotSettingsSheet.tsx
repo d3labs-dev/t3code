@@ -38,7 +38,13 @@ import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { m } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
-import { botsEnvironment, useBotDetail, useBotTasks, useBotsIndex } from "../../state/bots";
+import {
+  botsEnvironment,
+  useBotDetail,
+  useBotIconRules,
+  useBotTasks,
+  useBotsIndex,
+} from "../../state/bots";
 import { useQuietThreadShell } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BotAvatar } from "./BotAvatar";
@@ -49,6 +55,7 @@ import {
   useBotVisualStyle,
   useSetBotVisualStyle,
 } from "./botFormHelpers";
+import { BotIconRulesSection } from "./BotIconRulesSection";
 import { BotIdentityPicker } from "./BotIdentityPicker";
 
 type BotSettingsTab = "profile" | "soul" | "activity";
@@ -125,6 +132,7 @@ function BotSettingsSheetBody(props: {
   });
 
   const detail = useBotDetail(environmentId, bot.id);
+  const savedIconRules = useBotIconRules(environmentId, bot.id);
   const tasks = useBotTasks(environmentId, bot.id);
   const listedTasks = listedBotTasks(tasks.data?.tasks ?? []);
 
@@ -138,8 +146,21 @@ function BotSettingsSheetBody(props: {
   const [tasksExpanded, setTasksExpanded] = useState(false);
 
   const savedDocuments = detail.data?.documents ?? null;
-  const { shown, nameMissing, changeCount, dirtyDocuments, pendingDrafts, saveInput } =
-    botSettingsForm(bot, { ...patch, ...sheetPicks }, savedDocuments, documentDrafts);
+  const {
+    shown,
+    nameMissing,
+    iconRulesInvalid,
+    changeCount,
+    dirtyDocuments,
+    pendingDrafts,
+    saveInput,
+  } = botSettingsForm(
+    bot,
+    { ...patch, ...sheetPicks },
+    savedDocuments,
+    documentDrafts,
+    savedIconRules ?? {},
+  );
   if (pendingDrafts !== documentDrafts) setDocumentDrafts(pendingDrafts);
   const editable = canUpdate && !busy;
 
@@ -247,7 +268,7 @@ function BotSettingsSheetBody(props: {
             ? {
                 label: gt("Save"),
                 loading: busy,
-                disabled: nameMissing || !canUpdate || busy,
+                disabled: nameMissing || iconRulesInvalid || !canUpdate || busy,
                 onPress: () => void handleSave(),
               }
             : undefined
@@ -292,6 +313,7 @@ function BotSettingsSheetBody(props: {
                   icon={shown.icon}
                   color={shown.color}
                   owner={props.entry}
+                  staticPreview
                   size="xl"
                   visualStyle={visualStyle}
                   status={status}
@@ -327,12 +349,24 @@ function BotSettingsSheetBody(props: {
               <BotIdentityPicker
                 icon={shown.icon}
                 color={shown.color}
+                owner={props.entry}
                 visualStyle={visualStyle}
                 disabled={!editable}
                 onIconChange={(value) => setField({ icon: value })}
                 onColorChange={(value) => setField({ color: value })}
                 onVisualStyleChange={setVisualStyle}
               />
+
+              {savedIconRules === null ? null : (
+                <BotIconRulesSection
+                  rules={shown.iconRules}
+                  baseIcon={shown.icon}
+                  color={shown.color}
+                  owner={props.entry}
+                  disabled={!editable}
+                  onChange={(iconRules) => setField({ iconRules })}
+                />
+              )}
 
               <View className="gap-2">
                 <Text textRole="footnote" className="px-1 font-t3-medium text-foreground-muted">

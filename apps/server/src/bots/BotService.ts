@@ -2,8 +2,12 @@ import {
   BOT_DEFAULT_COLOR,
   BOT_DEFAULT_ICON,
   BOT_DEFAULT_TOOLS,
+  BOT_ICON_STEPS_MAX,
   type BotAvatarReference,
   BotAvatarImageType,
+  BotAvatarState,
+  type BotIconRules,
+  type BotIconRulesResult,
   BotError,
   type BotCreateInput,
   type BotDesign,
@@ -51,6 +55,7 @@ import {
   type ThreadId,
   TurnItemId,
   isBotAvatarReference,
+  isBotAvatarState,
   slugifyBotName,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
@@ -140,7 +145,11 @@ export class BotService extends Context.Service<
     /** Fails once the thread has made `BOT_CREATIONS_PER_THREAD` Bots. */
     readonly assertCanCreateFrom: (threadId: ThreadId) => Effect.Effect<void, BotError>;
     readonly update: (input: BotUpdateInput) => Effect.Effect<BotDetailResult, BotError>;
-    /** The file holding the image a Bot's icon names, or null once it names another or is gone. */
+    readonly listIconRules: (input: BotListInput) => Effect.Effect<BotIconRulesResult, BotError>;
+    /**
+     * The file holding an image the Bot's icon or icon rules name, or null once none names it or
+     * it is gone.
+     */
     readonly avatarPath: (input: {
       readonly botId: BotId;
       readonly avatar: BotAvatarReference;
@@ -242,6 +251,86 @@ const statusOf = (shell: OrchestrationV2ThreadShell | null): BotStatus => {
   if (WORKING_RUN_STATUSES.has(shell.status)) return "working";
   return shell.status === "failed" ? "error" : "idle";
 };
+
+const epochSeconds = (ms: number) => Math.floor(ms / 1000);
+
+/** A Bot's working clock runs on across runs while each break between them is shorter than this. */
+const WORK_STREAK_BREAK_MS = 15 * 60_000;
+
+/** The working clock of a Bot thread's latest run. */
+interface WorkStreak {
+  readonly runId: RunId;
+  readonly runRequestedMs: number;
+  readonly startedMs: number;
+  readonly endedMs: number | null;
+}
+
+const nextWorkStreak = (
+  streak: WorkStreak | undefined,
+  run: OrchestrationV2Run,
+  occurredAt: DateTime.Utc,
+): WorkStreak => {
+  const runRequestedMs = DateTime.toEpochMillis(run.requestedAt);
+  if (streak !== undefined && runRequestedMs < streak.runRequestedMs) return streak;
+  const continues =
+    streak !== undefined &&
+    (streak.endedMs === null || runRequestedMs - streak.endedMs < WORK_STREAK_BREAK_MS);
+  const current =
+    streak?.runId === run.id
+      ? streak
+      : {
+          runId: run.id,
+          runRequestedMs,
+          startedMs: continues ? streak.startedMs : runRequestedMs,
+          endedMs: null,
+        };
+  return WAKING_RUN_STATUSES.has(run.status)
+    ? { ...current, endedMs: DateTime.toEpochMillis(run.completedAt ?? occurredAt) }
+    : current;
+};
+
+const earliestMs = (...times: ReadonlyArray<DateTime.Utc | null | undefined>) => {
+  const millis = times.flatMap((time) => (time == null ? [] : [DateTime.toEpochMillis(time)]));
+  return millis.length === 0 ? null : Math.min(...millis);
+};
+
+/** The Bot's status, when its avatar state began, and whether its latest reply waits unread. */
+const activityOf = (
+  shell: OrchestrationV2ThreadShell | null,
+  bot: BotRecord,
+  streak: WorkStreak | undefined,
+): Pick<BotRosterEntry, "status" | "since" | "unread"> => {
+  const status = statusOf(shell);
+  const createdMs = DateTime.toEpochMillis(DateTime.makeUnsafe(bot.createdAt));
+  if (shell === null) return { status, since: epochSeconds(createdMs) };
+  // A queued run has no activity start, and a run starts after it was requested, so the earlier
+  // of the two stays put from queued to running.
+  const runMs = earliestMs(shell.activityRunStartedAt, shell.latestRunRequestedAt);
+  const workingMs =
+    streak !== undefined && streak.runId === shell.latestRunId && runMs !== null
+      ? Math.min(streak.startedMs, runMs)
+      : runMs;
+  const completedMs = earliestMs(shell.latestRunCompletedAt);
+  const sinceMs =
+    status === "working"
+      ? workingMs
+      : status === "waiting"
+        ? (earliestMs(shell.pendingRequests.find((request) => request.blocking)?.createdAt) ??
+          workingMs)
+        : completedMs;
+  const visitedMs = earliestMs(shell.lastVisitedAt);
+  const unread =
+    status === "idle" &&
+    shell.status === "completed" &&
+    completedMs !== null &&
+    visitedMs !== null &&
+    completedMs > visitedMs;
+  const since = epochSeconds(sinceMs ?? createdMs);
+  return unread ? { status, since, unread } : { status, since };
+};
+
+const iconsOf = (rules: BotIconRules) =>
+  Object.values(rules).flatMap((steps) => steps.map((step) => step.icon));
 
 const truncate = (text: string) =>
   text.length <= MAX_WAKE_TEXT_LENGTH
@@ -447,6 +536,10 @@ const make = Effect.gen(function* () {
   const notifyChanged = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
   // Serializes slug allocation and the first-bot-is-primary rule.
   const rosterLock = yield* Semaphore.make(1);
+  // Bot threads the last roster showed unread: only a visit to one of these changes the roster.
+  const unreadBotThreads = new Set<ThreadId>();
+  // Lost on restart, which only restarts the clock of a streak in progress.
+  const workStreaks = new Map<ThreadId, WorkStreak>();
 
   const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
@@ -476,6 +569,34 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(failed("Couldn't save the Bot's avatar.")));
   });
 
+  /** Sorted by `after`, with empty states dropped and uploads stored like the icon. */
+  const storeIconRules = Effect.fn("BotService.storeIconRules")(function* (
+    folderPath: string,
+    rules: BotIconRules,
+  ) {
+    const unknown = Object.keys(rules).filter((state) => !isBotAvatarState(state));
+    if (unknown.length > 0) {
+      return yield* invalidRequest(
+        `Icon rules name unknown states (${unknown.join(", ")}). Use ${BotAvatarState.literals.join(", ")}.`,
+      );
+    }
+    if (Object.values(rules).flat().length > BOT_ICON_STEPS_MAX) {
+      return yield* invalidRequest(`A Bot has at most ${BOT_ICON_STEPS_MAX} icon steps.`);
+    }
+    const stored: Record<string, BotIconRules[string]> = {};
+    for (const [state, steps] of Object.entries(rules)) {
+      if (steps.length === 0) continue;
+      if (new Set(steps.map((step) => step.after)).size < steps.length) {
+        return yield* invalidRequest(`Two ${state} icon steps start after the same minute.`);
+      }
+      const storedSteps = yield* Effect.forEach(steps, (step) =>
+        storeIcon(folderPath, step.icon).pipe(Effect.map((icon) => ({ after: step.after, icon }))),
+      );
+      stored[state] = storedSteps.toSorted((left, right) => left.after - right.after);
+    }
+    return stored;
+  });
+
   const requireBot = (botId: BotId) =>
     store.get(botId).pipe(
       Effect.mapError(failed("Couldn't read the Bot.")),
@@ -493,13 +614,18 @@ const make = Effect.gen(function* () {
   // The Bot's chat sets its thread's model and runtime mode too, and every turn runs on those.
   const rosterEntry = (bot: BotRecord): Effect.Effect<BotRosterEntry, BotError> =>
     threads.getThreadShell(bot.threadId).pipe(
-      Effect.map((shell) => ({
-        bot:
-          shell === null
-            ? bot
-            : { ...bot, modelSelection: shell.modelSelection, runtimeMode: shell.runtimeMode },
-        status: statusOf(shell),
-      })),
+      Effect.map((shell) => {
+        const activity = activityOf(shell, bot, workStreaks.get(bot.threadId));
+        if (activity.unread) unreadBotThreads.add(bot.threadId);
+        else unreadBotThreads.delete(bot.threadId);
+        return {
+          bot:
+            shell === null
+              ? bot
+              : { ...bot, modelSelection: shell.modelSelection, runtimeMode: shell.runtimeMode },
+          ...activity,
+        };
+      }),
       Effect.mapError(failed("Couldn't read the Bot's thread.")),
     );
 
@@ -581,7 +707,7 @@ const make = Effect.gen(function* () {
         return Stream.concat(
           Stream.fromEffect(list(input)),
           Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => list(input))),
-        );
+        ).pipe(Stream.changes);
       }),
     );
 
@@ -632,6 +758,10 @@ const make = Effect.gen(function* () {
       .ensure(folders.folderFor(botId))
       .pipe(Effect.mapError(failed("Couldn't create the Bot's folder.")));
     const icon = yield* storeIcon(folderPath, input.icon ?? BOT_DEFAULT_ICON);
+    const iconRules =
+      input.iconRules === undefined
+        ? undefined
+        : yield* storeIconRules(folderPath, input.iconRules);
     yield* Effect.all([
       folders.writeDocuments(folderPath, input.documents ?? {}, "replace"),
       folders.writeDocuments(
@@ -682,7 +812,7 @@ const make = Effect.gen(function* () {
       updatedAt: now,
     };
     yield* store
-      .insert(bot, createdByThreadId)
+      .insert(iconRules === undefined ? bot : { ...bot, iconRules }, createdByThreadId)
       .pipe(Effect.mapError(failed("Couldn't save the Bot.")));
     yield* notifyChanged;
     return yield* detail(bot);
@@ -824,7 +954,15 @@ const make = Effect.gen(function* () {
   });
 
   const update: BotService["Service"]["update"] = Effect.fn("BotService.update")(function* (input) {
-    const { botId, slug: requestedSlug, muted, archived, documents, ...editable } = input;
+    const {
+      botId,
+      slug: requestedSlug,
+      muted,
+      archived,
+      documents,
+      iconRules: requestedIconRules,
+      ...editable
+    } = input;
     const bot = yield* requireBot(botId);
     const now = yield* nowIso;
 
@@ -863,6 +1001,10 @@ const make = Effect.gen(function* () {
         archived === undefined ? bot.archivedAt : archived ? (bot.archivedAt ?? now) : null,
       updatedAt: now,
     };
+    const iconRules =
+      requestedIconRules === undefined
+        ? undefined
+        : yield* storeIconRules(bot.folderPath, requestedIconRules);
 
     if (documents !== undefined) {
       yield* folders
@@ -909,11 +1051,17 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(failed("Couldn't update the Bot's thread.")));
     }
 
-    yield* store.update(next).pipe(Effect.mapError(failed("Couldn't save the Bot.")));
-    if (next.icon !== bot.icon) {
-      yield* folders
-        .removeAvatarsExcept(bot.folderPath, next.icon)
-        .pipe(Effect.ignore({ log: true }));
+    yield* store
+      .update(iconRules === undefined ? next : { ...next, iconRules })
+      .pipe(Effect.mapError(failed("Couldn't save the Bot.")));
+    if (next.icon !== bot.icon || iconRules !== undefined) {
+      yield* Effect.gen(function* () {
+        const keptRules = iconRules ?? (yield* store.getIconRules(bot.id));
+        yield* folders.removeAvatarsExcept(
+          bot.folderPath,
+          new Set([next.icon, ...iconsOf(keptRules)]),
+        );
+      }).pipe(Effect.ignore({ log: true }));
     }
     yield* notifyChanged;
     return yield* detail(next);
@@ -924,11 +1072,32 @@ const make = Effect.gen(function* () {
       const bot = yield* store
         .get(input.botId)
         .pipe(Effect.mapError(failed("Couldn't read the Bot.")));
-      return Option.isSome(bot) && bot.value.icon === input.avatar
-        ? yield* folders.findAvatar(bot.value.folderPath, input.avatar)
-        : null;
+      if (Option.isNone(bot)) return null;
+      const named =
+        bot.value.icon === input.avatar ||
+        iconsOf(
+          yield* store
+            .getIconRules(bot.value.id)
+            .pipe(Effect.mapError(failed("Couldn't read the Bot's icon rules."))),
+        ).includes(input.avatar);
+      return named ? yield* folders.findAvatar(bot.value.folderPath, input.avatar) : null;
     },
   );
+
+  const listIconRules: BotService["Service"]["listIconRules"] = Effect.fn(
+    "BotService.listIconRules",
+  )(function* (input) {
+    const stored = yield* store
+      .listIconRules({ includeArchived: input.includeArchived === true })
+      .pipe(Effect.mapError(failed("Couldn't list the Bots' icon rules.")));
+    // A state this server no longer knows stays out, so the next save drops it instead of failing.
+    return Object.fromEntries(
+      Object.entries(stored).flatMap(([botId, rules]) => {
+        const known = Object.entries(rules).filter(([state]) => isBotAvatarState(state));
+        return known.length === 0 ? [] : [[botId, Object.fromEntries(known)]];
+      }),
+    );
+  });
 
   const deleteBot: BotService["Service"]["delete"] = Effect.fn("BotService.delete")(
     function* (input) {
@@ -936,6 +1105,7 @@ const make = Effect.gen(function* () {
       yield* store
         .delete(bot.id, yield* nowIso)
         .pipe(Effect.mapError(failed("Couldn't delete the Bot.")));
+      workStreaks.delete(bot.threadId);
       yield* threads
         .dispatch({
           type: "thread.delete",
@@ -1679,10 +1849,18 @@ const make = Effect.gen(function* () {
         case "message.updated":
           if (event.payload.role === "user") yield* onUserMessage(event.payload);
           return;
-        case "run.updated":
-          yield* notifyIfBotThread(event.payload.threadId);
-          if (WAKING_RUN_STATUSES.has(event.payload.status)) yield* onRunEnded(event.payload);
+        case "run.updated": {
+          const run = event.payload;
+          if (Option.isSome(yield* store.findByThreadId(run.threadId))) {
+            workStreaks.set(
+              run.threadId,
+              nextWorkStreak(workStreaks.get(run.threadId), run, event.occurredAt),
+            );
+            yield* notifyChanged;
+          }
+          if (WAKING_RUN_STATUSES.has(run.status)) yield* onRunEnded(run);
           return;
+        }
         case "runtime-request.updated":
           if (event.payload.status !== "pending") return;
           yield* notifyIfBotThread(event.threadId);
@@ -1704,7 +1882,11 @@ const make = Effect.gen(function* () {
         case "thread.model-selection-updated":
         case "thread.provider-switched":
         case "thread.runtime-mode-updated":
+        case "thread.marked-unread":
           yield* notifyIfBotThread(event.threadId);
+          return;
+        case "thread.visit-recorded":
+          if (unreadBotThreads.has(event.threadId)) yield* notifyChanged;
           return;
         case "thread.deleted":
           yield* notifyIfCodingThread(event.threadId);
@@ -1777,6 +1959,7 @@ const make = Effect.gen(function* () {
     createProposed,
     assertCanCreateFrom,
     update,
+    listIconRules,
     avatarPath,
     delete: deleteBot,
     createTask,

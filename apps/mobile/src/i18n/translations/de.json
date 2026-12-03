@@ -6104,5 +6104,38 @@
   "c27770fe5bdce180": "Ersetzt deinen primären Bot.",
   "072b6967a98f7b55": "Ganzes SOUL anzeigen",
   "2efbbd9bb89efd31": "In {editor} öffnen",
-  "59dd8214466eb9f2": "Betreff"
+  "59dd8214466eb9f2": "Betreff",
+  "1a156f831dde64e1": "Arbeitet",
+  "6fc955efb5f68b90": "Braucht dich",
+  "2027d7298d9ffd56": "Fehler",
+  "72b8a3a027b00c25": "Inaktiv",
+  "21b365dd586fa274": "Zeit im Zustand {state}",
+  "62d1071aea34b7b4": "Schritt entfernen",
+  "3ac3f0fb2f5320d0": "Avatar je nach Zustand",
+  "aa5440690d51cc14": "Zeigt das Hauptsymbol.",
+  "9cf0d3c328ff6751": [
+    "Ein Bot hat höchstens ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " Avatar-Schritte."
+  ],
+  "82c7139f47cd7140": "Bild konnte nicht gelesen werden",
+  "d593bc45a9bd4397": "Bild wird gelesen…",
+  "4f2bd1a1b408f714": "Bild ersetzen",
+  "b9aedc7f9333850c": "Bild auswählen",
+  "ec9388fc860a64f6": "Bild entfernen",
+  "6f709f769e3db8c9": "Bilddaten konnten nicht gelesen werden.",
+  "088d035acd228072": "Dieses Bild ist auch nach dem Verkleinern größer als 512 KB. Wähle ein anderes.",
+  "a6540d15e88c079d": "Zeit, seit er arbeitet. Pausen unter 15 Minuten setzen sie nicht zurück.",
+  "c1dcdc62c912c828": "Zeit, seit er dich etwas gefragt oder geantwortet hat.",
+  "7898ce18e2cd4779": "Zeit, seit sein letzter Lauf fehlgeschlagen ist.",
+  "e1865fa2d0298990": "Zeit, seit er fertig ist und du seine Antwort gesehen hast.",
+  "e7a09db4b464547a": "Symbol für {state} bei {time} ändern",
+  "420b29cb2a71c6ca": "Schritt für {state} hinzufügen",
+  "fbb9ff66796e28dc": "Wechsle das Avatar mit der Zeit in jedem Zustand. Stummgeschaltete und archivierte Bots behalten ihr Hauptsymbol.",
+  "2c5c798252f91fdc": "Hinzufügen",
+  "1adc5499f6e4ef68": "Zwei Schritte beginnen zur selben Zeit."
 }
