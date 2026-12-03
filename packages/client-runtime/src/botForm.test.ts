@@ -1,6 +1,7 @@
 import {
   BOT_DEFAULT_TOOLS,
   BotId,
+  BOT_DOCUMENTS,
   type BotDocuments,
   type BotRecord,
   BotSlug,
@@ -55,7 +56,7 @@ const bot = (
   ...overrides,
 });
 
-const saved: BotDocuments = { soul: "soul", now: "", memory: "memory" };
+const saved: BotDocuments = { soul: "soul", now: "", memory: "memory", team: "" };
 
 describe("botSettingsForm", () => {
   it("saves only what changed, with the name and group trimmed", () => {
@@ -121,6 +122,21 @@ describe("botSettingsForm", () => {
       { after: 60, icon: "🥱" },
     ]);
     expect(botSettingsForm(ada, { iconRules: clash }, null, {}, saved).saveInput).toBeNull();
+  });
+
+  it("holds a document past its limit back from saving, unless it shrinks one already past it", () => {
+    const ada = bot("ada");
+    const tooLong = "x".repeat(BOT_DOCUMENTS.team.charBudget + 1);
+    const blocked = botSettingsForm(ada, {}, saved, { team: tooLong });
+    expect(blocked.overBudgetDocuments).toEqual(["team"]);
+    expect(blocked.saveInput).toBeNull();
+
+    const imported = { ...saved, now: "x".repeat(BOT_DOCUMENTS.now.charBudget + 50) };
+    const shrunk = "x".repeat(BOT_DOCUMENTS.now.charBudget + 10);
+    expect(botSettingsForm(ada, {}, imported, { now: shrunk }).saveInput).toEqual({
+      botId: ada.id,
+      documents: { now: shrunk },
+    });
   });
 
   it("treats every draft as unsaved while the documents load", () => {

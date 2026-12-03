@@ -1,4 +1,5 @@
 import {
+  BOT_DOCUMENTS,
   BOT_DEFAULT_COLOR,
   BOT_DEFAULT_ICON,
   BOT_DEFAULT_TOOLS,
@@ -15,6 +16,8 @@ import {
   type BotDeleteResult,
   type BotDetailResult,
   type BotDoneInput,
+  type BotDocuments,
+  type BotDocumentsPatch,
   type BotDoneResult,
   type BotGetInput,
   BotId,
@@ -57,6 +60,8 @@ import {
   TurnItemId,
   isBotAvatarReference,
   isBotAvatarState,
+  botDocumentChars,
+  botDocumentFits,
   slugifyBotName,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
@@ -541,6 +546,34 @@ const BOT_AVATAR_MAX_BYTES = 512 * 1024;
 const isBotAvatarImageType = Schema.is(BotAvatarImageType);
 const invalidRequest = (message: string) => new BotError({ code: "invalid_request", message });
 
+const EMPTY_DOCUMENTS: BotDocuments = { soul: "", now: "", memory: "", team: "" };
+
+/** Refuses a write that leaves a document past its budget, with what the writer needs to compact it. */
+export const checkDocumentBudgets = (
+  saved: BotDocuments,
+  patch: typeof BotDocumentsPatch.Type,
+): Effect.Effect<void, BotError> => {
+  const refusals = Object.entries(patch).flatMap(([key, next]) => {
+    const name = key as keyof BotDocuments;
+    const { heading, charBudget } = BOT_DOCUMENTS[name];
+    if (next === undefined || charBudget === null || botDocumentFits(name, saved[name], next)) {
+      return [];
+    }
+    const count = (chars: number) => chars.toLocaleString("en-US");
+    const current = saved[name];
+    return [
+      `${heading} would be ${count(botDocumentChars(next))} characters, over its ${count(charBudget)}-character limit. Current ${heading} (${count(botDocumentChars(current))} characters):\n\n${current.trim() === "" ? "(empty)" : current}`,
+    ];
+  });
+  return refusals.length === 0
+    ? Effect.void
+    : Effect.fail(
+        invalidRequest(
+          [...refusals, "Nothing was saved. Compact it in place and send it again."].join("\n\n"),
+        ),
+      );
+};
+
 export interface BotConversationReset {
   readonly detail: BotDetailResult;
   readonly previousThreadId: ThreadId;
@@ -661,16 +694,13 @@ const make = Effect.gen(function* () {
       Effect.mapError(failed("Couldn't read the Bot's thread.")),
     );
 
+  const readDocuments = (botId: BotId) =>
+    store.readDocuments(botId).pipe(Effect.mapError(failed("Couldn't read the Bot's documents.")));
+
   const detail = (bot: BotRecord): Effect.Effect<BotDetailResult, BotError> =>
-    Effect.all(
-      [
-        rosterEntry(bot),
-        folders
-          .readDocuments(bot.folderPath)
-          .pipe(Effect.mapError(failed("Couldn't read the Bot's documents."))),
-      ],
-      { concurrency: 2 },
-    ).pipe(Effect.map(([entry, documents]) => ({ ...entry, documents })));
+    Effect.all([rosterEntry(bot), readDocuments(bot.id)], { concurrency: 2 }).pipe(
+      Effect.map(([entry, documents]) => ({ ...entry, documents })),
+    );
 
   const backingProjectId = projects.getByWorkspaceRoot(folders.root).pipe(
     Effect.map(Option.match({ onNone: () => null, onSome: (project) => project.id })),
@@ -771,6 +801,7 @@ const make = Effect.gen(function* () {
     createdByThreadId,
   ) {
     if (createdByThreadId !== undefined) yield* assertCanCreateFrom(createdByThreadId);
+    yield* checkDocumentBudgets(EMPTY_DOCUMENTS, input.documents ?? {});
     const existing = yield* store
       .list({ includeArchived: true })
       .pipe(Effect.mapError(failed("Couldn't list Bots.")));
@@ -794,15 +825,9 @@ const make = Effect.gen(function* () {
       input.iconRules === undefined
         ? undefined
         : yield* storeIconRules(folderPath, input.iconRules);
-    yield* Effect.all([
-      folders.writeDocuments(folderPath, input.documents ?? {}, "replace"),
-      folders.writeDocuments(
-        folderPath,
-        { soul: defaultSoul({ name: input.name, role }), memory: DEFAULT_MEMORY },
-        "seed",
-      ),
-      folders.writeAgentsFile({ folderPath }),
-    ]).pipe(Effect.mapError(failed("Couldn't write the Bot's documents.")));
+    yield* folders
+      .writeAgentsFile({ folderPath })
+      .pipe(Effect.mapError(failed("Couldn't write the Bot's AGENTS.md.")));
 
     const projectId = yield* ensureBackingProject();
     const runtimeMode = input.runtimeMode ?? "full-access";
@@ -844,7 +869,11 @@ const make = Effect.gen(function* () {
       updatedAt: now,
     };
     yield* store
-      .insert(iconRules === undefined ? bot : { ...bot, iconRules }, createdByThreadId)
+      .insert(iconRules === undefined ? bot : { ...bot, iconRules }, createdByThreadId, {
+        soul: input.documents?.soul ?? defaultSoul({ name: input.name, role }),
+        now: input.documents?.now ?? "",
+        memory: input.documents?.memory ?? DEFAULT_MEMORY,
+      })
       .pipe(Effect.mapError(failed("Couldn't save the Bot.")));
     yield* notifyChanged;
     return yield* detail(bot);
@@ -857,6 +886,7 @@ const make = Effect.gen(function* () {
     design: proposal,
   }) {
     yield* assertCanCreateFrom(proposer.threadId);
+    yield* checkDocumentBudgets(EMPTY_DOCUMENTS, proposal.documents ?? {});
     const capped = yield* capToProposer(proposer, proposal);
     const { runs, turnItems, runtimeRequests } = yield* threads
       .getThreadRecords(proposer.threadId, ["runs", "turnItems", "runtimeRequests"], {
@@ -996,6 +1026,9 @@ const make = Effect.gen(function* () {
       ...editable
     } = input;
     const bot = yield* requireBot(botId);
+    if (documents !== undefined) {
+      yield* checkDocumentBudgets(yield* readDocuments(bot.id), documents);
+    }
     const now = yield* nowIso;
 
     let nextSlug = bot.slug;
@@ -1039,9 +1072,9 @@ const make = Effect.gen(function* () {
         : yield* storeIconRules(bot.folderPath, requestedIconRules);
 
     if (documents !== undefined) {
-      yield* folders
-        .writeDocuments(bot.folderPath, documents, "replace")
-        .pipe(Effect.mapError(failed("Couldn't write the Bot's documents.")));
+      yield* store
+        .writeDocuments(bot.id, documents)
+        .pipe(Effect.mapError(failed("Couldn't save the Bot's documents.")));
     }
 
     const commandPrefix = `bot-update:${yield* randomUuidV4}`;

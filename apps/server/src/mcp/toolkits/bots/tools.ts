@@ -2,6 +2,7 @@ import {
   BotCreateInput,
   BotDocumentsPatch,
   BotDoneInput,
+  BotOwnDocumentsPatch,
   BotId,
   BotListInput,
   BotMessageInput,
@@ -142,7 +143,7 @@ const BotMessageTool = Tool.make("bot_message", {
 const BotCreateTool = Tool.make("bot_create", {
   ...shared,
   description:
-    "Propose a Bot (Bot threads only). The user creates it from a card, and you get a message. A user message withdraws waiting proposals, so propose again. Its thread starts idle until messaged. `modelSelection` parts you omit default to this Bot's own. `soul`, `now` and `memory` seed its SOUL.md, NOW.md and MEMORY.md.",
+    "Propose a Bot (Bot threads only). The user creates it from a card, and you get a message. A user message withdraws waiting proposals, so propose again. Its thread starts idle until messaged. `modelSelection` parts you omit default to this Bot's own. `soul`, `now` and `memory` seed its SOUL, NOW and MEMORY.",
   parameters: Schema.Struct({
     name: BotCreateInput.fields.name,
     slug: BotCreateInput.fields.slug,
@@ -163,7 +164,7 @@ const BotCreateTool = Tool.make("bot_create", {
         options: Schema.optionalKey(ProviderOptionSelections),
       }),
     ),
-    ...BotDocumentsPatch.fields,
+    ...BotOwnDocumentsPatch.fields,
   }),
   success: Schema.Struct({
     status: Schema.Literal("proposed"),
@@ -178,7 +179,7 @@ const BotUpdateTool = Tool.make("bot_update", {
   ...shared,
   dependencies: [...shared.dependencies, ProviderRegistry.ProviderRegistry],
   description:
-    "Change a Bot found by `botId` or `slug`. Omitted fields stay. `soul`, `now` and `memory` replace its SOUL.md, NOW.md and MEMORY.md. `archived: true` hides it from the roster. `resetConversation: true` moves it to a fresh thread and deletes its old thread, that thread's subagents, side chats and delegated threads, and their Claude and Antigravity sessions, for good; its folder, scheduled tasks and open Bot tasks stay. Not from the Bot's own thread, and only while it is idle. `customMcpServers` replaces all its custom MCP servers and `{}` clears them. That, and adding `tools` or `mcpServerNames`, a broader `runtimeMode` or another agent mode in `modelSelection`, waits for the user's approval. A Bot can't move a Bot to another provider.",
+    "Change the Bot `botId` or `slug` names, else the calling Bot. Omitted fields stay. `soul`, `now`, `memory` and the shared `team` replace those documents. `archived: true` hides it from the roster. `resetConversation: true` moves it to a fresh thread and deletes its old thread, that thread's subagents, side chats and delegated threads, and their Claude and Antigravity sessions, for good; its folder, scheduled tasks and open Bot tasks stay. Not from the Bot's own thread, and only while it is idle. `customMcpServers` replaces all its custom MCP servers and `{}` clears them. That, a new `soul` or `team`, and adding `tools` or `mcpServerNames`, a broader `runtimeMode` or another agent mode in `modelSelection`, waits for the user's approval. A Bot can't move a Bot to another provider.",
   parameters: Schema.Struct({
     botId: Schema.optionalKey(BotId),
     slug: Schema.optionalKey(BotSlug),

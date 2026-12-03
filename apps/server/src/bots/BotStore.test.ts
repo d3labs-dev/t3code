@@ -296,3 +296,64 @@ it.effect("never shows a Bot news again when an older turn records after a newer
     assert.deepStrictEqual({ items, olderCount }, { items: [], olderCount: 0 });
   }).pipe(Effect.provide(BotStore.layerMemory)),
 );
+
+it.effect(
+  "imports each Bot's SOUL.md, NOW.md and MEMORY.md and the crew rules once, keeping _shared/ as it was",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-docs-" });
+      const config = ServerConfig.layerTest(baseDir, baseDir);
+      const { stateDir } = yield* ServerConfig.ServerConfig.pipe(Effect.provide(config));
+      const withStore = <A, E>(
+        body: (store: BotStore.BotStore["Service"]) => Effect.Effect<A, E>,
+      ) =>
+        BotStore.BotStore.pipe(
+          Effect.flatMap(body),
+          Effect.provide(BotStore.layer.pipe(Layer.provide(config))),
+        );
+      const botsRoot = path.join(baseDir, "bots");
+      const sharedDir = path.join(botsRoot, "_shared");
+      const scout = { ...bot("scout"), folderPath: path.join(botsRoot, "scout") };
+      const quiet = { ...bot("quiet"), folderPath: path.join(botsRoot, "quiet") };
+      yield* withStore((store) => Effect.all([store.insert(scout), store.insert(quiet)]));
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`DROP TABLE bot_documents`;
+        yield* sql`DROP TABLE bot_team`;
+      }).pipe(
+        Effect.provide(NodeSqliteClient.layer({ filename: path.join(stateDir, "bots.sqlite") })),
+      );
+      const longNow = "- follow up\n".repeat(400);
+      yield* fileSystem.makeDirectory(scout.folderPath, { recursive: true });
+      yield* fileSystem.makeDirectory(sharedDir, { recursive: true });
+      yield* fileSystem.writeFileString(path.join(scout.folderPath, "SOUL.md"), "# Scout\n");
+      yield* fileSystem.writeFileString(path.join(scout.folderPath, "NOW.md"), longNow);
+      yield* fileSystem.writeFileString(path.join(scout.folderPath, "MEMORY.md"), "- Likes vp.\n");
+      yield* fileSystem.writeFileString(path.join(sharedDir, "crew-rules.md"), "- Be kind.\n");
+      yield* fileSystem.writeFileString(path.join(sharedDir, "plan.md"), "Ship it.\n");
+
+      const imported = yield* withStore((store) =>
+        Effect.all({ scout: store.readDocuments(scout.id), quiet: store.readDocuments(quiet.id) }),
+      );
+      assert.deepStrictEqual(imported, {
+        scout: { soul: "# Scout\n", now: longNow, memory: "- Likes vp.\n", team: "- Be kind.\n" },
+        quiet: { soul: "", now: "", memory: "", team: "- Be kind.\n" },
+      });
+      assert.deepStrictEqual((yield* fileSystem.readDirectory(scout.folderPath)).toSorted(), [
+        "MEMORY.md.imported",
+        "NOW.md.imported",
+        "SOUL.md.imported",
+      ]);
+      assert.deepStrictEqual((yield* fileSystem.readDirectory(sharedDir)).toSorted(), [
+        "crew-rules.md",
+        "plan.md",
+      ]);
+
+      yield* fileSystem.writeFileString(path.join(scout.folderPath, "NOW.md"), "stale");
+      yield* fileSystem.writeFileString(path.join(sharedDir, "TEAM.md"), "stale");
+      const reopened = yield* withStore((store) => store.readDocuments(scout.id));
+      assert.deepStrictEqual(reopened, imported.scout);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

@@ -11465,6 +11465,7 @@
   ],
   "97585565390197f6": "Odrzuć",
   "aba29e77e52bca46": "Usuń",
+  "9b62f1427b7bc612": "Wspólne dla wszystkich Botów",
   "e09a36ef3ffd9115": "Niezapisane",
   "e5c2b1ce947631ad": [
     "Nie udało się wczytać ",
@@ -11529,6 +11530,9 @@
   "853d923f26bcb9bb": "Początkowy {fileName}",
   "ad347e60266a7109": "Opcjonalne.",
   "4280e276a63ee239": "Kim jest ten Bot? Jak ma myśleć, mówić i podejmować decyzje?",
+  "1066549237cad60e": "Aktywne wątki, otwarte zobowiązania i kolejne kroki (zwięźle).",
+  "c69ee0c7a374dc37": "Co ten Bot powinien pamiętać między rozmowami?",
+  "8cbeeb432e31ab96": "Zasady, których przestrzega każdy Bot, np. jak przekazują sobie pracę.",
   "c0fce4a3555c5c17": "Połącz",
   "0d1eba54ff075d77": "Użyj tego",
   "035dc7d3b0f3e526": "Tytuły wątków i inny generowany tekst",
@@ -13629,6 +13633,7 @@
     " kroków awatara."
   ],
   "de3a0ac1838418ce": "Dwa kroki awatara jednego stanu zaczynają się w tym samym czasie.",
+  "88785d78714309d9": "{document} przekracza swój limit znaków.",
   "a6540d15e88c079d": "Czas od rozpoczęcia pracy. Przerwy krótsze niż 15 minut go nie zerują.",
   "c1dcdc62c912c828": "Czas od pytania do ciebie lub odpowiedzi.",
   "7898ce18e2cd4779": "Czas od nieudanego ostatniego uruchomienia.",

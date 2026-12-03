@@ -387,11 +387,11 @@ export function NewBotSheet(
                 <View className="gap-2">
                   <Text textRole="footnote" className="px-1 font-t3-medium text-foreground-muted">
                     <T>
-                      Starter <Var>{BOT_DOCUMENTS.soul.file}</Var> (optional)
+                      Starter <Var>{BOT_DOCUMENTS.soul.heading}</Var> (optional)
                     </T>
                   </Text>
                   <TextInput
-                    accessibilityLabel={gt("Starter {file}", { file: BOT_DOCUMENTS.soul.file })}
+                    accessibilityLabel={gt("Starter {file}", { file: BOT_DOCUMENTS.soul.heading })}
                     placeholder={gt("Who is this Bot? How should it think, talk and decide?")}
                     value={soul}
                     editable={!saving}

@@ -34,8 +34,8 @@ const DREAM_RUN_LOOKBACK = 32;
 const dreamTaskId = (bot: BotRecord) => ScheduledTaskId.make(`${DREAM_TASK_PREFIX}${bot.id}`);
 
 /**
- * Each Bot's scheduled task `bot-dream:<botId>` asks it, in its own thread, to consolidate NOW.md
- * and MEMORY.md once it has been idle long enough; the task's gate skips every other occurrence.
+ * Each Bot's scheduled task `bot-dream:<botId>` asks it, in its own thread, to consolidate its NOW
+ * and MEMORY once it has been idle long enough; the task's gate skips every other occurrence.
  * When a consolidation completes, providers that have one get a native `/compact`.
  */
 export const make = Effect.gen(function* () {

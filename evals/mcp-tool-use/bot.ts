@@ -78,7 +78,7 @@ const MEMORY = `# Memory
 export const botProfile = () =>
   buildBotHarnessProfile({
     bot: scout,
-    documents: { soul: SOUL, now: NOW, memory: MEMORY },
+    documents: { soul: SOUL, now: NOW, memory: MEMORY, team: "" },
     pageCount: 0,
     roster: [scout, ledger],
     peers: new Map([scout, ledger].map((bot) => [bot.id, bot] as const)),
