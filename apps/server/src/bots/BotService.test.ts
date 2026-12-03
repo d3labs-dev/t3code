@@ -240,6 +240,8 @@ const makeHarness = Effect.gen(function* () {
   const home = path.join(baseDir, "home");
   yield* fileSystem.makeDirectory(path.join(home, ".claude"), { recursive: true });
   const sent = yield* Queue.unbounded<ThreadManagement.ThreadManagementSendInput>();
+  /** Every send, replays included, so a repeated wake shows even when its command id replays. */
+  const sendCalls: Array<ThreadManagement.ThreadManagementSendInput> = [];
   const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
   const threads = new Map<ThreadId, FakeThread>();
   const launches: Array<ThreadLaunch.ThreadLaunchInput> = [];
@@ -333,6 +335,7 @@ const makeHarness = Effect.gen(function* () {
     // Like the server's command receipts, a repeated command id replays its first result.
     sendToThread: (input) =>
       Effect.gen(function* () {
+        sendCalls.push(input);
         const replayed = runsByCommandId.get(input.commandId);
         if (replayed !== undefined) return { run: { id: replayed } } as never;
         const runId = RunId.make(nextId("run"));
@@ -463,6 +466,7 @@ const makeHarness = Effect.gen(function* () {
     baseDir,
     home,
     sent,
+    sendCalls,
     events,
     threads,
     runs,
@@ -1128,16 +1132,17 @@ it.effect("wakes a stale open task's owner and requester once each, a day after 
         to: beta!.slug,
         brief: "Review the plan.",
       });
-      yield* Queue.take(harness.sent);
       yield* bots.start();
+      const sendsSince = (index: number) => harness.sendCalls.slice(index);
 
+      const atStart = harness.sendCalls.length;
       yield* TestClock.adjust("23 hours");
       yield* harness.staleTaskPass;
-      const beforeStale = yield* Queue.clear(harness.sent);
+      const beforeStale = sendsSince(atStart);
+      const atStale = harness.sendCalls.length;
       yield* TestClock.adjust("2 hours");
-      yield* harness.staleTaskPass;
-      yield* harness.staleTaskPass;
-      const woken = yield* Queue.clear(harness.sent);
+      for (let pass = 0; pass < 3; pass++) yield* harness.staleTaskPass;
+      const woken = sendsSince(atStale);
 
       assert.deepStrictEqual(beforeStale, []);
       assert.deepStrictEqual(
@@ -1148,6 +1153,104 @@ it.effect("wakes a stale open task's owner and requester once each, a day after 
         ].toSorted(),
       );
       assert.isTrue(woken.every((wake) => wake.text.includes("Review the plan.")));
+    }),
+  ),
+);
+
+it.effect("a task handed with staleAfterMinutes: 60 wakes its Bots after an hour", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      const [alpha, beta] = yield* createBots(bots, ["Alpha", "Beta"]);
+      yield* bots.createTask({
+        fromBotId: alpha!.id,
+        to: beta!.slug,
+        brief: "Check the deploy.",
+        staleAfterMinutes: 60,
+      });
+      yield* bots.start();
+      const atStart = harness.sendCalls.length;
+      yield* TestClock.adjust("59 minutes");
+      yield* harness.staleTaskPass;
+      const beforeAnHour = harness.sendCalls.length - atStart;
+      yield* TestClock.adjust("2 minutes");
+      yield* harness.staleTaskPass;
+
+      assert.strictEqual(beforeAnHour, 0);
+      assert.deepStrictEqual(
+        harness.sendCalls
+          .slice(atStart)
+          .map((wake) => wake.threadId)
+          .toSorted(),
+        [alpha!.threadId, beta!.threadId].toSorted(),
+      );
+    }),
+  ),
+);
+
+it.effect.each([
+  { name: "an open Bot task", kind: "bot", status: "open", woken: ["owner", "requester"] },
+  { name: "a blocked Bot task", kind: "bot", status: "blocked", woken: ["owner", "requester"] },
+  { name: "a blocked coding-thread task", kind: "thread", status: "blocked", woken: [] },
+  { name: "an open coding-thread task", kind: "thread", status: "open", woken: ["requester"] },
+  { name: "a done Bot task", kind: "bot", status: "done", woken: [] },
+  {
+    name: "an open Bot task whose owner is archived",
+    kind: "bot",
+    status: "open",
+    archivedOwner: true,
+    woken: ["requester"],
+  },
+] as const)("on going stale, $name wakes $woken", (row) =>
+  withBots((harness, bots, store) =>
+    Effect.gen(function* () {
+      const [requester, owner] = yield* createBots(bots, ["Requester", "Owner"]);
+      if ("archivedOwner" in row) yield* bots.update({ botId: owner!.id, archived: true });
+      const codingThreadId = harness.addThread("Fix login");
+      const createdAt = DateTime.formatIso(yield* DateTime.now);
+      const closedAt = row.status === "open" ? null : createdAt;
+      const fields = {
+        id: BotTaskId.make("task:stale"),
+        requesterBotId: requester!.id,
+        brief: "Ship the fix.",
+        status: row.status,
+        result: null,
+        createdAt,
+        closedAt,
+      };
+      yield* store.insertTask(
+        row.kind === "bot"
+          ? {
+              ...fields,
+              kind: "bot",
+              targetBotId: owner!.id,
+              targetThreadId: owner!.threadId,
+              parentTaskId: null,
+            }
+          : {
+              ...fields,
+              kind: "thread",
+              targetThreadId: codingThreadId,
+              watchedEnvironmentId: null,
+              watchedRunId: RunId.make("run:fix-login"),
+            },
+      );
+      yield* bots.start();
+      const before = harness.sendCalls.length;
+      yield* TestClock.adjust("25 hours");
+      yield* harness.staleTaskPass;
+
+      const roleOf = new Map<ThreadId, string>([
+        [owner!.threadId, "owner"],
+        [requester!.threadId, "requester"],
+        [codingThreadId, "coding thread"],
+      ]);
+      assert.deepStrictEqual(
+        harness.sendCalls
+          .slice(before)
+          .map((wake) => roleOf.get(wake.threadId))
+          .toSorted(),
+        [...row.woken],
+      );
     }),
   ),
 );

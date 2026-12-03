@@ -1,5 +1,5 @@
 import { type BotRecord, isCompactionCommandMessage } from "@t3tools/contracts";
-import { serverBotPromptKind } from "@t3tools/shared/botProactive";
+import { serverBotPromptKind } from "@t3tools/shared/botPrompts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 

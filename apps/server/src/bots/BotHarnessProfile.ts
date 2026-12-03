@@ -10,7 +10,7 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { BOT_NOW_SCOPE } from "@t3tools/shared/botDreaming";
-import { BOT_NO_REPLY_TOKEN } from "@t3tools/shared/botProactive";
+import { BOT_NO_REPLY_TOKEN } from "@t3tools/shared/botPrompts";
 import * as Effect from "effect/Effect";
 import * as Hash from "effect/Hash";
 import * as Layer from "effect/Layer";

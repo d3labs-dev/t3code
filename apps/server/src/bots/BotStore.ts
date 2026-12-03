@@ -135,6 +135,9 @@ const TASK_COLUMNS = `
   closed_at AS "closedAt"
 `;
 
+// A blocked Bot task still waits on its target's `bot_done`; a blocked coding-thread task is final.
+const UNFINISHED_TASK = "(status = 'open' OR (status = 'blocked' AND kind = 'bot'))";
+
 const STORED_TASK_COLUMNS = `${TASK_COLUMNS}, watched_run_id AS "watchedRunId"`;
 
 const RECENT_TASK_LIMIT = 50;
@@ -281,14 +284,9 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
       if (yield* hasColumn(sql, "bots", "proactive_json")) {
         yield* sql`ALTER TABLE bots DROP COLUMN proactive_json`;
       }
-      // Tasks from before stale wakes get the default from now, so an upgrade wakes no one at once.
       if (!(yield* hasColumn(sql, "bot_tasks", "stale_at"))) {
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN stale_at TEXT`;
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN stale_woken_at TEXT`;
-        yield* sql`
-          UPDATE bot_tasks
-          SET stale_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ${`+${BOT_TASK_DEFAULT_STALE_AFTER_MINUTES} minutes`})
-        `;
       }
     }),
   );
@@ -419,6 +417,13 @@ const setup = Effect.fn("BotStore.setup")(function* () {
   `;
   yield* sql`CREATE INDEX IF NOT EXISTS bot_messages_from_bot ON bot_messages (from_bot_id)`;
   yield* migrateExchanges(sql);
+  // Tasks from before stale wakes, exchanges included, get the default from now, so an upgrade
+  // wakes no one at once.
+  yield* sql`
+    UPDATE bot_tasks
+    SET stale_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ${`+${BOT_TASK_DEFAULT_STALE_AFTER_MINUTES} minutes`})
+    WHERE stale_at IS NULL
+  `;
   // Its own table, so existing databases need no new column on bots.
   yield* sql`
     CREATE TABLE IF NOT EXISTS bot_creations (
@@ -513,7 +518,7 @@ const make = Effect.gen(function* () {
 
   const openForBot = (botId: string) => sql`
     (requester_bot_id = ${botId} OR target_bot_id = ${botId})
-    AND (status = 'open' OR (status = 'blocked' AND kind = 'bot'))
+    AND ${sql.literal(UNFINISHED_TASK)}
   `;
 
   const selectOpenLinkedThreadTasks = SqlSchema.findAll({
@@ -749,7 +754,7 @@ const make = Effect.gen(function* () {
     execute: (now) => sql`
       SELECT ${sql.literal(TASK_COLUMNS)} FROM bot_tasks
       WHERE stale_woken_at IS NULL AND stale_at <= ${now}
-        AND (status = 'open' OR (status = 'blocked' AND kind = 'bot'))
+        AND ${sql.literal(UNFINISHED_TASK)}
       ORDER BY stale_at ASC
     `,
   });

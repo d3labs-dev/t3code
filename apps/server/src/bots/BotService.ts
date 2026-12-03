@@ -59,7 +59,7 @@ import {
   BOT_NO_REPLY_TOKEN,
   isHumanInput,
   serverBotPromptKind,
-} from "@t3tools/shared/botProactive";
+} from "@t3tools/shared/botPrompts";
 import {
   collectComposerContextReferences,
   replaceComposerContextReferences,

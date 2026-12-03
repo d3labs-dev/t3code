@@ -1,5 +1,5 @@
 import type { MessageId, RunId } from "@t3tools/contracts";
-import { isBotNoReplyMessage, serverBotPromptKind } from "@t3tools/shared/botProactive";
+import { isBotNoReplyMessage, serverBotPromptKind } from "@t3tools/shared/botPrompts";
 
 import { parseBotHandoffMessage } from "./botHandoffMessage.ts";
 

@@ -45,7 +45,7 @@ import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
-import { BOT_MENTION_NOTICE_PREFIX } from "@t3tools/shared/botProactive";
+import { BOT_MENTION_NOTICE_PREFIX } from "@t3tools/shared/botPrompts";
 import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 

@@ -24,7 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import * as Struct from "effect/Struct";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import { SERVER_BOT_PROMPT_PREFIXES } from "@t3tools/shared/botProactive";
+import { SERVER_BOT_PROMPT_PREFIXES } from "@t3tools/shared/botPrompts";
 import {
   EXACT_PHRASE_GAP,
   messageSearchTokens,
