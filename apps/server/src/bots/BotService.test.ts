@@ -1238,7 +1238,7 @@ it.effect("leaves the requester asleep when the target's run completes", () =>
 );
 
 it.effect(
-  "lets an engineer Bot hold a task across a coding thread and close it once with bot_done",
+  "lets an engineer Bot hold a task across a coding thread and close it once with bot_done, retries included",
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
@@ -1311,15 +1311,14 @@ it.effect(
           ],
         );
 
-        const again = yield* bots
-          .done({
-            fromBotId: engineer!.id,
-            taskId: task.id,
-            result: "Fixed in PR 7.",
-            notify: "requester",
-          })
-          .pipe(Effect.match({ onFailure: ({ code }) => code, onSuccess: () => "closed again" }));
-        assert.strictEqual(again, "invalid_request");
+        const closeAgain = (result: string) =>
+          bots
+            .done({ fromBotId: engineer!.id, taskId: task.id, result, notify: "requester" })
+            .pipe(
+              Effect.match({ onFailure: ({ code }) => code, onSuccess: ({ task }) => task.status }),
+            );
+        assert.strictEqual(yield* closeAgain("Fixed in PR 7."), "done");
+        assert.strictEqual(yield* closeAgain("Fixed in PR 8."), "invalid_request");
         yield* harness.flushReactor(scribe!);
         assert.strictEqual(yield* taskStatus(bots, lead!, task.id), "done");
       }),

@@ -147,7 +147,10 @@ export class BotService extends Context.Service<
     readonly delete: (input: BotDeleteInput) => Effect.Effect<BotDeleteResult, BotError>;
     /** Opens a task for a peer Bot and wakes it with the brief. */
     readonly createTask: (input: BotTaskInput) => Effect.Effect<BotTaskResult, BotError>;
-    /** Closes a task the calling Bot received; only its target may close it, once. */
+    /**
+     * Closes a task the calling Bot received; only its target may close it, once. A retry with the
+     * same result gets the closed task.
+     */
     readonly done: (input: BotDoneInput) => Effect.Effect<BotDoneResult, BotError>;
     /** Plain talk: opens and closes nothing. */
     readonly sendMessage: (input: BotMessageInput) => Effect.Effect<BotMessageResult, BotError>;
@@ -1118,6 +1121,11 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(failed("Couldn't close the task.")));
     if (Option.isNone(closed)) {
+      const current = Option.getOrUndefined(
+        yield* store.getTask(task.id).pipe(Effect.mapError(failed("Couldn't read the task."))),
+      );
+      // A retry of the same close gets the task it closed.
+      if (current?.status === "done" && current.result === input.result) return { task: current };
       return yield* invalidRequest(`Task ${task.id} is already closed.`);
     }
     yield* notifyChanged;
