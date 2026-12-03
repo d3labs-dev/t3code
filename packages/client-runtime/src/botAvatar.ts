@@ -1,7 +1,11 @@
 import {
   BOT_DEFAULT_ICON,
   type BotAvatarReference,
+  type BotAvatarState,
+  type BotIconRules,
+  type BotIconStep,
   type BotRecord,
+  type BotRosterEntry,
   type BotStatus,
   type EnvironmentId,
   isBotAvatarReference,
@@ -164,6 +168,47 @@ export function resolveBotAvatarGlyph(icon: string): BotAvatarGlyph {
   if (shape !== null) return { kind: "shape", shape };
   if (isCustomBotEmoji(icon)) return { kind: "emoji", emoji: icon.trim() };
   return { kind: "shape", shape: DEFAULT_BOT_AVATAR_SHAPE };
+}
+
+/** Null while icon rules pause: a muted or archived Bot shows its base icon. */
+export function botAvatarState(
+  entry: Pick<BotRosterEntry, "status" | "unread"> & {
+    readonly bot: Pick<BotRecord, "muted" | "archivedAt">;
+  },
+): BotAvatarState | null {
+  if (entry.bot.muted || entry.bot.archivedAt !== null) return null;
+  if (entry.status === "waiting" || entry.unread === true) return "needsYou";
+  return entry.status;
+}
+
+const MINUTE_MS = 60_000;
+
+/**
+ * The icon a Bot shows `serverNowMs` into its state, and the server time its icon next changes.
+ * Times are on the server's clock; a `serverNowMs` before `sinceMs` counts as no time spent.
+ */
+export function botIconAt(input: {
+  readonly baseIcon: string;
+  readonly rules: BotIconRules | undefined;
+  readonly state: BotAvatarState | null;
+  readonly sinceMs: number;
+  readonly serverNowMs: number;
+}): { readonly icon: string; readonly nextChangeAtMs: number | null } {
+  const steps = input.state === null ? undefined : input.rules?.[input.state];
+  const elapsedMs = Math.max(0, input.serverNowMs - input.sinceMs);
+  let current: BotIconStep | null = null;
+  let next: BotIconStep | null = null;
+  for (const step of steps ?? []) {
+    if (step.after * MINUTE_MS <= elapsedMs) {
+      if (current === null || step.after > current.after) current = step;
+    } else if (next === null || step.after < next.after) {
+      next = step;
+    }
+  }
+  return {
+    icon: current?.icon ?? input.baseIcon,
+    nextChangeAtMs: next === null ? null : input.sinceMs + next.after * MINUTE_MS,
+  };
 }
 
 export type BotAvatarExpression = "calm" | "focused" | "attentive" | "error" | "asleep";

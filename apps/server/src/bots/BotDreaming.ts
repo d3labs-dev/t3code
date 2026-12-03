@@ -1,14 +1,13 @@
-import { type BotRecord, isCompactionCommandMessage } from "@t3tools/contracts";
+import { type BotRecord, idleCompactionOf, type OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { serverBotPromptKind } from "@t3tools/shared/botPrompts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 
 import type { IdleCompactionRecords } from "../orchestration-v2/IdleCompaction.ts";
 
-export const BOT_DREAMING_MIN_TOKENS = 80_000;
-export const BOT_DREAMING_FALLBACK_TURNS = 16;
-// Without native compaction the context stays large after a dream, so tokens alone would re-dream every idle spell.
-export const BOT_DREAMING_NON_COMPACT_COOLDOWN_TURNS = 12;
+// Room for the conversation a Bot has before it goes idle again, so it dreams before its provider
+// compacts mid-conversation.
+const BOT_DREAMING_HEADROOM_TOKENS = 50_000;
 // Quiet time after the last turn before a dream, on every driver. Claude's 5-minute prompt cache is
 // cold by then, which costs one cache write per dream; dreaming mid-conversation costs more.
 export const BOT_DREAMING_IDLE_DELAY_MS = 15 * 60_000;
@@ -28,7 +27,8 @@ const NATIVE_COMPACTION_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "
 
 /**
  * What an idle Bot thread should do next: consolidate its memory files once the thread has been
- * quiet for the idle delay, compact natively right after a consolidation, or nothing.
+ * quiet for the idle delay and its provider is about to compact or just did, compact natively right
+ * after a consolidation, or nothing.
  */
 export function botDreamingAction(
   {
@@ -42,8 +42,12 @@ export function botDreamingAction(
     contextTransfers,
   }: BotDreamingRecords,
   bot: Pick<BotRecord, "archivedAt" | "muted">,
-  options: { readonly hasUnreadBotNews: boolean },
-  nowMs: number,
+  options: {
+    readonly hasUnreadBotNews: boolean;
+    readonly recentTurnItems: ReadonlyArray<
+      Pick<OrchestrationV2TurnItem, "type" | "status" | "runId">
+    >;
+  },
 ): BotDreamingAction | null {
   if (bot.archivedAt !== null || bot.muted) return null;
   if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
@@ -69,15 +73,16 @@ export function botDreamingAction(
   )
     return null;
   const messageById = new Map(messages.map((message) => [message.id, message] as const));
+  // A `/compact` someone typed is a compaction to dream after, like the provider's own.
   const isMaintenanceRun = (run: BotDreamingRun) => {
     const message = messageById.get(run.userMessageId);
     return (
       message !== undefined &&
-      (isCompactionCommandMessage(message) || serverBotPromptKind(message) === "dreaming")
+      (idleCompactionOf(message) !== undefined || serverBotPromptKind(message) === "dreaming")
     );
   };
   const latestMessage = messageById.get(latestRun.userMessageId);
-  if (latestMessage === undefined || isCompactionCommandMessage(latestMessage)) return null;
+  if (latestMessage === undefined || idleCompactionOf(latestMessage) !== undefined) return null;
   const providerThread = providerThreads.find(
     (candidate) => candidate.id === thread.activeProviderThreadId,
   );
@@ -89,37 +94,37 @@ export function botDreamingAction(
     latestRun.providerInstanceId !== thread.providerInstanceId
   )
     return null;
-  const driver = providerThread.driver;
   const usage = providerTurns
     .filter((turn) => turn.providerThreadId === providerThread.id && turn.tokenUsage !== undefined)
     .map((turn) => turn.tokenUsage!)
     .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))[0];
-  // A fully cached request reports no TTL; without one Claude could pay a cold read.
-  const cacheExpiresAt = usage?.promptCacheExpiresAt;
-  const cacheExpiryMs = cacheExpiresAt === undefined ? Number.NaN : Date.parse(cacheExpiresAt);
-  const claudeCacheWarm = Number.isFinite(cacheExpiryMs) && nowMs < cacheExpiryMs;
+  const compactionPoint = usage?.autoCompactThreshold ?? usage?.maxTokens;
+  const nearCompaction =
+    NATIVE_COMPACTION_DRIVERS.has(providerThread.driver) &&
+    usage !== undefined &&
+    compactionPoint != null &&
+    usage.usedTokens >= compactionPoint - BOT_DREAMING_HEADROOM_TOKENS;
   if (serverBotPromptKind(latestMessage) === "dreaming") {
-    return NATIVE_COMPACTION_DRIVERS.has(driver) && (driver !== "claudeAgent" || claudeCacheWarm)
-      ? { kind: "compact_after_dream", runId: latestRun.id }
-      : null;
+    // A dream that followed a provider compaction leaves the context small, so it is not
+    // compacted again.
+    return nearCompaction ? { kind: "compact_after_dream", runId: latestRun.id } : null;
   }
-  const largeContext = (usage?.usedTokens ?? 0) >= BOT_DREAMING_MIN_TOKENS;
-  const dream = {
+  // Turn start records a failed compaction when there is nothing to compact yet.
+  const compactedRunIds = new Set(
+    options.recentTurnItems.flatMap((item) =>
+      item.type === "compaction" && item.status === "completed" && item.runId !== null
+        ? [item.runId]
+        : [],
+    ),
+  );
+  const latestMaintenanceIndex = startedRuns.findIndex(isMaintenanceRun);
+  const compactedSinceMaintenance = startedRuns
+    .slice(0, latestMaintenanceIndex === -1 ? startedRuns.length : latestMaintenanceIndex)
+    .some((run) => compactedRunIds.has(run.id));
+  if (!nearCompaction && !compactedSinceMaintenance) return null;
+  return {
     kind: "dream",
     runId: latestRun.id,
     startMs: DateTime.toEpochMillis(latestRun.completedAt) + BOT_DREAMING_IDLE_DELAY_MS,
-  } as const;
-  if (driver === "claudeAgent") return largeContext ? dream : null;
-  const lastMaintenanceIndex = startedRuns.findIndex(isMaintenanceRun);
-  const turnsSinceMaintenance = (
-    lastMaintenanceIndex === -1 ? startedRuns : startedRuns.slice(0, lastMaintenanceIndex)
-  ).filter((run) => run.status === "completed").length;
-  if (!largeContext && turnsSinceMaintenance < BOT_DREAMING_FALLBACK_TURNS) return null;
-  if (
-    !NATIVE_COMPACTION_DRIVERS.has(driver) &&
-    lastMaintenanceIndex !== -1 &&
-    turnsSinceMaintenance < BOT_DREAMING_NON_COMPACT_COOLDOWN_TURNS
-  )
-    return null;
-  return dream;
+  };
 }

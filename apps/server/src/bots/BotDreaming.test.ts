@@ -3,143 +3,160 @@ import { NodeId, RunId, RuntimeRequestId } from "@t3tools/contracts";
 import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
 import * as DateTime from "effect/DateTime";
 
+import { BOT_DREAMING_IDLE_DELAY_MS, botDreamingAction } from "./BotDreaming.ts";
 import {
-  BOT_DREAMING_FALLBACK_TURNS,
-  BOT_DREAMING_IDLE_DELAY_MS,
-  BOT_DREAMING_MIN_TOKENS,
-  BOT_DREAMING_NON_COMPACT_COOLDOWN_TURNS,
-  botDreamingAction,
-} from "./BotDreaming.ts";
-import { at, botRecords, MINUTE_MS, NOW_MS, serverDreamRun } from "./BotDreaming.testFixtures.ts";
+  at,
+  type BotRunFixture,
+  botRecords,
+  NOW_MS,
+  serverCompactRun,
+  serverDreamRun,
+} from "./BotDreaming.testFixtures.ts";
 
 const activeBot = { archivedAt: null, muted: false };
-const idle = { hasUnreadBotNews: false };
+const idle = { hasUnreadBotNews: false, recentTurnItems: [] };
+const compactedIn = (
+  runId: RunId,
+  item: {
+    readonly type: "compaction" | "command_execution";
+    readonly status: "completed" | "failed";
+  } = {
+    type: "compaction",
+    status: "completed",
+  },
+) => ({ ...idle, recentTurnItems: [{ ...item, runId }] });
 const lastRunId = (records: ReturnType<typeof botRecords>) => records.runs.at(-1)!.id;
+const smallContext = { usedTokens: 10_000 };
 
 describe("botDreamingAction", () => {
-  it("dreams on Claude only after the idle delay, whether its 5-minute cache is warm or cold", () => {
-    const warm = botRecords({ cacheExpiresInMs: 5 * MINUTE_MS });
-    expect(botDreamingAction(warm, activeBot, idle, NOW_MS)).toEqual({
-      kind: "dream",
-      runId: lastRunId(warm),
-      startMs: NOW_MS + BOT_DREAMING_IDLE_DELAY_MS,
-    });
-    expect(
-      botDreamingAction(botRecords(), activeBot, idle, NOW_MS + BOT_DREAMING_IDLE_DELAY_MS),
-    ).toMatchObject({ kind: "dream", startMs: NOW_MS + BOT_DREAMING_IDLE_DELAY_MS });
-    expect(
-      botDreamingAction(
-        botRecords({ cacheExpiresInMs: 5 * MINUTE_MS, usedTokens: BOT_DREAMING_MIN_TOKENS - 1 }),
-        activeBot,
-        idle,
-        NOW_MS,
-      ),
-    ).toBeNull();
-  });
-
-  it.each(["codex", "antigravity"])(
-    "dreams on %s after the idle delay by context size or turn count",
-    (driver) => {
-      const expected = { kind: "dream", startMs: NOW_MS + BOT_DREAMING_IDLE_DELAY_MS };
-      expect(botDreamingAction(botRecords({ driver }), activeBot, idle, NOW_MS)).toMatchObject(
-        expected,
-      );
-      const smallContext = { driver, usedTokens: 10_000 };
-      expect(botDreamingAction(botRecords(smallContext), activeBot, idle, NOW_MS)).toBeNull();
-      const turns = (count: number) =>
-        Array.from({ length: count }, (_, index) => ({ text: `Message ${index}` }));
-      const manyTurns = botRecords({
-        ...smallContext,
-        runs: [serverDreamRun, ...turns(BOT_DREAMING_FALLBACK_TURNS)],
+  it.each([
+    {
+      point: "autoCompactThreshold",
+      contextWindow: { maxTokens: 400_000, autoCompactThreshold: 367_000 },
+      dreamsFrom: 317_000,
+    },
+    { point: "maxTokens", contextWindow: { maxTokens: 200_000 }, dreamsFrom: 150_000 },
+  ])(
+    "dreams on Claude after the idle delay once its context is 50K from $point",
+    ({ contextWindow, dreamsFrom }) => {
+      const near = botRecords({ contextWindow, usedTokens: dreamsFrom });
+      expect(botDreamingAction(near, activeBot, idle)).toEqual({
+        kind: "dream",
+        runId: lastRunId(near),
+        startMs: NOW_MS + BOT_DREAMING_IDLE_DELAY_MS,
       });
-      expect(botDreamingAction(manyTurns, activeBot, idle, NOW_MS)).toMatchObject(expected);
-      const sinceDream = botRecords({
-        ...smallContext,
-        runs: [
-          ...turns(BOT_DREAMING_FALLBACK_TURNS),
-          serverDreamRun,
-          ...turns(BOT_DREAMING_FALLBACK_TURNS - 1),
-        ],
-      });
-      expect(botDreamingAction(sinceDream, activeBot, idle, NOW_MS)).toBeNull();
+      expect(
+        botDreamingAction(
+          botRecords({ contextWindow, usedTokens: dreamsFrom - 1 }),
+          activeBot,
+          idle,
+        ),
+      ).toBeNull();
     },
   );
 
-  it("waits out a turn cooldown before dreaming again on a large Antigravity context", () => {
-    const afterDream = (turnCount: number) =>
-      botRecords({
-        driver: "antigravity",
-        usedTokens: 90_000,
-        runs: [
-          { text: "Plan the release" },
-          serverDreamRun,
-          ...Array.from({ length: turnCount }, (_, index) => ({ text: `Message ${index}` })),
-        ],
+  it.each(["claudeAgent", "codex"])(
+    "dreams on %s after a compaction since its last dream, even on a small context",
+    (driver) => {
+      const records = (runs: ReadonlyArray<BotRunFixture>) =>
+        botRecords({ driver, ...smallContext, runs });
+      const providerCompacted = records([
+        { text: "Plan the release" },
+        serverDreamRun,
+        { text: "Draft the notes" },
+        { text: "Ship it" },
+      ]);
+      expect(
+        botDreamingAction(providerCompacted, activeBot, compactedIn(providerCompacted.runs[2]!.id)),
+      ).toEqual({
+        kind: "dream",
+        runId: lastRunId(providerCompacted),
+        startMs: NOW_MS + BOT_DREAMING_IDLE_DELAY_MS,
       });
-    for (let turnCount = 1; turnCount < BOT_DREAMING_NON_COMPACT_COOLDOWN_TURNS; turnCount++) {
-      expect(botDreamingAction(afterDream(turnCount), activeBot, idle, NOW_MS)).toBeNull();
-    }
-    expect(
-      botDreamingAction(
-        afterDream(BOT_DREAMING_NON_COMPACT_COOLDOWN_TURNS),
-        activeBot,
-        idle,
-        NOW_MS,
-      ),
-    ).toMatchObject({ kind: "dream" });
+      expect(botDreamingAction(providerCompacted, activeBot, idle)).toBeNull();
+      for (const item of [
+        { type: "compaction", status: "failed" },
+        { type: "command_execution", status: "completed" },
+      ] as const) {
+        expect(
+          botDreamingAction(
+            providerCompacted,
+            activeBot,
+            compactedIn(providerCompacted.runs[2]!.id, item),
+          ),
+        ).toBeNull();
+      }
+      expect(
+        botDreamingAction(providerCompacted, activeBot, compactedIn(providerCompacted.runs[0]!.id)),
+      ).toBeNull();
+
+      const typedCompact = records([serverDreamRun, { text: "/compact" }]);
+      expect(
+        botDreamingAction(typedCompact, activeBot, compactedIn(lastRunId(typedCompact))),
+      ).toMatchObject({ kind: "dream" });
+      const t3Compacted = records([serverDreamRun, serverCompactRun, { text: "Ship it" }]);
+      expect(
+        botDreamingAction(t3Compacted, activeBot, compactedIn(t3Compacted.runs[1]!.id)),
+      ).toBeNull();
+    },
+  );
+
+  it("never dreams on a driver that does not compact, however large its context", () => {
+    const huge = botRecords({
+      driver: "antigravity",
+      usedTokens: 2_000_000,
+      contextWindow: { maxTokens: 2_000_000 },
+      runs: Array.from({ length: 40 }, (_, index) => ({ text: `Message ${index}` })),
+    });
+    expect(botDreamingAction(huge, activeBot, idle)).toBeNull();
   });
 
   it.each([
     { driver: "claudeAgent", compacts: true },
     { driver: "codex", compacts: true },
     { driver: "antigravity", compacts: false },
-  ])("after a dream on $driver, compacts natively: $compacts", ({ driver, compacts }) => {
-    const dreamed = botRecords({
-      driver,
-      cacheExpiresInMs: 60 * MINUTE_MS,
-      runs: [{ text: "Plan the release" }, serverDreamRun],
-    });
-    expect(botDreamingAction(dreamed, activeBot, idle, NOW_MS)).toEqual(
-      compacts ? { kind: "compact_after_dream", runId: lastRunId(dreamed) } : null,
-    );
-    const typedPrefix = botRecords({
-      driver,
-      cacheExpiresInMs: 60 * MINUTE_MS,
-      runs: [{ text: "Plan the release" }, { text: BOT_DREAMING_PROMPT }],
-    });
-    expect(botDreamingAction(typedPrefix, activeBot, idle, NOW_MS)).toMatchObject({
-      kind: "dream",
-    });
-  });
-
-  it("skips compacting after a Claude dream once the prompt cache is cold", () => {
-    const dreamed = botRecords({
-      cacheExpiresInMs: 2 * MINUTE_MS,
-      runs: [{ text: "Plan the release" }, serverDreamRun],
-    });
-    expect(botDreamingAction(dreamed, activeBot, idle, NOW_MS + 2 * MINUTE_MS)).toBeNull();
-    const uncached = botRecords({
-      runs: [{ text: "Plan the release" }, serverDreamRun],
-    });
-    expect(botDreamingAction(uncached, activeBot, idle, NOW_MS)).toBeNull();
-  });
+  ])(
+    "after a dream near the compaction point on $driver, compacts natively: $compacts",
+    ({ driver, compacts }) => {
+      const runs = [{ text: "Plan the release" }, serverDreamRun];
+      const dreamed = botRecords({ driver, runs });
+      expect(botDreamingAction(dreamed, activeBot, idle)).toEqual(
+        compacts ? { kind: "compact_after_dream", runId: lastRunId(dreamed) } : null,
+      );
+      expect(
+        botDreamingAction(botRecords({ driver, ...smallContext, runs }), activeBot, idle),
+      ).toBeNull();
+      const typedPrefix = botRecords({
+        driver,
+        runs: [{ text: "Plan the release" }, { text: BOT_DREAMING_PROMPT }],
+      });
+      expect(botDreamingAction(typedPrefix, activeBot, idle)).toEqual(
+        compacts
+          ? {
+              kind: "dream",
+              runId: lastRunId(typedPrefix),
+              startMs: NOW_MS + BOT_DREAMING_IDLE_DELAY_MS,
+            }
+          : null,
+      );
+    },
+  );
 
   it("skips archived, muted, busy, and compacted Bots", () => {
-    const warm = { cacheExpiresInMs: 60 * MINUTE_MS };
     const expectSkipped = (
       records: ReturnType<typeof botRecords>,
       bot: Parameters<typeof botDreamingAction>[1] = activeBot,
       options: Parameters<typeof botDreamingAction>[2] = idle,
-    ) => expect(botDreamingAction(records, bot, options, NOW_MS)).toBeNull();
-    expect(botDreamingAction(botRecords(warm), activeBot, idle, NOW_MS)).not.toBeNull();
+    ) => expect(botDreamingAction(records, bot, options)).toBeNull();
+    expect(botDreamingAction(botRecords(), activeBot, idle)).not.toBeNull();
 
-    expectSkipped(botRecords(warm), { archivedAt: DateTime.formatIso(at()), muted: false });
-    expectSkipped(botRecords(warm), { archivedAt: null, muted: true });
-    expectSkipped(botRecords(warm), activeBot, { hasUnreadBotNews: true });
-    const archivedThread = botRecords(warm);
+    expectSkipped(botRecords(), { archivedAt: DateTime.formatIso(at()), muted: false });
+    expectSkipped(botRecords(), { archivedAt: null, muted: true });
+    expectSkipped(botRecords(), activeBot, { ...idle, hasUnreadBotNews: true });
+    const archivedThread = botRecords();
     archivedThread.thread = { ...archivedThread.thread, archivedAt: at() };
     expectSkipped(archivedThread);
-    const pendingRequest = botRecords(warm);
+    const pendingRequest = botRecords();
     pendingRequest.runtimeRequests = [
       {
         id: RuntimeRequestId.make("request"),
@@ -154,17 +171,12 @@ describe("botDreamingAction", () => {
       },
     ];
     expectSkipped(pendingRequest);
-    expectSkipped(botRecords({ ...warm, runs: [{ text: "/compact" }] }));
+    const compacted = botRecords({ runs: [{ text: "Plan the release" }, serverCompactRun] });
+    expectSkipped(compacted, activeBot, compactedIn(lastRunId(compacted)));
     expectSkipped(
-      botRecords({ ...warm, runs: [{ text: "Hi" }, { text: "Still going", status: "running" }] }),
+      botRecords({ runs: [{ text: "Hi" }, { text: "Still going", status: "running" }] }),
     );
-    expectSkipped(
-      botRecords({
-        driver: "antigravity",
-        runs: [{ text: "Plan the release" }, serverDreamRun],
-      }),
-    );
-    const steered = botRecords(warm);
+    const steered = botRecords();
     steered.runs = [
       ...steered.runs,
       {
@@ -175,8 +187,6 @@ describe("botDreamingAction", () => {
         startedAt: null,
       },
     ];
-    expect(botDreamingAction(steered, activeBot, idle, NOW_MS)?.runId).toBe(
-      lastRunId(botRecords()),
-    );
+    expect(botDreamingAction(steered, activeBot, idle)?.runId).toBe(lastRunId(botRecords()));
   });
 });

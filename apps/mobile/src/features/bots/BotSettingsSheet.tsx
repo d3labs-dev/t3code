@@ -15,10 +15,16 @@ import {
   botKey,
   listedBotTasks,
 } from "@t3tools/client-runtime/state/bots";
-import { BotId, type BotTask, EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import {
+  BotId,
+  type BotTask,
+  botDocumentChars,
+  EnvironmentId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useId, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
@@ -38,7 +44,13 @@ import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { m } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
-import { botsEnvironment, useBotDetail, useBotTasks, useBotsIndex } from "../../state/bots";
+import {
+  botsEnvironment,
+  useBotDetail,
+  useBotIconRules,
+  useBotTasks,
+  useBotsIndex,
+} from "../../state/bots";
 import { useQuietThreadShell } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BotAvatar } from "./BotAvatar";
@@ -49,11 +61,10 @@ import {
   useBotVisualStyle,
   useSetBotVisualStyle,
 } from "./botFormHelpers";
+import { BotIconRulesSection } from "./BotIconRulesSection";
 import { BotIdentityPicker } from "./BotIdentityPicker";
 
 type BotSettingsTab = "profile" | "soul" | "activity";
-
-const formatKilobytes = (bytes: number) => String(Math.ceil((bytes * 10) / 1024) / 10);
 
 export function BotSettingsSheet(
   props: StaticScreenProps<{
@@ -107,6 +118,7 @@ function BotSettingsSheetBody(props: {
   const { bot, status, environmentId } = props.entry;
   const navigation = useNavigation();
   const gt = useGT();
+  const locale = useLocale();
   const resolve = useMessages();
   const insets = useSafeAreaInsets();
   const visualStyle = useBotVisualStyle();
@@ -125,6 +137,7 @@ function BotSettingsSheetBody(props: {
   });
 
   const detail = useBotDetail(environmentId, bot.id);
+  const savedIconRules = useBotIconRules(environmentId, bot.id);
   const tasks = useBotTasks(environmentId, bot.id);
   const listedTasks = listedBotTasks(tasks.data?.tasks ?? []);
 
@@ -138,8 +151,21 @@ function BotSettingsSheetBody(props: {
   const [tasksExpanded, setTasksExpanded] = useState(false);
 
   const savedDocuments = detail.data?.documents ?? null;
-  const { shown, nameMissing, changeCount, dirtyDocuments, pendingDrafts, saveInput } =
-    botSettingsForm(bot, { ...patch, ...sheetPicks }, savedDocuments, documentDrafts);
+  const {
+    shown,
+    nameMissing,
+    iconRulesInvalid,
+    changeCount,
+    dirtyDocuments,
+    pendingDrafts,
+    saveInput,
+  } = botSettingsForm(
+    bot,
+    { ...patch, ...sheetPicks },
+    savedDocuments,
+    documentDrafts,
+    savedIconRules ?? {},
+  );
   if (pendingDrafts !== documentDrafts) setDocumentDrafts(pendingDrafts);
   const editable = canUpdate && !busy;
 
@@ -247,7 +273,7 @@ function BotSettingsSheetBody(props: {
             ? {
                 label: gt("Save"),
                 loading: busy,
-                disabled: nameMissing || !canUpdate || busy,
+                disabled: nameMissing || iconRulesInvalid || !canUpdate || busy,
                 onPress: () => void handleSave(),
               }
             : undefined
@@ -292,6 +318,7 @@ function BotSettingsSheetBody(props: {
                   icon={shown.icon}
                   color={shown.color}
                   owner={props.entry}
+                  staticPreview
                   size="xl"
                   visualStyle={visualStyle}
                   status={status}
@@ -327,12 +354,24 @@ function BotSettingsSheetBody(props: {
               <BotIdentityPicker
                 icon={shown.icon}
                 color={shown.color}
+                owner={props.entry}
                 visualStyle={visualStyle}
                 disabled={!editable}
                 onIconChange={(value) => setField({ icon: value })}
                 onColorChange={(value) => setField({ color: value })}
                 onVisualStyleChange={setVisualStyle}
               />
+
+              {savedIconRules === null ? null : (
+                <BotIconRulesSection
+                  rules={shown.iconRules}
+                  baseIcon={shown.icon}
+                  color={shown.color}
+                  owner={props.entry}
+                  disabled={!editable}
+                  onChange={(iconRules) => setField({ iconRules })}
+                />
+              )}
 
               <View className="gap-2">
                 <Text textRole="footnote" className="px-1 font-t3-medium text-foreground-muted">
@@ -505,7 +544,7 @@ function BotSettingsSheetBody(props: {
                 BOT_DOCUMENT_FIELDS.map((doc) => {
                   const value = documentDrafts[doc.id] ?? savedDocuments[doc.id];
                   const isDirty = dirtyDocuments.includes(doc.id);
-                  const bytes = new TextEncoder().encode(value).length;
+                  const chars = botDocumentChars(value);
                   return (
                     <View key={doc.id} className="gap-2">
                       <View className="flex-row items-center justify-between px-1">
@@ -516,9 +555,12 @@ function BotSettingsSheetBody(props: {
                           {doc.file}
                         </Text>
                         <View className="flex-row items-center gap-2">
-                          {doc.softCapBytes !== null && bytes > doc.softCapBytes ? (
+                          {doc.charBudget !== null && chars > doc.charBudget ? (
                             <Text textRole="caption" className="font-mono text-warning-foreground">
-                              {formatKilobytes(bytes)} / {formatKilobytes(doc.softCapBytes)} KB
+                              {gt("{used} / {limit} characters", {
+                                used: chars.toLocaleString(locale),
+                                limit: doc.charBudget.toLocaleString(locale),
+                              })}
                             </Text>
                           ) : null}
                           {isDirty ? (

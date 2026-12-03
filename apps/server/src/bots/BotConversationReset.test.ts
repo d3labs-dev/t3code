@@ -317,6 +317,8 @@ it.effect(
             });
           yield* receivedTask("task:open", "open");
           yield* receivedTask("task:done", "done");
+          const iconRules = { working: [{ after: 5, icon: "🦊" }] };
+          yield* bots.update({ botId: bot.id, iconRules });
           const folderContents = Effect.gen(function* () {
             const names = yield* fileSystem.readDirectory(bot.folderPath, { recursive: true });
             const files = yield* Effect.filter(names.toSorted(), (name) =>
@@ -351,6 +353,7 @@ it.effect(
           expect(yield* orchestrator.getThreadShell(oldThreadId)).toBeNull();
           expect(yield* orchestrator.getThreadShell(sideChatId)).toBeNull();
           expect(reset.deletedThreadIds).toEqual([oldThreadId, sideChatId]);
+          expect((yield* bots.listIconRules({}))[bot.id]).toEqual(iconRules);
           const taskThread = (id: string) =>
             store
               .getTask(BotTaskId.make(id))

@@ -1,6 +1,9 @@
 import {
+  IDLE_COMPACTION_TEXT,
   MessageId,
   NodeId,
+  type OrchestrationV2IdleCompaction,
+  type OrchestrationV2ProviderTurnTokenUsage,
   type OrchestrationV2ThreadProjection,
   ProjectId,
   ProviderDriverKind,
@@ -28,15 +31,26 @@ export interface BotRunFixture {
   readonly text: string;
   readonly status?: BotDreamingRecords["runs"][number]["status"];
   readonly sentByServer?: boolean;
+  readonly idleCompaction?: OrchestrationV2IdleCompaction;
 }
 
 export const serverDreamRun: BotRunFixture = { text: BOT_DREAMING_PROMPT, sentByServer: true };
+export const serverCompactRun: BotRunFixture = {
+  text: IDLE_COMPACTION_TEXT,
+  sentByServer: true,
+  idleCompaction: "beforeCacheExpires",
+};
 
-/** A Bot thread whose runs completed in order, the last one now. */
+/** A Bot thread whose runs completed in order, the last one now, near its compaction point. */
 export function botRecords(
   options: {
     readonly driver?: string;
     readonly usedTokens?: number;
+    /** Defaults to a 400K window, which Claude Code compacts at 367K. */
+    readonly contextWindow?: Pick<
+      OrchestrationV2ProviderTurnTokenUsage,
+      "maxTokens" | "autoCompactThreshold"
+    >;
     readonly cacheExpiresInMs?: number;
     readonly runs?: ReadonlyArray<BotRunFixture>;
   } = {},
@@ -99,6 +113,9 @@ export function botRecords(
       ...(runFixtures[index]!.sentByServer === true
         ? { createdBy: "agent" as const, creationSource: "server" as const }
         : { createdBy: "user" as const, creationSource: "web" as const }),
+      ...(runFixtures[index]!.idleCompaction === undefined
+        ? {}
+        : { idleCompaction: runFixtures[index]!.idleCompaction }),
       createdAt: at(-MINUTE_MS),
       updatedAt: at(-MINUTE_MS),
     })),
@@ -134,7 +151,8 @@ export function botRecords(
         startedAt: at(-MINUTE_MS),
         completedAt: at(),
         tokenUsage: {
-          usedTokens: options.usedTokens ?? 120_000,
+          usedTokens: options.usedTokens ?? 330_000,
+          ...(options.contextWindow ?? { maxTokens: 400_000, autoCompactThreshold: 367_000 }),
           ...(options.cacheExpiresInMs === undefined
             ? {}
             : { promptCacheExpiresAt: DateTime.formatIso(at(options.cacheExpiresInMs)) }),

@@ -3410,6 +3410,7 @@
   "03285961d4307dc5": "Återställ bot",
   "f97173c95f9968e0": "Ta bort bot",
   "0481f6c0bc631631": "Det gick inte att läsa in botens dokument",
+  "32c38c9ac99cb1ac": "{used} / {limit} tecken",
   "c17118904e27b5b8": "Kodtrådar",
   "fae3639874428042": "Uppgifter",
   "8ff03a516dc94116": "Tråden har inte lästs in",
@@ -6105,5 +6106,38 @@
   "c27770fe5bdce180": "Ersätter din primära Bot.",
   "072b6967a98f7b55": "Visa hela SOUL",
   "2efbbd9bb89efd31": "Öppna i {editor}",
-  "59dd8214466eb9f2": "Ämne"
+  "59dd8214466eb9f2": "Ämne",
+  "1a156f831dde64e1": "Arbetar",
+  "6fc955efb5f68b90": "Behöver dig",
+  "2027d7298d9ffd56": "Fel",
+  "72b8a3a027b00c25": "Inaktiv",
+  "21b365dd586fa274": "Tid i tillståndet {state}",
+  "62d1071aea34b7b4": "Ta bort steg",
+  "3ac3f0fb2f5320d0": "Avatar efter tillstånd",
+  "aa5440690d51cc14": "Visar huvudikonen.",
+  "9cf0d3c328ff6751": [
+    "En Bot har högst ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " avatarsteg."
+  ],
+  "82c7139f47cd7140": "Kunde inte läsa bilden",
+  "d593bc45a9bd4397": "Läser bild…",
+  "4f2bd1a1b408f714": "Ersätt bild",
+  "b9aedc7f9333850c": "Välj en bild",
+  "ec9388fc860a64f6": "Ta bort bild",
+  "6f709f769e3db8c9": "Kunde inte läsa bilddata.",
+  "088d035acd228072": "Bilden är större än 512 KB även efter förminskning. Välj en annan.",
+  "a6540d15e88c079d": "Tid sedan den började arbeta. Pauser under 15 minuter nollställer den inte.",
+  "c1dcdc62c912c828": "Tid sedan den frågade dig något eller svarade.",
+  "7898ce18e2cd4779": "Tid sedan dess senaste körning misslyckades.",
+  "e1865fa2d0298990": "Tid sedan den blev klar och du har sett svaret.",
+  "e7a09db4b464547a": "Byt ikon för {state} vid {time}",
+  "420b29cb2a71c6ca": "Lägg till ett steg för {state}",
+  "fbb9ff66796e28dc": "Byt avatar allt eftersom tiden går i varje tillstånd. Ljudlösa och arkiverade Bots behåller sin huvudikon.",
+  "2c5c798252f91fdc": "Lägg till",
+  "1adc5499f6e4ef68": "Två steg börjar vid samma tid."
 }

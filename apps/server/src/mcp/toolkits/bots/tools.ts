@@ -146,13 +146,15 @@ const BotCreateTool = Tool.make("bot_create", {
   parameters: Schema.Struct({
     name: BotCreateInput.fields.name,
     slug: BotCreateInput.fields.slug,
-    // Custom servers carry secrets, and a proposal's design is shown and stored in the thread.
+    // Custom servers carry secrets and icons can be uploads, and a proposal's design is shown and
+    // stored in the thread.
     ...Struct.omit(botSettings, [
       "name",
       "muted",
       "archived",
       "customMcpServers",
       "modelSelection",
+      "iconRules",
     ]),
     modelSelection: Schema.optionalKey(
       Schema.Struct({

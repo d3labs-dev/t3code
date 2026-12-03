@@ -9,14 +9,16 @@ import {
 import { type ScopedBotEntry, botKey } from "@t3tools/client-runtime/state/bots";
 import {
   BOT_DEFAULT_TOOLS,
+  botDocumentChars,
   type BotDocuments,
+  type BotIconRules,
   type BotMcpServerConfig,
   type BotRecord,
   type BotSystemPromptMode,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -32,7 +34,7 @@ import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { namedClipboardTarget, useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { botsEnvironment, useBotDetail, useBotsIndex } from "../../state/bots";
+import { botsEnvironment, useBotDetail, useBotIconRules, useBotsIndex } from "../../state/bots";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { cn } from "../../lib/utils";
 import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig";
@@ -59,6 +61,7 @@ import {
   BotModelPicker,
   useBotModelChoice,
 } from "./botFormControls";
+import { BotIconRulesSection } from "./BotIconRulesSection";
 import { BotIdentityPicker } from "./BotIdentityPicker";
 import { BotSkillsField } from "./BotSkillsField";
 import { type BotSettingsTab, useBotsUiStore } from "./botsUiStore";
@@ -68,8 +71,6 @@ const TABS = [
   { id: "soul", label: msg("Soul & Memory") },
   { id: "capabilities", label: msg("Capabilities") },
 ] as const satisfies ReadonlyArray<{ id: BotSettingsTab; label: string }>;
-
-const formatKilobytes = (bytes: number) => String(Math.ceil((bytes * 10) / 1024) / 10);
 
 const SYSTEM_PROMPT_MODES: Record<BotSystemPromptMode, string> = {
   custom: msg("Custom (lightweight)"),
@@ -108,6 +109,7 @@ function BotSettingsDialogBody(props: {
   const clear = useBotsUiStore((state) => state.clearBotSettings);
   const canUpdate = useAtomValue(botsEnvironment.updateBot.permissionAtom(environmentId));
   const detail = useBotDetail(environmentId, bot.id);
+  const savedIconRules = useBotIconRules(environmentId, bot.id);
   const update = useUpdateBot();
   const [tab, setTab] = useState<BotSettingsTab>(props.initialTab);
   const [patch, setPatch] = useState<BotSettingsPatch>({});
@@ -115,8 +117,15 @@ function BotSettingsDialogBody(props: {
   const [busy, setBusy] = useState(false);
 
   const savedDocuments = detail.data?.documents ?? null;
-  const { shown, nameMissing, changeCount, dirtyDocuments, pendingDrafts, saveInput } =
-    botSettingsForm(bot, patch, savedDocuments, documentDrafts);
+  const {
+    shown,
+    nameMissing,
+    iconRulesInvalid,
+    changeCount,
+    dirtyDocuments,
+    pendingDrafts,
+    saveInput,
+  } = botSettingsForm(bot, patch, savedDocuments, documentDrafts, savedIconRules ?? undefined);
   if (pendingDrafts !== documentDrafts) setDocumentDrafts(pendingDrafts);
 
   const requestClose = async () => {
@@ -165,6 +174,7 @@ function BotSettingsDialogBody(props: {
                 icon={shown.icon}
                 color={shown.color}
                 owner={props.entry}
+                staticPreview
                 size="lg"
                 status={props.entry.status}
                 muted={shown.muted}
@@ -208,7 +218,13 @@ function BotSettingsDialogBody(props: {
         </WizardHeader>
         <WizardPanel>
           {tab === "profile" ? (
-            <ProfileSection entry={props.entry} shown={shown} editable={editable} set={set} />
+            <ProfileSection
+              entry={props.entry}
+              shown={shown}
+              iconRules={savedIconRules === null ? null : shown.iconRules}
+              editable={editable}
+              set={set}
+            />
           ) : tab === "soul" ? (
             <SoulSection
               folderPath={bot.folderPath}
@@ -230,12 +246,14 @@ function BotSettingsDialogBody(props: {
             <span className="self-center text-xs text-muted-foreground">
               {nameMissing
                 ? gt("A Bot needs a name.")
-                : changeCount === 0
-                  ? gt("All changes saved")
-                  : gt(
-                      "{count, plural, one {{count} unsaved change} other {{count} unsaved changes}}",
-                      { count: changeCount },
-                    )}
+                : iconRulesInvalid
+                  ? gt("Two avatar steps of one state start at the same time.")
+                  : changeCount === 0
+                    ? gt("All changes saved")
+                    : gt(
+                        "{count, plural, one {{count} unsaved change} other {{count} unsaved changes}}",
+                        { count: changeCount },
+                      )}
             </span>
           }
         >
@@ -247,10 +265,7 @@ function BotSettingsDialogBody(props: {
           <Button variant="outline" onClick={() => void requestClose()}>
             <T>Close</T>
           </Button>
-          <Button
-            disabled={!canUpdate || changeCount === 0 || nameMissing || busy}
-            onClick={() => void save()}
-          >
+          <Button disabled={saveInput === null || !canUpdate || busy} onClick={() => void save()}>
             {busy ? gt("Saving…") : gt("Save")}
           </Button>
         </WizardFooter>
@@ -262,6 +277,8 @@ function BotSettingsDialogBody(props: {
 function ProfileSection(props: {
   readonly entry: ScopedBotEntry;
   readonly shown: BotRecord;
+  /** Null until the saved rules load. */
+  readonly iconRules: BotIconRules | null;
   readonly editable: boolean;
   readonly set: (patch: BotSettingsPatch) => void;
 }) {
@@ -277,6 +294,7 @@ function ProfileSection(props: {
             icon={shown.icon}
             color={shown.color}
             owner={props.entry}
+            staticPreview
             size="xl"
             muted={shown.muted}
           />
@@ -324,6 +342,14 @@ function ProfileSection(props: {
         onColorChange={(color) => set({ color })}
         visualStyle={visualStyle}
         onVisualStyleChange={setVisualStyle}
+      />
+      <BotIconRulesSection
+        rules={props.iconRules}
+        baseIcon={shown.icon}
+        color={shown.color}
+        owner={props.entry}
+        editable={editable}
+        onChange={(iconRules) => set({ iconRules })}
       />
       <SettingsGroup>
         <SettingsRow
@@ -478,12 +504,13 @@ function SoulSection(props: {
   readonly onChange: (id: BotDocumentName, value: string) => void;
 }) {
   const gt = useGT();
+  const locale = useLocale();
   return (
     <div className="flex flex-col gap-5">
       <BotFolderPath path={props.folderPath} />
       {BOT_DOCUMENT_FIELDS.map((document) => {
         const value = props.drafts[document.id] ?? props.saved?.[document.id] ?? "";
-        const bytes = new TextEncoder().encode(value).length;
+        const chars = botDocumentChars(value);
         return (
           <div key={document.id} className="flex flex-col gap-1.5">
             <div className="flex items-center gap-2">
@@ -499,18 +526,18 @@ function SoulSection(props: {
                   <T>Unsaved</T>
                 </span>
               ) : null}
-              {document.softCapBytes !== null && props.saved !== null ? (
+              {document.charBudget !== null && props.saved !== null ? (
                 <span
                   className={cn(
                     "ms-auto font-mono text-2xs tabular-nums",
-                    bytes > document.softCapBytes
+                    chars > document.charBudget
                       ? "text-warning-foreground"
                       : "text-muted-foreground",
                   )}
                 >
-                  {gt("{used} / {limit} KB", {
-                    used: formatKilobytes(bytes),
-                    limit: formatKilobytes(document.softCapBytes),
+                  {gt("{used} / {limit} characters", {
+                    used: chars.toLocaleString(locale),
+                    limit: document.charBudget.toLocaleString(locale),
                   })}
                 </span>
               ) : null}

@@ -3411,6 +3411,7 @@
   "03285961d4307dc5": "Restore Bot",
   "f97173c95f9968e0": "Delete Bot",
   "0481f6c0bc631631": "Could not load Bot documents",
+  "32c38c9ac99cb1ac": "{used} / {limit} characters",
   "c17118904e27b5b8": "Coding threads",
   "fae3639874428042": "Tasks",
   "8ff03a516dc94116": "Thread not loaded",
@@ -6107,5 +6108,38 @@
   "c27770fe5bdce180": "Replaces your primary Bot.",
   "072b6967a98f7b55": "Show full SOUL",
   "2efbbd9bb89efd31": "Open in {editor}",
-  "59dd8214466eb9f2": "About"
+  "59dd8214466eb9f2": "About",
+  "1a156f831dde64e1": "Working",
+  "6fc955efb5f68b90": "Needs you",
+  "2027d7298d9ffd56": "Error",
+  "72b8a3a027b00c25": "Idle",
+  "21b365dd586fa274": "Time in the {state} state",
+  "62d1071aea34b7b4": "Remove step",
+  "3ac3f0fb2f5320d0": "Avatar by state",
+  "aa5440690d51cc14": "Shows the main icon.",
+  "9cf0d3c328ff6751": [
+    "A Bot has at most ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " avatar steps."
+  ],
+  "82c7139f47cd7140": "Could not read image",
+  "d593bc45a9bd4397": "Reading image…",
+  "4f2bd1a1b408f714": "Replace image",
+  "b9aedc7f9333850c": "Choose an image",
+  "ec9388fc860a64f6": "Remove image",
+  "6f709f769e3db8c9": "Could not read image data.",
+  "088d035acd228072": "This image is over 512 KB even after resizing. Choose another.",
+  "a6540d15e88c079d": "Time since it started working. Breaks under 15 minutes don't reset it.",
+  "c1dcdc62c912c828": "Time since it asked you something or replied.",
+  "7898ce18e2cd4779": "Time since its last run failed.",
+  "e1865fa2d0298990": "Time since it finished, once you've seen its reply.",
+  "e7a09db4b464547a": "Change the {state} icon at {time}",
+  "420b29cb2a71c6ca": "Add a {state} step",
+  "fbb9ff66796e28dc": "Swap the avatar as time passes in each state. Muted and archived Bots keep their main icon.",
+  "2c5c798252f91fdc": "Add",
+  "1adc5499f6e4ef68": "Two steps start at the same time."
 }

@@ -2130,8 +2130,8 @@ describe("Bots shelf", () => {
         environmentId,
         {
           bots: [
-            { bot: manet, status: "idle" },
-            { bot: navani, status: "idle" },
+            { bot: manet, status: "idle", since: 0 },
+            { bot: navani, status: "idle", since: 0 },
           ],
           availableMcpServers: [],
           backingProjectId: null,

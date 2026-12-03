@@ -53,7 +53,7 @@ const serverHarness = (initialBot: BotRecord = primaryBot) =>
         subscribeList: () =>
           SubscriptionRef.changes(bots).pipe(
             Stream.map((bot) => ({
-              bots: [{ bot, status: "idle" as const }],
+              bots: [{ bot, status: "idle" as const, since: 0 }],
               availableMcpServers: [],
               backingProjectId: null,
               codingThreads: [],

@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
@@ -5,6 +6,7 @@ import {
   EnvironmentId,
   ForwardCompatibleArray,
   IsoDateTime,
+  NonNegativeInt,
   OmittedWhenNull,
   ProjectId,
   RunId,
@@ -115,6 +117,27 @@ export type BotSystemPromptMode = typeof BotSystemPromptMode.Type;
 
 export const BotStatus = Schema.Literals(["idle", "working", "waiting", "error"]);
 export type BotStatus = typeof BotStatus.Type;
+
+/** What a Bot's avatar reacts to. `needsYou` covers a pending question and an unread reply. */
+export const BotAvatarState = Schema.Literals(["working", "needsYou", "error", "idle"]);
+export type BotAvatarState = typeof BotAvatarState.Type;
+export const isBotAvatarState = Schema.is(BotAvatarState);
+
+export const BOT_ICON_STEP_MAX_AFTER_MINUTES = 30 * 24 * 60;
+export const BOT_ICON_STEPS_MAX = 12;
+
+export const BotIconStep = Schema.Struct({
+  /** Minutes in the state before this icon shows. */
+  after: Schema.Int.check(
+    Schema.isBetween({ minimum: 0, maximum: BOT_ICON_STEP_MAX_AFTER_MINUTES }),
+  ),
+  icon: TrimmedNonEmptyString,
+});
+export type BotIconStep = typeof BotIconStep.Type;
+
+/** Keyed by avatar state. String keys, so a client that predates a state keeps its steps. */
+export const BotIconRules = Schema.Record(Schema.String, Schema.Array(BotIconStep));
+export type BotIconRules = typeof BotIconRules.Type;
 
 /** Only `open` is open: `blocked` waits for the target's `bot_done`, the rest are final. */
 export const BotTaskStatus = Schema.Literals(["open", "done", "blocked", "cancelled"]);
@@ -241,17 +264,20 @@ export const BotDocuments = Schema.Struct({
 });
 export type BotDocuments = typeof BotDocuments.Type;
 
-/** Where each document lives in a Bot's folder, and the size past which the Bot is asked to prune it. */
+/** Where each document lives in a Bot's folder, and the characters past which the Bot is asked to prune it. */
 export const BOT_DOCUMENTS = {
-  soul: { file: "SOUL.md", softCapBytes: null },
-  now: { file: "NOW.md", softCapBytes: 2_048 },
-  memory: { file: "MEMORY.md", softCapBytes: 4_096 },
+  soul: { file: "SOUL.md", charBudget: null },
+  now: { file: "NOW.md", charBudget: 4_000 },
+  memory: { file: "MEMORY.md", charBudget: 8_000 },
 } as const satisfies {
   readonly [Name in keyof BotDocuments]: {
     readonly file: string;
-    readonly softCapBytes: number | null;
+    readonly charBudget: number | null;
   };
 };
+
+/** Counts code points, so "é" or an emoji is one character to the Bot and to its settings. */
+export const botDocumentChars = (text: string) => [...text].length;
 
 export const BotAvailableMcpServer = Schema.Struct({
   name: TrimmedNonEmptyString,
@@ -275,6 +301,10 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
 export const BotRosterEntry = Schema.Struct({
   bot: BotRecord,
   status: BotStatus,
+  /** Server epoch seconds when the Bot entered its current avatar state. Older servers omit it. */
+  since: NonNegativeInt.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+  /** An idle Bot whose latest reply came after the last visit to its thread. */
+  unread: Schema.optionalKey(Schema.Literal(true)),
 });
 export type BotRosterEntry = typeof BotRosterEntry.Type;
 
@@ -304,6 +334,10 @@ export const BotListResult = Schema.Struct({
 });
 export type BotListResult = typeof BotListResult.Type;
 
+/** Only Bots with rules appear. */
+export const BotIconRulesResult = Schema.Record(BotId, BotIconRules);
+export type BotIconRulesResult = typeof BotIconRulesResult.Type;
+
 export const BotGetInput = Schema.Struct({
   botId: BotId,
 });
@@ -321,20 +355,29 @@ export const BotDocumentsPatch = Schema.Struct({
   memory: Schema.optionalKey(Schema.String),
 });
 
+const BotIconRulesInput = Schema.optionalKey(BotIconRules).annotate({
+  description: `Avatar icons by state and time. Keys: ${BotAvatarState.literals.join(", ")}. Each step shows its icon (a shape, emoji or image) once the Bot has spent \`after\` minutes in that state. Replaces all rules; {} clears them.`,
+});
+
 export const BotCreateInput = Schema.Struct({
   ...Struct.mapOmit(BotEditableFields, ["name", "modelSelection"], Schema.optionalKey),
   slug: Schema.optionalKey(BotSlug).annotate({ description: "Default: derived from the name." }),
+  iconRules: BotIconRulesInput,
   documents: Schema.optionalKey(BotDocumentsPatch),
 });
 export type BotCreateInput = typeof BotCreateInput.Type;
 
-/** A design as `bot_create` resolved it: grants and mode set, and no custom MCP servers. */
+/**
+ * A design as `bot_create` resolved it: grants and mode set, and no custom MCP servers. Icon rules
+ * stay out, since the design is stored in the proposing thread and an icon can be an upload.
+ */
 export const BotDesign = Schema.Struct({
   ...Struct.omit(BotCreateInput.fields, [
     "runtimeMode",
     "tools",
     "mcpServerNames",
     "customMcpServers",
+    "iconRules",
   ]),
   runtimeMode: BotEditableFields.runtimeMode,
   tools: BotEditableFields.tools,
@@ -349,6 +392,7 @@ export const BotUpdateInput = Schema.Struct({
       "Optional new slug. Renaming a Bot without passing slug derives one from the new name.",
   }),
   ...Struct.map(BotEditableFields, Schema.optionalKey),
+  iconRules: BotIconRulesInput,
   muted: Schema.optionalKey(Schema.Boolean),
   archived: Schema.optionalKey(Schema.Boolean),
   documents: Schema.optionalKey(BotDocumentsPatch),

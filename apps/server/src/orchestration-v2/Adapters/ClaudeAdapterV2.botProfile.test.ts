@@ -88,6 +88,7 @@ describe("ClaudeAdapterV2 bot harness profile", () => {
     assert.isUndefined(options.strictMcpConfig);
     assert.isUndefined(options.skills);
     assert.deepEqual(options.plugins, [{ type: "local", path: "/home/me/claude-plugins" }]);
+    assert.notProperty(options.settings, "idleCompaction");
   });
 
   it("runs a custom-prompt bot on its own tools, MCP servers, skill plugin and forwarded auth", () => {
@@ -124,6 +125,7 @@ describe("ClaudeAdapterV2 bot harness profile", () => {
     });
     assert.isTrue(settings.disableBundledSkills);
     assert.deepEqual(settings.enabledPlugins, { "plugin-authoring@builtin": false });
+    assert.isFalse(settings.idleCompaction);
   });
 
   it("gives a bot without skills no Skill tool or plugins, and still hides bundled skills", () => {

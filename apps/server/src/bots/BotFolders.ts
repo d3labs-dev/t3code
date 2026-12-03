@@ -92,10 +92,10 @@ export class BotFolders extends Context.Service<
       folderPath: string,
       image: BotAvatarImage,
     ) => Effect.Effect<BotAvatarReference, BotFolderError>;
-    /** Removes every stored avatar except the one `icon` names. */
+    /** Removes every stored avatar the `keep` icons don't name. */
     readonly removeAvatarsExcept: (
       folderPath: string,
-      icon: string,
+      keep: ReadonlySet<string>,
     ) => Effect.Effect<void, BotFolderError>;
     /** Names and transports only: configs can hold credentials. */
     readonly listAvailableMcpServers: Effect.Effect<ReadonlyArray<BotAvailableMcpServer>>;
@@ -254,10 +254,10 @@ const make = Effect.gen(function* () {
   const removeAvatarsExcept: BotFolders["Service"]["removeAvatarsExcept"] = Effect.fn(
     "BotFolders.removeAvatarsExcept",
   )(
-    function* (folderPath, icon) {
+    function* (folderPath, keep) {
       const stale = (yield* fileSystem.readDirectory(folderPath)).filter((fileName) => {
         const avatar = botAvatarReferenceFromFileName(fileName);
-        return avatar !== null && avatar !== icon;
+        return avatar !== null && !keep.has(avatar);
       });
       for (const fileName of stale) yield* fileSystem.remove(path.join(folderPath, fileName));
     },

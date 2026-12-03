@@ -9516,7 +9516,7 @@
   "2a546119bf3879ee": "Archives",
   "f97173c95f9968e0": "Supprimer le Bot",
   "e4da95f2e7993648": "Supprime sa conversation et arrête ses surveillances. Son dossier reste sur le disque.",
-  "e81a5c30c838e7ba": "{used} / {limit} Ko",
+  "32c38c9ac99cb1ac": "{used} / {limit} caractères",
   "63e237776ff48bea": "Masqué dans les sélecteurs de projet. Les fils et les fichiers sont conservés.",
   "241533719962794f": "Masque le projet dans les sélecteurs de projet. Les fils et les fichiers sont conservés.",
   "8512c768b3e556e5": "Échec de l’archivage du projet",
@@ -13601,5 +13601,32 @@
   "7aa35bf615bee310": "Ajouter une étiquette de texte (T)",
   "c0d2a2bfa7216eb5": "Étiquette de texte",
   "e3588d60727537d6": "Impossible de déplacer le message en file d’attente vers le stash",
-  "4cc9772e657ae667": "Le message est toujours en file d’attente."
+  "4cc9772e657ae667": "Le message est toujours en file d’attente.",
+  "1a156f831dde64e1": "En cours",
+  "6fc955efb5f68b90": "A besoin de vous",
+  "2027d7298d9ffd56": "Erreur",
+  "72b8a3a027b00c25": "Inactif",
+  "21b365dd586fa274": "Temps dans l’état {state}",
+  "802fddadba384424": "Avatar selon l’état",
+  "8d374cb1fd49c13e": "Chargement des étapes de l’avatar…",
+  "aa5440690d51cc14": "Affiche l’icône principale.",
+  "9cf0d3c328ff6751": [
+    "Un Bot a au plus ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " étapes d’avatar."
+  ],
+  "de3a0ac1838418ce": "Deux étapes d’avatar d’un même état commencent au même moment.",
+  "a6540d15e88c079d": "Temps écoulé depuis qu’il a commencé à travailler. Les pauses de moins de 15 minutes ne le remettent pas à zéro.",
+  "c1dcdc62c912c828": "Temps écoulé depuis qu’il vous a posé une question ou a répondu.",
+  "7898ce18e2cd4779": "Temps écoulé depuis l’échec de sa dernière exécution.",
+  "e1865fa2d0298990": "Temps écoulé depuis qu’il a fini et que vous avez vu sa réponse.",
+  "420b29cb2a71c6ca": "Ajouter une étape {state}",
+  "e7a09db4b464547a": "Changer l’icône de {state} à {time}",
+  "262b30f7c5979dcf": "Retirer l’étape {state} à {time}",
+  "b628dcf82ee77d2d": "Changez l’avatar au fil du temps dans chaque état. Les Bots en sourdine et archivés gardent leur icône principale.",
+  "1adc5499f6e4ef68": "Deux étapes commencent au même moment."
 }

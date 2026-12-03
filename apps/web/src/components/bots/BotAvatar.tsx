@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type BotAvatarExpression,
   type BotAvatarEyes,
+  type BotAvatarGlyph,
   type BotAvatarOwner,
   type BotAvatarShape,
   type BotVisualStyle,
@@ -15,6 +16,7 @@ import { type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { botAvatarUrlAtom } from "../../state/assets";
+import { useResolvedBotIcon } from "../../state/bots";
 import { botAvatarPaint } from "./botAvatarPaint";
 import { useBotsUiStore } from "./botsUiStore";
 
@@ -116,6 +118,7 @@ export function BotShapeSilhouette(props: {
 
 const AVATAR_IMAGE_CLASS = "size-full rounded-full object-cover";
 
+/** Keeps the last image on screen while the next one loads, so a rule step never flashes. */
 function StoredBotImage(props: {
   readonly owner: BotAvatarOwner;
   readonly reference: BotAvatarReference;
@@ -129,14 +132,17 @@ function StoredBotImage(props: {
     }),
   );
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
-  if (src === null || src === brokenSrc) return props.fallback;
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  if (src !== null && src !== brokenSrc && src !== loadedSrc) setLoadedSrc(src);
+  const shownSrc = src ?? loadedSrc;
+  if (shownSrc === null || shownSrc === brokenSrc) return props.fallback;
   return (
     <img
-      src={src}
+      src={shownSrc}
       alt=""
       draggable={false}
       className={AVATAR_IMAGE_CLASS}
-      onError={() => setBrokenSrc(src)}
+      onError={() => setBrokenSrc(shownSrc)}
     />
   );
 }
@@ -145,6 +151,7 @@ export function BotAvatar({
   icon,
   color,
   owner = null,
+  staticPreview = false,
   size = "md",
   visualStyle,
   status = null,
@@ -154,8 +161,13 @@ export function BotAvatar({
 }: {
   readonly icon: string;
   readonly color: string;
-  /** Without it, an icon naming a stored image shows the default shape. */
+  /**
+   * Without it, an icon naming a stored image shows the default shape. With it, the Bot's icon
+   * rules can show another icon in place of `icon`.
+   */
   readonly owner?: BotAvatarOwner | null;
+  /** Shows `icon` as given, for a preview of an icon being edited. */
+  readonly staticPreview?: boolean;
   readonly size?: BotAvatarSize;
   /** Defaults to the finish chosen in the Bot designer. */
   readonly visualStyle?: BotVisualStyle;
@@ -166,7 +178,7 @@ export function BotAvatar({
   readonly label?: string;
 }) {
   const preferredStyle = useBotsUiStore((state) => state.visualStyle);
-  const glyph = resolveBotAvatarGlyph(icon);
+  const ruleIcon = useResolvedBotIcon(staticPreview ? null : owner);
   const paint = botAvatarPaint(color, visualStyle ?? preferredStyle);
   const shapeBody = (shape: BotAvatarShape) => (
     <svg viewBox="0 0 24 24" className="size-full overflow-visible">
@@ -178,6 +190,26 @@ export function BotAvatar({
       />
     </svg>
   );
+  const body = (glyph: BotAvatarGlyph, fallback: ReactNode) =>
+    glyph.kind === "shape" ? (
+      shapeBody(glyph.shape)
+    ) : glyph.kind === "emoji" ? (
+      <span className="flex size-full items-center justify-center rounded-full" style={paint.disc}>
+        <span className={cn("leading-none select-none", EMOJI_CLASS[size])}>{glyph.emoji}</span>
+      </span>
+    ) : glyph.kind === "image" ? (
+      <img src={glyph.src} alt="" draggable={false} className={AVATAR_IMAGE_CLASS} />
+    ) : owner === null ? (
+      fallback
+    ) : (
+      <StoredBotImage
+        key={`${owner.environmentId}:${owner.bot.id}`}
+        owner={owner}
+        reference={glyph.reference}
+        fallback={fallback}
+      />
+    );
+  const baseBody = body(resolveBotAvatarGlyph(icon), shapeBody(DEFAULT_BOT_AVATAR_SHAPE));
   return (
     <span
       className={cn(
@@ -190,26 +222,7 @@ export function BotAvatar({
       {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
       data-bot-avatar
     >
-      {glyph.kind === "shape" ? (
-        shapeBody(glyph.shape)
-      ) : glyph.kind === "emoji" ? (
-        <span
-          className="flex size-full items-center justify-center rounded-full"
-          style={paint.disc}
-        >
-          <span className={cn("leading-none select-none", EMOJI_CLASS[size])}>{glyph.emoji}</span>
-        </span>
-      ) : glyph.kind === "image" ? (
-        <img src={glyph.src} alt="" draggable={false} className={AVATAR_IMAGE_CLASS} />
-      ) : owner === null ? (
-        shapeBody(DEFAULT_BOT_AVATAR_SHAPE)
-      ) : (
-        <StoredBotImage
-          owner={owner}
-          reference={glyph.reference}
-          fallback={shapeBody(DEFAULT_BOT_AVATAR_SHAPE)}
-        />
-      )}
+      {ruleIcon === null ? baseBody : body(resolveBotAvatarGlyph(ruleIcon), baseBody)}
       {status !== null && status !== "idle" ? (
         <span
           className={cn(
