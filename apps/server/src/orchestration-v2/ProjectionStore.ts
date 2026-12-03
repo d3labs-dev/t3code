@@ -735,6 +735,13 @@ export interface ProjectionStoreV2Shape {
   readonly getThreadTitles: (
     threadIds: ReadonlyArray<ThreadId>,
   ) => Effect.Effect<Record<ThreadId, string>, ProjectionStoreV2Error>;
+  /** Titles of the given threads that exist, with their project's title while it exists. */
+  readonly getThreadAndProjectTitles: (
+    threadIds: ReadonlyArray<ThreadId>,
+  ) => Effect.Effect<
+    Record<ThreadId, { readonly title: string; readonly projectTitle: string | null }>,
+    ProjectionStoreV2Error
+  >;
   readonly getThreadWorktreePaths: (options?: {
     readonly includeArchived?: boolean;
   }) => Effect.Effect<
@@ -10171,6 +10178,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return Object.fromEntries(rows.map((row) => [row.thread_id, row.title]));
     }, Effect.mapError(shellSnapshotReadError));
 
+    const getThreadAndProjectTitles = Effect.fn("ProjectionStore.getThreadAndProjectTitles")(
+      function* (threadIds: ReadonlyArray<ThreadId>) {
+        if (threadIds.length === 0) return {};
+        const rows = yield* sql<{
+          readonly thread_id: ThreadId;
+          readonly title: string;
+          readonly project_title: string | null;
+        }>`
+          SELECT t.thread_id, t.title, p.title AS project_title
+          FROM orchestration_v2_projection_threads t
+          LEFT JOIN projection_projects p
+            ON p.project_id = t.project_id AND p.deleted_at IS NULL
+          WHERE t.deleted_at IS NULL AND t.thread_id IN ${sql.in(threadIds)}
+        `;
+        return Object.fromEntries(
+          rows.map((row) => [row.thread_id, { title: row.title, projectTitle: row.project_title }]),
+        );
+      },
+      Effect.mapError(shellSnapshotReadError),
+    );
+
     const findGuestShareThreadId = Effect.fn("ProjectionStore.findGuestShareThreadId")(function* (
       shareId: GuestShareId,
     ) {
@@ -10344,6 +10372,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
+      getThreadAndProjectTitles: readOnReader(getThreadAndProjectTitles),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),
       getOpenRemoteDelegatedTasks: getOpenRemoteDelegatedTasks.pipe(NodeSqliteClient.readOnly),

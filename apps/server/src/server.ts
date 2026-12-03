@@ -630,7 +630,10 @@ const layerBotStorage = Layer.mergeAll(
   BotStore.layer,
   BotFolders.layer.pipe(Layer.provide(layerServerSettings)),
 );
-const layerBotHarness = layerBotHarnessResolver.pipe(Layer.provide(layerBotStorage));
+const layerBotHarness = layerBotHarnessResolver.pipe(
+  Layer.provide(layerBotStorage),
+  Layer.provide(ProjectionStoreV2.layer),
+);
 
 const layerScheduledTaskWebhookOrigin = Layer.effect(
   ScheduledTaskWebhookOrigin,

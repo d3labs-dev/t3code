@@ -139,6 +139,7 @@ const withBotTools = <A, E>(
     | BotFolders.BotFolders
     | ThreadManagement.ThreadManagementService
     | ProviderRegistry.ProviderRegistry
+    | ProjectionStore.ProjectionStoreV2
   >,
 ) =>
   Effect.gen(function* () {

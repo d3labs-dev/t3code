@@ -2318,6 +2318,32 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
       [ThreadId.make("thread:archived")]: "Title for thread:archived",
     },
   );
+
+  const sql = yield* SqlClient.SqlClient;
+  const timestamp = DateTime.formatIso(now);
+  yield* sql`INSERT INTO projection_projects ${sql.insert({
+    project_id: "project:worktree-paths",
+    title: "Worktree paths",
+    workspace_root: "/repo",
+    scripts_json: "[]",
+    created_at: timestamp,
+    updated_at: timestamp,
+  })}`;
+  const titlesOfActive = store.getThreadAndProjectTitles([
+    deleted.id,
+    ThreadId.make("thread:active"),
+    ThreadId.make("unknown"),
+  ]);
+  assert.deepEqual(yield* titlesOfActive, {
+    [ThreadId.make("thread:active")]: {
+      title: "Title for thread:active",
+      projectTitle: "Worktree paths",
+    },
+  });
+  yield* sql`UPDATE projection_projects SET deleted_at = ${timestamp}`;
+  assert.deepEqual(yield* titlesOfActive, {
+    [ThreadId.make("thread:active")]: { title: "Title for thread:active", projectTitle: null },
+  });
 });
 
 const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
