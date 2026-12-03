@@ -68,6 +68,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               skills={ctx.skills}
               headingLevelOffset={MESSAGE_HEADING_LEVEL}
               onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+              pageCards={ctx.botThread}
               onRunShellCommand={ctx.onRunShellCommand}
               onImageExpand={ctx.onImageExpand}
             />
@@ -120,6 +121,7 @@ export function SentMessageTimelineRow({
           skills={ctx.skills}
           headingLevelOffset={MESSAGE_HEADING_LEVEL}
           onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+          pageCards={ctx.botThread}
           onRunShellCommand={ctx.onRunShellCommand}
           onImageExpand={ctx.onImageExpand}
         />

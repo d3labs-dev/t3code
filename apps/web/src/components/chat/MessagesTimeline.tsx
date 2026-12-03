@@ -1107,6 +1107,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     resolvedTheme,
     workspaceRoot,
     skills,
+    botThread,
     runs,
     activeThreadEnvironmentId,
     onRevertToTurnCount,
