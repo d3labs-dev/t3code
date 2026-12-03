@@ -245,6 +245,10 @@ export interface DismissThreadRequestInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
 }
 
+export interface CreateProposedBotInput extends ThreadCommandInput {
+  readonly requestId: RuntimeRequestId;
+}
+
 export interface AnswerThreadCardInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
   readonly answer: OrchestrationV2CardAnswer;
@@ -1108,6 +1112,19 @@ export const answerThreadCard = Effect.fn("EnvironmentCommands.answerThreadCard"
     threadId: input.threadId,
     requestId: input.requestId,
     card: input.answer,
+  });
+});
+
+/** Creates the Bot a `bot_create` card proposed; the record update carries the new Bot's id. */
+export const createProposedBot = Effect.fn("EnvironmentCommands.createProposedBot")(function* (
+  input: CreateProposedBotInput,
+) {
+  return yield* dispatch({
+    type: "runtime-request.respond",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    requestId: input.requestId,
+    botDesign: { action: "create" },
   });
 });
 

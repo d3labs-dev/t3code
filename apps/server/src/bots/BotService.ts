@@ -6,6 +6,7 @@ import {
   BotAvatarImageType,
   BotError,
   type BotCreateInput,
+  type BotDesign,
   type BotDeleteInput,
   type BotDeleteResult,
   type BotDetailResult,
@@ -646,7 +647,7 @@ const make = Effect.gen(function* () {
       });
     }
     const role = capped.role ?? "";
-    const design: BotCreateInput = {
+    const design: BotDesign = {
       ...capped,
       slug: capped.slug ?? nextFreeSlug(slugifyBotName(capped.name), taken),
       role,
