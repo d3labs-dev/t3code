@@ -459,6 +459,29 @@ it.effect("proposes a Bot as a card without asking, only from a Bot, and makes n
   ),
 );
 
+it.effect("fills a model-only selection from the Bot and never stores custom MCP servers", () =>
+  withBotTools(({ toolkit, bots, proposed }) =>
+    Effect.gen(function* () {
+      const lead = (yield* bots.create({ name: "Lead", modelSelection: botModel })).bot;
+      const withSecrets = {
+        name: "Relay",
+        modelSelection: { model: "claude-sonnet-5-5" },
+        customMcpServers: { linear },
+      };
+      expect(
+        yield* toolkit.handle("bot_create", withSecrets).pipe(lastResult, asCaller(lead.threadId)),
+      ).toMatchObject({ status: "proposed", slug: "relay" });
+
+      const [relay] = proposed.map(({ design }) => design);
+      expect(relay?.modelSelection).toEqual({
+        instanceId: botModel.instanceId,
+        model: "claude-sonnet-5-5",
+      });
+      expect(relay).not.toHaveProperty("customMcpServers");
+    }),
+  ),
+);
+
 it.effect("refuses a Bot broader than the calling Bot, and caps omitted grants at its own", () =>
   withBotTools(({ toolkit, bots, proposed }) =>
     Effect.gen(function* () {

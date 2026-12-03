@@ -820,7 +820,6 @@ describe("bot design cards", () => {
   it("carries how each proposal ended, and still reads requests stored before it existed", () => {
     for (const botDesign of [
       { type: "created", botId: "bot-scout", slug: "scout" },
-      { type: "hidden" },
       { type: "superseded" },
       { type: "failed", error: "Slug @scout is taken" },
     ]) {

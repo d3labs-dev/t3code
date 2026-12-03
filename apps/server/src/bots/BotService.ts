@@ -26,6 +26,7 @@ import {
   BotSlug,
   type BotStatus,
   type BotUpdateInput,
+  type ModelSelection,
   CommandId,
   DEFAULT_BOT_PROACTIVE_CONFIG,
   isCompactionCommandMessage,
@@ -51,6 +52,7 @@ import {
   BOT_MENTION_NOTICE_PREFIX,
   BOT_NO_REPLY_TOKEN,
   isBotNoReplyMessage,
+  isHumanInput,
   serverBotPromptKind,
 } from "@t3tools/shared/botProactive";
 import {
@@ -109,19 +111,20 @@ export class BotService extends Context.Service<
     ) => Effect.Effect<BotDetailResult, BotError>;
     /**
      * Posts a card in the proposing Bot's thread with the design as it would be made, for the user
-     * to create. `changedFields` names what differs from a proposal for the same slug that a user
-     * message withdrew there.
+     * to create. It replaces the thread's card for the same slug, and `changedFields` names what
+     * differs from that card.
      */
     readonly propose: (input: {
       readonly proposer: BotRecord;
-      readonly design: BotCreateInput;
+      readonly design: BotProposal;
     }) => Effect.Effect<
       { readonly requestId: RuntimeRequestId; readonly design: BotCreateInput },
       BotError
     >;
     /**
      * Creates the Bot a card proposed, from the design stored with it and every check run again.
-     * A failure is recorded on the card, which keeps waiting for a retry.
+     * A failure is recorded on the card, which keeps waiting for a retry. A card a message withdrew
+     * while the user clicked still creates.
      */
     readonly createProposed: (input: {
       readonly threadId: ThreadId;
@@ -274,26 +277,72 @@ const changedDesignFields = (before: BotCreateInput, after: BotCreateInput) =>
     (field) => !Equal.equals(before[field], after[field]),
   );
 
-/** A Bot hands a Bot it proposes only what it holds itself, on its own provider. */
-const outsideProposerGrants = (proposer: BotRecord, design: BotCreateInput) => {
-  const outside = [
-    ...(design.tools ?? []).filter((name) => !proposer.tools.includes(name)),
-    ...(design.mcpServerNames ?? []).filter((name) => !proposer.mcpServerNames.includes(name)),
-  ];
-  if (outside.length > 0) {
-    return `${outside.join(", ")} are outside what @${proposer.slug} holds now.`;
-  }
-  if (design.modelSelection.instanceId !== proposer.modelSelection.instanceId) {
-    return `@${proposer.slug} can't propose a Bot on another provider.`;
-  }
-  if (
-    design.runtimeMode !== undefined &&
-    runtimeModeRank(design.runtimeMode) > runtimeModeRank(proposer.runtimeMode)
-  ) {
-    return `The ${design.runtimeMode} mode is broader than @${proposer.slug}'s own.`;
-  }
-  return undefined;
+/** A design as its proposing Bot wrote it: parts of `modelSelection` it omits take its own. */
+export type BotProposal = Omit<BotCreateInput, "modelSelection"> & {
+  readonly modelSelection?: Partial<ModelSelection> | undefined;
 };
+
+const capabilityDenied = (message: string) => new BotError({ code: "capability_denied", message });
+
+/** Names the proposer holds itself; an omitted list takes `fallback` within them. */
+const withinGrants = (
+  kind: "Tools" | "MCP servers",
+  requested: ReadonlyArray<string> | undefined,
+  fallback: ReadonlyArray<string>,
+  granted: ReadonlyArray<string>,
+) => {
+  if (requested === undefined) {
+    return Effect.succeed(fallback.filter((name) => granted.includes(name)));
+  }
+  const outside = requested.filter((name) => !granted.includes(name));
+  return outside.length === 0
+    ? Effect.succeed(requested)
+    : Effect.fail(
+        capabilityDenied(
+          `${kind} ${outside.join(", ")} are outside the calling Bot's own grants (${granted.join(", ") || "none"}). Ask for no more than it has.`,
+        ),
+      );
+};
+
+/**
+ * The Bot as `proposer` may hand it on: names and a mode it holds itself, on its own provider, with
+ * omitted parts taking its own. A capped design caps to itself, so Create runs it again.
+ */
+const capToProposer = Effect.fn("BotService.capToProposer")(function* (
+  proposer: BotRecord,
+  { modelSelection: picked, ...input }: BotProposal,
+) {
+  const own = proposer.modelSelection;
+  const options = picked?.options ?? (picked?.model === undefined ? own.options : undefined);
+  const modelSelection: ModelSelection = {
+    instanceId: picked?.instanceId ?? own.instanceId,
+    model: picked?.model ?? own.model,
+    ...(options === undefined ? {} : { options }),
+  };
+  if (modelSelection.instanceId !== own.instanceId) {
+    return yield* capabilityDenied(
+      `A Bot can't move from ${own.instanceId} to ${modelSelection.instanceId} here. Provider changes are made by the user in the UI.`,
+    );
+  }
+  const runtimeMode = input.runtimeMode ?? proposer.runtimeMode;
+  if (runtimeModeRank(runtimeMode) > runtimeModeRank(proposer.runtimeMode)) {
+    return yield* capabilityDenied(
+      `Runtime mode ${runtimeMode} is broader than the calling Bot's own (${proposer.runtimeMode}).`,
+    );
+  }
+  return {
+    ...input,
+    modelSelection,
+    runtimeMode,
+    tools: yield* withinGrants("Tools", input.tools, BOT_DEFAULT_TOOLS, proposer.tools),
+    mcpServerNames: yield* withinGrants(
+      "MCP servers",
+      input.mcpServerNames,
+      [],
+      proposer.mcpServerNames,
+    ),
+  } satisfies BotCreateInput;
+});
 
 const latestMessage = (messages: ReadonlyArray<OrchestrationV2ConversationMessage>) =>
   messages.reduce<OrchestrationV2ConversationMessage | undefined>(
@@ -473,9 +522,9 @@ const make = Effect.gen(function* () {
   const assertCanCreateFrom: BotService["Service"]["assertCanCreateFrom"] = Effect.fn(
     "BotService.assertCanCreateFrom",
   )(function* (threadId) {
-    const created = yield* store
-      .countCreatedBy(threadId)
-      .pipe(Effect.mapError(failed("Couldn't count this thread's Bots.")));
+    const created = (yield* store
+      .listCreatedBy(threadId)
+      .pipe(Effect.mapError(failed("Couldn't count this thread's Bots.")))).length;
     if (created >= BOT_CREATIONS_PER_THREAD) {
       return yield* invalidRequest(
         `This thread already made ${created} Bots, the most one thread may make. The user can create more from the Bots screen or another thread.`,
@@ -568,11 +617,17 @@ const make = Effect.gen(function* () {
 
   const propose: BotService["Service"]["propose"] = Effect.fn("BotService.propose")(function* ({
     proposer,
-    design: input,
+    design: proposal,
   }) {
     yield* assertCanCreateFrom(proposer.threadId);
-    const { runs } = yield* threads
-      .getThreadRecords(proposer.threadId, ["runs"], { runStatuses: PROPOSABLE_RUN_STATUSES })
+    const capped = yield* capToProposer(proposer, proposal);
+    const { runs, turnItems, runtimeRequests } = yield* threads
+      .getThreadRecords(proposer.threadId, ["runs", "turnItems", "runtimeRequests"], {
+        runStatuses: PROPOSABLE_RUN_STATUSES,
+        turnItemTypes: ["bot_design_request"],
+        runtimeRequestStatuses: ["pending", "cancelled"],
+        messageRoles: [],
+      })
       .pipe(Effect.mapError(failed("Couldn't read the Bot's thread.")));
     const run = ThreadManagementService.latestActiveRun({ runs });
     if (run === undefined || run.rootNodeId === null) {
@@ -583,39 +638,34 @@ const make = Effect.gen(function* () {
         .list({ includeArchived: true })
         .pipe(Effect.mapError(failed("Couldn't list Bots.")))).map((bot) => bot.slug),
     );
-    if (input.slug !== undefined && taken.has(input.slug)) {
+    if (capped.slug !== undefined && taken.has(capped.slug)) {
       return yield* new BotError({
         code: "slug_conflict",
-        message: `A Bot with the slug "${input.slug}" already exists.`,
+        message: `A Bot with the slug "${capped.slug}" already exists.`,
       });
     }
-    const role = input.role ?? "";
+    const role = capped.role ?? "";
     const design: BotCreateInput = {
-      ...input,
-      slug: input.slug ?? nextFreeSlug(slugifyBotName(input.name), taken),
+      ...capped,
+      slug: capped.slug ?? nextFreeSlug(slugifyBotName(capped.name), taken),
       role,
       documents: {
-        ...input.documents,
-        soul: input.documents?.soul ?? defaultSoul({ ...input, role }),
+        ...capped.documents,
+        soul: capped.documents?.soul ?? defaultSoul({ ...capped, role }),
       },
     };
-    const earlier = yield* threads
-      .getThreadRecords(proposer.threadId, ["turnItems", "runtimeRequests"], {
-        turnItemTypes: ["bot_design_request"],
-        runtimeRequestStatuses: ["cancelled"],
-        messageRoles: [],
-      })
-      .pipe(Effect.mapError(failed("Couldn't read earlier proposals.")));
-    const withdrawn = new Set(
-      earlier.runtimeRequests
-        .filter((request) => request.botDesign?.type === "superseded")
+    const open = new Set(
+      runtimeRequests
+        .filter(
+          (request) => request.status === "pending" || request.botDesign?.type === "superseded",
+        )
         .map((request) => request.id),
     );
-    const replaced = earlier.turnItems
+    const replaced = turnItems
       .filter(
         (item): item is BotDesignRequestItem =>
           item.type === "bot_design_request" &&
-          withdrawn.has(item.requestId) &&
+          open.has(item.requestId) &&
           item.design.slug === design.slug,
       )
       .toSorted((left, right) => right.ordinal - left.ordinal)[0];
@@ -648,13 +698,16 @@ const make = Effect.gen(function* () {
     if (Option.isNone(proposer) || proposer.value.archivedAt !== null) {
       return yield* invalidRequest("The Bot that proposed this one is gone.");
     }
-    const problem = outsideProposerGrants(proposer.value, item.design);
-    if (problem !== undefined) return yield* invalidRequest(problem);
-    return (yield* create(item.design, proposer.value.threadId)).bot;
+    // A crash between making the Bot and recording it leaves the card waiting; a retry finds it.
+    const made = yield* store
+      .listCreatedBy(proposer.value.threadId)
+      .pipe(Effect.mapError(failed("Couldn't list this thread's Bots.")));
+    const existing =
+      item.design.slug === undefined ? Option.none() : yield* getBySlug(item.design.slug);
+    if (Option.isSome(existing) && made.includes(existing.value.id)) return existing.value;
+    const design = yield* capToProposer(proposer.value, item.design);
+    return (yield* create(design, proposer.value.threadId)).bot;
   });
-
-  // One create at a time, so a double click can't make the Bot twice.
-  const proposalLock = yield* Semaphore.make(1);
 
   const createProposed: BotService["Service"]["createProposed"] = Effect.fn(
     "BotService.createProposed",
@@ -673,7 +726,7 @@ const make = Effect.gen(function* () {
     if (request?.kind !== "bot_design" || item === undefined || item.runId === null) {
       return yield* invalidRequest("This is not a Bot proposal.");
     }
-    if (request.status !== "pending") {
+    if (request.status !== "pending" && request.botDesign?.type !== "superseded") {
       return yield* invalidRequest(`This proposal is already ${request.status}.`);
     }
     const botDesign = yield* createFromProposal(item).pipe(
@@ -690,11 +743,10 @@ const make = Effect.gen(function* () {
         turnItemId: item.id,
         proposerBotId: item.proposerBotId,
         design: item.design,
-        ...(item.changedFields === undefined ? {} : { changedFields: item.changedFields }),
         botDesign,
       })
       .pipe(Effect.mapError(dispatchFailed));
-  }, proposalLock.withPermits(1));
+  });
 
   const update: BotService["Service"]["update"] = Effect.fn("BotService.update")(function* (input) {
     const {
@@ -1277,7 +1329,7 @@ const make = Effect.gen(function* () {
   // for the common events they ignore.
   const onUserMessage = Effect.fnUntraced(function* (message: OrchestrationV2ConversationMessage) {
     if (serverBotPromptKind(message) !== null || isCompactionCommandMessage(message)) return;
-    if (message.createdBy === "user" && message.senderThreadId === undefined) {
+    if (isHumanInput(message)) {
       yield* onHumanInput(message.threadId, message.createdAt);
       return yield* notifyMentionedBots(message);
     }

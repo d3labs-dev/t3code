@@ -14,6 +14,8 @@ import {
   MessageId,
   OrchestrationThreadSearchSource,
   OrchestratorMcpFailure,
+  ProviderInstanceId,
+  ProviderOptionSelections,
   ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -99,18 +101,31 @@ const BotMessageTool = Tool.make("bot_message", {
 const BotCreateTool = Tool.make("bot_create", {
   ...shared,
   description:
-    "Propose a Bot from a Bot's thread. It posts a card and returns at once; the user creates the Bot from it, and you get a message. A user message withdraws waiting proposals, so propose again. Its thread starts idle until messaged. `modelSelection` defaults to this thread's. `soul`, `now`, `memory` and `heartbeat` seed its SOUL.md, NOW.md, MEMORY.md and HEARTBEAT.md.",
+    "Propose a Bot (Bot threads only). The user creates it from a card, and you get a message. A user message withdraws waiting proposals, so propose again. Its thread starts idle until messaged. `modelSelection` parts you omit default to this Bot's own. `soul`, `now`, `memory` and `heartbeat` seed its SOUL.md, NOW.md, MEMORY.md and HEARTBEAT.md.",
   parameters: Schema.Struct({
     name: BotCreateInput.fields.name,
     slug: BotCreateInput.fields.slug,
-    ...Struct.omit(botSettings, ["name", "muted", "archived"]),
+    // Custom servers carry secrets, and a proposal's design is shown and stored in the thread.
+    ...Struct.omit(botSettings, [
+      "name",
+      "muted",
+      "archived",
+      "customMcpServers",
+      "modelSelection",
+    ]),
+    modelSelection: Schema.optionalKey(
+      Schema.Struct({
+        instanceId: Schema.optionalKey(ProviderInstanceId),
+        model: Schema.optionalKey(TrimmedNonEmptyString),
+        options: Schema.optionalKey(ProviderOptionSelections),
+      }),
+    ),
     ...BotDocumentsPatch.fields,
   }),
   success: Schema.Struct({
     status: Schema.Literal("proposed"),
     name: BotRecord.fields.name,
     slug: Schema.NullOr(BotSlug),
-    note: Schema.String,
   }),
 })
   .annotate(Tool.Title, "Propose a Bot")

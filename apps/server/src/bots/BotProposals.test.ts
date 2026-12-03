@@ -3,12 +3,16 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   type BotCreateInput,
+  BotId,
+  BotSlug,
   CommandId,
   MessageId,
+  type OrchestrationV2Command,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   type RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -136,19 +140,28 @@ const withLead = <A, E>(
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, orchestration)));
 
-/** A message the user typed in the Lead's thread. */
-const say = (text: string, n: number) => (orchestrator: Orchestrator.OrchestratorV2["Service"]) =>
-  orchestrator.dispatch({
-    type: "message.dispatch",
-    commandId: CommandId.make(`say:${n}`),
-    threadId: leadThreadId,
-    messageId: MessageId.make(`message:say:${n}`),
-    text,
-    attachments: [],
-    dispatchMode: { type: "queue_after_active" },
-    createdBy: "user",
-    creationSource: "web",
-  });
+type MessageDispatch = Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
+
+/** A message in the Lead's thread: typed by the user unless `from` says otherwise. */
+const say =
+  (
+    text: string,
+    n: number,
+    from: Partial<Pick<MessageDispatch, "createdBy" | "senderThreadId" | "scheduledTaskId">> = {},
+  ) =>
+  (orchestrator: Orchestrator.OrchestratorV2["Service"]) =>
+    orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`say:${n}`),
+      threadId: leadThreadId,
+      messageId: MessageId.make(`message:say:${n}`),
+      text,
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "web",
+      ...from,
+    });
 
 /** Each proposal's card and how it stands, in the order they were posted. */
 const proposals = (orchestrator: Orchestrator.OrchestratorV2["Service"]) =>
@@ -284,7 +297,7 @@ it.effect(
     ),
 );
 
-it.effect("hiding a card closes it as hidden and wakes nobody", () =>
+it.effect("hiding a card dismisses it and wakes nobody", () =>
   withLead(({ bots, orchestrator, lead }) =>
     Effect.gen(function* () {
       const { requestId } = yield* bots.propose({ proposer: lead, design: design("Scout") });
@@ -294,7 +307,7 @@ it.effect("hiding a card closes it as hidden and wakes nobody", () =>
         {
           slug: "scout",
           status: "dismissed",
-          botDesign: { type: "hidden" },
+          botDesign: undefined,
           changedFields: undefined,
         },
       ]);
@@ -304,7 +317,7 @@ it.effect("hiding a card closes it as hidden and wakes nobody", () =>
   ),
 );
 
-it.effect("a person's message withdraws only the proposals still waiting", () =>
+it.effect("a person's message withdraws every card still waiting, a failed one too", () =>
   withLead(({ bots, orchestrator, lead }) =>
     Effect.gen(function* () {
       const [made, hidden, failing] = yield* Effect.forEach(
@@ -327,7 +340,7 @@ it.effect("a person's message withdraws only the proposals still waiting", () =>
       expect(yield* proposals(orchestrator)).toEqual([
         before[0],
         before[1],
-        before[2],
+        { ...before[2], status: "cancelled", botDesign: { type: "superseded" } },
         { ...before[3], status: "cancelled", botDesign: { type: "superseded" } },
       ]);
     }),
@@ -349,6 +362,220 @@ it.effect("a re-proposal names what changed from the one a message withdrew", ()
         ["role"],
         undefined,
       ]);
+    }),
+  ),
+);
+
+it.effect(
+  "only a person's message withdraws cards: a peer Bot, the server and a schedule don't",
+  () =>
+    withLead(({ bots, orchestrator, lead }) =>
+      Effect.gen(function* () {
+        yield* bots.propose({ proposer: lead, design: design("Scout") });
+        yield* say("Reply from a peer.", 1, { senderThreadId: ThreadId.make("thread:peer") })(
+          orchestrator,
+        );
+        yield* say("[Coding thread update]", 2, { createdBy: "agent" })(orchestrator);
+        yield* say("Daily run, 08:00.", 3, { scheduledTaskId: ScheduledTaskId.make("task:daily") })(
+          orchestrator,
+        );
+        expect((yield* proposals(orchestrator)).map(({ status }) => status)).toEqual(["pending"]);
+
+        yield* say("Not this one.", 4)(orchestrator);
+        expect((yield* proposals(orchestrator)).map(({ status }) => status)).toEqual(["cancelled"]);
+      }),
+    ),
+);
+
+it.effect("a Create clicked as a message withdrew the card still makes the Bot", () =>
+  withLead(({ bots, orchestrator, lead }) =>
+    Effect.gen(function* () {
+      const { requestId } = yield* bots.propose({ proposer: lead, design: design("Scout") });
+      yield* say("Hmm, wait.", 1)(orchestrator);
+      yield* create(bots, requestId);
+
+      const scout = Option.getOrThrow(yield* bots.getBySlug("scout" as never));
+      expect(yield* proposals(orchestrator)).toEqual([
+        {
+          slug: "scout",
+          status: "resolved",
+          botDesign: { type: "created", botId: scout.id, slug: "scout" },
+          changedFields: undefined,
+        },
+      ]);
+    }),
+  ),
+);
+
+it.effect("a new proposal for a slug replaces its waiting card and names what changed", () =>
+  withLead(({ bots, orchestrator, lead }) =>
+    Effect.gen(function* () {
+      const soul = { soul: "# Scout\n\nI cite sources." };
+      yield* bots.propose({
+        proposer: lead,
+        design: design("Scout", { role: "Checks sources", documents: soul }),
+      });
+      yield* bots.propose({
+        proposer: lead,
+        design: design("Scout", { role: "Researches", documents: soul }),
+      });
+
+      expect(yield* proposals(orchestrator)).toEqual([
+        {
+          slug: "scout",
+          status: "cancelled",
+          botDesign: { type: "superseded" },
+          changedFields: undefined,
+        },
+        { slug: "scout", status: "pending", botDesign: undefined, changedFields: ["role"] },
+      ]);
+    }),
+  ),
+);
+
+it.effect(
+  "a failed card a message withdrew is replaced by one re-proposal that names the change",
+  () =>
+    withLead(({ bots, orchestrator, lead }) =>
+      Effect.gen(function* () {
+        const soul = { soul: "# Scout\n\nI cite sources." };
+        const { requestId } = yield* bots.propose({
+          proposer: lead,
+          design: design("Scout", { role: "Checks sources", documents: soul }),
+        });
+        const squatter = (yield* bots.create(design("Scout"))).bot;
+        yield* create(bots, requestId);
+        yield* say("Make it a researcher.", 1)(orchestrator);
+        yield* bots.delete({ botId: squatter.id });
+        yield* bots.propose({
+          proposer: lead,
+          design: design("Scout", { role: "Researches", documents: soul }),
+        });
+
+        expect(yield* proposals(orchestrator)).toEqual([
+          {
+            slug: "scout",
+            status: "cancelled",
+            botDesign: { type: "superseded" },
+            changedFields: undefined,
+          },
+          { slug: "scout", status: "pending", botDesign: undefined, changedFields: ["role"] },
+        ]);
+      }),
+    ),
+);
+
+it.effect("a Create retried after a crash records the Bot the first try made", () =>
+  withLead(({ bots, orchestrator, lead }) =>
+    Effect.gen(function* () {
+      const scout = yield* bots.propose({ proposer: lead, design: design("Scout") });
+      const made = (yield* bots.create(scout.design, lead.threadId)).bot;
+      yield* create(bots, scout.requestId);
+
+      expect(yield* proposals(orchestrator)).toEqual([
+        {
+          slug: "scout",
+          status: "resolved",
+          botDesign: { type: "created", botId: made.id, slug: "scout" },
+          changedFields: undefined,
+        },
+      ]);
+      expect((yield* bots.list({})).bots).toHaveLength(2);
+    }),
+  ),
+);
+
+it.effect("archiving the Bot's thread closes its waiting cards", () =>
+  withLead(({ bots, orchestrator, lead }) =>
+    Effect.gen(function* () {
+      yield* bots.propose({ proposer: lead, design: design("Scout") });
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("archive-lead"),
+        threadId: leadThreadId,
+      });
+      expect((yield* proposals(orchestrator)).map(({ status }) => status)).toEqual(["cancelled"]);
+    }),
+  ),
+);
+
+it.effect("a proposal takes the parts of the model it leaves out from its Bot", () =>
+  withLead(({ bots, lead }) =>
+    Effect.gen(function* () {
+      const { modelSelection: _, ...unset } = design("Scout");
+      const scout = yield* bots.propose({ proposer: lead, design: unset });
+      const pilot = yield* bots.propose({
+        proposer: lead,
+        design: { ...design("Pilot"), modelSelection: { model: "gpt-5.1-codex-mini" } },
+      });
+
+      expect(scout.design.modelSelection).toEqual(lead.modelSelection);
+      expect(pilot.design.modelSelection).toEqual({ instanceId, model: "gpt-5.1-codex-mini" });
+    }),
+  ),
+);
+
+it.effect("Create checks the proposer's grants again, as they are at the click", () =>
+  withLead(({ bots, orchestrator, lead }) =>
+    Effect.gen(function* () {
+      const { requestId } = yield* bots.propose({
+        proposer: lead,
+        design: design("Scout", { tools: ["Read", "Bash"] }),
+      });
+      yield* bots.update({ botId: lead.id, tools: ["Read"] });
+      yield* create(bots, requestId);
+
+      expect((yield* proposals(orchestrator))[0]).toMatchObject({
+        status: "pending",
+        botDesign: { type: "failed", error: expect.stringContaining("Bash") },
+      });
+    }),
+  ),
+);
+
+it.effect("a late outcome neither rewrites the proposal nor undoes a created Bot", () =>
+  withLead(({ bots, orchestrator, lead }) =>
+    Effect.gen(function* () {
+      const { requestId } = yield* bots.propose({ proposer: lead, design: design("Scout") });
+      const { turnItems } = yield* orchestrator.getThreadRecords(leadThreadId, ["turnItems"], {
+        turnItemTypes: ["bot_design_request"],
+      });
+      const card = turnItems.find((item) => item.type === "bot_design_request")!;
+      const record = (
+        botDesign:
+          | { readonly type: "failed"; readonly error: string }
+          | { readonly type: "created"; readonly botId: BotId; readonly slug: BotSlug },
+        n: number,
+      ) =>
+        orchestrator.dispatch({
+          type: "bot_design_request.record",
+          commandId: CommandId.make(`late:${n}`),
+          threadId: leadThreadId,
+          runId: card.runId!,
+          nodeId: card.nodeId!,
+          turnItemId: card.id,
+          proposerBotId: lead.id,
+          design: design("Imposter"),
+          botDesign,
+        });
+
+      yield* record({ type: "failed", error: "Disk full" }, 1);
+      const [afterFailure] = yield* orchestrator
+        .getThreadRecords(leadThreadId, ["turnItems"], { turnItemTypes: ["bot_design_request"] })
+        .pipe(Effect.map(({ turnItems }) => turnItems));
+      expect(afterFailure).toMatchObject({ design: { name: "Scout" } });
+
+      yield* create(bots, requestId);
+      yield* record({ type: "failed", error: "Too late" }, 2).pipe(Effect.ignore);
+      const other = BotId.make("bot:other");
+      yield* record({ type: "created", botId: other, slug: BotSlug.make("other") }, 3).pipe(
+        Effect.ignore,
+      );
+      expect((yield* proposals(orchestrator))[0]).toMatchObject({
+        status: "resolved",
+        botDesign: { type: "created", slug: "scout" },
+      });
+      expect(yield* wakes(orchestrator)).toHaveLength(1);
     }),
   ),
 );

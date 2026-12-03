@@ -1,5 +1,4 @@
 import {
-  BOT_DEFAULT_TOOLS,
   type BotError,
   type BotId,
   type BotMcpServerConfig,
@@ -15,7 +14,6 @@ import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { Tool } from "effect/ai";
 
 import * as BotService from "../../../bots/BotService.ts";
 import { callerBot, refuseBotProviderChange } from "../../botCaller.ts";
@@ -23,18 +21,22 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import {
   isAgentModePick,
   providerOptionDescriptors,
-  resolveRuntimeMode,
   runtimeModeRank,
 } from "../../delegatedTaskModes.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { type Caller, readCaller } from "../../threadAccess.ts";
+import { readCaller } from "../../threadAccess.ts";
 import { BotsToolkit } from "./tools.ts";
 
 const toMcpFailure = (error: BotError) =>
   new OrchestratorMcpFailure({
-    code: error.code === "operation_failed" ? "orchestration_error" : "invalid_request",
+    code:
+      error.code === "operation_failed"
+        ? "orchestration_error"
+        : error.code === "capability_denied"
+          ? "capability_denied"
+          : "invalid_request",
     message: error.message,
   });
 
@@ -88,70 +90,10 @@ const callingBot = Effect.fn("mcp.callingBot")(function* (tool: string) {
 
 // The approval step follows rohit3a/t3code@5012a601 (MIT, same notice as this repo's LICENSE),
 // apps/server/src/mcp/toolkits/bots/factory.ts and bots/BotFactoryPolicy.ts.
-type BotCreateParams = Tool.Parameters<(typeof BotsToolkit.tools)["bot_create"]>;
-
 const BOT_GRANTS_APPROVAL = "bot-grants";
 
 const capabilityDenied = (message: string) =>
   new OrchestratorMcpFailure({ code: "capability_denied", message });
-
-/**
- * A Bot may hand a new Bot only names it holds itself. An omitted list takes its default within
- * those names; a thread outside a Bot has no list, so it can grant any.
- */
-const withinCallerGrants = (
-  kind: "Tools" | "MCP servers",
-  requested: ReadonlyArray<string> | undefined,
-  fallback: ReadonlyArray<string>,
-  granted: ReadonlyArray<string> | undefined,
-) => {
-  if (granted === undefined) return Effect.succeed(requested ?? fallback);
-  if (requested === undefined)
-    return Effect.succeed(fallback.filter((name) => granted.includes(name)));
-  const outside = requested.filter((name) => !granted.includes(name));
-  return outside.length === 0
-    ? Effect.succeed(requested)
-    : Effect.fail(
-        capabilityDenied(
-          `${kind} ${outside.join(", ")} are outside the calling Bot's own grants (${granted.join(", ") || "none"}). Ask for no more than it has.`,
-        ),
-      );
-};
-
-/** The Bot exactly as it would be made: modes and grants capped at the caller's own. */
-const designBot = Effect.fn("mcp.designBot")(function* (
-  { soul, now, memory, heartbeat, ...input }: BotCreateParams,
-  { caller, limits }: Caller,
-) {
-  const bots = yield* BotService.BotService;
-  const callingBot =
-    caller === undefined
-      ? undefined
-      : Option.getOrUndefined(
-          yield* bots.getByThreadId(caller.id).pipe(Effect.mapError(toMcpFailure)),
-        );
-  const modelSelection =
-    input.modelSelection ?? callingBot?.modelSelection ?? caller?.modelSelection;
-  if (modelSelection === undefined) {
-    return yield* invalidRequest("Pass modelSelection when calling outside a thread.");
-  }
-  if (callingBot !== undefined) {
-    yield* refuseBotProviderChange(callingBot.modelSelection.instanceId, modelSelection.instanceId);
-  }
-  return {
-    ...input,
-    modelSelection,
-    runtimeMode: yield* resolveRuntimeMode(limits.runtimeMode, input.runtimeMode),
-    tools: yield* withinCallerGrants("Tools", input.tools, BOT_DEFAULT_TOOLS, callingBot?.tools),
-    mcpServerNames: yield* withinCallerGrants(
-      "MCP servers",
-      input.mcpServerNames,
-      [],
-      callingBot?.mcpServerNames,
-    ),
-    documents: documentsPatch({ soul, now, memory, heartbeat }),
-  };
-});
 
 /**
  * The request's state fingerprints the exact change, so an answer covers only that change. It is
@@ -368,20 +310,18 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
     }),
   ),
   // Whatever the caller's runtime mode, a new Bot is the user's call, made from the card.
-  bot_create: McpToolAccess.writesEnvironment((input, check) =>
+  bot_create: McpToolAccess.writesEnvironment(({ soul, now, memory, heartbeat, ...input }, check) =>
     Effect.gen(function* () {
-      const asked = yield* check;
+      yield* check;
       const { bot: proposer } = yield* callingBot("bot_create");
       const bots = yield* BotService.BotService;
       const { design } = yield* bots
-        .propose({ proposer, design: yield* designBot(input, asked) })
+        .propose({
+          proposer,
+          design: { ...input, documents: documentsPatch({ soul, now, memory, heartbeat }) },
+        })
         .pipe(Effect.mapError(toMcpFailure));
-      return {
-        status: "proposed" as const,
-        name: design.name,
-        slug: design.slug ?? null,
-        note: "Waiting for the user to create it from the card. You'll get a message once they do.",
-      };
+      return { status: "proposed" as const, name: design.name, slug: design.slug ?? null };
     }),
   ),
   bot_update: McpToolAccess.writesEnvironment(

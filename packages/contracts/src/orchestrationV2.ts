@@ -1567,7 +1567,7 @@ export type OrchestrationV2LinkOutcome = typeof OrchestrationV2LinkOutcome.Type;
 
 /**
  * How a proposed Bot ended. `failed` leaves the request pending so the user can retry;
- * `superseded` means a later user message withdrew the proposal.
+ * `superseded` means a person's message, or a newer proposal for the same slug, withdrew it.
  */
 const OrchestrationV2BotDesignCreated = Schema.Struct({
   type: Schema.Literal("created"),
@@ -1580,7 +1580,6 @@ const OrchestrationV2BotDesignFailed = Schema.Struct({
 });
 export const OrchestrationV2BotDesignOutcome = Schema.Union([
   OrchestrationV2BotDesignCreated,
-  Schema.Struct({ type: Schema.Literal("hidden") }),
   Schema.Struct({ type: Schema.Literal("superseded") }),
   OrchestrationV2BotDesignFailed,
 ]);
