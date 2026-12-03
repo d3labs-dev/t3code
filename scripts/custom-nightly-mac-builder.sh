@@ -153,9 +153,12 @@ stage_build() {
   mv "$staging" "$built_root/$tag/$platform"
 }
 
+# The app offers an update as soon as nightly-mac.yml is attached, so it goes
+# last. Runs inside an `if`, where `set -e` is off.
 upload_mac() {
-  local tag="$1"
-  gh release upload "$tag" "$built_root/$tag/mac"/* --repo "$repository" --clobber
+  local tag="$1" built="$built_root/$1/mac"
+  gh release upload "$tag" "$built"/*.{dmg,zip,blockmap,sha256} --repo "$repository" --clobber || return
+  gh release upload "$tag" "$built/nightly-mac.yml" --repo "$repository" --clobber
 }
 
 # Prints the tag, commit, and missing platforms of the newest custom nightly.
