@@ -390,12 +390,12 @@ Limits: the shell is simulated, so a CLI's output is the simulator's reading of 
 
 ### Compare with the text before the change
 
-These cases come from the change that gave Bots pages (2b349bd0f7, "give each Bot a pages folder with a soft cap") and short replies (02616df9f2, "keep Bot replies short and route detail out of chat"). A case must fail on the Bot text before it and pass after. To run the cases on the older text, check out the older `BotHarnessProfile.ts` in a scratch worktree next to this one, and export what `bot.ts` imports:
+These cases come from the change that gave Bots pages (23ed892efe, "give each Bot a pages folder with a soft cap") and short replies (c107f33181, "keep Bot replies short and route detail out of chat"). A case must fail on the Bot text before it and pass after. To run the cases on the older text, check out the older `BotHarnessProfile.ts` in a scratch worktree next to this one, and export what `bot.ts` imports:
 
 ```sh
 git worktree add ../t3code-bot-base HEAD --detach
 cd ../t3code-bot-base
-git checkout 2b349bd0f7^ -- apps/server/src/bots/BotHarnessProfile.ts
+git checkout 23ed892efe^ -- apps/server/src/bots/BotHarnessProfile.ts
 sed -i -e 's/^type BotSetup = /export type BotSetup = /' \
   -e 's/^const buildBotHarnessProfile = /export const buildBotHarnessProfile = /' \
   apps/server/src/bots/BotHarnessProfile.ts
@@ -414,20 +414,9 @@ git worktree remove --force ../t3code-bot-base
 
 Add `--model claude-opus-5-5` to both runs for Opus. `--dry-run` and `--context` cost $0 and show what each case sends.
 
-### Cost estimate
+### Cost
 
-Not yet run. Measured from `--dry-run` bodies at 4 characters a token, each case's first request is about 7,300 tokens: 1,850 of system prompt, 4,550 of tool schemas, and 900 of messages. The older text's system prompt is 450 tokens shorter. The wake-up case's prior turns bring it to 8,750. One sample of each case is expected to take 14 model calls and about 126,000 input tokens:
-
-| Case     | Model calls | Input tokens | Output tokens               |
-| -------- | ----------- | ------------ | --------------------------- |
-| yes-no   | 1           | 7.3k         | 1k                          |
-| wake     | 3           | 27k          | 2.5k                        |
-| research | 6           | 60k          | 7k, about 4k of it the page |
-| choice   | 3           | 24k          | 1.5k                        |
-| control  | 1           | 7.3k         | 2.5k                        |
-| **Sum**  | **14**      | **126k**     | **14.5k**                   |
-
-At 3 samples, one text is 378k input and 43.5k output tokens. The upper bound prices all input as cache writes. On Sonnet, that is 378k × $2.50/M + 43.5k × $10/M = $1.38 per text. The lower bound reads the shared 6,400-token system and tool prefix from cache on 41 of 42 calls, which saves 262k × $2.30/M = $0.60. Opus doubles every rate but the cache read. Baseline plus new text therefore costs $1.56–2.76 on Sonnet and $3.00–5.52 on Opus. The Haiku shell simulator answers about 3 calls per set, such as the page Write, at about 5k tokens each, for under $0.01.
+On Sonnet 5.5 at 3 samples, the eval estimates API prices of $0.48 for a run on the older text and $0.61–0.68 for a run on the new text, about $0.04 a sample. Cache reads make up most of the input. Opus doubles every rate but the cache read.
 
 ## Where T3's text lives
 
