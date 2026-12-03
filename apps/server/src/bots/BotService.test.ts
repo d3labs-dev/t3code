@@ -46,6 +46,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -1344,7 +1345,7 @@ const nextPrompt = (bot: BotRecord) =>
 const occurrences = (text: string, part: string) => text.split(part).length - 1;
 
 it.effect(
-  "closes a task without waking anyone, and tells the requester on its next turn once",
+  "closes a task without waking anyone, or an archived requester, and tells the requester on its next turn once",
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
@@ -1370,6 +1371,24 @@ it.effect(
         assert.strictEqual(occurrences(told, `Task ${task.id} to engineer, done`), 1);
         assert.include(told, "Release notes are accurate.");
         assert.notInclude(yield* nextPrompt(lead!), "Release notes are accurate.");
+
+        const later = (yield* bots.createTask({
+          fromBotId: lead!.id,
+          to: engineer!.slug,
+          brief: "Check the changelog.",
+        })).task;
+        yield* Queue.take(harness.sent);
+        yield* bots.update({ botId: lead!.id, archived: true });
+        // News is what closed after the last turn the requester saw.
+        yield* TestClock.adjust("1 second");
+        yield* bots.done({
+          fromBotId: engineer!.id,
+          taskId: later.id,
+          result: "The changelog is accurate.",
+          notify: "requester",
+        });
+        assert.deepStrictEqual(yield* harness.sentUntilFlushed(scribe!), []);
+        assert.include(yield* nextPrompt(lead!), "The changelog is accurate.");
       }).pipe(Effect.provide(layerBotHarnessResolver)),
     ),
 );

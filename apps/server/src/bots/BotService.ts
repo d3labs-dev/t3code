@@ -960,7 +960,8 @@ const make = Effect.gen(function* () {
     wake: { readonly key: string; readonly text: string },
   ) {
     const requester = yield* store.get(task.requesterBotId);
-    if (Option.isNone(requester)) return;
+    // An archived Bot reads the update in its next prompt's news if it comes back.
+    if (Option.isNone(requester) || requester.value.archivedAt !== null) return;
     yield* sendToBotThread({
       bot: requester.value,
       commandId: CommandId.make(wake.key),
