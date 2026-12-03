@@ -2,7 +2,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  type BotRecord,
+  BotTaskId,
   CommandId,
+  IsoDateTime,
+  MessageId,
   ProviderDriverKind,
   ProviderInstanceId,
   ScheduledTaskId,
@@ -62,181 +66,288 @@ const orchestration = Layer.mergeAll(
   ),
 );
 
+interface Harness {
+  readonly bots: BotService.BotService["Service"];
+  readonly store: BotStore.BotStore["Service"];
+  readonly tasks: ScheduledTaskService.ScheduledTaskService["Service"];
+  readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly path: Path.Path;
+  readonly projectsDir: string;
+  readonly bot: BotRecord;
+  readonly sideChatId: ThreadId;
+}
+
+/** BotService over the real orchestrator and scheduled tasks, with an idle Bot that has a side chat. */
+const withBot = <A, E>(body: (harness: Harness) => Effect.Effect<A, E>) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-reset-" });
+    const projectsDir = path.join(baseDir, ".claude", "projects", "-bot-folder");
+    yield* fileSystem.makeDirectory(path.join(projectsDir, oldSessionId, "subagents"), {
+      recursive: true,
+    });
+    yield* fileSystem.writeFileString(path.join(projectsDir, `${oldSessionId}.jsonl`), "{}\n");
+    yield* fileSystem.writeFileString(path.join(projectsDir, `${otherSessionId}.jsonl`), "{}\n");
+
+    let launches = 0;
+    const threads = Layer.mock(ThreadManagement.ThreadManagementService)({
+      getThreadRecords: (threadId, fields, filter) =>
+        orchestrator.getThreadRecords(threadId, fields, filter),
+      dispatch: (command) => orchestrator.dispatch(command),
+      getThreadShell: (threadId) => orchestrator.getThreadShell(threadId),
+    });
+    const scheduledTasks = ScheduledTaskService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ManagedPolicy.layerTest(),
+          threads,
+          Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(false),
+          }),
+          NodeCrypto.layer,
+          Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
+        ),
+      ),
+    );
+    const layer = BotService.layer.pipe(
+      Layer.provideMerge(scheduledTasks),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
+          BotStore.layerMemory,
+          BotFolders.layer.pipe(
+            Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
+            Layer.provide(Layer.succeed(HostProcess.HomeDirectory, baseDir)),
+            Layer.provide(NodeCrypto.layer),
+            Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
+          ),
+          ServerSettings.ServerSettingsService.layerTest(),
+          threads,
+          Layer.mock(ThreadSearch.ThreadSearch)({}),
+          Layer.mock(ThreadLaunch.ThreadLaunchService)({
+            launch: (input) =>
+              Effect.gen(function* () {
+                launches += 1;
+                const threadId = ThreadId.make(`thread:bot:${launches}`);
+                yield* orchestrator.dispatch({
+                  type: "thread.create",
+                  commandId: input.commandId,
+                  threadId,
+                  projectId: input.projectId,
+                  title: input.title,
+                  modelSelection: input.modelSelection,
+                  runtimeMode: input.runtimeMode,
+                  interactionMode: input.interactionMode,
+                  branch: null,
+                  worktreePath:
+                    input.workspaceStrategy.type === "existing_worktree"
+                      ? input.workspaceStrategy.worktreePath
+                      : null,
+                  createdBy: input.createdBy,
+                  creationSource: input.creationSource,
+                  // Stands in for the Claude session the Bot's first conversation ran in.
+                  ...(launches === 1
+                    ? {
+                        importedNativeThread: {
+                          ref: {
+                            driver: ProviderDriverKind.make("claudeAgent"),
+                            nativeId: oldSessionId,
+                            strength: "strong" as const,
+                          },
+                        },
+                      }
+                    : {}),
+                });
+                return { threadId, projection: {} as never, resumed: false };
+              }).pipe(Effect.orDie),
+          }),
+          Layer.mock(ProjectService.ProjectService)({
+            bootstrap: (input) =>
+              Effect.succeed({ project: { id: input.projectId }, created: true } as never),
+            getByWorkspaceRoot: () => Effect.succeedNone,
+          }),
+        ),
+      ),
+    );
+
+    return yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const { bot } = yield* bots.create({ name: "Kelsier", modelSelection });
+      const sideChatId = ThreadId.make("thread:side-chat");
+      yield* orchestrator.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("side-chat"),
+        sourceThreadId: bot.threadId,
+        targetThreadId: sideChatId,
+        sourcePoint: { type: "latest_stable" },
+        sideChat: true,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      return yield* body({
+        bots,
+        store: yield* BotStore.BotStore,
+        tasks: yield* ScheduledTaskService.ScheduledTaskService,
+        orchestrator,
+        fileSystem,
+        path,
+        projectsDir,
+        bot,
+        sideChatId,
+      });
+    }).pipe(
+      Effect.provide(layer),
+      Effect.provideService(HostProcess.HomeDirectory, baseDir),
+      Effect.provideService(HostProcess.Environment, {}),
+    );
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, orchestration)));
+
+const startRun = (orchestrator: Orchestrator.OrchestratorV2["Service"], threadId: ThreadId) =>
+  orchestrator.dispatch({
+    type: "message.dispatch",
+    commandId: CommandId.make(`busy:${threadId}`),
+    threadId,
+    messageId: MessageId.make(`message:busy:${threadId}`),
+    text: "Keep working.",
+    attachments: [],
+    dispatchMode: { type: "queue_after_active" },
+    createdBy: "user",
+    creationSource: "web",
+  });
+
+/** The reset's failure, and the thread the Bot is on afterwards. */
+const refusedReset = (harness: Harness, callerThreadId: ThreadId | undefined) =>
+  Effect.gen(function* () {
+    const error = yield* harness.bots
+      .resetConversation({ botId: harness.bot.id, callerThreadId })
+      .pipe(Effect.flip);
+    const after = Option.getOrThrow(yield* harness.bots.getBySlug(harness.bot.slug));
+    return { code: error.code, threadId: after.threadId };
+  });
+
+it.effect("a Bot can't reset its conversation from its own thread", () =>
+  withBot((harness) =>
+    Effect.gen(function* () {
+      expect(yield* refusedReset(harness, harness.bot.threadId)).toEqual({
+        code: "invalid_request",
+        threadId: harness.bot.threadId,
+      });
+    }),
+  ),
+);
+
+it.effect("a reset waits until the Bot and its side chats are idle", () =>
+  withBot((harness) =>
+    Effect.gen(function* () {
+      yield* startRun(harness.orchestrator, harness.sideChatId);
+      const whileSideChatWorks = yield* refusedReset(harness, undefined);
+      yield* startRun(harness.orchestrator, harness.bot.threadId);
+      const whileBotWorks = yield* refusedReset(harness, undefined);
+
+      const refused = { code: "invalid_request", threadId: harness.bot.threadId };
+      expect({ whileSideChatWorks, whileBotWorks }).toEqual({
+        whileSideChatWorks: refused,
+        whileBotWorks: refused,
+      });
+    }),
+  ),
+);
+
 it.effect(
   "resetting a Bot's conversation moves it, its scheduled tasks and its transcripts to a fresh thread",
   () =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-reset-" });
-      const projectsDir = path.join(baseDir, ".claude", "projects", "-bot-folder");
-      yield* fileSystem.makeDirectory(path.join(projectsDir, oldSessionId, "subagents"), {
-        recursive: true,
-      });
-      yield* fileSystem.writeFileString(path.join(projectsDir, `${oldSessionId}.jsonl`), "{}\n");
-      yield* fileSystem.writeFileString(path.join(projectsDir, `${otherSessionId}.jsonl`), "{}\n");
+    withBot(
+      ({ bots, store, tasks, orchestrator, fileSystem, path, projectsDir, bot, sideChatId }) =>
+        Effect.gen(function* () {
+          const oldThreadId = bot.threadId;
+          const oldShell = (yield* orchestrator.getThreadShell(oldThreadId))!;
+          yield* tasks.upsert({
+            id: ScheduledTaskId.make("bot-dream:kelsier"),
+            title: "Kelsier memory consolidation",
+            prompt: "Dream.",
+            enabled: true,
+            schedule: { type: "interval", everyMs: 60 * 60_000 },
+            projectId: oldShell.projectId,
+            threadId: oldThreadId,
+            threadMode: "continue",
+            workspaceStrategy: { type: "root" },
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdBy: "agent",
+            creationSource: "server",
+          });
+          const { bot: lead } = yield* bots.create({ name: "Lead", modelSelection });
+          const receivedTask = (id: string, status: "open" | "done") =>
+            store.insertTask({
+              kind: "bot",
+              id: BotTaskId.make(id),
+              requesterBotId: lead.id,
+              targetBotId: bot.id,
+              targetThreadId: oldThreadId,
+              parentTaskId: null,
+              brief: "Check the notes.",
+              status,
+              result: status === "done" ? "Checked." : null,
+              createdAt: IsoDateTime.make("2026-12-01T00:00:00.000Z"),
+              closedAt: status === "done" ? IsoDateTime.make("2026-12-01T01:00:00.000Z") : null,
+            });
+          yield* receivedTask("task:open", "open");
+          yield* receivedTask("task:done", "done");
+          const folderContents = Effect.gen(function* () {
+            const names = yield* fileSystem.readDirectory(bot.folderPath, { recursive: true });
+            const files = yield* Effect.filter(names.toSorted(), (name) =>
+              fileSystem
+                .stat(path.join(bot.folderPath, name))
+                .pipe(Effect.map((info) => info.type === "File")),
+            );
+            return yield* Effect.forEach(files, (name) =>
+              fileSystem
+                .readFileString(path.join(bot.folderPath, name))
+                .pipe(Effect.map((text) => [name, text] as const)),
+            );
+          });
+          const folderBefore = yield* folderContents;
 
-      let launches = 0;
-      const threads = Layer.mock(ThreadManagement.ThreadManagementService)({
-        getThreadRecords: (threadId, fields, filter) =>
-          orchestrator.getThreadRecords(threadId, fields, filter),
-        dispatch: (command) => orchestrator.dispatch(command),
-        getThreadShell: (threadId) => orchestrator.getThreadShell(threadId),
-      });
-      const scheduledTasks = ScheduledTaskService.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            ManagedPolicy.layerTest(),
-            threads,
-            Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
-            Layer.mock(SecretRequests.SecretRequests)({}),
-            Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-              namedProjectsRoot: "/projects",
-              isScratchProject: () => Effect.succeed(false),
-            }),
-            NodeCrypto.layer,
-            Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
-          ),
-        ),
-      );
-      const layer = BotService.layer.pipe(
-        Layer.provideMerge(scheduledTasks),
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
-            BotStore.layerMemory,
-            BotFolders.layer.pipe(
-              Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
-              Layer.provide(Layer.succeed(HostProcess.HomeDirectory, baseDir)),
-              Layer.provide(NodeCrypto.layer),
-              Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
-            ),
-            ServerSettings.ServerSettingsService.layerTest(),
-            threads,
-            Layer.mock(ThreadSearch.ThreadSearch)({}),
-            Layer.mock(ThreadLaunch.ThreadLaunchService)({
-              launch: (input) =>
-                Effect.gen(function* () {
-                  launches += 1;
-                  const threadId = ThreadId.make(`thread:bot:${launches}`);
-                  yield* orchestrator.dispatch({
-                    type: "thread.create",
-                    commandId: input.commandId,
-                    threadId,
-                    projectId: input.projectId,
-                    title: input.title,
-                    modelSelection: input.modelSelection,
-                    runtimeMode: input.runtimeMode,
-                    interactionMode: input.interactionMode,
-                    branch: null,
-                    worktreePath:
-                      input.workspaceStrategy.type === "existing_worktree"
-                        ? input.workspaceStrategy.worktreePath
-                        : null,
-                    createdBy: input.createdBy,
-                    creationSource: input.creationSource,
-                    // Stands in for the Claude session the Bot's first conversation ran in.
-                    ...(launches === 1
-                      ? {
-                          importedNativeThread: {
-                            ref: {
-                              driver: ProviderDriverKind.make("claudeAgent"),
-                              nativeId: oldSessionId,
-                              strength: "strong" as const,
-                            },
-                          },
-                        }
-                      : {}),
-                  });
-                  return { threadId, projection: {} as never, resumed: false };
-                }).pipe(Effect.orDie),
-            }),
-            Layer.mock(ProjectService.ProjectService)({
-              bootstrap: (input) =>
-                Effect.succeed({ project: { id: input.projectId }, created: true } as never),
-              getByWorkspaceRoot: () => Effect.succeedNone,
-            }),
-          ),
-        ),
-      );
+          const reset = yield* bots.resetConversation({
+            botId: bot.id,
+            callerThreadId: undefined,
+          });
 
-      yield* Effect.gen(function* () {
-        const bots = yield* BotService.BotService;
-        const tasks = yield* ScheduledTaskService.ScheduledTaskService;
-        const { bot } = yield* bots.create({ name: "Kelsier", modelSelection });
-        const oldThreadId = bot.threadId;
-        const sideChatId = ThreadId.make("thread:side-chat");
-        yield* orchestrator.dispatch({
-          type: "thread.fork",
-          commandId: CommandId.make("side-chat"),
-          sourceThreadId: oldThreadId,
-          targetThreadId: sideChatId,
-          sourcePoint: { type: "latest_stable" },
-          sideChat: true,
-          createdBy: "user",
-          creationSource: "web",
-        });
-        const oldShell = (yield* orchestrator.getThreadShell(oldThreadId))!;
-        yield* tasks.upsert({
-          id: ScheduledTaskId.make("bot-dream:kelsier"),
-          title: "Kelsier memory consolidation",
-          prompt: "Dream.",
-          enabled: true,
-          schedule: { type: "interval", everyMs: 60 * 60_000 },
-          projectId: oldShell.projectId,
-          threadId: oldThreadId,
-          threadMode: "continue",
-          workspaceStrategy: { type: "root" },
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          createdBy: "agent",
-          creationSource: "server",
-        });
-        const folderContents = Effect.gen(function* () {
-          const names = yield* fileSystem.readDirectory(bot.folderPath, { recursive: true });
-          const files = yield* Effect.filter(names.toSorted(), (name) =>
-            fileSystem
-              .stat(path.join(bot.folderPath, name))
-              .pipe(Effect.map((info) => info.type === "File")),
-          );
-          return yield* Effect.forEach(files, (name) =>
-            fileSystem
-              .readFileString(path.join(bot.folderPath, name))
-              .pipe(Effect.map((text) => [name, text] as const)),
-          );
-        });
-        const folderBefore = yield* folderContents;
-
-        const reset = yield* bots.resetConversation({
-          botId: bot.id,
-          callerThreadId: undefined,
-        });
-
-        const newThreadId = reset.detail.bot.threadId;
-        const newShell = yield* orchestrator.getThreadShell(newThreadId);
-        expect(newThreadId).not.toBe(oldThreadId);
-        expect(Option.getOrThrow(yield* bots.getBySlug(bot.slug)).threadId).toBe(newThreadId);
-        expect(newShell).toMatchObject({
-          title: "Kelsier",
-          worktreePath: bot.folderPath,
-          modelSelection,
-          runtimeMode: oldShell.runtimeMode,
-          interactionMode: oldShell.interactionMode,
-        });
-        expect(yield* orchestrator.getThreadShell(oldThreadId)).toBeNull();
-        expect(yield* orchestrator.getThreadShell(sideChatId)).toBeNull();
-        expect((yield* tasks.list()).tasks.map((task) => [task.id, task.threadId])).toEqual([
-          ["bot-dream:kelsier", newThreadId],
-        ]);
-        expect(yield* fileSystem.readDirectory(projectsDir)).toEqual([`${otherSessionId}.jsonl`]);
-        expect(folderBefore.map(([name]) => name)).toContain("SOUL.md");
-        expect(yield* folderContents).toEqual(folderBefore);
-      }).pipe(
-        Effect.provide(layer),
-        Effect.provideService(HostProcess.HomeDirectory, baseDir),
-        Effect.provideService(HostProcess.Environment, {}),
-      );
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, orchestration))),
+          const newThreadId = reset.detail.bot.threadId;
+          const newShell = yield* orchestrator.getThreadShell(newThreadId);
+          expect(newThreadId).not.toBe(oldThreadId);
+          expect(Option.getOrThrow(yield* bots.getBySlug(bot.slug)).threadId).toBe(newThreadId);
+          expect(newShell).toMatchObject({
+            title: "Kelsier",
+            worktreePath: bot.folderPath,
+            modelSelection,
+            runtimeMode: oldShell.runtimeMode,
+            interactionMode: oldShell.interactionMode,
+          });
+          expect(yield* orchestrator.getThreadShell(oldThreadId)).toBeNull();
+          expect(yield* orchestrator.getThreadShell(sideChatId)).toBeNull();
+          expect(reset.deletedThreadIds).toEqual([oldThreadId, sideChatId]);
+          const taskThread = (id: string) =>
+            store
+              .getTask(BotTaskId.make(id))
+              .pipe(Effect.map((task) => Option.getOrThrow(task).targetThreadId));
+          expect({
+            open: yield* taskThread("task:open"),
+            done: yield* taskThread("task:done"),
+          }).toEqual({ open: newThreadId, done: oldThreadId });
+          expect((yield* tasks.list()).tasks.map((task) => [task.id, task.threadId])).toEqual([
+            ["bot-dream:kelsier", newThreadId],
+          ]);
+          expect(yield* fileSystem.readDirectory(projectsDir)).toEqual([`${otherSessionId}.jsonl`]);
+          expect(folderBefore.map(([name]) => name)).toContain("SOUL.md");
+          expect(yield* folderContents).toEqual(folderBefore);
+        }),
+    ),
 );
