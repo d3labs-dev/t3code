@@ -987,7 +987,6 @@ it.effect(
         );
         const memoryAt = profile.dynamicContext.indexOf("- The repo uses vp.");
         assert.isTrue(soulAt !== -1 && soulAt < nowAt && nowAt < memoryAt);
-        assert.notInclude(profile.dynamicContext, "## Memory housekeeping");
         assert.include(
           profile.dynamicContext,
           "| engineer (you, primary) | Engineer | Ships code |",
@@ -999,32 +998,10 @@ it.effect(
             Effect.andThen(resolveBotHarnessProfile(engineer.threadId)),
             Effect.map((resolved) => Option.getOrThrow(resolved).dynamicContext),
           );
-        const housekeepingFor = (documents: { now?: string; memory?: string }) =>
-          contextFor(documents).pipe(
-            Effect.map((context) => context.slice(context.indexOf("## Memory housekeeping"))),
-          );
         // 1,000 code points: 1,500 UTF-16 units and 3,000 UTF-8 bytes.
         const multibyte = yield* contextFor({ now: "🚀é".repeat(500), memory: "" });
         assert.include(multibyte, `## NOW.md [1,000/4,000 chars]\n\n${"🚀é".repeat(500)}`);
         assert.include(multibyte, "## MEMORY.md [0/8,000 chars]\n\n(empty)");
-        const nowOverBudget = yield* housekeepingFor({ now: "🚀".repeat(4_001) });
-        assert.match(
-          nowOverBudget,
-          /^## Memory housekeeping\n\n- `NOW\.md` is 4,001 characters, over its 4,000-character budget\./,
-        );
-        assert.notInclude(nowOverBudget, "`MEMORY.md`");
-        const bothOverBudget = yield* housekeepingFor({ memory: "x".repeat(8_001) });
-        assert.include(bothOverBudget, "`NOW.md` is 4,001 characters");
-        assert.include(
-          bothOverBudget,
-          "`MEMORY.md` is 8,001 characters, over its 8,000-character budget",
-        );
-        // Exactly at budget in code points, though far over it in UTF-16 units and bytes.
-        const atBudget = yield* housekeepingFor({
-          now: "🚀".repeat(4_000),
-          memory: "é".repeat(8_000),
-        });
-        assert.notInclude(atBudget, "Memory housekeeping");
       }),
     ),
 );

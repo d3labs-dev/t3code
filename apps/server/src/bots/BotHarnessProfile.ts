@@ -75,25 +75,6 @@ const documentSection = (documents: BotDocuments, name: keyof BotDocuments) => {
   return [`## ${file}${usage}`, contents === "" ? "(empty)" : contents].join("\n\n");
 };
 
-const housekeepingSection = (bot: BotRecord, documents: BotDocuments) => {
-  const overBudget = Record.toEntries(BOT_DOCUMENTS).flatMap(([name, { file, charBudget }]) => {
-    if (charBudget === null) return [];
-    const chars = botDocumentChars(documents[name]);
-    return chars > charBudget ? [{ file, chars, charBudget }] : [];
-  });
-  if (overBudget.length === 0) return [];
-  return [
-    [
-      "## Memory housekeeping",
-      "",
-      ...overBudget.map(
-        ({ file, chars, charBudget }) =>
-          `- \`${file}\` is ${formatCount(chars)} characters, over its ${formatCount(charBudget)}-character budget. Prune finished or stale items and move details into \`notes/*.md\`.`,
-      ),
-    ].join("\n"),
-  ];
-};
-
 const identitySection = (bot: BotRecord, extraLines: ReadonlyArray<string>) =>
   [
     "## Identity",
@@ -230,7 +211,6 @@ const buildBotHarnessProfile = (
       soul,
       documentSection(input.documents, "now"),
       documentSection(input.documents, "memory"),
-      ...housekeepingSection(bot, input.documents),
       roster,
       tasks,
     ].join("\n\n"),
