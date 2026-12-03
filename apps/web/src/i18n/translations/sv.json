@@ -9522,7 +9522,7 @@
   "2a546119bf3879ee": "Arkiv",
   "f97173c95f9968e0": "Ta bort Bot",
   "e4da95f2e7993648": "Tar bort dess chatt och stoppar dess bevakningar. Dess mapp finns kvar på disken.",
-  "e81a5c30c838e7ba": "{used} / {limit} KB",
+  "32c38c9ac99cb1ac": "{used} / {limit} tecken",
   "63e237776ff48bea": "Dold i projektväljare. Trådar och filer behålls.",
   "241533719962794f": "Döljer projektet i projektväljare. Trådar och filer behålls.",
   "8512c768b3e556e5": "Kunde inte arkivera projektet",
@@ -11543,8 +11543,6 @@
   "020d63727e1f937a": "Återställ {name}",
   "7604475334656aa6": "{count} väntar på dig",
   "5991f366ccf69ccf": "Nya resultat",
-  "b3eb346e500a0e16": "Dölj kodtrådar för {name}",
-  "ad75e75541e3223a": "Visa kodtrådar för {name}",
   "b1ce6149856a7fd3": "Väntar på dig",
   "6705a2c302881f13": "Väntar på dig: godkännande",
   "e053af15e8d9ef70": "Väntar på dig: fråga",
@@ -13610,5 +13608,32 @@
   "7aa35bf615bee310": "Lägg till en textetikett (T)",
   "c0d2a2bfa7216eb5": "Textetikett",
   "e3588d60727537d6": "Det gick inte att flytta det köade meddelandet till stashen",
-  "4cc9772e657ae667": "Meddelandet ligger fortfarande i kön."
+  "4cc9772e657ae667": "Meddelandet ligger fortfarande i kön.",
+  "1a156f831dde64e1": "Arbetar",
+  "6fc955efb5f68b90": "Behöver dig",
+  "2027d7298d9ffd56": "Fel",
+  "72b8a3a027b00c25": "Inaktiv",
+  "21b365dd586fa274": "Tid i tillståndet {state}",
+  "802fddadba384424": "Avatar efter tillstånd",
+  "8d374cb1fd49c13e": "Läser in avatarsteg…",
+  "aa5440690d51cc14": "Visar huvudikonen.",
+  "9cf0d3c328ff6751": [
+    "En Bot har högst ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " avatarsteg."
+  ],
+  "de3a0ac1838418ce": "Två avatarsteg i samma tillstånd börjar vid samma tid.",
+  "a6540d15e88c079d": "Tid sedan den började arbeta. Pauser under 15 minuter nollställer den inte.",
+  "c1dcdc62c912c828": "Tid sedan den frågade dig något eller svarade.",
+  "7898ce18e2cd4779": "Tid sedan dess senaste körning misslyckades.",
+  "e1865fa2d0298990": "Tid sedan den blev klar och du har sett svaret.",
+  "420b29cb2a71c6ca": "Lägg till ett steg för {state}",
+  "e7a09db4b464547a": "Byt ikon för {state} vid {time}",
+  "262b30f7c5979dcf": "Ta bort steget för {state} vid {time}",
+  "b628dcf82ee77d2d": "Byt avatar allt eftersom tiden går i varje tillstånd. Ljudlösa och arkiverade Bots behåller sin huvudikon.",
+  "1adc5499f6e4ef68": "Två steg börjar vid samma tid."
 }

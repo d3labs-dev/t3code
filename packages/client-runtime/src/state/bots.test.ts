@@ -115,12 +115,12 @@ describe("indexBotsAcrossEnvironments", () => {
       [
         local,
         listResult({
-          bots: [{ bot: scout, status: "working" }],
+          bots: [{ bot: scout, status: "working", since: 0 }],
           availableMcpServers: [{ name: "github", transport: "stdio" }],
           backingProjectId: ProjectId.make("bots-project"),
         }),
       ],
-      [remote, listResult({ bots: [{ bot: sameThreadElsewhere, status: "idle" }] })],
+      [remote, listResult({ bots: [{ bot: sameThreadElsewhere, status: "idle", since: 0 }] })],
     ]);
 
     expect(index.bots.map(({ environmentId, bot }) => [environmentId, bot.id])).toEqual([
@@ -150,9 +150,9 @@ describe("indexBotsAcrossEnvironments", () => {
         local,
         listResult({
           bots: [
-            { bot: scout, status: "idle" },
-            { bot: planner, status: "idle" },
-            { bot: retired, status: "idle" },
+            { bot: scout, status: "idle", since: 0 },
+            { bot: planner, status: "idle", since: 0 },
+            { bot: retired, status: "idle", since: 0 },
           ],
           codingThreads: [
             link(planner, "thread-shared", "open", 30),
@@ -165,7 +165,7 @@ describe("indexBotsAcrossEnvironments", () => {
           ],
         }),
       ],
-      [remote, listResult({ bots: [{ bot: scout, status: "idle" }] })],
+      [remote, listResult({ bots: [{ bot: scout, status: "idle", since: 0 }] })],
     ]);
 
     const supervisor = (environmentId: EnvironmentId, threadId: string) =>
@@ -201,7 +201,10 @@ describe("indexBotsAcrossEnvironments", () => {
   it("files a link to a thread in another environment under that environment", () => {
     const onRemote = { ...link(scout, "thread-on-remote", "open", 10), environmentId: remote };
     const index = indexBotsAcrossEnvironments([
-      [local, listResult({ bots: [{ bot: scout, status: "idle" }], codingThreads: [onRemote] })],
+      [
+        local,
+        listResult({ bots: [{ bot: scout, status: "idle", since: 0 }], codingThreads: [onRemote] }),
+      ],
     ]);
 
     expect(
@@ -298,8 +301,10 @@ describe("botsLive", () => {
   it.effect("shows the roster an environment last reported before it reconnects", () =>
     Effect.gen(function* () {
       const deviceStore = new Map<string, string>();
-      const lastSeen = listResult({ bots: [{ bot: bot("scout"), status: "idle" }] });
-      const reconnected = listResult({ bots: [{ bot: bot("scout"), status: "working" }] });
+      const lastSeen = listResult({ bots: [{ bot: bot("scout"), status: "idle", since: 0 }] });
+      const reconnected = listResult({
+        bots: [{ bot: bot("scout"), status: "working", since: 0 }],
+      });
 
       const first = yield* launch(deviceStore, lastSeen);
       yield* first.connect;
@@ -358,7 +363,7 @@ describe("withoutBotsModeThreads", () => {
       [
         local,
         listResult({
-          bots: [{ bot: scout, status: "idle" }],
+          bots: [{ bot: scout, status: "idle", since: 0 }],
           backingProjectId,
           codingThreads: [link(scout, "thread-fix", "open", 10)],
         }),

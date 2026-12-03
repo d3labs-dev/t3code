@@ -81,10 +81,7 @@ describe("BotDreamingService", () => {
   it.effect("compacts natively once a consolidation completes", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW_MS);
-      const records = botRecords({
-        cacheExpiresInMs: 5 * MINUTE_MS,
-        runs: [{ text: "Plan the release" }, serverDreamRun],
-      });
+      const records = botRecords({ runs: [{ text: "Plan the release" }, serverDreamRun] });
       const dispatched: Array<{ commandId: string; text: string }> = [];
       const compacted = yield* Deferred.make<void>();
       const dependencies = Layer.mergeAll(

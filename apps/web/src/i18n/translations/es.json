@@ -9514,7 +9514,7 @@
   "2a546119bf3879ee": "Archivados",
   "f97173c95f9968e0": "Eliminar Bot",
   "e4da95f2e7993648": "Elimina su chat y detiene sus vigilancias. Su carpeta se queda en el disco.",
-  "e81a5c30c838e7ba": "{used} / {limit} KB",
+  "32c38c9ac99cb1ac": "{used} / {limit} caracteres",
   "63e237776ff48bea": "Oculto en los selectores de proyectos. Se conservan los hilos y archivos.",
   "241533719962794f": "Oculta el proyecto en los selectores de proyectos. Se conservan los hilos y archivos.",
   "8512c768b3e556e5": "No se pudo archivar el proyecto",
@@ -11530,8 +11530,6 @@
   "020d63727e1f937a": "Restaurar {name}",
   "7604475334656aa6": "{count} esperando tu respuesta",
   "5991f366ccf69ccf": "Resultados nuevos",
-  "b3eb346e500a0e16": "Ocultar los hilos de código de {name}",
-  "ad75e75541e3223a": "Mostrar los hilos de código de {name}",
   "b1ce6149856a7fd3": "Esperando tu respuesta",
   "6705a2c302881f13": "Esperando tu respuesta: aprobación",
   "e053af15e8d9ef70": "Esperando tu respuesta: pregunta",
@@ -13598,5 +13596,32 @@
   "7aa35bf615bee310": "Añadir una etiqueta de texto (T)",
   "c0d2a2bfa7216eb5": "Etiqueta de texto",
   "e3588d60727537d6": "No se pudo mover el mensaje en cola al stash",
-  "4cc9772e657ae667": "El mensaje sigue en la cola."
+  "4cc9772e657ae667": "El mensaje sigue en la cola.",
+  "1a156f831dde64e1": "Trabajando",
+  "6fc955efb5f68b90": "Te necesita",
+  "2027d7298d9ffd56": "Error",
+  "72b8a3a027b00c25": "Inactivo",
+  "21b365dd586fa274": "Tiempo en el estado {state}",
+  "802fddadba384424": "Avatar según el estado",
+  "8d374cb1fd49c13e": "Cargando pasos del avatar…",
+  "aa5440690d51cc14": "Muestra el icono principal.",
+  "9cf0d3c328ff6751": [
+    "Un Bot tiene como máximo ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " pasos de avatar."
+  ],
+  "de3a0ac1838418ce": "Dos pasos de avatar del mismo estado empiezan al mismo tiempo.",
+  "a6540d15e88c079d": "Tiempo desde que empezó a trabajar. Las pausas de menos de 15 minutos no lo reinician.",
+  "c1dcdc62c912c828": "Tiempo desde que te preguntó algo o respondió.",
+  "7898ce18e2cd4779": "Tiempo desde que falló su última ejecución.",
+  "e1865fa2d0298990": "Tiempo desde que terminó y viste su respuesta.",
+  "420b29cb2a71c6ca": "Añadir un paso de {state}",
+  "e7a09db4b464547a": "Cambiar el icono de {state} a los {time}",
+  "262b30f7c5979dcf": "Quitar el paso de {state} a los {time}",
+  "b628dcf82ee77d2d": "Cambia el avatar con el tiempo en cada estado. Los Bots silenciados y archivados conservan su icono principal.",
+  "1adc5499f6e4ef68": "Dos pasos empiezan al mismo tiempo."
 }

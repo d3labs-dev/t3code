@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type BotAvatarExpression,
   type BotAvatarEyes,
+  type BotAvatarGlyph,
   type BotAvatarOwner,
   type BotAvatarShape,
   type BotVisualStyle,
@@ -10,6 +11,7 @@ import {
   resolveBotAvatarGlyph,
 } from "@t3tools/client-runtime/bot-avatar";
 import type { BotAvatarReference, BotStatus } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import { Image } from "expo-image";
 import { msg } from "gt-react-native";
 import { type ReactNode, useState } from "react";
@@ -20,6 +22,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { assetImageSource } from "../../lib/assetImageSource";
 import { botAvatarUrlAtom } from "../../state/assets";
+import { botsEnvironment } from "../../state/bots";
 import { botAvatarPaint } from "./botAvatarPaint";
 import { useBotVisualStyle } from "./botFormHelpers";
 
@@ -115,17 +118,17 @@ export function BotShapeSilhouette(props: {
   );
 }
 
+const NO_RULE_ICON = Atom.make<string | null>(null).pipe(
+  Atom.withLabel("mobile-bots:no-rule-icon"),
+);
+
+/** Keyed by Bot, so the image it keeps while the next one loads is always this Bot's. */
 function StoredBotImage(props: {
   readonly owner: BotAvatarOwner;
   readonly reference: BotAvatarReference;
   readonly dimension: number;
   readonly fallback: ReactNode;
 }) {
-  const resource = {
-    _tag: "bot-avatar" as const,
-    botId: props.owner.bot.id,
-    avatar: props.reference,
-  };
   const url = useAtomValue(
     botAvatarUrlAtom({
       environmentId: props.owner.environmentId,
@@ -134,13 +137,26 @@ function StoredBotImage(props: {
     }),
   );
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
-  if (url === null || url === brokenUrl) return props.fallback;
+  const [loaded, setLoaded] = useState<{
+    readonly url: string;
+    readonly reference: BotAvatarReference;
+  } | null>(null);
+  if (url !== null && url !== brokenUrl && url !== loaded?.url) {
+    setLoaded({ url, reference: props.reference });
+  }
+  const shown = url === null ? loaded : { url, reference: props.reference };
+  if (shown === null || shown.url === brokenUrl) return props.fallback;
+  const resource = {
+    _tag: "bot-avatar" as const,
+    botId: props.owner.bot.id,
+    avatar: shown.reference,
+  };
   return (
     <Image
-      source={assetImageSource(props.owner.environmentId, resource, url)}
+      source={assetImageSource(props.owner.environmentId, resource, shown.url)}
       contentFit="cover"
       style={{ width: props.dimension, height: props.dimension, borderRadius: props.dimension / 2 }}
-      onError={() => setBrokenUrl(url)}
+      onError={() => setBrokenUrl(shown.url)}
     />
   );
 }
@@ -149,6 +165,7 @@ export function BotAvatar({
   icon,
   color,
   owner = null,
+  staticPreview = false,
   size = "md",
   visualStyle,
   status = null,
@@ -159,6 +176,8 @@ export function BotAvatar({
   readonly color: string;
   /** Without it, an icon naming a stored image shows the default shape. */
   readonly owner?: BotAvatarOwner | null;
+  /** Shows `icon` as given, without the Bot's state and time rules; for editors. */
+  readonly staticPreview?: boolean;
   readonly size?: BotAvatarSize;
   readonly visualStyle?: BotVisualStyle;
   readonly status?: BotStatus | null;
@@ -167,8 +186,15 @@ export function BotAvatar({
 }) {
   const preferredStyle = useBotVisualStyle();
   const { colors } = useControlTheme();
+  const ruleIcon = useAtomValue(
+    owner === null || staticPreview
+      ? NO_RULE_ICON
+      : botsEnvironment.resolvedBotIcon({
+          environmentId: owner.environmentId,
+          botId: owner.bot.id,
+        }),
+  );
   const dimension = SIZE_PX[size];
-  const glyph = resolveBotAvatarGlyph(icon);
   const paint = botAvatarPaint(color, visualStyle ?? preferredStyle, {
     primary: colors["--color-primary"],
     primaryForeground: colors["--color-primary-foreground"],
@@ -201,6 +227,44 @@ export function BotAvatar({
     </Svg>
   );
 
+  const defaultBody = shapeBody(DEFAULT_BOT_AVATAR_SHAPE);
+  const glyphBody = (glyph: BotAvatarGlyph, fallback: ReactNode) =>
+    glyph.kind === "shape" ? (
+      shapeBody(glyph.shape)
+    ) : glyph.kind === "emoji" ? (
+      <View
+        style={{
+          width: dimension,
+          height: dimension,
+          borderRadius: dimension / 2,
+          backgroundColor: paint.discBackground,
+          borderColor: paint.discBorderColor,
+          borderWidth: paint.discBorderWidth,
+        }}
+        className="items-center justify-center"
+      >
+        <Text style={{ fontSize: EMOJI_FONT_SIZE[size], lineHeight: EMOJI_FONT_SIZE[size] * 1.15 }}>
+          {glyph.emoji}
+        </Text>
+      </View>
+    ) : glyph.kind === "image" ? (
+      <Image
+        source={{ uri: glyph.src }}
+        contentFit="cover"
+        style={{ width: dimension, height: dimension, borderRadius: dimension / 2 }}
+      />
+    ) : owner === null ? (
+      fallback
+    ) : (
+      <StoredBotImage
+        key={`${owner.environmentId}:${owner.bot.id}`}
+        owner={owner}
+        reference={glyph.reference}
+        dimension={dimension}
+        fallback={fallback}
+      />
+    );
+
   return (
     <View
       accessible={label !== undefined}
@@ -213,42 +277,12 @@ export function BotAvatar({
       }}
       className="relative shrink-0 items-center justify-center"
     >
-      {glyph.kind === "shape" ? (
-        shapeBody(glyph.shape)
-      ) : glyph.kind === "emoji" ? (
-        <View
-          style={{
-            width: dimension,
-            height: dimension,
-            borderRadius: dimension / 2,
-            backgroundColor: paint.discBackground,
-            borderColor: paint.discBorderColor,
-            borderWidth: paint.discBorderWidth,
-          }}
-          className="items-center justify-center"
-        >
-          <Text
-            style={{ fontSize: EMOJI_FONT_SIZE[size], lineHeight: EMOJI_FONT_SIZE[size] * 1.15 }}
-          >
-            {glyph.emoji}
-          </Text>
-        </View>
-      ) : glyph.kind === "image" ? (
-        <Image
-          source={{ uri: glyph.src }}
-          contentFit="cover"
-          style={{ width: dimension, height: dimension, borderRadius: dimension / 2 }}
-        />
-      ) : owner === null ? (
-        shapeBody(DEFAULT_BOT_AVATAR_SHAPE)
-      ) : (
-        <StoredBotImage
-          owner={owner}
-          reference={glyph.reference}
-          dimension={dimension}
-          fallback={shapeBody(DEFAULT_BOT_AVATAR_SHAPE)}
-        />
-      )}
+      {ruleIcon === null
+        ? glyphBody(resolveBotAvatarGlyph(icon), defaultBody)
+        : glyphBody(
+            resolveBotAvatarGlyph(ruleIcon),
+            glyphBody(resolveBotAvatarGlyph(icon), defaultBody),
+          )}
       {dotColor !== null ? (
         <View
           style={{

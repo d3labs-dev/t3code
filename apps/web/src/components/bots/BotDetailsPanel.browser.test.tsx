@@ -31,6 +31,7 @@ vi.mock(import("../../state/bots"), async (original) => ({
     isPending: false,
     refresh: () => {},
   })) as never,
+  useResolvedBotIcon: (() => null) as never,
 }));
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),

@@ -354,7 +354,7 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
     }),
   ),
   bot_update: McpToolAccess.writesEnvironment(
-    ({ botId, slug, soul, now, memory, ...input }, check) =>
+    ({ botId, slug, soul, now, memory, resetConversation, ...input }, check) =>
       Effect.gen(function* () {
         yield* check;
         const bots = yield* BotService.BotService;
@@ -394,7 +394,11 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
         }
         const { scope } = yield* check;
         const { bot } = yield* bots.update(change).pipe(Effect.mapError(toMcpFailure));
-        return savedBot(scope, bot);
+        if (resetConversation !== true) return savedBot(scope, bot);
+        const { detail, ...reset } = yield* bots
+          .resetConversation({ botId: bot.id, callerThreadId: scope.thread?.threadId })
+          .pipe(Effect.mapError(toMcpFailure));
+        return { ...savedBot(scope, detail.bot), reset };
       }),
   ),
 });

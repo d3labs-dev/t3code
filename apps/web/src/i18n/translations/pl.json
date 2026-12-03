@@ -9486,7 +9486,7 @@
   "2a546119bf3879ee": "Archiwizuj",
   "f97173c95f9968e0": "Usuń Bota",
   "e4da95f2e7993648": "Usuwa jego czat i kończy obserwacje. Jego folder zostaje na dysku.",
-  "e81a5c30c838e7ba": "{used} / {limit} KB",
+  "32c38c9ac99cb1ac": "{used} / {limit} znaków",
   "63e237776ff48bea": "Ukryte w selektorach projektów. Wątki i pliki są zachowane.",
   "241533719962794f": "Ukrywa projekt w selektorach projektów. Wątki i pliki są zachowane.",
   "8512c768b3e556e5": "Nie udało się zarchiwizować projektu",
@@ -11507,8 +11507,6 @@
   "020d63727e1f937a": "Przywróć: {name}",
   "7604475334656aa6": "{count} czeka na Ciebie",
   "5991f366ccf69ccf": "Nowe wyniki",
-  "b3eb346e500a0e16": "Ukryj wątki kodowania: {name}",
-  "ad75e75541e3223a": "Pokaż wątki kodowania: {name}",
   "b1ce6149856a7fd3": "Czeka na Ciebie",
   "6705a2c302881f13": "Czeka na Ciebie: zatwierdzenie",
   "e053af15e8d9ef70": "Czeka na Ciebie: pytanie",
@@ -13611,5 +13609,32 @@
   "7aa35bf615bee310": "Dodaj etykietę tekstową (T)",
   "c0d2a2bfa7216eb5": "Etykieta tekstowa",
   "e3588d60727537d6": "Nie udało się przenieść wiadomości z kolejki do schowka",
-  "4cc9772e657ae667": "Wiadomość nadal jest w kolejce."
+  "4cc9772e657ae667": "Wiadomość nadal jest w kolejce.",
+  "1a156f831dde64e1": "Pracuje",
+  "6fc955efb5f68b90": "Potrzebuje ciebie",
+  "2027d7298d9ffd56": "Błąd",
+  "72b8a3a027b00c25": "Bezczynny",
+  "21b365dd586fa274": "Czas w stanie {state}",
+  "802fddadba384424": "Awatar zależny od stanu",
+  "8d374cb1fd49c13e": "Wczytywanie kroków awatara…",
+  "aa5440690d51cc14": "Pokazuje główną ikonę.",
+  "9cf0d3c328ff6751": [
+    "Bot może mieć najwyżej ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " kroków awatara."
+  ],
+  "de3a0ac1838418ce": "Dwa kroki awatara jednego stanu zaczynają się w tym samym czasie.",
+  "a6540d15e88c079d": "Czas od rozpoczęcia pracy. Przerwy krótsze niż 15 minut go nie zerują.",
+  "c1dcdc62c912c828": "Czas od pytania do ciebie lub odpowiedzi.",
+  "7898ce18e2cd4779": "Czas od nieudanego ostatniego uruchomienia.",
+  "e1865fa2d0298990": "Czas od zakończenia, gdy już widzisz odpowiedź.",
+  "420b29cb2a71c6ca": "Dodaj krok dla stanu {state}",
+  "e7a09db4b464547a": "Zmień ikonę dla stanu {state} po {time}",
+  "262b30f7c5979dcf": "Usuń krok dla stanu {state} po {time}",
+  "b628dcf82ee77d2d": "Zmieniaj awatar z upływem czasu w każdym stanie. Wyciszone i zarchiwizowane Boty zachowują główną ikonę.",
+  "1adc5499f6e4ef68": "Dwa kroki zaczynają się w tym samym czasie."
 }

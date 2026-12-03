@@ -9516,7 +9516,7 @@
   "2a546119bf3879ee": "Arquivar",
   "f97173c95f9968e0": "Excluir Bot",
   "e4da95f2e7993648": "Exclui o chat e encerra os acompanhamentos. A pasta continua no disco.",
-  "e81a5c30c838e7ba": "{used} / {limit} KB",
+  "32c38c9ac99cb1ac": "{used} / {limit} caracteres",
   "63e237776ff48bea": "Oculto nos seletores de projeto. As threads e os arquivos são mantidos.",
   "241533719962794f": "Oculta o projeto nos seletores de projeto. As threads e os arquivos são mantidos.",
   "8512c768b3e556e5": "Falha ao arquivar o projeto",
@@ -11535,8 +11535,6 @@
   "020d63727e1f937a": "Restaurar {name}",
   "7604475334656aa6": "{count} aguardando você",
   "5991f366ccf69ccf": "Novos resultados",
-  "b3eb346e500a0e16": "Ocultar threads de código de {name}",
-  "ad75e75541e3223a": "Mostrar threads de código de {name}",
   "b1ce6149856a7fd3": "Aguardando você",
   "6705a2c302881f13": "Aguardando você: aprovação",
   "e053af15e8d9ef70": "Aguardando você: pergunta",
@@ -13603,5 +13601,32 @@
   "7aa35bf615bee310": "Adicionar um rótulo de texto (T)",
   "c0d2a2bfa7216eb5": "Rótulo de texto",
   "e3588d60727537d6": "Não foi possível mover a mensagem da fila para o stash",
-  "4cc9772e657ae667": "A mensagem ainda está na fila."
+  "4cc9772e657ae667": "A mensagem ainda está na fila.",
+  "1a156f831dde64e1": "Trabalhando",
+  "6fc955efb5f68b90": "Precisa de você",
+  "2027d7298d9ffd56": "Erro",
+  "72b8a3a027b00c25": "Ocioso",
+  "21b365dd586fa274": "Tempo no estado {state}",
+  "802fddadba384424": "Avatar por estado",
+  "8d374cb1fd49c13e": "Carregando etapas do avatar…",
+  "aa5440690d51cc14": "Mostra o ícone principal.",
+  "9cf0d3c328ff6751": [
+    "Um Bot tem no máximo ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " etapas de avatar."
+  ],
+  "de3a0ac1838418ce": "Duas etapas de avatar do mesmo estado começam no mesmo momento.",
+  "a6540d15e88c079d": "Tempo desde que começou a trabalhar. Pausas de menos de 15 minutos não o zeram.",
+  "c1dcdc62c912c828": "Tempo desde que perguntou algo a você ou respondeu.",
+  "7898ce18e2cd4779": "Tempo desde que a última execução falhou.",
+  "e1865fa2d0298990": "Tempo desde que terminou e você viu a resposta.",
+  "420b29cb2a71c6ca": "Adicionar uma etapa de {state}",
+  "e7a09db4b464547a": "Mudar o ícone de {state} em {time}",
+  "262b30f7c5979dcf": "Remover a etapa de {state} em {time}",
+  "b628dcf82ee77d2d": "Troque o avatar com o tempo em cada estado. Bots silenciados e arquivados mantêm o ícone principal.",
+  "1adc5499f6e4ef68": "Duas etapas começam no mesmo momento."
 }

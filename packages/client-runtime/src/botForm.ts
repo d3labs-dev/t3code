@@ -1,18 +1,25 @@
 import {
   BOT_DOCUMENTS,
+  BOT_ICON_STEP_MAX_AFTER_MINUTES,
+  BOT_ICON_STEPS_MAX,
+  type BotAvatarState,
   type BotDocuments,
+  type BotIconRules,
+  type BotIconStep,
   type BotRecord,
   type BotUpdateInput,
   type EnvironmentId,
 } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import * as Record from "effect/Record";
+import { msg } from "gt-i18n";
 
 import { BOT_AVATAR_COLORS, BOT_AVATAR_SHAPES, BOT_THEME_COLOR } from "./botAvatar.ts";
 import type { ScopedBotEntry } from "./state/bots.ts";
 
 type BotSettingsField = Exclude<keyof BotRecord & keyof BotUpdateInput, "slug">;
-export type BotSettingsPatch = Partial<Pick<BotRecord, BotSettingsField>>;
+type BotSettings = Pick<BotRecord, BotSettingsField> & { readonly iconRules: BotIconRules };
+export type BotSettingsPatch = Partial<BotSettings>;
 
 export type BotDocumentName = keyof BotDocuments;
 export type BotDocumentDrafts = { [Name in BotDocumentName]?: string };
@@ -30,14 +37,93 @@ export const BOT_DOCUMENT_FIELDS = Record.toEntries(BOT_DOCUMENTS).map(([id, doc
   placeholder: DOCUMENT_PLACEHOLDERS[id],
 }));
 
-function changedFields(bot: BotRecord, patch: BotSettingsPatch): BotSettingsPatch {
+function changedFields(saved: BotSettings, patch: BotSettingsPatch): BotSettingsPatch {
   const changes: { [field: string]: unknown } = {};
   for (const [field, value] of Object.entries(patch)) {
-    if (value !== undefined && !Equal.equals(value, bot[field as BotSettingsField])) {
+    if (value !== undefined && !Equal.equals(value, saved[field as keyof BotSettings])) {
       changes[field] = value;
     }
   }
   return changes as BotSettingsPatch;
+}
+
+/** The icon states the settings edit, in the order they show. */
+export const BOT_ICON_STATES: ReadonlyArray<{
+  readonly state: BotAvatarState;
+  readonly label: string;
+  readonly description: string;
+}> = [
+  {
+    state: "working",
+    label: msg("Working", { $context: "Bot avatar state" }),
+    description: msg("Time since it started working. Breaks under 15 minutes don't reset it."),
+  },
+  {
+    state: "needsYou",
+    label: msg("Needs you", { $context: "Bot avatar state" }),
+    description: msg("Time since it asked you something or replied."),
+  },
+  {
+    state: "error",
+    label: msg("Error", { $context: "Bot avatar state" }),
+    description: msg("Time since its last run failed."),
+  },
+  {
+    state: "idle",
+    label: msg("Idle", { $context: "Bot avatar state" }),
+    description: msg("Time since it finished, once you've seen its reply."),
+  },
+];
+
+/** Replaces one state's steps, dropping it when none are left; other states, known or not, stay. */
+export function withIconSteps(
+  rules: BotIconRules,
+  state: string,
+  steps: ReadonlyArray<BotIconStep>,
+): BotIconRules {
+  const others = Object.fromEntries(Object.entries(rules).filter(([key]) => key !== state));
+  return steps.length === 0 ? others : { ...others, [state]: steps };
+}
+
+const iconStepCount = (rules: BotIconRules): number =>
+  Object.values(rules).reduce((count, steps) => count + steps.length, 0);
+
+/** A new step for `steps`: at once when there is none, else half an hour past the last. */
+export function nextIconStep(steps: ReadonlyArray<BotIconStep>, icon: string): BotIconStep {
+  const last = Math.max(-30, ...steps.map((step) => step.after));
+  return { after: Math.min(last + 30, BOT_ICON_STEP_MAX_AFTER_MINUTES), icon };
+}
+
+export const canAddIconStep = (rules: BotIconRules): boolean =>
+  iconStepCount(rules) < BOT_ICON_STEPS_MAX;
+
+/** Steps of one state that start at the same minute as an earlier one; the server refuses them. */
+export function duplicateIconSteps(steps: ReadonlyArray<BotIconStep>): ReadonlySet<number> {
+  const seen = new Set<number>();
+  const duplicates = new Set<number>();
+  steps.forEach((step, index) => {
+    if (seen.has(step.after)) duplicates.add(index);
+    seen.add(step.after);
+  });
+  return duplicates;
+}
+
+const UNIT_MINUTES = { m: 1, h: 60, d: 24 * 60 } as const;
+
+/** A step's delay as the editor shows it: `45m`, `2h`, `1d`. */
+export function formatIconStepAfter(after: number): string {
+  if (after > 0 && after % UNIT_MINUTES.d === 0) return `${after / UNIT_MINUTES.d}d`;
+  if (after > 0 && after % UNIT_MINUTES.h === 0) return `${after / UNIT_MINUTES.h}h`;
+  return `${after}m`;
+}
+
+/** Minutes for a typed delay like `45`, `45m`, `2h` or `1d`; null when it is not one. */
+export function parseIconStepAfter(text: string): number | null {
+  const match = /^\s*(\d+)\s*([mhd])?\s*$/i.exec(text);
+  if (match === null) return null;
+  const unit = (match[2]?.toLowerCase() ?? "m") as keyof typeof UNIT_MINUTES;
+  const minutes = Number(match[1]) * UNIT_MINUTES[unit];
+  return minutes <= BOT_ICON_STEP_MAX_AFTER_MINUTES ? minutes : null;
 }
 
 function updateInput(
@@ -70,30 +156,39 @@ function withoutDrafts(
 /**
  * What a Bot's settings show and would save, from its unsaved edits. A saved draft stays on
  * screen until the refreshed documents return the same text; `pendingDrafts` drops those.
+ * Edited icon rules save whole.
  */
 export function botSettingsForm(
   bot: BotRecord,
   patch: BotSettingsPatch,
   savedDocuments: BotDocuments | null,
   drafts: BotDocumentDrafts,
+  savedIconRules: BotIconRules = {},
 ) {
   const draftedIds = BOT_DOCUMENT_FIELDS.map(({ id }) => id).filter(
     (id) => drafts[id] !== undefined,
   );
   const settled = draftedIds.filter((id) => savedDocuments?.[id] === drafts[id]);
   const dirtyDocuments = draftedIds.filter((id) => savedDocuments?.[id] !== drafts[id]);
-  const changes = changedFields(bot, patch);
+  const saved = { ...bot, iconRules: savedIconRules };
+  const changes = changedFields(saved, patch);
   const changeCount = Object.keys(changes).length + dirtyDocuments.length;
-  const shown = { ...bot, ...patch };
+  const shown = { ...saved, ...patch };
   const nameMissing = shown.name.trim() === "";
+  const iconRulesInvalid = Object.values(shown.iconRules).some(
+    (steps) => duplicateIconSteps(steps).size > 0,
+  );
   return {
     shown,
     nameMissing,
+    iconRulesInvalid,
     changeCount,
     dirtyDocuments,
     pendingDrafts: settled.length === 0 ? drafts : withoutDrafts(drafts, settled),
     saveInput:
-      changeCount === 0 || nameMissing ? null : updateInput(bot, changes, drafts, dirtyDocuments),
+      changeCount === 0 || nameMissing || iconRulesInvalid
+        ? null
+        : updateInput(bot, changes, drafts, dirtyDocuments),
   };
 }
 

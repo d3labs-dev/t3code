@@ -22,11 +22,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import {
-  BOT_DREAMING_CHECK_INTERVAL_MS,
-  BOT_DREAMING_FALLBACK_TURNS,
-  botDreamingAction,
-} from "./BotDreaming.ts";
+import { BOT_DREAMING_CHECK_INTERVAL_MS, botDreamingAction } from "./BotDreaming.ts";
 import { disableBotTask, saveBotTask, syncBotTasks } from "./BotScheduledTasks.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
@@ -34,6 +30,7 @@ import * as BotStore from "./BotStore.ts";
 const resubscribe = Schedule.spaced(Duration.seconds(5));
 
 const DREAM_TASK_PREFIX = "bot-dream:";
+const DREAM_RUN_LOOKBACK = 32;
 const dreamTaskId = (bot: BotRecord) => ScheduledTaskId.make(`${DREAM_TASK_PREFIX}${bot.id}`);
 
 /**
@@ -75,9 +72,9 @@ export const make = Effect.gen(function* () {
       ],
       {
         turnItemStatuses: ["pending", "running", "waiting"],
-        // Enough recent runs to count turns since the last consolidation, plus active runs
-        // that hold background work and rolled-back runs whose items it ignores.
-        latestRunLimit: BOT_DREAMING_FALLBACK_TURNS * 2,
+        // Enough recent runs to find the last consolidation and any compaction since it, plus
+        // active runs that hold background work and rolled-back runs whose items it ignores.
+        latestRunLimit: DREAM_RUN_LOOKBACK,
         runStatuses: ["preparing", "starting", "running", "rolled_back"],
         providerThreadIds: activeProviderThreadIds,
         providerTurnThreadIds: activeProviderThreadIds,
@@ -86,37 +83,41 @@ export const make = Effect.gen(function* () {
         contextTransferStatuses: ["pending"],
       },
     );
-    const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
-      messageRunIds: records.runs.map((run) => run.id),
-      messageRoles: ["user"],
-    });
+    const runIds = records.runs.map((run) => run.id);
+    const { messages, turnItems } = yield* projections.getThreadRecords(
+      threadId,
+      ["messages", "turnItems"],
+      {
+        messageRunIds: runIds,
+        messageRoles: ["user"],
+        turnItemRunIds: runIds,
+        turnItemTypes: ["compaction"],
+      },
+    );
     // A dream turn would take the news meant for the Bot's next real turn.
     const inbox = yield* bots.readInbox(bot.value.id);
-    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-    const action = botDreamingAction(
-      { ...records, messages },
-      bot.value,
-      { hasUnreadBotNews: inbox.items.length > 0 },
-      nowMs,
-    );
-    return action === null ? null : { action, nowMs };
+    return botDreamingAction({ ...records, messages }, bot.value, {
+      hasUnreadBotNews: inbox.items.length > 0,
+      recentTurnItems: turnItems,
+    });
   });
 
   const mayDream = Effect.fn("BotDreamingService.mayDream")(function* (task: ScheduledTask) {
     if (task.threadId === null) return false;
-    const next = yield* nextAction(task.threadId);
-    return next?.action.kind === "dream" && next.nowMs >= next.action.startMs;
+    const action = yield* nextAction(task.threadId);
+    if (action?.kind !== "dream") return false;
+    return DateTime.toEpochMillis(yield* DateTime.now) >= action.startMs;
   });
 
   const compactAfterDream = Effect.fn("BotDreamingService.compactAfterDream")(
     function* (threadId: ThreadId) {
-      const next = yield* nextAction(threadId);
-      if (next?.action.kind !== "compact_after_dream") return;
+      const action = yield* nextAction(threadId);
+      if (action?.kind !== "compact_after_dream") return;
       // One compaction per consolidation, even across duplicate events.
       yield* orchestrator.dispatch({
         type: "message.dispatch",
-        commandId: CommandId.make(`server:bot-compact:${threadId}:${next.action.runId}`),
-        messageId: MessageId.make(`bot-compact:${threadId}:${next.action.runId}`),
+        commandId: CommandId.make(`server:bot-compact:${threadId}:${action.runId}`),
+        messageId: MessageId.make(`bot-compact:${threadId}:${action.runId}`),
         threadId,
         text: IDLE_COMPACTION_TEXT,
         attachments: [],

@@ -31,7 +31,9 @@ import * as BotService from "../../../bots/BotService.ts";
 import * as BotStore from "../../../bots/BotStore.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
+import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as Scheduler from "../../../scheduling/Scheduler.ts";
+import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
@@ -160,6 +162,10 @@ const withBotTools = <A, E>(
       Layer.provideMerge(
         Layer.mergeAll(
           Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          ServerSettings.ServerSettingsService.layerTest(),
+          ServerConfig.layerTest(baseDir, baseDir),
           BotStore.layerMemory,
           BotFolders.layer.pipe(
             Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),

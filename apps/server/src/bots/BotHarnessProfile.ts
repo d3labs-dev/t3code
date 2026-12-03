@@ -1,5 +1,6 @@
 import {
   BOT_DOCUMENTS,
+  botDocumentChars,
   type BotDocuments,
   BotError,
   type BotHarnessProfile,
@@ -39,8 +40,8 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 
 ## Your folder
 - \`SOUL.md\` defines who you are: identity, voice, goals and standing rules. Follow it. Change it only when the user asks you to change who you are.
-- \`NOW.md\` holds only ${BOT_NOW_SCOPE}, never what Open tasks shows. Keep it under about 2 KB.
-- \`MEMORY.md\` is your curated long-term index of durable facts, preferences and decisions. Keep it under about 4 KB. Put detailed project or topic notes in \`notes/<topic>.md\` and link them from \`MEMORY.md\`, so you read details only when you need them.
+- \`NOW.md\` holds only ${BOT_NOW_SCOPE}, never what Open tasks shows. Keep it within the character budget its heading shows.
+- \`MEMORY.md\` is your curated long-term index of durable facts, preferences and decisions. Keep it within the character budget its heading shows. Put detailed project or topic notes in \`notes/<topic>.md\` and link them from \`MEMORY.md\`, so you read details only when you need them.
 - The current contents of \`SOUL.md\`, \`NOW.md\` and \`MEMORY.md\` are below.
 - Read \`NOW.md\` or \`MEMORY.md\` fresh before you edit them.
 - \`bot_search_history\` searches your earlier conversation history. Use it to recover exact past quotes, peer handoffs or coding thread updates.
@@ -62,26 +63,16 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 
 const tableCell = (value: string) => value.replaceAll("|", "\\|").replace(/\s+/g, " ").trim();
 
-const documentSection = (title: string, contents: string) =>
-  [`## ${title}`, contents.trim() === "" ? "(empty)" : contents.trim()].join("\n\n");
+const formatCount = (count: number) => count.toLocaleString("en-US");
 
-const housekeepingSection = (bot: BotRecord, documents: BotDocuments) => {
-  const overCap = Record.toEntries(BOT_DOCUMENTS).flatMap(([name, { file, softCapBytes }]) => {
-    if (softCapBytes === null) return [];
-    const bytes = Buffer.byteLength(documents[name], "utf8");
-    return bytes > softCapBytes ? [{ file, bytes, capBytes: softCapBytes }] : [];
-  });
-  if (overCap.length === 0) return [];
-  return [
-    [
-      "## Memory housekeeping",
-      "",
-      ...overCap.map(
-        ({ file, bytes, capBytes }) =>
-          `- \`${file}\` is ${bytes} bytes, over its ${capBytes}-byte soft cap. Prune finished or stale items and move details into \`notes/*.md\`.`,
-      ),
-    ].join("\n"),
-  ];
+const documentSection = (documents: BotDocuments, name: keyof BotDocuments) => {
+  const { file, charBudget } = BOT_DOCUMENTS[name];
+  const contents = documents[name].trim();
+  const usage =
+    charBudget === null
+      ? ""
+      : ` [${formatCount(botDocumentChars(documents[name]))}/${formatCount(charBudget)} chars]`;
+  return [`## ${file}${usage}`, contents === "" ? "(empty)" : contents].join("\n\n");
 };
 
 const identitySection = (bot: BotRecord, extraLines: ReadonlyArray<string>) =>
@@ -198,7 +189,7 @@ const newsSection = ({ items, olderCount }: BotInbox, peers: ReadonlyMap<BotId, 
 /** The sections a changed setup sends in full. */
 const setupSections = ({ bot, documents, roster, peers, openTasks, sharedDir }: BotSetup) => ({
   identity: identitySection(bot, [`- Shared folder: ${sharedDir}`]),
-  soul: documentSection("SOUL.md", documents.soul),
+  soul: documentSection(documents, "soul"),
   roster: rosterSection(bot, roster),
   skills: ["## Skills", "", bot.skills.length === 0 ? "(none)" : bot.skills.join(", ")].join("\n"),
   tasks: openTasksSection(bot, openTasks, peers),
@@ -218,9 +209,8 @@ const buildBotHarnessProfile = (
     dynamicContext: [
       identity,
       soul,
-      documentSection("NOW.md", input.documents.now),
-      documentSection("MEMORY.md", input.documents.memory),
-      ...housekeepingSection(bot, input.documents),
+      documentSection(input.documents, "now"),
+      documentSection(input.documents, "memory"),
       roster,
       tasks,
     ].join("\n\n"),

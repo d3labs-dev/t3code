@@ -353,7 +353,13 @@ function ImageUploader(props: {
         className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border px-4 py-3.5 text-left outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64 data-dragging:border-ring data-dragging:bg-accent/40 motion-reduce:transition-none"
       >
         {hasImage ? (
-          <BotAvatar icon={props.icon} color={props.color} owner={props.owner} size="lg" />
+          <BotAvatar
+            icon={props.icon}
+            color={props.color}
+            owner={props.owner}
+            size="lg"
+            staticPreview
+          />
         ) : (
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted/60 text-muted-foreground">
             <ImageUpIcon className="size-4" aria-hidden />
@@ -403,7 +409,8 @@ export function BotIdentityPicker({
   readonly color: string;
   readonly owner?: BotAvatarOwner | null;
   readonly onIconChange: (icon: string) => void;
-  readonly onColorChange: (color: string) => void;
+  /** Shows the color row when set. */
+  readonly onColorChange?: (color: string) => void;
   readonly visualStyle?: BotVisualStyle;
   /** Shows the finish toggle when set. */
   readonly onVisualStyleChange?: (style: BotVisualStyle) => void;
@@ -448,9 +455,9 @@ export function BotIdentityPicker({
           onIconChange={onIconChange}
         />
       )}
-      {source === "upload" ? null : (
+      {onColorChange && source !== "upload" ? (
         <ColorRow color={color} disabled={disabled} onColorChange={onColorChange} />
-      )}
+      ) : null}
       {onVisualStyleChange && source !== "upload" ? (
         <div className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-muted-foreground">
@@ -473,6 +480,7 @@ export function BotIdentityPicker({
                   owner={owner}
                   size="xs"
                   visualStyle={style.id}
+                  staticPreview
                 />
                 {resolve(style.label)}
               </Toggle>
