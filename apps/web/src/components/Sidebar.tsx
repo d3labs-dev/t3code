@@ -1729,6 +1729,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     })();
   };
+  const commitThreadRenameStable = useStableCallback(commitThreadRename);
 
   const readOpensPullRequestsInRightPanel = useStableCallback(() => routeThreadRef !== null);
   const handleThreadClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
@@ -1756,6 +1757,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     navigateToThread(threadRef);
   };
+  const handleThreadClickStable = useStableCallback(handleThreadClick);
 
   // Snapshot navigation before partition mutation; background parks use a null plan.
   const planForwardNavigation = (
@@ -1824,8 +1826,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     })();
   };
+  const attemptSettleStable = useStableCallback(attemptSettle);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's settle handler in the module-level settleAndAdvance registry
-  useEffect(() => registerSettleAndAdvance(attemptSettle), [attemptSettle]);
+  useEffect(() => registerSettleAndAdvance(attemptSettleStable), [attemptSettleStable]);
   const settleThreads = (threadKeys: readonly string[]) => {
     const coSettlingKeys = new Set(threadKeys);
     for (const threadKey of threadKeys) {
@@ -3695,14 +3698,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             : isCard
                               ? "card"
                               : "slim";
-                      const rowProps: ComponentProps<typeof LiveThreadRow> = {
+                      const rowProps: Omit<ComponentProps<typeof LiveThreadRow>, "layout"> = {
                         thread,
                         supervisorBot:
                           section === "bots"
                             ? null
                             : (botsIndex.supervisorByCodingThreadKey.get(threadKey) ?? null),
                         variant: rowVariant,
-                        layout: rowLayout,
                         navigationParent:
                           parentRow ??
                           (section === "working" || section === "snoozed" || section === "settled"
@@ -3752,16 +3754,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           providerEntriesByEnvironment.get(thread.environmentId) ??
                           EMPTY_PROVIDER_ENTRIES,
                         timestampFormat,
-                        onThreadClick: handleThreadClick,
+                        onThreadClick: handleThreadClickStable,
                         onThreadActivate: navigateToThread,
                         onStartRename: startThreadRename,
                         onRenameTitleChange: setRenamingTitle,
-                        onCommitRename: commitThreadRename,
+                        onCommitRename: commitThreadRenameStable,
                         onCancelRename: cancelThreadRename,
                         isRenaming: renamingThreadKey === threadKey,
                         renamingTitle: renamingThreadKey === threadKey ? renamingTitle : "",
                         onContextMenu: handleThreadContextMenu,
-                        onSettle: attemptSettle,
+                        onSettle: attemptSettleStable,
                         onActionSweepStart: startActionSweep,
                         onUnsettle: attemptUnsettle,
                         onSnooze: attemptSnooze,
@@ -3771,7 +3773,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onFileDropThreads: handleThreadFileDrop,
                       };
                       return section === "bots" ? (
-                        <LiveThreadRow key={threadKey} {...rowProps} />
+                        <LiveThreadRow key={threadKey} {...rowProps} layout={rowLayout} />
                       ) : (
                         <SortableThreadRow
                           key={threadKey}
@@ -3783,6 +3785,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             optimisticDrop !== null
                           }
                           {...rowProps}
+                          layout={rowLayout}
                         />
                       );
                     };

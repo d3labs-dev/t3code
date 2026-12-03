@@ -1341,7 +1341,7 @@
   "90adc194b2b0dd10": "Manifest licencji open source ma nieobsługiwany format.",
   "38444760dd2d533d": "Manifest licencji open source zawiera zduplikowany wpis: {key}",
   "3b343f492b261db1": "Zasoby",
-  "f6445a8627bd1674": "Desktop",
+  "f6445a8627bd1674": "Aplikacja desktopowa",
   "473e894125a6ac11": "Narzędzia urządzenia",
   "253dba75f81779d6": "Mobile",
   "2416e6e5fb5efe36": "Serwer",
@@ -6109,5 +6109,7 @@
   "fe5d2ae7fa3700c3": "Utworzono",
   "baa7f4c5029d2c34": "Ukryto",
   "c27770fe5bdce180": "Zastępuje twojego głównego Bota.",
-  "072b6967a98f7b55": "Pokaż cały SOUL"
+  "072b6967a98f7b55": "Pokaż cały SOUL",
+  "2efbbd9bb89efd31": "Otwórz w {editor}",
+  "59dd8214466eb9f2": "Temat"
 }
