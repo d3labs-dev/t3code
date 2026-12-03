@@ -6104,5 +6104,39 @@
   "c27770fe5bdce180": "Ersetzt deinen primären Bot.",
   "072b6967a98f7b55": "Ganzes SOUL anzeigen",
   "2efbbd9bb89efd31": "In {editor} öffnen",
-  "59dd8214466eb9f2": "Betreff"
+  "59dd8214466eb9f2": "Betreff",
+  "1a156f831dde64e1": "Arbeitet",
+  "e780d3dcd1a84154": "Wartet auf dich",
+  "2027d7298d9ffd56": "Fehler",
+  "4a5539508932c5ff": "Ungelesene Antwort",
+  "72b8a3a027b00c25": "Inaktiv",
+  "65da57b04ed06499": "Minuten",
+  "5ab27ed0f6bc3262": "Stunden",
+  "c3ed9ebb2bc1d847": "Tage",
+  "5ce88325343b2188": "Symbol für {state} ändern",
+  "21b365dd586fa274": "Zeit im Zustand {state}",
+  "65f17b71091c957a": "Zeiteinheit",
+  "62d1071aea34b7b4": "Schritt entfernen",
+  "3ac3f0fb2f5320d0": "Avatar je nach Zustand",
+  "3e0a013728af637b": "Zeige ein anderes Symbol, während der Bot arbeitet, wartet oder ruht. Ein Schritt erscheint, sobald der Bot so lange in diesem Zustand ist. Stummgeschaltete und archivierte Bots behalten ihr Hauptsymbol.",
+  "d40d0c5ef6707669": "Schritt hinzufügen",
+  "d9d5319c690f07a3": "nach",
+  "5e74a3cd68fc6398": "Ein anderer Schritt beginnt zur selben Zeit.",
+  "aa5440690d51cc14": "Zeigt das Hauptsymbol.",
+  "9cf0d3c328ff6751": [
+    "Ein Bot hat höchstens ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " Avatar-Schritte."
+  ],
+  "82c7139f47cd7140": "Bild konnte nicht gelesen werden",
+  "d593bc45a9bd4397": "Bild wird gelesen…",
+  "4f2bd1a1b408f714": "Bild ersetzen",
+  "b9aedc7f9333850c": "Bild auswählen",
+  "ec9388fc860a64f6": "Bild entfernen",
+  "6f709f769e3db8c9": "Bilddaten konnten nicht gelesen werden.",
+  "088d035acd228072": "Dieses Bild ist auch nach dem Verkleinern größer als 512 KB. Wähle ein anderes."
 }

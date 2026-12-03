@@ -6098,5 +6098,39 @@
   "c27770fe5bdce180": "Remplace ton Bot principal.",
   "072b6967a98f7b55": "Afficher tout le SOUL",
   "2efbbd9bb89efd31": "Ouvrir dans {editor}",
-  "59dd8214466eb9f2": "Sujet"
+  "59dd8214466eb9f2": "Sujet",
+  "1a156f831dde64e1": "En cours",
+  "e780d3dcd1a84154": "Vous attend",
+  "2027d7298d9ffd56": "Erreur",
+  "4a5539508932c5ff": "Réponse non lue",
+  "72b8a3a027b00c25": "Inactif",
+  "65da57b04ed06499": "minutes",
+  "5ab27ed0f6bc3262": "heures",
+  "c3ed9ebb2bc1d847": "jours",
+  "5ce88325343b2188": "Changer l’icône de {state}",
+  "21b365dd586fa274": "Temps dans l’état {state}",
+  "65f17b71091c957a": "Unité de temps",
+  "62d1071aea34b7b4": "Retirer l’étape",
+  "3ac3f0fb2f5320d0": "Avatar selon l’état",
+  "3e0a013728af637b": "Affichez une autre icône pendant que le Bot travaille, attend ou se repose. Une étape s’affiche une fois que le Bot est resté aussi longtemps dans cet état. Les Bots en sourdine et archivés gardent leur icône principale.",
+  "d40d0c5ef6707669": "Ajouter une étape",
+  "d9d5319c690f07a3": "après",
+  "5e74a3cd68fc6398": "Une autre étape commence au même moment.",
+  "aa5440690d51cc14": "Affiche l’icône principale.",
+  "9cf0d3c328ff6751": [
+    "Un Bot a au plus ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " étapes d’avatar."
+  ],
+  "82c7139f47cd7140": "Impossible de lire l’image",
+  "d593bc45a9bd4397": "Lecture de l’image…",
+  "4f2bd1a1b408f714": "Remplacer l’image",
+  "b9aedc7f9333850c": "Choisir une image",
+  "ec9388fc860a64f6": "Retirer l’image",
+  "6f709f769e3db8c9": "Impossible de lire les données de l’image.",
+  "088d035acd228072": "Cette image dépasse 512 Ko même après redimensionnement. Choisissez-en une autre."
 }

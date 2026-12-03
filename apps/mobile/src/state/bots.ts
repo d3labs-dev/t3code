@@ -13,6 +13,7 @@ import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections
 import {
   EnvironmentId,
   ThreadId,
+  type BotIconRules,
   type BotId,
   type BotListResult,
   type ScopedThreadRef,
@@ -122,4 +123,12 @@ export function useBotSkillLibrary(environmentId: EnvironmentId, botId: BotId) {
 
 export function useBotTasks(environmentId: EnvironmentId, botId: BotId) {
   return useEnvironmentQuery(botsEnvironment.botTasks({ environmentId, input: { botId } }));
+}
+
+const NO_ICON_RULES: BotIconRules = {};
+
+/** Null until the environment answers, so an edit never replaces rules it has not seen. */
+export function useBotIconRules(environmentId: EnvironmentId, botId: BotId): BotIconRules | null {
+  const rules = useEnvironmentQuery(botsEnvironment.iconRulesOf(environmentId)).data;
+  return rules === null ? null : (rules[botId] ?? NO_ICON_RULES);
 }

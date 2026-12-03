@@ -6107,5 +6107,39 @@
   "c27770fe5bdce180": "Replaces your primary Bot.",
   "072b6967a98f7b55": "Show full SOUL",
   "2efbbd9bb89efd31": "Open in {editor}",
-  "59dd8214466eb9f2": "About"
+  "59dd8214466eb9f2": "About",
+  "1a156f831dde64e1": "Working",
+  "e780d3dcd1a84154": "Waiting on you",
+  "2027d7298d9ffd56": "Error",
+  "4a5539508932c5ff": "Unread reply",
+  "72b8a3a027b00c25": "Idle",
+  "65da57b04ed06499": "minutes",
+  "5ab27ed0f6bc3262": "hours",
+  "c3ed9ebb2bc1d847": "days",
+  "5ce88325343b2188": "Change the {state} icon",
+  "21b365dd586fa274": "Time in the {state} state",
+  "65f17b71091c957a": "Time unit",
+  "62d1071aea34b7b4": "Remove step",
+  "3ac3f0fb2f5320d0": "Avatar by state",
+  "3e0a013728af637b": "Show another icon while the Bot works, waits or rests. A step shows once the Bot has been in that state that long. Muted and archived Bots keep their main icon.",
+  "d40d0c5ef6707669": "Add step",
+  "d9d5319c690f07a3": "after",
+  "5e74a3cd68fc6398": "Another step starts at the same time.",
+  "aa5440690d51cc14": "Shows the main icon.",
+  "9cf0d3c328ff6751": [
+    "A Bot has at most ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " avatar steps."
+  ],
+  "82c7139f47cd7140": "Could not read image",
+  "d593bc45a9bd4397": "Reading image…",
+  "4f2bd1a1b408f714": "Replace image",
+  "b9aedc7f9333850c": "Choose an image",
+  "ec9388fc860a64f6": "Remove image",
+  "6f709f769e3db8c9": "Could not read image data.",
+  "088d035acd228072": "This image is over 512 KB even after resizing. Choose another."
 }

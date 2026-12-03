@@ -6105,5 +6105,39 @@
   "c27770fe5bdce180": "Ersätter din primära Bot.",
   "072b6967a98f7b55": "Visa hela SOUL",
   "2efbbd9bb89efd31": "Öppna i {editor}",
-  "59dd8214466eb9f2": "Ämne"
+  "59dd8214466eb9f2": "Ämne",
+  "1a156f831dde64e1": "Arbetar",
+  "e780d3dcd1a84154": "Väntar på dig",
+  "2027d7298d9ffd56": "Fel",
+  "4a5539508932c5ff": "Oläst svar",
+  "72b8a3a027b00c25": "Inaktiv",
+  "65da57b04ed06499": "minuter",
+  "5ab27ed0f6bc3262": "timmar",
+  "c3ed9ebb2bc1d847": "dagar",
+  "5ce88325343b2188": "Byt ikon för {state}",
+  "21b365dd586fa274": "Tid i tillståndet {state}",
+  "65f17b71091c957a": "Tidsenhet",
+  "62d1071aea34b7b4": "Ta bort steg",
+  "3ac3f0fb2f5320d0": "Avatar efter tillstånd",
+  "3e0a013728af637b": "Visa en annan ikon medan Boten arbetar, väntar eller vilar. Ett steg visas när Boten har varit så länge i tillståndet. Ljudlösa och arkiverade Bots behåller sin huvudikon.",
+  "d40d0c5ef6707669": "Lägg till steg",
+  "d9d5319c690f07a3": "efter",
+  "5e74a3cd68fc6398": "Ett annat steg börjar vid samma tid.",
+  "aa5440690d51cc14": "Visar huvudikonen.",
+  "9cf0d3c328ff6751": [
+    "En Bot har högst ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " avatarsteg."
+  ],
+  "82c7139f47cd7140": "Kunde inte läsa bilden",
+  "d593bc45a9bd4397": "Läser bild…",
+  "4f2bd1a1b408f714": "Ersätt bild",
+  "b9aedc7f9333850c": "Välj en bild",
+  "ec9388fc860a64f6": "Ta bort bild",
+  "6f709f769e3db8c9": "Kunde inte läsa bilddata.",
+  "088d035acd228072": "Bilden är större än 512 KB även efter förminskning. Välj en annan."
 }

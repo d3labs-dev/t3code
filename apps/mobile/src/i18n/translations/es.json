@@ -6098,5 +6098,39 @@
   "c27770fe5bdce180": "Reemplaza tu Bot principal.",
   "072b6967a98f7b55": "Mostrar el SOUL completo",
   "2efbbd9bb89efd31": "Abrir en {editor}",
-  "59dd8214466eb9f2": "Asunto"
+  "59dd8214466eb9f2": "Asunto",
+  "1a156f831dde64e1": "Trabajando",
+  "e780d3dcd1a84154": "Esperándote",
+  "2027d7298d9ffd56": "Error",
+  "4a5539508932c5ff": "Respuesta sin leer",
+  "72b8a3a027b00c25": "Inactivo",
+  "65da57b04ed06499": "minutos",
+  "5ab27ed0f6bc3262": "horas",
+  "c3ed9ebb2bc1d847": "días",
+  "5ce88325343b2188": "Cambiar el icono de {state}",
+  "21b365dd586fa274": "Tiempo en el estado {state}",
+  "65f17b71091c957a": "Unidad de tiempo",
+  "62d1071aea34b7b4": "Quitar paso",
+  "3ac3f0fb2f5320d0": "Avatar según el estado",
+  "3e0a013728af637b": "Muestra otro icono mientras el Bot trabaja, espera o descansa. Un paso aparece cuando el Bot lleva ese tiempo en ese estado. Los Bots silenciados y archivados conservan su icono principal.",
+  "d40d0c5ef6707669": "Añadir paso",
+  "d9d5319c690f07a3": "después de",
+  "5e74a3cd68fc6398": "Otro paso empieza al mismo tiempo.",
+  "aa5440690d51cc14": "Muestra el icono principal.",
+  "9cf0d3c328ff6751": [
+    "Un Bot tiene como máximo ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " pasos de avatar."
+  ],
+  "82c7139f47cd7140": "No se pudo leer la imagen",
+  "d593bc45a9bd4397": "Leyendo imagen…",
+  "4f2bd1a1b408f714": "Reemplazar imagen",
+  "b9aedc7f9333850c": "Elegir una imagen",
+  "ec9388fc860a64f6": "Quitar imagen",
+  "6f709f769e3db8c9": "No se pudieron leer los datos de la imagen.",
+  "088d035acd228072": "Esta imagen supera los 512 KB incluso después de reducirla. Elige otra."
 }

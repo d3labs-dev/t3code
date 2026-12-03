@@ -6098,5 +6098,39 @@
   "c27770fe5bdce180": "Substitui seu Bot principal.",
   "072b6967a98f7b55": "Mostrar o SOUL completo",
   "2efbbd9bb89efd31": "Abrir no {editor}",
-  "59dd8214466eb9f2": "Assunto"
+  "59dd8214466eb9f2": "Assunto",
+  "1a156f831dde64e1": "Trabalhando",
+  "e780d3dcd1a84154": "Esperando você",
+  "2027d7298d9ffd56": "Erro",
+  "4a5539508932c5ff": "Resposta não lida",
+  "72b8a3a027b00c25": "Ocioso",
+  "65da57b04ed06499": "minutos",
+  "5ab27ed0f6bc3262": "horas",
+  "c3ed9ebb2bc1d847": "dias",
+  "5ce88325343b2188": "Mudar o ícone de {state}",
+  "21b365dd586fa274": "Tempo no estado {state}",
+  "65f17b71091c957a": "Unidade de tempo",
+  "62d1071aea34b7b4": "Remover etapa",
+  "3ac3f0fb2f5320d0": "Avatar por estado",
+  "3e0a013728af637b": "Mostre outro ícone enquanto o Bot trabalha, espera ou descansa. Uma etapa aparece quando o Bot fica esse tempo no estado. Bots silenciados e arquivados mantêm o ícone principal.",
+  "d40d0c5ef6707669": "Adicionar etapa",
+  "d9d5319c690f07a3": "após",
+  "5e74a3cd68fc6398": "Outra etapa começa no mesmo momento.",
+  "aa5440690d51cc14": "Mostra o ícone principal.",
+  "9cf0d3c328ff6751": [
+    "Um Bot tem no máximo ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " etapas de avatar."
+  ],
+  "82c7139f47cd7140": "Não foi possível ler a imagem",
+  "d593bc45a9bd4397": "Lendo imagem…",
+  "4f2bd1a1b408f714": "Substituir imagem",
+  "b9aedc7f9333850c": "Escolher uma imagem",
+  "ec9388fc860a64f6": "Remover imagem",
+  "6f709f769e3db8c9": "Não foi possível ler os dados da imagem.",
+  "088d035acd228072": "Esta imagem tem mais de 512 KB mesmo depois de redimensionada. Escolha outra."
 }
