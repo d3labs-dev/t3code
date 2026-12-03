@@ -139,6 +139,10 @@
       "types": "./src/cardRequest.ts",
       "default": "./src/cardRequest.ts"
     },
+    "./bot-proposal": {
+      "types": "./src/botProposal.ts",
+      "default": "./src/botProposal.ts"
+    },
     "./secret-request": {
       "types": "./src/secretRequest.ts",
       "default": "./src/secretRequest.ts"

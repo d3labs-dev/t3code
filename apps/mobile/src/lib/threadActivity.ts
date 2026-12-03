@@ -3,6 +3,7 @@ import type {
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
+import type { BotProposalOrderRole } from "@t3tools/client-runtime/bot-proposal";
 import { isBotNoReplyAnswer } from "@t3tools/shared/botProactive";
 import { linkRequestTargetName } from "@t3tools/client-runtime/link-request";
 import {
@@ -222,6 +223,17 @@ export type ThreadFeedEntry = ThreadFeedEntryContent & {
   readonly continuesWorkLog?: boolean;
   readonly historyEndOrdinal?: number | undefined;
 };
+
+export function feedBotProposalOrderRole(entry: ThreadFeedEntry): BotProposalOrderRole {
+  if (entry.type === "message") {
+    if (entry.message.role === "user") return { role: "user" };
+    return entry.message.runId ? { role: "reply", runId: entry.message.runId } : null;
+  }
+  const item = entry.type === "activity-group" ? entry.activities[0]?.projectedItem.item : null;
+  return item?.type === "bot_design_request" && item.runId !== null
+    ? { role: "proposal", runId: item.runId }
+    : null;
+}
 
 export function feedEntryHistoryEndOrdinal(entry: ThreadFeedEntry): number | undefined {
   if (entry.type === "message") return entry.message.projectedItem?.item.ordinal;
@@ -507,7 +519,8 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
     item.type === "feedback_request" ||
     item.type === "handoff_request" ||
     item.type === "link_request" ||
-    item.type === "card_request"
+    item.type === "card_request" ||
+    item.type === "bot_design_request"
   );
 }
 
@@ -1564,6 +1577,7 @@ const BACKGROUND_RUN_KEPT_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>(
   "secret_request",
   "feedback_request",
   "card_request",
+  "bot_design_request",
 ]);
 
 function entryStaysFromBackgroundRun(entry: ThreadFeedEntry): boolean {
@@ -2726,6 +2740,7 @@ export function buildThreadFeed(
       item.type !== "secret_request" &&
       item.type !== "feedback_request" &&
       item.type !== "card_request" &&
+      item.type !== "bot_design_request" &&
       !(item.type === "assistant_message" && checkInAnswerIds.has(item.messageId)) &&
       !(
         (item.type === "approval_request" || item.type === "user_input_request") &&

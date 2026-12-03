@@ -1,4 +1,4 @@
-import { BotCreateInput, BotDesignApproval, BotId, BotSlug } from "./bot.ts";
+import { BotDesign, BotId, BotSlug } from "./bot.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import * as DateTime from "effect/DateTime";
@@ -2125,7 +2125,7 @@ const OrchestrationV2CardRequestFields = {
 } as const;
 
 export const OrchestrationV2BotDesignField = Schema.Literals(
-  Object.keys(BotCreateInput.fields) as Array<keyof typeof BotCreateInput.fields>,
+  Object.keys(BotDesign.fields) as Array<keyof typeof BotDesign.fields>,
 );
 export type OrchestrationV2BotDesignField = typeof OrchestrationV2BotDesignField.Type;
 
@@ -2134,7 +2134,7 @@ const OrchestrationV2BotDesignRequestFields = {
   type: Schema.Literal("bot_design_request"),
   requestId: RuntimeRequestId,
   proposerBotId: BotId,
-  design: BotCreateInput,
+  design: BotDesign,
   /** What differs from a withdrawn proposal for the same slug in this thread. */
   changedFields: Schema.optional(Schema.Array(OrchestrationV2BotDesignField)),
 } as const;
@@ -2252,7 +2252,6 @@ export const OrchestrationV2TurnItem = Schema.Union([
     fullAccessOverride: Schema.optional(ProviderApprovalFullAccessOverride),
     appName: Schema.optional(Schema.String),
     pushHooks: Schema.optional(ProviderApprovalPushHooks),
-    botDesign: Schema.optional(BotDesignApproval),
     options: Schema.optional(Schema.Array(ProviderApprovalOption)),
   }),
   Schema.Struct({
@@ -3213,7 +3212,6 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     fullAccessOverride: Schema.optional(ProviderApprovalFullAccessOverride),
     appName: Schema.optional(Schema.String),
     pushHooks: Schema.optional(ProviderApprovalPushHooks),
-    botDesign: Schema.optional(BotDesignApproval),
     options: Schema.optional(Schema.Array(ProviderApprovalOption)),
   }),
   Schema.Struct({
