@@ -1,6 +1,10 @@
 import {
   cardAnswer,
   cardOutcome,
+  emptyCardDraft,
+  isCardOptionPicked,
+  setCardOther,
+  setCardText,
   toggleCardChoice,
   type CardDraft,
 } from "@t3tools/client-runtime/card-request";
@@ -17,11 +21,12 @@ import { View, type ColorValue } from "react-native";
 
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { Chip } from "../../components/ui/Chip";
 import { threadEnvironment } from "../../state/threads";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { cn } from "../../lib/cn";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
+import { ChoiceOptionRow } from "./ChoiceOptionRow";
 import { RequestCardFrame, RequestCardOutcome, useRuntimeRequest } from "./RequestCard";
 
 export function CardRequestCard(props: {
@@ -35,7 +40,7 @@ export function CardRequestCard(props: {
   const gt = useGT();
   const markdownStyles = useMarkdownPreviewStyles();
   const request = useRuntimeRequest(environmentId, item.threadId, item.requestId);
-  const [draft, setDraft] = useState<CardDraft>({});
+  const [draft, setDraft] = useState<CardDraft>(emptyCardDraft);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const answer = useAtomCommand(threadEnvironment.answerCard, { reportFailure: false });
@@ -80,6 +85,9 @@ export function CardRequestCard(props: {
     }
   };
   const input = { threadId: item.threadId, requestId: item.requestId };
+  const otherLabel = gt("Other", {
+    $context: "a choice's row where the user types their own answer",
+  });
 
   return (
     <RequestCardFrame
@@ -90,33 +98,57 @@ export function CardRequestCard(props: {
     >
       {body}
       {(item.fields ?? []).map((field) => {
-        const value = draft[field.name];
+        if (field.type === "choice") {
+          const other = draft.other[field.name] ?? "";
+          return (
+            <View key={field.name} className="gap-1.5">
+              <Text className="font-t3-medium text-sm text-foreground-muted">{field.label}</Text>
+              <View accessibilityLabel={field.label} className="gap-2">
+                {field.options.map((option) => (
+                  <ChoiceOptionRow
+                    key={option.label}
+                    multiple={field.multiple === true}
+                    selected={isCardOptionPicked(draft, field, option.label)}
+                    disabled={sending}
+                    label={option.label}
+                    description={option.description}
+                    onPress={() =>
+                      setDraft((current) => toggleCardChoice(current, field, option.label))
+                    }
+                  />
+                ))}
+                {field.other === true ? (
+                  <TextInput
+                    accessibilityLabel={otherLabel}
+                    className={cn(
+                      "min-h-12 font-sans text-sm",
+                      other.trim() === "" ? "border-border" : "border-primary bg-primary/10",
+                    )}
+                    placeholder={otherLabel}
+                    editable={!sending}
+                    value={other}
+                    onChangeText={(text) =>
+                      setDraft((current) => setCardOther(current, field, text))
+                    }
+                  />
+                ) : null}
+              </View>
+            </View>
+          );
+        }
+        const value = draft.values[field.name];
         return (
           <View key={field.name} className="gap-1.5">
             <Text className="font-t3-medium text-sm text-foreground-muted">{field.label}</Text>
-            {field.type === "choice" ? (
-              <View className="flex-row flex-wrap gap-2">
-                {field.options.map((option) => (
-                  <Chip
-                    key={option}
-                    label={option}
-                    disabled={sending}
-                    selected={Array.isArray(value) ? value.includes(option) : value === option}
-                    onPress={() => setDraft((current) => toggleCardChoice(current, field, option))}
-                  />
-                ))}
-              </View>
-            ) : (
-              <TextInput
-                accessibilityLabel={field.label}
-                className="min-h-11 rounded-xl border border-border bg-card px-3 py-2 font-sans text-sm text-foreground"
-                placeholder={field.placeholder}
-                multiline={field.multiline === true}
-                editable={!sending}
-                value={typeof value === "string" ? value : ""}
-                onChangeText={(text) => setDraft((current) => ({ ...current, [field.name]: text }))}
-              />
-            )}
+            <TextInput
+              accessibilityLabel={field.label}
+              className="min-h-11 rounded-xl border border-border bg-card px-3 py-2 font-sans text-sm text-foreground"
+              placeholder={field.placeholder}
+              multiline={field.multiline === true}
+              editable={!sending}
+              value={typeof value === "string" ? value : ""}
+              onChangeText={(text) => setDraft((current) => setCardText(current, field, text))}
+            />
           </View>
         );
       })}

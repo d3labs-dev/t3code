@@ -13,6 +13,7 @@ import {
   TrimmedNonEmptyString,
 } from "./index.ts";
 import {
+  cardAnswerProblem,
   latestProviderTurnForAttempt,
   OrchestrationV2CheckpointFileSummary,
   OrchestrationV2Command,
@@ -866,5 +867,53 @@ describe("bot design cards", () => {
     const create = { ...respond, botDesign: { action: "create" } };
     expect(roundTrip(OrchestrationV2Command, create)).toEqual(create);
     expect(roundTrip(OrchestrationV2Command, respond)).toEqual(respond);
+  });
+});
+
+describe("cards", () => {
+  const card = {
+    id: "item-card",
+    type: "card_request",
+    threadId: "thread-1",
+    runId: "run-1",
+    nodeId: "node-1",
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 1,
+    status: "waiting",
+    title: "Which plan?",
+    startedAt: null,
+    completedAt: null,
+    updatedAt: DateTime.formatIso(now),
+    requestId: "request-1",
+    actions: [{ id: "send", label: "Send" }],
+  };
+
+  it("reads a card stored with bare option labels as options", () => {
+    const stored = {
+      ...card,
+      fields: [{ type: "choice", name: "plan", label: "Plan", options: ["Basic", "Pro"] }],
+    };
+    expect(decodeOrchestrationV2TurnItemJson(stored)).toMatchObject({
+      fields: [{ options: [{ label: "Basic" }, { label: "Pro" }] }],
+    });
+  });
+
+  it("accepts a typed answer outside the options only when the choice offers Other", () => {
+    const field = {
+      type: "choice" as const,
+      name: "plan",
+      label: "Plan",
+      options: [{ label: "Basic", description: "One seat" }, { label: "Pro" }],
+    };
+    const answer = { actionId: "send", values: { plan: "Team of five" } };
+    expect(cardAnswerProblem({ fields: [field], actions: card.actions }, answer)).toBe(
+      '"Plan" has no such option.',
+    );
+    expect(
+      cardAnswerProblem({ fields: [{ ...field, other: true }], actions: card.actions }, answer),
+    ).toBeUndefined();
   });
 });

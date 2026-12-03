@@ -1,0 +1,86 @@
+import type { ReactNode } from "react";
+
+import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
+import { CheckboxMark } from "../ui/checkbox";
+
+/** A choice's radio, or its checkbox when several options can be picked. */
+export function ChoiceIndicator({ multiple, checked }: { multiple: boolean; checked: boolean }) {
+  // The h-5 slot matches a label's line box, so the indicator stays on its first line.
+  return (
+    <span className="pointer-events-none flex h-5 shrink-0 items-center">
+      {multiple ? (
+        <CheckboxMark checked={checked} variant="contrast" />
+      ) : (
+        <OptionRadio checked={checked} />
+      )}
+    </span>
+  );
+}
+
+/** One option of a choice: its indicator, label, and description, with an optional trailing slot. */
+export function ChoiceOptionRow({
+  multiple,
+  checked,
+  disabled,
+  label,
+  description,
+  className,
+  trailing,
+  onSelect,
+}: {
+  multiple: boolean;
+  checked: boolean;
+  disabled: boolean;
+  label: string;
+  description?: string | undefined;
+  className?: string;
+  trailing?: ReactNode;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={checked}
+      disabled={disabled}
+      onClick={onSelect}
+      className={cn(
+        className,
+        "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
+        checked ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
+        disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
+      )}
+    >
+      <ChoiceIndicator multiple={multiple} checked={checked} />
+      <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+        <span className="text-sm font-medium" dir={textDirection(label)}>
+          {label}
+        </span>
+        {description ? (
+          <span className="text-secondary-label text-2xs" dir={textDirection(description)}>
+            {description}
+          </span>
+        ) : null}
+      </div>
+      {trailing}
+    </button>
+  );
+}
+
+// Drawn with ui/radio-group's look instead of using its Radio: Radio only checks inside a
+// RadioGroup, whose arrow keys select options and would trip the single-select auto-advance.
+function OptionRadio({ checked }: { checked: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border border-foreground/55 bg-background not-dark:bg-clip-padding sm:size-4 dark:bg-input/32",
+        checked ? "shadow-none" : "shadow-xs/5",
+      )}
+    >
+      {checked ? (
+        <span className="-inset-px absolute flex items-center justify-center rounded-full bg-primary before:size-2 before:rounded-full before:bg-primary-foreground sm:before:size-1.5" />
+      ) : null}
+    </span>
+  );
+}

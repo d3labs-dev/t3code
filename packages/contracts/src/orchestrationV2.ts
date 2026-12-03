@@ -1473,26 +1473,58 @@ export function isQueuedProviderThreadPlaceholder(
   );
 }
 
-/** One input of a card. A choice with `multiple` answers with a list. */
-export const OrchestrationV2CardField = Schema.Union([
-  Schema.Struct({
-    type: Schema.Literal("text"),
-    name: TrimmedNonEmptyString,
-    label: TrimmedNonEmptyString,
-    placeholder: Schema.optional(Schema.String),
-    multiline: Schema.optional(Schema.Boolean),
-    required: Schema.optional(Schema.Boolean),
+export const OrchestrationV2CardChoiceOption = Schema.Struct({
+  label: TrimmedNonEmptyString,
+  description: Schema.optional(TrimmedNonEmptyString),
+});
+export type OrchestrationV2CardChoiceOption = typeof OrchestrationV2CardChoiceOption.Type;
+
+const CardTextField = Schema.Struct({
+  type: Schema.Literal("text"),
+  name: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+  placeholder: Schema.optional(Schema.String),
+  multiline: Schema.optional(Schema.Boolean),
+  required: Schema.optional(Schema.Boolean),
+});
+
+const CardChoiceField = Schema.Struct({
+  type: Schema.Literal("choice"),
+  name: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+  options: Schema.Array(OrchestrationV2CardChoiceOption).check(Schema.isMinLength(1)),
+  multiple: Schema.optional(Schema.Boolean),
+  other: Schema.optional(Schema.Boolean).annotate({
+    description: "Adds an Other row; its typed text is the answer.",
   }),
+  required: Schema.optional(Schema.Boolean),
+});
+
+/** One input of a card. A choice with `multiple` answers with a list. */
+export const OrchestrationV2CardField = Schema.Union([CardTextField, CardChoiceField]);
+export type OrchestrationV2CardField = typeof OrchestrationV2CardField.Type;
+
+/** Cards asked before options carried descriptions stored each option as its bare label. */
+const StoredCardChoiceOption = Schema.Union([
+  OrchestrationV2CardChoiceOption,
+  TrimmedNonEmptyString.pipe(
+    Schema.decodeTo(
+      OrchestrationV2CardChoiceOption,
+      SchemaTransformation.transform<OrchestrationV2CardChoiceOption, string>({
+        decode: (label) => ({ label }),
+        encode: (option) => option.label,
+      }),
+    ),
+  ),
+]);
+
+const StoredCardField = Schema.Union([
+  CardTextField,
   Schema.Struct({
-    type: Schema.Literal("choice"),
-    name: TrimmedNonEmptyString,
-    label: TrimmedNonEmptyString,
-    options: Schema.Array(TrimmedNonEmptyString).check(Schema.isMinLength(1)),
-    multiple: Schema.optional(Schema.Boolean),
-    required: Schema.optional(Schema.Boolean),
+    ...CardChoiceField.fields,
+    options: Schema.Array(StoredCardChoiceOption).check(Schema.isMinLength(1)),
   }),
 ]);
-export type OrchestrationV2CardField = typeof OrchestrationV2CardField.Type;
 
 export const OrchestrationV2CardAction = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -1549,7 +1581,11 @@ export function cardAnswerProblem(
     if (field.type === "choice" && field.multiple !== true && Array.isArray(value)) {
       return `"${field.label}" takes one choice.`;
     }
-    if (field.type === "choice" && chosen.some((choice) => !field.options.includes(choice))) {
+    if (
+      field.type === "choice" &&
+      field.other !== true &&
+      chosen.some((choice) => !field.options.some((option) => option.label === choice))
+    ) {
       return `"${field.label}" has no such option.`;
     }
   }
@@ -2122,7 +2158,7 @@ const OrchestrationV2CardRequestFields = {
   type: Schema.Literal("card_request"),
   requestId: RuntimeRequestId,
   body: Schema.optional(Schema.String),
-  fields: Schema.optional(Schema.Array(OrchestrationV2CardField)),
+  fields: Schema.optional(Schema.Array(StoredCardField)),
   actions: Schema.Array(OrchestrationV2CardAction).check(Schema.isMinLength(1)),
 } as const;
 

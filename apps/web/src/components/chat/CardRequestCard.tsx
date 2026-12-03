@@ -1,6 +1,10 @@
 import {
   cardAnswer,
   cardOutcome,
+  emptyCardDraft,
+  isCardOptionPicked,
+  setCardOther,
+  setCardText,
   toggleCardChoice,
   type CardDraft,
   type CardRequestItem,
@@ -21,6 +25,7 @@ import ChatMarkdown from "../ChatMarkdown";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
+import { ChoiceIndicator, ChoiceOptionRow } from "./ChoiceOptionRow";
 import { RequestCardFrame, RequestCardOutcome, useRuntimeRequest } from "./RequestCard";
 
 export function CardRequestCard(props: {
@@ -32,12 +37,10 @@ export function CardRequestCard(props: {
   const messages = useMessages();
   const gt = useGT();
   const request = useRuntimeRequest(environmentId, item.threadId, item.requestId);
-  const [draft, setDraft] = useState<CardDraft>({});
+  const [draft, setDraft] = useState<CardDraft>(emptyCardDraft);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fieldId = useId();
-  const setText = (name: string, value: string) =>
-    setDraft((current) => ({ ...current, [name]: value }));
   const answer = useAtomCommand(threadEnvironment.answerCard, { reportFailure: false });
   const dismiss = useAtomCommand(threadEnvironment.dismissRequest, { reportFailure: false });
 
@@ -76,6 +79,9 @@ export function CardRequestCard(props: {
     }
   };
   const input = { threadId: item.threadId, requestId: item.requestId };
+  const otherLabel = gt("Other", {
+    $context: "a choice's row where the user types their own answer",
+  });
 
   return (
     <RequestCardFrame
@@ -90,40 +96,62 @@ export function CardRequestCard(props: {
       {body}
       {(item.fields ?? []).map((field, index) => {
         const id = `${fieldId}-${index}`;
-        const value = draft[field.name];
+        if (field.type === "choice") {
+          const multiple = field.multiple === true;
+          const other = draft.other[field.name] ?? "";
+          return (
+            <div key={field.name} className="flex min-w-0 flex-col gap-1">
+              <span id={id} className="text-xs font-medium text-muted-foreground">
+                {field.label}
+              </span>
+              <div role="group" aria-labelledby={id} className="-ms-2 sm:-ms-1.5">
+                {field.options.map((option) => (
+                  <ChoiceOptionRow
+                    key={option.label}
+                    multiple={multiple}
+                    checked={isCardOptionPicked(draft, field, option.label)}
+                    disabled={sending}
+                    label={option.label}
+                    description={option.description}
+                    onSelect={() =>
+                      setDraft((current) => toggleCardChoice(current, field, option.label))
+                    }
+                  />
+                ))}
+                {field.other === true ? (
+                  <label className="flex w-full items-center gap-2.5 py-1 ps-2 sm:ps-1.5">
+                    <ChoiceIndicator multiple={multiple} checked={other.trim() !== ""} />
+                    <Input
+                      size="sm"
+                      aria-label={otherLabel}
+                      placeholder={otherLabel}
+                      value={other}
+                      disabled={sending}
+                      onChange={(event) => {
+                        const text = event.currentTarget.value;
+                        setDraft((current) => setCardOther(current, field, text));
+                      }}
+                    />
+                  </label>
+                ) : null}
+              </div>
+            </div>
+          );
+        }
+        const value = draft.values[field.name];
+        const setText = (text: string) => setDraft((current) => setCardText(current, field, text));
         return (
           <div key={field.name} className="flex min-w-0 flex-col gap-1.5">
             <label htmlFor={id} className="text-xs font-medium text-muted-foreground">
               {field.label}
             </label>
-            {field.type === "choice" ? (
-              <div id={id} role="group" className="flex min-w-0 flex-wrap gap-1.5">
-                {field.options.map((option) => {
-                  const picked = Array.isArray(value) ? value.includes(option) : value === option;
-                  return (
-                    <Button
-                      key={option}
-                      type="button"
-                      size="sm-pill"
-                      variant={picked ? "default" : "outline"}
-                      aria-pressed={picked}
-                      disabled={sending}
-                      onClick={() =>
-                        setDraft((current) => toggleCardChoice(current, field, option))
-                      }
-                    >
-                      {option}
-                    </Button>
-                  );
-                })}
-              </div>
-            ) : field.multiline === true ? (
+            {field.multiline === true ? (
               <Textarea
                 id={id}
                 placeholder={field.placeholder}
                 value={typeof value === "string" ? value : ""}
                 disabled={sending}
-                onChange={(event) => setText(field.name, event.currentTarget.value)}
+                onChange={(event) => setText(event.currentTarget.value)}
               />
             ) : (
               <Input
@@ -131,7 +159,7 @@ export function CardRequestCard(props: {
                 placeholder={field.placeholder}
                 value={typeof value === "string" ? value : ""}
                 disabled={sending}
-                onChange={(event) => setText(field.name, event.currentTarget.value)}
+                onChange={(event) => setText(event.currentTarget.value)}
               />
             )}
           </div>
