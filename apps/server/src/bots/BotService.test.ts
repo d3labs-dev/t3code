@@ -60,7 +60,9 @@ import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessRes
 import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as LinkedRunFollower from "../peer/LinkedRunFollower.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
@@ -422,6 +424,9 @@ const makeHarness = Effect.gen(function* () {
         launchLayer,
         threadsLayer,
         Layer.mock(ThreadSearch.ThreadSearch)({}),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        ServerSettings.ServerSettingsService.layerTest(),
       ),
     ),
     Layer.provide(NodeServices.layer),

@@ -349,6 +349,11 @@ export class ScheduledTaskService extends Context.Service<
       readonly threadIds: ReadonlyArray<ThreadId>;
       readonly projectId: ProjectId;
     }) => Effect.Effect<void, ScheduledTaskError>;
+    /** Points tasks bound to one thread at another, as when a Bot moves to a fresh thread. */
+    readonly rebindThreadTasks: (input: {
+      readonly fromThreadId: ThreadId;
+      readonly toThreadId: ThreadId;
+    }) => Effect.Effect<ReadonlyArray<ScheduledTaskId>, ScheduledTaskError>;
     /** The dispatched thread, or null if dispatch failed; leaves the task's binding unchanged. */
     readonly runNow: (
       input: ScheduledTaskRunNowInput,
@@ -1998,6 +2003,22 @@ export const layer = Layer.effect(
       if (moved.length > 0) yield* notifyChanged;
     });
 
+    const rebindThreadTasks: ScheduledTaskService["Service"]["rebindThreadTasks"] = Effect.fn(
+      "ScheduledTaskService.rebindThreadTasks",
+    )(function* (input) {
+      const rebound = yield* sql<{ task_id: ScheduledTaskId }>`
+        UPDATE scheduled_tasks SET thread_id = ${input.toThreadId}
+        WHERE thread_id = ${input.fromThreadId}
+        RETURNING task_id
+      `.pipe(
+        Effect.mapError((cause) =>
+          taskError("Could not rebind the thread's schedule tasks.", { cause }),
+        ),
+      );
+      if (rebound.length > 0) yield* notifyChanged;
+      return rebound.map((row) => row.task_id);
+    });
+
     const runNow: ScheduledTaskService["Service"]["runNow"] = Effect.fn(
       "ScheduledTaskService.runNow",
     )(function* (input: ScheduledTaskRunNowInput) {
@@ -3008,6 +3029,7 @@ export const layer = Layer.effect(
       delete: deleteTask,
       deleteForThread,
       moveThreadTasks,
+      rebindThreadTasks,
       runNow,
       rotateWebhookToken,
       listWebhookDeliveries,

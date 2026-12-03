@@ -159,6 +159,13 @@ export class BotStore extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<BotId>, BotStoreError>;
     /** Replaces every record column; a primary bot clears the others in the same write. */
     readonly update: (bot: BotRecord) => Effect.Effect<void, BotStoreError>;
+    /** Moves the bot to another thread, with the unfinished tasks its old thread received. */
+    readonly moveThread: (input: {
+      readonly botId: BotId;
+      readonly fromThreadId: ThreadId;
+      readonly toThreadId: ThreadId;
+      readonly updatedAt: IsoDateTime;
+    }) => Effect.Effect<void, BotStoreError>;
     /** Cancels the open and blocked tasks sent to the bot, then removes it with the tasks it sent. */
     readonly delete: (botId: BotId, closedAt: IsoDateTime) => Effect.Effect<void, BotStoreError>;
     readonly get: (botId: BotId) => Effect.Effect<Option.Option<BotRecord>, BotStoreError>;
@@ -702,6 +709,23 @@ const make = Effect.gen(function* () {
     );
   }, mapError("update"));
 
+  const moveThread: BotStore["Service"]["moveThread"] = Effect.fn("BotStore.moveThread")(function* (
+    input,
+  ) {
+    yield* sql.withTransaction(
+      Effect.all([
+        sql`
+            UPDATE bots SET thread_id = ${input.toThreadId}, updated_at = ${input.updatedAt}
+            WHERE bot_id = ${input.botId}
+          `,
+        sql`
+            UPDATE bot_tasks SET target_thread_id = ${input.toThreadId}
+            WHERE target_thread_id = ${input.fromThreadId} AND ${sql.literal(UNFINISHED_TASK)}
+          `,
+      ]),
+    );
+  }, mapError("moveThread"));
+
   const deleteBot: BotStore["Service"]["delete"] = Effect.fn("BotStore.delete")(function* (
     botId,
     closedAt,
@@ -952,6 +976,7 @@ const make = Effect.gen(function* () {
     insertTask,
     listStaleTasks,
     markStaleWoken,
+    moveThread,
     getTask,
     closeTask,
     listTasksForBot,

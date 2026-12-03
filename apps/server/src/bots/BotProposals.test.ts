@@ -34,6 +34,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as BotFolders from "./BotFolders.ts";
@@ -95,6 +96,8 @@ const withLead = <A, E>(
             getThreadShell: (threadId) => orchestrator.getThreadShell(threadId),
           }),
           Layer.mock(ThreadSearch.ThreadSearch)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          ServerSettings.ServerSettingsService.layerTest(),
           Layer.mock(ThreadLaunch.ThreadLaunchService)({
             launch: (input) =>
               Effect.succeed({
