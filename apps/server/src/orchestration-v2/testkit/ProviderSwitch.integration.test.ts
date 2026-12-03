@@ -44,7 +44,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as BotFolders from "../../bots/BotFolders.ts";
 import { layerBotHarnessResolver } from "../../bots/BotHarnessProfile.ts";
-import { primaryBot } from "../../bots/BotHeartbeat.testFixtures.ts";
+import { primaryBot } from "../../bots/Bot.testFixtures.ts";
 import * as BotStore from "../../bots/BotStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";

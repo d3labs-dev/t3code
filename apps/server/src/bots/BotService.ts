@@ -33,7 +33,6 @@ import {
   type BotUpdateInput,
   type ModelSelection,
   CommandId,
-  DEFAULT_BOT_PROACTIVE_CONFIG,
   type EnvironmentId,
   isCompactionCommandMessage,
   MessageId,
@@ -88,6 +87,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as BotFolders from "./BotFolders.ts";
 import { checkTaskChain, MAX_HANDOFF_DEPTH, MAX_WAKE_DEPTH } from "./BotHandoff.ts";
@@ -441,6 +441,7 @@ const make = Effect.gen(function* () {
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const threadSearch = yield* ThreadSearch.ThreadSearch;
+  const scheduler = yield* Scheduler.Scheduler;
   // Sliding: a slow subscriber only needs to know the roster changed since its last read.
   const changes = yield* PubSub.sliding<void>(1);
   const notifyChanged = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
@@ -673,7 +674,6 @@ const make = Effect.gen(function* () {
       customMcpServers: input.customMcpServers ?? {},
       skills: input.skills ?? [],
       systemPromptMode: input.systemPromptMode ?? "custom",
-      proactive: input.proactive ?? DEFAULT_BOT_PROACTIVE_CONFIG,
       muted: false,
       threadId: launched.threadId,
       folderPath,
@@ -824,15 +824,7 @@ const make = Effect.gen(function* () {
   });
 
   const update: BotService["Service"]["update"] = Effect.fn("BotService.update")(function* (input) {
-    const {
-      botId,
-      slug: requestedSlug,
-      muted,
-      archived,
-      proactive,
-      documents,
-      ...editable
-    } = input;
+    const { botId, slug: requestedSlug, muted, archived, documents, ...editable } = input;
     const bot = yield* requireBot(botId);
     const now = yield* nowIso;
 
@@ -866,7 +858,6 @@ const make = Effect.gen(function* () {
       icon:
         editable.icon === undefined ? bot.icon : yield* storeIcon(bot.folderPath, editable.icon),
       slug: nextSlug,
-      proactive: proactive ?? bot.proactive,
       ...(muted === undefined ? {} : { muted }),
       archivedAt:
         archived === undefined ? bot.archivedAt : archived ? (bot.archivedAt ?? now) : null,
@@ -942,31 +933,23 @@ const make = Effect.gen(function* () {
   const deleteBot: BotService["Service"]["delete"] = Effect.fn("BotService.delete")(
     function* (input) {
       const bot = yield* requireBot(input.botId);
-      const scoutThreadId = yield* store
-        .getHeartbeatThreadId(bot.id)
-        .pipe(Effect.mapError(failed("Couldn't delete the Bot.")));
       yield* store
         .delete(bot.id, yield* nowIso)
         .pipe(Effect.mapError(failed("Couldn't delete the Bot.")));
-      const threadIds = [bot.threadId, ...Option.toArray(scoutThreadId)];
-      for (const threadId of threadIds) {
-        yield* threads
-          .dispatch({
-            type: "thread.delete",
-            commandId: CommandId.make(
-              threadId === bot.threadId ? `bot-delete:${bot.id}` : `bot-delete:${bot.id}:scout`,
-            ),
-            threadId,
-          })
-          .pipe(
-            Effect.catch((cause) =>
-              Effect.logWarning("Deleted a Bot without deleting its thread.", {
-                threadId,
-                cause,
-              }),
-            ),
-          );
-      }
+      yield* threads
+        .dispatch({
+          type: "thread.delete",
+          commandId: CommandId.make(`bot-delete:${bot.id}`),
+          threadId: bot.threadId,
+        })
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Deleted a Bot without deleting its thread.", {
+              threadId: bot.threadId,
+              cause,
+            }),
+          ),
+        );
       yield* notifyChanged;
       return { botId: bot.id };
     },
@@ -1026,6 +1009,41 @@ const make = Effect.gen(function* () {
       text: wake.text,
       creationSource: "server",
     });
+  });
+
+  /** Wakes a stale task's owner Bot and its requester once each; a coding thread can't take a nudge. */
+  const wakeForStaleTask = Effect.fnUntraced(function* (task: BotTask) {
+    const since = `status: ${task.status} since ${task.createdAt}`;
+    const brief = truncate(task.brief);
+    const owner = task.kind === "bot" ? Option.getOrNull(yield* store.get(task.targetBotId)) : null;
+    if (owner !== null && owner.archivedAt === null) {
+      const requester = Option.getOrNull(yield* store.get(task.requesterBotId));
+      const key = `bot-task-stale:${task.id}:owner`;
+      yield* sendToBotThread({
+        bot: owner,
+        commandId: CommandId.make(key),
+        messageId: MessageId.make(key),
+        from: { senderThreadId: requester?.threadId ?? owner.threadId },
+        text: `[Stale task from Bot: ${requester === null ? "unknown" : botLabel(requester)}, task ${task.id}, ${since}]\n\n${brief}\n\nClose it with bot_done: the result, what blocks it, or why you stopped.`,
+        creationSource: "server",
+      });
+    }
+    yield* wakeRequester(task, {
+      key: `bot-task-stale:${task.id}:requester`,
+      text: `[Stale task ${task.id} for ${owner === null ? `coding thread ${task.targetThreadId}` : `Bot: ${botLabel(owner)}`}, ${since}]\n\n${brief}\n\nCheck on it, or tell the user it is stuck.`,
+    });
+  });
+
+  const wakeStaleTasks = Effect.fn("BotService.wakeStaleTasks")(function* () {
+    const now = yield* nowIso;
+    for (const task of yield* store.listStaleTasks(now)) {
+      yield* wakeForStaleTask(task).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Couldn't wake the Bots of a stale task.", { taskId: task.id, cause }),
+        ),
+      );
+      yield* store.markStaleWoken({ taskId: task.id, at: now });
+    }
   });
 
   const requirePeers = Effect.fn("BotService.requirePeers")(function* (
@@ -1127,7 +1145,9 @@ const make = Effect.gen(function* () {
         closedAt: null,
       };
       // Recorded before delivery so a run that ends before this returns still finds it.
-      yield* store.insertTask(task).pipe(Effect.mapError(failed("Couldn't record the task.")));
+      yield* store
+        .insertTask(task, input.staleAfterMinutes)
+        .pipe(Effect.mapError(failed("Couldn't record the task.")));
       const sent = yield* sendToBotThread({
         bot: target,
         commandId: CommandId.make(`bot-task:${task.id}`),
@@ -1700,6 +1720,14 @@ const make = Effect.gen(function* () {
   );
 
   const start: BotService["Service"]["start"] = Effect.fn("BotService.start")(function* () {
+    yield* scheduler.register(
+      "bot-stale-tasks",
+      wakeStaleTasks().pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Couldn't check for stale Bot tasks.", { cause }),
+        ),
+      ),
+    );
     const all = yield* store
       .list({ includeArchived: true })
       .pipe(Effect.orElseSucceed((): ReadonlyArray<BotRecord> => []));

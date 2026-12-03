@@ -35,6 +35,7 @@ import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as BotFolders from "./BotFolders.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
@@ -79,6 +80,7 @@ const withLead = <A, E>(
     const layer = BotService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
           BotStore.layerMemory,
           BotFolders.layer.pipe(
             Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),

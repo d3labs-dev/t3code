@@ -129,7 +129,6 @@ const BOT_DESIGN_FIELD_LABELS = {
   mcpServerNames: msg("MCP servers", { $context: "a Bot setting that changed" }),
   skills: msg("skills", { $context: "a Bot setting that changed" }),
   systemPromptMode: msg("system prompt", { $context: "a Bot setting that changed" }),
-  proactive: msg("check-ins", { $context: "a Bot setting that changed" }),
   documents: msg("SOUL", { $context: "a Bot setting that changed" }),
 } satisfies Record<OrchestrationV2BotDesignField, string>;
 

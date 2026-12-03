@@ -4,7 +4,6 @@ import {
   BotError,
   type BotHarnessProfile,
   type BotId,
-  type BotMcpServerConfig,
   type BotRecord,
   type BotSkillPlugin,
   type ThreadId,
@@ -61,36 +60,17 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 - Settle a thread you launched with \`t3_thread_organize\` (action \`settle\`) once its work is done.
 - \`delegate_task\` opens a subagent nested under you, starting in your folder.`;
 
-const SCOUT_STATIC_INSTRUCTIONS = `You are the quiet background scout for a persistent T3 Code Bot. You check whether anything needs the user's attention right now; you never act on it.
-
-- \`SOUL.md\` says who the Bot is and what the user cares about.
-- \`NOW.md\` holds ${BOT_NOW_SCOPE}.
-- \`HEARTBEAT.md\` is the user's checklist of what to keep an eye on.
-- Use only read-only tools. Never write or edit files, run shell commands, message other Bots, or launch or continue coding threads.
-- If nothing needs the user's attention right now, reply with exactly ${BOT_NO_REPLY_TOKEN}.
-- Otherwise reply with a short bullet brief of the concrete items that need attention and why. The Bot decides whether to message the user.`;
-
-const BOT_SCOUT_TOOLS: ReadonlySet<string> = new Set([
-  "Read",
-  "Glob",
-  "Grep",
-  "WebSearch",
-  "WebFetch",
-]);
-
 const tableCell = (value: string) => value.replaceAll("|", "\\|").replace(/\s+/g, " ").trim();
 
 const documentSection = (title: string, contents: string) =>
   [`## ${title}`, contents.trim() === "" ? "(empty)" : contents.trim()].join("\n\n");
 
 const housekeepingSection = (bot: BotRecord, documents: BotDocuments) => {
-  const overCap = Record.toEntries(BOT_DOCUMENTS).flatMap(
-    ([name, { file, softCapBytes, primaryOnly }]) => {
-      if (softCapBytes === null || (primaryOnly && !bot.isPrimary)) return [];
-      const bytes = Buffer.byteLength(documents[name], "utf8");
-      return bytes > softCapBytes ? [{ file, bytes, capBytes: softCapBytes }] : [];
-    },
-  );
+  const overCap = Record.toEntries(BOT_DOCUMENTS).flatMap(([name, { file, softCapBytes }]) => {
+    if (softCapBytes === null) return [];
+    const bytes = Buffer.byteLength(documents[name], "utf8");
+    return bytes > softCapBytes ? [{ file, bytes, capBytes: softCapBytes }] : [];
+  });
   if (overCap.length === 0) return [];
   return [
     [
@@ -219,7 +199,6 @@ const newsSection = ({ items, olderCount }: BotInbox, peers: ReadonlyMap<BotId, 
 const setupSections = ({ bot, documents, roster, peers, openTasks, sharedDir }: BotSetup) => ({
   identity: identitySection(bot, [`- Shared folder: ${sharedDir}`]),
   soul: documentSection("SOUL.md", documents.soul),
-  ...(bot.isPrimary ? { heartbeat: documentSection("HEARTBEAT.md", documents.heartbeat) } : {}),
   roster: rosterSection(bot, roster),
   skills: ["## Skills", "", bot.skills.length === 0 ? "(none)" : bot.skills.join(", ")].join("\n"),
   tasks: openTasksSection(bot, openTasks, peers),
@@ -241,9 +220,6 @@ const buildBotHarnessProfile = (
       soul,
       documentSection("NOW.md", input.documents.now),
       documentSection("MEMORY.md", input.documents.memory),
-      ...(bot.isPrimary && input.documents.heartbeat.trim() !== ""
-        ? [documentSection("HEARTBEAT.md", input.documents.heartbeat)]
-        : []),
       ...housekeepingSection(bot, input.documents),
       roster,
       tasks,
@@ -252,33 +228,6 @@ const buildBotHarnessProfile = (
     mcpServers: input.mcpServers,
     ...(input.skillPlugin === undefined ? {} : { skillPlugin: input.skillPlugin }),
     additionalDirectories: [TrimmedNonEmptyString.make(input.sharedDir)],
-    ...(input.authSettings === undefined ? {} : { authSettings: input.authSettings }),
-  };
-};
-
-/** A Bot's hidden check-in thread: read-only tools and no memory or roster, so it stays cheap. */
-const buildBotScoutHarnessProfile = (input: {
-  readonly bot: BotRecord;
-  readonly documents: BotDocuments;
-  readonly mcpServers: Readonly<Record<string, BotMcpServerConfig>>;
-  readonly authSettings: BotHarnessProfile["authSettings"] | undefined;
-}): BotHarnessProfile => {
-  const { bot } = input;
-  return {
-    botId: bot.id,
-    slug: bot.slug,
-    name: bot.name,
-    systemPromptMode: "custom",
-    staticInstructions: SCOUT_STATIC_INSTRUCTIONS,
-    dynamicContext: [
-      identitySection(bot, []),
-      documentSection("SOUL.md", input.documents.soul),
-      documentSection("NOW.md", input.documents.now),
-      documentSection("HEARTBEAT.md", input.documents.heartbeat),
-    ].join("\n\n"),
-    tools: bot.tools.filter((tool) => BOT_SCOUT_TOOLS.has(tool)),
-    mcpServers: input.mcpServers,
-    additionalDirectories: [],
     ...(input.authSettings === undefined ? {} : { authSettings: input.authSettings }),
   };
 };
@@ -295,24 +244,7 @@ export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(f
   const found = yield* store
     .findByThreadId(threadId)
     .pipe(Effect.mapError(failed("Couldn't read the Bot.")));
-  if (Option.isNone(found)) {
-    const scouting = yield* store
-      .findByHeartbeatThreadId(threadId)
-      .pipe(Effect.mapError(failed("Couldn't read the Bot.")));
-    if (Option.isNone(scouting)) return Option.none<BotHarnessProfile>();
-    const bot = scouting.value;
-    const [documents, mcpServers, authSettings] = yield* Effect.all(
-      [
-        folders
-          .readDocuments(bot.folderPath)
-          .pipe(Effect.mapError(failed("Couldn't read the Bot's documents."))),
-        folders.resolveMcpServers(bot.mcpServerNames, bot.customMcpServers),
-        folders.readAuthSettings,
-      ],
-      { concurrency: "unbounded" },
-    );
-    return Option.some(buildBotScoutHarnessProfile({ bot, documents, mcpServers, authSettings }));
-  }
+  if (Option.isNone(found)) return Option.none<BotHarnessProfile>();
   const bot = found.value;
   const [setup, skillPlugin] = yield* Effect.all(
     [
@@ -360,7 +292,7 @@ const CHANGED_NOTICE = " changed since your session started; re-read it before r
 /** The Bot writes these itself, so others' edits get a notice and its own get none. */
 const ownDocuments = ({ now, memory }: BotDocuments) => ({ "NOW.md": now, "MEMORY.md": memory });
 
-/** None for any thread but a Bot's own; its check-in thread starts a fresh session every time. */
+/** None for any thread but a Bot's own. */
 const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* (
   threadId: ThreadId,
   nativeThreadId: string | null,

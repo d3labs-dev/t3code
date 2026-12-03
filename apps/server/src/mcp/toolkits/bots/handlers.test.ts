@@ -31,6 +31,7 @@ import * as BotService from "../../../bots/BotService.ts";
 import * as BotStore from "../../../bots/BotStore.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
+import * as Scheduler from "../../../scheduling/Scheduler.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
@@ -158,6 +159,7 @@ const withBotTools = <A, E>(
     const dependencies = BotService.layer.pipe(
       Layer.provideMerge(
         Layer.mergeAll(
+          Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
           BotStore.layerMemory,
           BotFolders.layer.pipe(
             Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
@@ -286,7 +288,7 @@ it.effect("lists a Bot and updates it by slug", () =>
             slug: "scout",
             role: "Checks sources",
             muted: true,
-            heartbeat: "- Watch CI.",
+            now: "- Watch CI.",
           })
           .pipe(lastResult, asCaller(userThreadId)),
       ).toMatchObject({ botId: scout.id, slug: "scout" });
@@ -294,7 +296,7 @@ it.effect("lists a Bot and updates it by slug", () =>
       expect(updated.bot).toMatchObject({ role: "Checks sources", muted: true });
       expect(updated.documents).toMatchObject({
         soul: "I cite primary sources.",
-        heartbeat: "- Watch CI.",
+        now: "- Watch CI.",
       });
       expect(
         yield* toolkit
@@ -400,36 +402,6 @@ it.effect("searches a Bot's own thread and the coding threads it messaged, only 
         matches: [expect.objectContaining({ threadId: scout.threadId, isBotThread: true })],
       });
       expect(yield* search({}, userThreadId)).toMatchObject({ code: "invalid_request" });
-    }),
-  ),
-);
-
-it.effect("lets a primary Bot's check-in scout read Bots but not change them", () =>
-  withBotTools(({ toolkit, bots, store }) =>
-    Effect.gen(function* () {
-      const kelsier = (yield* bots.create({ name: "Kelsier", modelSelection: botModel })).bot;
-      const scoutThreadId = ThreadId.make("thread:bot-scout:kelsier");
-      yield* store.setHeartbeatThreadId({ botId: kelsier.id, threadId: scoutThreadId });
-
-      expect(
-        yield* toolkit.handle("bot_list", {}).pipe(lastResult, asCaller(scoutThreadId)),
-      ).toEqual({ bots: [expect.objectContaining({ slug: "kelsier" })] });
-      const readOnly = expect.objectContaining({
-        code: "capability_denied",
-        message: "Background check-in scouts have read-only access to T3 Code.",
-      });
-      expect(
-        yield* toolkit
-          .handle("bot_update", { slug: "kelsier", muted: true })
-          .pipe(lastResult, asCaller(scoutThreadId)),
-      ).toEqual(readOnly);
-      expect(
-        yield* toolkit
-          .handle("bot_create", { name: "Vin" })
-          .pipe(lastResult, asCaller(scoutThreadId)),
-      ).toEqual(readOnly);
-      expect((yield* bots.get({ botId: kelsier.id })).bot.muted).toBe(false);
-      expect((yield* bots.list({})).bots).toHaveLength(1);
     }),
   ),
 );
@@ -735,7 +707,7 @@ it.effect("narrows a Bot's grants, or edits anything else, without asking", () =
       const client = approving();
       for (const narrow of [
         { tools: ["Read"], mcpServerNames: ["github"], runtimeMode: "approval-required" },
-        { tools: ["Read"], role: "Watches CI", muted: true, heartbeat: "- Watch CI." },
+        { tools: ["Read"], role: "Watches CI", muted: true, now: "- Watch CI." },
       ] as const) {
         expect(
           yield* toolkit

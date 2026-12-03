@@ -3,16 +3,14 @@ import {
   type BotDocumentDrafts,
   type BotDocumentName,
   type BotSettingsPatch,
-  botDocumentFields,
+  BOT_DOCUMENT_FIELDS,
   botSettingsForm,
 } from "@t3tools/client-runtime/bot-form";
 import { type ScopedBotEntry, botKey } from "@t3tools/client-runtime/state/bots";
 import {
-  BOT_CLOCK_TIME,
   BOT_DEFAULT_TOOLS,
   type BotDocuments,
   type BotMcpServerConfig,
-  type BotProactiveConfig,
   type BotRecord,
   type BotSystemPromptMode,
   TrimmedNonEmptyString,
@@ -70,15 +68,6 @@ const TABS = [
   { id: "soul", label: msg("Soul & Memory") },
   { id: "capabilities", label: msg("Capabilities") },
 ] as const satisfies ReadonlyArray<{ id: BotSettingsTab; label: string }>;
-
-const PROACTIVE_INTERVALS = [
-  { minutes: 15, label: msg("Every 15m") },
-  { minutes: 30, label: msg("Every 30m") },
-  { minutes: 60, label: msg("Every 1h") },
-  { minutes: 120, label: msg("Every 2h") },
-] as const;
-
-const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 const formatKilobytes = (bytes: number) => String(Math.ceil((bytes * 10) / 1024) / 10);
 
@@ -223,7 +212,6 @@ function BotSettingsDialogBody(props: {
           ) : tab === "soul" ? (
             <SoulSection
               folderPath={bot.folderPath}
-              isPrimary={shown.isPrimary}
               saved={savedDocuments}
               loadError={savedDocuments === null ? detail.error : null}
               drafts={documentDrafts}
@@ -350,13 +338,6 @@ function ProfileSection(props: {
             />
           }
         />
-        {shown.isPrimary ? (
-          <ProactiveCheckInRows
-            proactive={shown.proactive}
-            editable={editable}
-            onChange={(proactive) => set({ proactive })}
-          />
-        ) : null}
         <SettingsRow
           title={gt("Muted", { $context: "Bot notifications are off" })}
           description={gt("Shown asleep and dimmed in the sidebar.")}
@@ -487,113 +468,8 @@ function BotDangerZone({ entry }: { readonly entry: ScopedBotEntry }) {
   );
 }
 
-function ProactiveCheckInRows(props: {
-  readonly proactive: BotProactiveConfig;
-  readonly editable: boolean;
-  readonly onChange: (proactive: BotProactiveConfig) => void;
-}) {
-  const gt = useGT();
-  const resolve = useMessages();
-  const { proactive, editable, onChange } = props;
-  const interval = PROACTIVE_INTERVALS.find(({ minutes }) => minutes === proactive.intervalMinutes);
-  const setActiveHour = (field: "activeHoursStart" | "activeHoursEnd", value: string) => {
-    if (BOT_CLOCK_TIME.test(value)) onChange({ ...proactive, [field]: value });
-  };
-  return (
-    <>
-      <SettingsRow
-        title={gt("Proactive check-ins")}
-        description={gt(
-          "Periodically check {nowFile} and {heartbeatFile} in the background and message you only when something needs attention.",
-          { nowFile: "NOW.md", heartbeatFile: "HEARTBEAT.md" },
-        )}
-        control={
-          <Switch
-            aria-label={gt("Proactive check-ins")}
-            checked={proactive.enabled}
-            disabled={!editable}
-            onCheckedChange={(enabled) =>
-              onChange({
-                ...proactive,
-                enabled,
-                timezone:
-                  enabled && proactive.timezone === "UTC" ? localTimeZone() : proactive.timezone,
-              })
-            }
-          />
-        }
-      />
-      {proactive.enabled ? (
-        <>
-          <SettingsRow
-            title={gt("Cadence")}
-            description={gt("How often the Bot checks in.")}
-            control={
-              <Select
-                value={String(proactive.intervalMinutes)}
-                disabled={!editable}
-                onValueChange={(value) => {
-                  const next = PROACTIVE_INTERVALS.find(({ minutes }) => String(minutes) === value);
-                  if (next) onChange({ ...proactive, intervalMinutes: next.minutes });
-                }}
-              >
-                <SelectTrigger aria-label={gt("Check-in cadence")}>
-                  <SelectValue>
-                    {interval
-                      ? resolve(interval.label)
-                      : gt("Every {minutes}m", { minutes: proactive.intervalMinutes })}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  {PROACTIVE_INTERVALS.map((option) => (
-                    <SelectItem key={option.minutes} value={String(option.minutes)}>
-                      {resolve(option.label)}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            }
-          />
-          <SettingsRow
-            title={gt("Active hours")}
-            description={gt("Check-ins run only between these times ({timezone}).", {
-              timezone: proactive.timezone,
-            })}
-            control={
-              <div className="flex items-center gap-2">
-                <Input
-                  type="time"
-                  nativeInput
-                  aria-label={gt("Active hours start")}
-                  className="w-auto"
-                  disabled={!editable}
-                  value={proactive.activeHoursStart}
-                  onChange={(event) => setActiveHour("activeHoursStart", event.currentTarget.value)}
-                />
-                <span className="text-xs text-muted-foreground">
-                  <T context="between a start and an end time">to</T>
-                </span>
-                <Input
-                  type="time"
-                  nativeInput
-                  aria-label={gt("Active hours end")}
-                  className="w-auto"
-                  disabled={!editable}
-                  value={proactive.activeHoursEnd}
-                  onChange={(event) => setActiveHour("activeHoursEnd", event.currentTarget.value)}
-                />
-              </div>
-            }
-          />
-        </>
-      ) : null}
-    </>
-  );
-}
-
 function SoulSection(props: {
   readonly folderPath: string;
-  readonly isPrimary: boolean;
   readonly saved: BotDocuments | null;
   readonly loadError: string | null;
   readonly drafts: BotDocumentDrafts;
@@ -605,7 +481,7 @@ function SoulSection(props: {
   return (
     <div className="flex flex-col gap-5">
       <BotFolderPath path={props.folderPath} />
-      {botDocumentFields(props.isPrimary).map((document) => {
+      {BOT_DOCUMENT_FIELDS.map((document) => {
         const value = props.drafts[document.id] ?? props.saved?.[document.id] ?? "";
         const bytes = new TextEncoder().encode(value).length;
         return (
