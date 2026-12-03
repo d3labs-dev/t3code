@@ -1,15 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   type BotAttention,
   type ScopedBotEntry,
-  type ScopedCodingThreadLink,
   attentionOf,
   botKey,
   botWaitingLabel,
   groupBotsForSidebar,
 } from "@t3tools/client-runtime/state/bots";
-import type { BotTaskStatus, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
@@ -40,7 +38,6 @@ import {
   useBotsIndex,
   useBotsRosterPending,
 } from "../../state/bots";
-import { useQuietThreadShell } from "../../state/entities";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useWorkspaceState } from "../../state/workspace";
@@ -54,15 +51,6 @@ import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePrefere
 import { openSettings } from "../settings/settings-navigation";
 import { BOT_STATUS_LABEL, BotAvatar } from "./BotAvatar";
 import { reportBotCommandFailure } from "./botFormHelpers";
-
-const MAX_LISTED_CODING_THREADS = 8;
-
-const CODING_STATUS_DOT_CLASS: Record<BotTaskStatus, string> = {
-  open: "bg-primary",
-  done: "bg-success",
-  blocked: "bg-warning",
-  cancelled: "bg-foreground-muted/40",
-};
 
 function matchesBotSearch(entry: ScopedBotEntry, normalizedQuery: string): boolean {
   if (normalizedQuery === "") return true;
@@ -101,7 +89,6 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
   const index = useBotsIndex();
   const rosterPending = useBotsRosterPending();
   const attention = useBotAttention();
-  const [expandedBots, setExpandedBots] = useState<Readonly<Record<string, boolean>>>({});
   const [collapsedGroups, setCollapsedGroups] = useState<Readonly<Record<string, boolean>>>({});
   const [archivedExpanded, setArchivedExpanded] = useState(false);
 
@@ -139,28 +126,12 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
     });
   };
 
-  const openCodingThread = (scoped: ScopedCodingThreadLink) => {
-    void Haptics.selectionAsync();
-    selectDetail({
-      name: "Thread",
-      params: {
-        environmentId: String(scoped.environmentId),
-        threadId: String(scoped.link.threadId),
-      },
-    });
-  };
-
   const openBotSettings = (entry: ScopedBotEntry) => {
     void Haptics.selectionAsync();
     navigation.navigate("BotSettings", {
       environmentId: String(entry.environmentId),
       botId: String(entry.bot.id),
     });
-  };
-
-  const toggleExpandedBot = (key: string) => {
-    void Haptics.selectionAsync();
-    setExpandedBots((current) => ({ ...current, [key]: !current[key] }));
   };
 
   const toggleGroupCollapsed = (groupKey: string) => {
@@ -320,13 +291,9 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
                           key={key}
                           entry={entry}
                           attention={attentionOf(attention, entry)}
-                          links={index.codingThreadsByBotKey.get(key) ?? []}
-                          expanded={expandedBots[key] === true}
                           showDivider={idx < waiting.length - 1}
                           onOpen={() => openBotThread(entry)}
                           onOpenSettings={() => openBotSettings(entry)}
-                          onToggleExpanded={() => toggleExpandedBot(key)}
-                          onOpenCodingThread={openCodingThread}
                         />
                       );
                     })}
@@ -338,18 +305,8 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
                 <PrimaryBotHeroCard
                   entry={primary}
                   attention={attentionOf(attention, primary)}
-                  links={
-                    index.codingThreadsByBotKey.get(
-                      botKey(primary.environmentId, primary.bot.id),
-                    ) ?? []
-                  }
-                  expanded={expandedBots[botKey(primary.environmentId, primary.bot.id)] === true}
                   onOpen={() => openBotThread(primary)}
                   onOpenSettings={() => openBotSettings(primary)}
-                  onToggleExpanded={() =>
-                    toggleExpandedBot(botKey(primary.environmentId, primary.bot.id))
-                  }
-                  onOpenCodingThread={openCodingThread}
                 />
               ) : null}
 
@@ -387,13 +344,9 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
                               key={key}
                               entry={entry}
                               attention={attentionOf(attention, entry)}
-                              links={index.codingThreadsByBotKey.get(key) ?? []}
-                              expanded={expandedBots[key] === true}
                               showDivider={idx < group.bots.length - 1}
                               onOpen={() => openBotThread(entry)}
                               onOpenSettings={() => openBotSettings(entry)}
-                              onToggleExpanded={() => toggleExpandedBot(key)}
-                              onOpenCodingThread={openCodingThread}
                             />
                           );
                         })}
@@ -464,7 +417,7 @@ function BotAttentionMark(props: { readonly attention: BotAttention }) {
       <View
         accessible
         accessibilityLabel={gt("{count} waiting on you", { count: props.attention.count })}
-        className="ml-auto min-w-5 items-center rounded-full bg-warning/20 px-1.5 py-0.5"
+        className="min-w-5 items-center rounded-full bg-warning/20 px-1.5 py-0.5"
       >
         <Text className="text-xs font-t3-semibold tabular-nums text-warning-foreground">
           {props.attention.count}
@@ -477,7 +430,7 @@ function BotAttentionMark(props: { readonly attention: BotAttention }) {
       <View
         accessible
         accessibilityLabel={gt("New results")}
-        className="ml-auto size-2 rounded-full bg-primary"
+        className="size-2 rounded-full bg-primary"
       />
     );
   }
@@ -487,18 +440,13 @@ function BotAttentionMark(props: { readonly attention: BotAttention }) {
 function PrimaryBotHeroCard(props: {
   readonly entry: ScopedBotEntry;
   readonly attention: BotAttention;
-  readonly links: ReadonlyArray<ScopedCodingThreadLink>;
-  readonly expanded: boolean;
   readonly onOpen: () => void;
   readonly onOpenSettings: () => void;
-  readonly onToggleExpanded: () => void;
-  readonly onOpenCodingThread: (scoped: ScopedCodingThreadLink) => void;
 }) {
   const { bot, status } = props.entry;
   const gt = useGT();
   const resolve = useMessages();
   const subtitle = botSubtitle(props.entry, props.attention, resolve);
-  const pendingCount = props.links.filter(({ link }) => link.status === "open").length;
 
   return (
     <View className="overflow-hidden rounded-[22px] border border-border bg-card">
@@ -525,7 +473,6 @@ function PrimaryBotHeroCard(props: {
             {bot.muted ? (
               <SymbolView name="eye.slash" size={13} tintColorClassName="accent-foreground-muted" />
             ) : null}
-            <BotAttentionMark attention={props.attention} />
           </View>
           {subtitle ? (
             <Text className="text-sm text-foreground-muted" numberOfLines={1}>
@@ -538,15 +485,7 @@ function PrimaryBotHeroCard(props: {
           )}
         </View>
         <View className="flex-row items-center gap-1">
-          {props.links.length > 0 ? (
-            <CodingThreadsPill
-              totalCount={props.links.length}
-              pendingCount={pendingCount}
-              expanded={props.expanded}
-              botName={bot.name}
-              onPress={props.onToggleExpanded}
-            />
-          ) : null}
+          <BotAttentionMark attention={props.attention} />
           <IconButton
             icon="slider.horizontal.3"
             accessibilityLabel={gt("{name} settings", { name: bot.name })}
@@ -554,17 +493,6 @@ function PrimaryBotHeroCard(props: {
           />
         </View>
       </Pressable>
-      {props.expanded && props.links.length > 0 ? (
-        <View className="border-t border-border-subtle bg-grouped-card/50 px-4 py-1.5">
-          {props.links.slice(0, MAX_LISTED_CODING_THREADS).map((scoped) => (
-            <CodingThreadLinkRow
-              key={`${scoped.environmentId}:${scoped.link.threadId}`}
-              scoped={scoped}
-              onPress={() => props.onOpenCodingThread(scoped)}
-            />
-          ))}
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -572,19 +500,14 @@ function PrimaryBotHeroCard(props: {
 function BotListRow(props: {
   readonly entry: ScopedBotEntry;
   readonly attention: BotAttention;
-  readonly links: ReadonlyArray<ScopedCodingThreadLink>;
-  readonly expanded: boolean;
   readonly showDivider: boolean;
   readonly onOpen: () => void;
   readonly onOpenSettings: () => void;
-  readonly onToggleExpanded: () => void;
-  readonly onOpenCodingThread: (scoped: ScopedCodingThreadLink) => void;
 }) {
   const { bot, status } = props.entry;
   const gt = useGT();
   const resolve = useMessages();
   const subtitle = botSubtitle(props.entry, props.attention, resolve);
-  const pendingCount = props.links.filter(({ link }) => link.status === "open").length;
 
   return (
     <View className={props.showDivider ? "border-b border-border-subtle" : undefined}>
@@ -610,7 +533,6 @@ function BotListRow(props: {
             {bot.muted ? (
               <SymbolView name="eye.slash" size={12} tintColorClassName="accent-foreground-muted" />
             ) : null}
-            <BotAttentionMark attention={props.attention} />
           </View>
           {subtitle ? (
             <Text className="text-xs text-foreground-muted" numberOfLines={1}>
@@ -619,15 +541,7 @@ function BotListRow(props: {
           ) : null}
         </View>
         <View className="flex-row items-center gap-1">
-          {props.links.length > 0 ? (
-            <CodingThreadsPill
-              totalCount={props.links.length}
-              pendingCount={pendingCount}
-              expanded={props.expanded}
-              botName={bot.name}
-              onPress={props.onToggleExpanded}
-            />
-          ) : null}
+          <BotAttentionMark attention={props.attention} />
           <IconButton
             icon="slider.horizontal.3"
             accessibilityLabel={gt("{name} settings", { name: bot.name })}
@@ -635,94 +549,7 @@ function BotListRow(props: {
           />
         </View>
       </Pressable>
-      {props.expanded && props.links.length > 0 ? (
-        <View className="border-t border-border-subtle bg-screen/40 px-4 py-1.5 pl-12">
-          {props.links.slice(0, MAX_LISTED_CODING_THREADS).map((scoped) => (
-            <CodingThreadLinkRow
-              key={`${scoped.environmentId}:${scoped.link.threadId}`}
-              scoped={scoped}
-              onPress={() => props.onOpenCodingThread(scoped)}
-            />
-          ))}
-        </View>
-      ) : null}
     </View>
-  );
-}
-
-function CodingThreadsPill(props: {
-  readonly totalCount: number;
-  readonly pendingCount: number;
-  readonly expanded: boolean;
-  readonly botName: string;
-  readonly onPress: () => void;
-}) {
-  const gt = useGT();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ expanded: props.expanded }}
-      accessibilityLabel={
-        props.expanded
-          ? gt("Hide coding threads for {name}", { name: props.botName })
-          : gt("Show coding threads for {name}", { name: props.botName })
-      }
-      onPress={props.onPress}
-      hitSlop={6}
-      className={cn(
-        "flex-row items-center gap-1 rounded-full px-2.5 py-1 active:opacity-75",
-        props.pendingCount > 0 ? "bg-primary/14" : "bg-subtle",
-      )}
-    >
-      <Text
-        className={cn(
-          "text-xs font-t3-medium tabular-nums",
-          props.pendingCount > 0 ? "text-primary-text" : "text-foreground-muted",
-        )}
-      >
-        {props.pendingCount > 0
-          ? gt("{count} active", { count: props.pendingCount })
-          : props.totalCount}
-      </Text>
-      <SymbolView
-        name={props.expanded ? "chevron.down" : "chevron.right"}
-        size={10}
-        tintColorClassName={
-          props.pendingCount > 0 ? "accent-primary-text" : "accent-foreground-muted"
-        }
-      />
-    </Pressable>
-  );
-}
-
-function CodingThreadLinkRow(props: {
-  readonly scoped: ScopedCodingThreadLink;
-  readonly onPress: () => void;
-}) {
-  const { environmentId, link } = props.scoped;
-  const gt = useGT();
-  const shell = useQuietThreadShell(scopeThreadRef(environmentId, link.threadId));
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={shell?.title ?? gt("Open coding thread")}
-      onPress={props.onPress}
-      className="flex-row items-center gap-2 py-2 active:opacity-70"
-    >
-      <View className={cn("size-2 shrink-0 rounded-full", CODING_STATUS_DOT_CLASS[link.status])} />
-      <Text className="min-w-0 flex-1 text-sm text-foreground" numberOfLines={1}>
-        {shell?.title ?? gt("Thread not loaded")}
-      </Text>
-      {shell?.branch ? (
-        <Text
-          className="max-w-24 shrink-0 font-mono text-2xs text-foreground-muted"
-          numberOfLines={1}
-        >
-          {shell.branch}
-        </Text>
-      ) : null}
-      <SymbolView name="chevron.right" size={11} tintColorClassName="accent-foreground-muted" />
-    </Pressable>
   );
 }
 

@@ -22,14 +22,12 @@ export interface BotsUiState {
   lastThreadsHref: string | null;
   visualStyle: BotVisualStyle;
   collapsedGroups: Record<string, boolean>;
-  expandedBotThreads: Record<string, boolean>;
   newBotDialogOpen: boolean;
   /** Kept through the close animation; botSettingsOpen drives the dialog. */
   botSettings: BotSettingsTarget | null;
   botSettingsOpen: boolean;
   setVisualStyle: (style: BotVisualStyle) => void;
   toggleGroupCollapsed: (groupKey: string) => void;
-  toggleBotThreadsExpanded: (botKey: string) => void;
   openNewBotDialog: () => void;
   closeNewBotDialog: () => void;
   openBotSettings: (
@@ -55,15 +53,12 @@ export const useBotsUiStore = create<BotsUiState>()(
       lastThreadsHref: null,
       visualStyle: DEFAULT_BOT_VISUAL_STYLE,
       collapsedGroups: {},
-      expandedBotThreads: {},
       newBotDialogOpen: false,
       botSettings: null,
       botSettingsOpen: false,
       setVisualStyle: (visualStyle) => set({ visualStyle }),
       toggleGroupCollapsed: (groupKey) =>
         set((state) => ({ collapsedGroups: toggleKey(state.collapsedGroups, groupKey) })),
-      toggleBotThreadsExpanded: (botKey) =>
-        set((state) => ({ expandedBotThreads: toggleKey(state.expandedBotThreads, botKey) })),
       openNewBotDialog: () => set({ newBotDialogOpen: true }),
       closeNewBotDialog: () => set({ newBotDialogOpen: false }),
       openBotSettings: ({ environmentId, botId, tab = "profile" }) =>
@@ -81,7 +76,6 @@ export const useBotsUiStore = create<BotsUiState>()(
         sidebarMode: state.sidebarMode,
         visualStyle: state.visualStyle,
         collapsedGroups: state.collapsedGroups,
-        expandedBotThreads: state.expandedBotThreads,
       }),
     },
   ),
