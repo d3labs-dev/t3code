@@ -1,6 +1,8 @@
 import {
   BOT_TASK_DEFAULT_STALE_AFTER_MINUTES,
   BotCodingThreadLink,
+  BotIconRules,
+  type BotIconRulesResult,
   BotId,
   BotMcpServerConfig,
   BotRecord,
@@ -45,6 +47,12 @@ const BotSetupDigestsJson = Schema.fromJsonString(Schema.Record(Schema.String, S
 export type BotSetupDigests = typeof BotSetupDigestsJson.Type;
 const decodeSetupDigests = Schema.decodeEffect(BotSetupDigestsJson);
 const encodeSetupDigests = Schema.encodeEffect(BotSetupDigestsJson);
+
+const BotIconRulesJson = Schema.fromJsonString(BotIconRules);
+const encodeIconRules = Schema.encodeEffect(BotIconRulesJson);
+
+/** A record as stored; omitting `iconRules` on update keeps the saved ones. */
+export type StoredBot = BotRecord & { readonly iconRules?: BotIconRules };
 
 const BotDbRow = Schema.Struct({
   ...BotRecord.fields,
@@ -150,7 +158,7 @@ export class BotStore extends Context.Service<
   {
     /** `createdByThreadId` records the thread that made the Bot, listed by `listCreatedBy`. */
     readonly insert: (
-      bot: BotRecord,
+      bot: StoredBot,
       createdByThreadId?: ThreadId,
     ) => Effect.Effect<void, BotStoreError>;
     /** Bots this thread has made, including ones deleted since. */
@@ -158,7 +166,12 @@ export class BotStore extends Context.Service<
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<BotId>, BotStoreError>;
     /** Replaces every record column; a primary bot clears the others in the same write. */
-    readonly update: (bot: BotRecord) => Effect.Effect<void, BotStoreError>;
+    readonly update: (bot: StoredBot) => Effect.Effect<void, BotStoreError>;
+    /** Empty when the Bot has none. */
+    readonly getIconRules: (botId: BotId) => Effect.Effect<BotIconRules, BotStoreError>;
+    readonly listIconRules: (options: {
+      readonly includeArchived: boolean;
+    }) => Effect.Effect<BotIconRulesResult, BotStoreError>;
     /** Cancels the open and blocked tasks sent to the bot, then removes it with the tasks it sent. */
     readonly delete: (botId: BotId, closedAt: IsoDateTime) => Effect.Effect<void, BotStoreError>;
     readonly get: (botId: BotId) => Effect.Effect<Option.Option<BotRecord>, BotStoreError>;
@@ -288,6 +301,9 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN stale_at TEXT`;
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN stale_woken_at TEXT`;
       }
+      if (!(yield* hasColumn(sql, "bots", "icon_rules_json"))) {
+        yield* sql`ALTER TABLE bots ADD COLUMN icon_rules_json TEXT`;
+      }
     }),
   );
 });
@@ -357,6 +373,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       custom_mcp_servers_json TEXT NOT NULL,
       skills_json TEXT NOT NULL,
       system_prompt_mode TEXT NOT NULL,
+      icon_rules_json TEXT,
       inbox_seen_at TEXT,
       muted INTEGER NOT NULL DEFAULT 0,
       thread_id TEXT NOT NULL,
@@ -653,15 +670,23 @@ const make = Effect.gen(function* () {
     updated_at: encoded.updatedAt,
   });
 
+  const iconRulesColumn = (iconRules: BotIconRules | undefined) =>
+    iconRules === undefined
+      ? Effect.succeed({})
+      : Object.keys(iconRules).length === 0
+        ? Effect.succeed({ icon_rules_json: null })
+        : encodeIconRules(iconRules).pipe(Effect.map((json) => ({ icon_rules_json: json })));
+
   const insert: BotStore["Service"]["insert"] = Effect.fn("BotStore.insert")(function* (
     bot,
     createdByThreadId,
   ) {
     const encoded = yield* encodeBot(bot);
+    const rules = yield* iconRulesColumn(bot.iconRules);
     yield* sql.withTransaction(
       clearOtherPrimaries(bot).pipe(
         Effect.andThen(
-          sql`INSERT INTO bots ${sql.insert({ bot_id: encoded.id, ...botColumns(encoded) })}`,
+          sql`INSERT INTO bots ${sql.insert({ bot_id: encoded.id, ...botColumns(encoded), ...rules })}`,
         ),
         Effect.andThen(
           createdByThreadId === undefined
@@ -693,14 +718,49 @@ const make = Effect.gen(function* () {
 
   const update: BotStore["Service"]["update"] = Effect.fn("BotStore.update")(function* (bot) {
     const encoded = yield* encodeBot(bot);
+    const rules = yield* iconRulesColumn(bot.iconRules);
     yield* sql.withTransaction(
       clearOtherPrimaries(bot).pipe(
         Effect.andThen(
-          sql`UPDATE bots SET ${sql.update(botColumns(encoded))} WHERE bot_id = ${encoded.id}`,
+          sql`UPDATE bots SET ${sql.update({ ...botColumns(encoded), ...rules })} WHERE bot_id = ${encoded.id}`,
         ),
       ),
     );
   }, mapError("update"));
+
+  const selectIconRules = SqlSchema.findAll({
+    Request: Schema.Struct({ botId: Schema.optional(BotId), includeArchived: Schema.Boolean }),
+    Result: Schema.Struct({ botId: BotId, rules: BotIconRulesJson }),
+    execute: (request) => sql`
+      SELECT bot_id AS "botId", icon_rules_json AS "rules"
+      FROM bots
+      WHERE ${sql.and([
+        sql`icon_rules_json IS NOT NULL`,
+        ...(request.includeArchived ? [] : [sql`archived_at IS NULL`]),
+        ...(request.botId === undefined ? [] : [sql`bot_id = ${request.botId}`]),
+      ])}
+    `,
+  });
+
+  const getIconRules: BotStore["Service"]["getIconRules"] = Effect.fn("BotStore.getIconRules")(
+    function* (botId) {
+      const [row] = yield* selectIconRules({ botId, includeArchived: true }).pipe(
+        NodeSqliteClient.readOnly,
+      );
+      return row?.rules ?? {};
+    },
+    mapError("getIconRules"),
+  );
+
+  const listIconRules: BotStore["Service"]["listIconRules"] = Effect.fn("BotStore.listIconRules")(
+    function* (options) {
+      const rows = yield* selectIconRules({ includeArchived: options.includeArchived }).pipe(
+        NodeSqliteClient.readOnly,
+      );
+      return Object.fromEntries(rows.map((row) => [row.botId, row.rules]));
+    },
+    mapError("listIconRules"),
+  );
 
   const deleteBot: BotStore["Service"]["delete"] = Effect.fn("BotStore.delete")(function* (
     botId,
@@ -944,6 +1004,8 @@ const make = Effect.gen(function* () {
     insert,
     listCreatedBy,
     update,
+    getIconRules,
+    listIconRules,
     delete: deleteBot,
     get,
     findBySlug,

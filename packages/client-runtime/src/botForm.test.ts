@@ -10,7 +10,12 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import { BOT_THEME_COLOR } from "./botAvatar.ts";
-import { botGroupSuggestions, botSettingsForm, shuffleBotIdentity } from "./botForm.ts";
+import {
+  botGroupSuggestions,
+  botSettingsForm,
+  shuffleBotIdentity,
+  withIconSteps,
+} from "./botForm.ts";
 
 const local = EnvironmentId.make("local");
 const remote = EnvironmentId.make("remote");
@@ -93,6 +98,22 @@ describe("botSettingsForm", () => {
 
     const untouched = { memory: "still typing" };
     expect(botSettingsForm(bot("ada"), {}, saved, untouched).pendingDrafts).toBe(untouched);
+  });
+
+  it("saves edited icon rules whole, with states this client doesn't know", () => {
+    const ada = bot("ada");
+    const saved = { sulking: [{ after: 0, icon: "😤" }], idle: [{ after: 60, icon: "😴" }] };
+    const edited = withIconSteps(saved, "idle", []);
+    expect(botSettingsForm(ada, { iconRules: saved }, null, {}, saved).saveInput).toBeNull();
+    expect(botSettingsForm(ada, { iconRules: edited }, null, {}, saved).saveInput).toEqual({
+      botId: ada.id,
+      iconRules: { sulking: [{ after: 0, icon: "😤" }] },
+    });
+    const clash = withIconSteps(saved, "idle", [
+      { after: 60, icon: "😴" },
+      { after: 60, icon: "🥱" },
+    ]);
+    expect(botSettingsForm(ada, { iconRules: clash }, null, {}, saved).saveInput).toBeNull();
   });
 
   it("treats every draft as unsaved while the documents load", () => {

@@ -89,6 +89,8 @@ interface FakeThread {
   runtimeMode: OrchestrationV2ThreadShell["runtimeMode"];
   readonly messages: Array<OrchestrationV2ConversationMessage>;
   pullRequestUrl: string | null;
+  /** Shell fields a test sets beyond the ones above. */
+  shell: Partial<OrchestrationV2ThreadShell>;
   /** Threads in linked environments that tasks this thread delegated run in. */
   readonly remoteChildren: Array<{
     readonly environmentId: EnvironmentId;
@@ -243,6 +245,8 @@ const makeHarness = Effect.gen(function* () {
   /** Every send, replays included, so a repeated wake shows even when its command id replays. */
   const sendCalls: Array<ThreadManagement.ThreadManagementSendInput> = [];
   const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+  /** Every shell read, so a test can wait for a roster rebuild to have read its threads. */
+  const shellReads = yield* Queue.unbounded<ThreadId>();
   const threads = new Map<ThreadId, FakeThread>();
   const launches: Array<ThreadLaunch.ThreadLaunchInput> = [];
   const bootstraps: Array<ProjectService.ProjectBootstrapInput> = [];
@@ -274,6 +278,7 @@ const makeHarness = Effect.gen(function* () {
       runtimeMode,
       messages: [],
       pullRequestUrl: null,
+      shell: {},
       remoteChildren: [],
     });
     return threadId;
@@ -282,6 +287,7 @@ const makeHarness = Effect.gen(function* () {
   const threadsLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
     getThreadShell: (threadId) =>
       Effect.sync(() => {
+        Queue.offerUnsafe(shellReads, threadId);
         const thread = threads.get(threadId);
         return thread === undefined
           ? null
@@ -298,6 +304,7 @@ const makeHarness = Effect.gen(function* () {
                 relationshipToParent: thread.relationshipToParent,
                 parentThreadId: thread.parentThreadId,
               },
+              ...thread.shell,
             } as never);
       }),
     getThreadTitles: (threadIds) =>
@@ -468,6 +475,7 @@ const makeHarness = Effect.gen(function* () {
     sent,
     sendCalls,
     events,
+    shellReads,
     threads,
     runs,
     afterNextSend: (hook: (runId: RunId) => Effect.Effect<void>) => {
@@ -869,6 +877,208 @@ it.effect(
         const emoji = (yield* bots.update({ botId: created.id, icon: "🦊" })).bot;
         assert.strictEqual(emoji.icon, "🦊");
         assert.deepStrictEqual(yield* avatarFiles(created.folderPath), []);
+      }),
+    ),
+);
+
+it.effect(
+  "stores icon rule images beside the icon, serves and keeps them, and rejects rules it can't hold",
+  () =>
+    withBots((_harness, bots) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const focused = pngAvatar(32);
+        const tired = pngAvatar(48);
+        const created = (yield* bots.create({
+          name: "Moody",
+          modelSelection,
+          icon: "🦊",
+          iconRules: {
+            working: [
+              { after: 30, icon: tired.dataUrl },
+              { after: 0, icon: focused.dataUrl },
+            ],
+            idle: [],
+          },
+        })).bot;
+        const stored = (yield* bots.listIconRules({}))[created.id];
+        assert.deepStrictEqual(Object.keys(stored ?? {}), ["working"]);
+        assert.deepStrictEqual(
+          stored?.working?.map((step) => step.after),
+          [0, 30],
+        );
+        const [focusedAvatar, tiredAvatar] = (stored?.working ?? []).map((step) =>
+          BotAvatarReference.make(step.icon),
+        );
+        assert.deepStrictEqual(
+          yield* fileSystem.readFile(
+            (yield* bots.avatarPath({ botId: created.id, avatar: focusedAvatar! }))!,
+          ),
+          focused.bytes,
+        );
+        assert.deepStrictEqual(
+          yield* fileSystem.readFile(
+            (yield* bots.avatarPath({ botId: created.id, avatar: tiredAvatar! }))!,
+          ),
+          tired.bytes,
+        );
+
+        yield* bots.update({ botId: created.id, icon: pngAvatar(64).dataUrl });
+        assert.isNotNull(yield* bots.avatarPath({ botId: created.id, avatar: tiredAvatar! }));
+
+        const kept = { working: [{ after: 30, icon: tiredAvatar! }] };
+        yield* bots.update({ botId: created.id, iconRules: kept });
+        assert.isNull(yield* bots.avatarPath({ botId: created.id, avatar: focusedAvatar! }));
+        assert.isNotNull(yield* bots.avatarPath({ botId: created.id, avatar: tiredAvatar! }));
+
+        for (const iconRules of [
+          { sleepy: [{ after: 0, icon: "🥱" }] },
+          {
+            idle: [
+              { after: 5, icon: "🥱" },
+              { after: 5, icon: "😴" },
+            ],
+          },
+          { idle: Array.from({ length: 13 }, (_, after) => ({ after, icon: "😴" })) },
+        ]) {
+          const rejected = yield* bots.update({ botId: created.id, iconRules }).pipe(Effect.flip);
+          assert.strictEqual(rejected.code, "invalid_request");
+        }
+        assert.deepStrictEqual((yield* bots.listIconRules({}))[created.id], kept);
+
+        yield* bots.update({ botId: created.id, iconRules: {} });
+        assert.deepStrictEqual(yield* bots.listIconRules({}), {});
+        assert.isNull(yield* bots.avatarPath({ botId: created.id, avatar: tiredAvatar! }));
+      }),
+    ),
+);
+
+it.effect(
+  "reports when each Bot's avatar state began and whether its reply is unread, sending only changes",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const bot = (yield* bots.create({ name: "Scout", modelSelection })).bot;
+        const thread = harness.threads.get(bot.threadId)!;
+        const minute = (minutes: number) => DateTime.add(at, { minutes });
+        const seconds = (minutes: number) => DateTime.toEpochMillis(minute(minutes)) / 1000;
+        const blockingRequest = (minutes: number) => ({
+          id: RuntimeRequestId.make("request"),
+          kind: "user_input" as const,
+          createdAt: minute(minutes),
+          blocking: true,
+        });
+        const replied = { latestRunCompletedAt: minute(10), lastVisitedAt: minute(5) };
+        const cases: ReadonlyArray<{
+          readonly name: string;
+          readonly status: FakeThread["status"];
+          readonly shell: Partial<OrchestrationV2ThreadShell>;
+          readonly expected: { readonly status: string; readonly since: number; unread: boolean };
+        }> = [
+          {
+            name: "never ran",
+            status: "idle",
+            shell: {},
+            expected: { status: "idle", since: Date.parse(bot.createdAt) / 1000, unread: false },
+          },
+          {
+            name: "queued",
+            status: "queued",
+            shell: { latestRunRequestedAt: minute(1), activityRunStartedAt: null },
+            expected: { status: "working", since: seconds(1), unread: false },
+          },
+          {
+            name: "running after queued",
+            status: "running",
+            shell: { latestRunRequestedAt: minute(1), activityRunStartedAt: minute(3) },
+            expected: { status: "working", since: seconds(1), unread: false },
+          },
+          {
+            name: "woken mid-run",
+            status: "queued",
+            shell: { latestRunRequestedAt: minute(8), activityRunStartedAt: minute(3) },
+            expected: { status: "working", since: seconds(3), unread: false },
+          },
+          {
+            name: "waiting on the user",
+            status: "running",
+            shell: { activityRunStartedAt: minute(3), pendingRequests: [blockingRequest(7)] },
+            expected: { status: "waiting", since: seconds(7), unread: false },
+          },
+          {
+            name: "failed",
+            status: "failed",
+            shell: replied,
+            expected: { status: "error", since: seconds(10), unread: false },
+          },
+          {
+            name: "replied since the last visit",
+            status: "completed",
+            shell: replied,
+            expected: { status: "idle", since: seconds(10), unread: true },
+          },
+          {
+            name: "reply read",
+            status: "completed",
+            shell: { ...replied, lastVisitedAt: minute(12) },
+            expected: { status: "idle", since: seconds(10), unread: false },
+          },
+          {
+            name: "thread never visited",
+            status: "completed",
+            shell: { ...replied, lastVisitedAt: null },
+            expected: { status: "idle", since: seconds(10), unread: false },
+          },
+          {
+            name: "interrupted",
+            status: "interrupted",
+            shell: replied,
+            expected: { status: "idle", since: seconds(10), unread: false },
+          },
+        ];
+        for (const { name, status, shell, expected } of cases) {
+          thread.status = status;
+          thread.shell = shell;
+          const [entry] = (yield* bots.list({})).bots;
+          assert.deepStrictEqual(
+            { status: entry?.status, since: entry?.since, unread: entry?.unread === true },
+            expected,
+            name,
+          );
+        }
+
+        yield* bots.start();
+        thread.status = "completed";
+        thread.shell = replied;
+        const threadEvent = (type: "thread.model-selection-updated" | "thread.marked-unread") =>
+          Queue.offer(harness.events, {
+            id: EventId.make("event"),
+            threadId: bot.threadId,
+            occurredAt: at,
+            type,
+            payload: {} as never,
+          });
+        const updates = yield* bots
+          .subscribeList({})
+          .pipe(Stream.toQueue({ capacity: "unbounded" }));
+        assert.isTrue((yield* Queue.take(updates)).bots[0]?.unread);
+
+        yield* Queue.takeAll(harness.shellReads);
+        yield* threadEvent("thread.model-selection-updated");
+        assert.strictEqual(yield* Queue.take(harness.shellReads), bot.threadId);
+        thread.shell = { ...replied, lastVisitedAt: minute(12) };
+        yield* Queue.offer(harness.events, {
+          id: EventId.make("event"),
+          threadId: bot.threadId,
+          occurredAt: at,
+          type: "thread.visit-recorded",
+          payload: { lastVisitedAt: minute(12) },
+        });
+        assert.isUndefined((yield* Queue.take(updates)).bots[0]?.unread);
+
+        thread.shell = replied;
+        yield* threadEvent("thread.marked-unread");
+        assert.isTrue((yield* Queue.take(updates)).bots[0]?.unread);
       }),
     ),
 );

@@ -18,10 +18,12 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
+import { botAvatarState, botIconAt } from "../botAvatar.ts";
+import { deadlineStore, fromServerClock, toServerClock } from "../clock.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
@@ -56,11 +58,59 @@ export function createBotsEnvironmentAtoms<R, E>(
     label: "environment-data:bots:skill-library",
     tag: WS_METHODS.botsListSkillLibrary,
   });
+  const rosterOf = (environmentId: EnvironmentId) =>
+    botsLive({ environmentId, input: { includeArchived: true } });
+  // The roster leaves rules out to stay small; editing them moves the Bot's `updatedAt`.
+  const botIconRules = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:bots:icon-rules",
+    tag: WS_METHODS.botsIconRules,
+    refreshTrigger: ({ environmentId }) =>
+      Atom.make((get) =>
+        AsyncResult.getOrElse(get(rosterOf(environmentId)), () => null)
+          ?.bots.map(({ bot }) => `${bot.id}@${bot.updatedAt}`)
+          .join(","),
+      ),
+  });
+  // Archived Bots too, so their settings edit the rules they keep.
+  const iconRulesOf = (environmentId: EnvironmentId) =>
+    botIconRules({ environmentId, input: { includeArchived: true } });
+  /**
+   * The icon a Bot's rules show now, or null when its base icon applies. One per Bot, so all its
+   * avatars share one timer for the next step.
+   */
+  const resolvedBotIcon = Atom.family(
+    (target: { readonly environmentId: EnvironmentId; readonly botId: BotId }) =>
+      Atom.make((get): string | null => {
+        const { environmentId, botId } = target;
+        const entry = AsyncResult.getOrElse(get(rosterOf(environmentId)), () => null)?.bots.find(
+          ({ bot }) => bot.id === botId,
+        );
+        const state = entry === undefined ? null : botAvatarState(entry);
+        if (entry === undefined || state === null) return null;
+        const rules = AsyncResult.getOrElse(get(iconRulesOf(environmentId)), () => null)?.[botId];
+        if (rules?.[state] === undefined) return null;
+        const { icon, nextChangeAtMs } = botIconAt({
+          baseIcon: entry.bot.icon,
+          rules,
+          state,
+          sinceMs: entry.since * 1000,
+          // @effect-diagnostics-next-line globalDate:off
+          serverNowMs: toServerClock(environmentId, Date.now()),
+        });
+        if (nextChangeAtMs !== null) {
+          const changeAtMs = Math.ceil(fromServerClock(environmentId, nextChangeAtMs));
+          get.addFinalizer(deadlineStore(changeAtMs).subscribe(() => get.refreshSelf()));
+        }
+        return icon === entry.bot.icon ? null : icon;
+      }).pipe(Atom.withLabel(`environment-data:bots:resolved-icon:${target.botId}`)),
+  );
   return {
     botsLive,
     botDetail,
     botTasks,
     botSkillLibrary,
+    iconRulesOf,
+    resolvedBotIcon,
     createBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:bots:create",
       tag: WS_METHODS.botsCreate,

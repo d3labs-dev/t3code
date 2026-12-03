@@ -46,7 +46,7 @@ const bot = (slug: string): BotRecord => ({
 });
 
 it.effect(
-  "turns an older database's exchanges into tasks once, keeps pending ones open, and lists none as news",
+  "upgrades an older database: exchanges become tasks once, pending ones stay open, none list as news, and Bots gain icon rules",
   () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -70,6 +70,7 @@ it.effect(
         const sql = yield* SqlClient.SqlClient;
         yield* sql`DROP TABLE bot_tasks`;
         yield* sql`ALTER TABLE bots DROP COLUMN inbox_seen_at`;
+        yield* sql`ALTER TABLE bots DROP COLUMN icon_rules_json`;
         yield* sql`ALTER TABLE bots ADD COLUMN hop_count INTEGER NOT NULL DEFAULT 0`;
         yield* sql`ALTER TABLE bots ADD COLUMN chain_started_at TEXT`;
         yield* sql`
@@ -186,6 +187,23 @@ it.effect(
 
       const again = yield* reopen();
       assert.deepStrictEqual(again.tasks, migrated.tasks);
+      const iconRules = { working: [{ after: 30, icon: "😵‍💫" }] };
+      const rules = yield* withStore((store) =>
+        store.update({ ...engineer, iconRules }).pipe(
+          Effect.andThen(
+            Effect.all({
+              engineer: store.getIconRules(engineer.id),
+              listed: store.listIconRules({ includeArchived: false }),
+              bots: store.list({ includeArchived: true }),
+            }),
+          ),
+        ),
+      );
+      assert.deepStrictEqual(rules, {
+        engineer: iconRules,
+        listed: { [engineer.id]: iconRules },
+        bots: [engineer, reviewer],
+      });
       const { tables, watchedRuns } = yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         return {
