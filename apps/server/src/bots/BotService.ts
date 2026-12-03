@@ -1042,10 +1042,13 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const listIconRules: BotService["Service"]["listIconRules"] = (input) =>
-    store
+  const listIconRules: BotService["Service"]["listIconRules"] = Effect.fn(
+    "BotService.listIconRules",
+  )(function* (input) {
+    return yield* store
       .listIconRules({ includeArchived: input.includeArchived === true })
       .pipe(Effect.mapError(failed("Couldn't list the Bots' icon rules.")));
+  });
 
   const deleteBot: BotService["Service"]["delete"] = Effect.fn("BotService.delete")(
     function* (input) {

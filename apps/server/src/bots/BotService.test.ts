@@ -1039,9 +1039,9 @@ it.effect(
         for (const { name, status, shell, expected } of cases) {
           thread.status = status;
           thread.shell = shell;
-          const [entry] = (yield* bots.list({})).bots;
+          const entry = (yield* bots.list({})).bots[0]!;
           assert.deepStrictEqual(
-            { status: entry?.status, since: entry?.since, unread: entry?.unread === true },
+            { status: entry.status, since: entry.since, unread: entry.unread === true },
             expected,
             name,
           );
