@@ -52,6 +52,7 @@ import {
   ProviderRequestKind,
   type RunId,
   RuntimeRequestId,
+  type ScheduledTaskId,
   type ThreadId,
   TurnItemId,
   isBotAvatarReference,
@@ -75,9 +76,11 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as FileSystem from "effect/FileSystem";
 import * as Base64 from "effect/encoding/Base64";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -90,13 +93,18 @@ import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import type * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ServerConfig from "../config.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as BotFolders from "./BotFolders.ts";
 import { checkTaskChain, MAX_HANDOFF_DEPTH, MAX_WAKE_DEPTH } from "./BotHandoff.ts";
 import * as BotStore from "./BotStore.ts";
+import { deleteProviderTranscripts, providerSessionsOf } from "./BotTranscripts.ts";
 
 export type BotHistoryMatch = Omit<ThreadSearch.ThreadMessageHit, "quality"> & {
   readonly isBotThread: boolean;
@@ -154,6 +162,16 @@ export class BotService extends Context.Service<
       readonly botId: BotId;
       readonly avatar: BotAvatarReference;
     }) => Effect.Effect<string | null, BotError>;
+    /**
+     * Moves the bot to a fresh thread like its old one, with the scheduled tasks and unfinished
+     * Bot tasks bound there, then deletes the old thread, its subagents and side chats, and their
+     * Claude and Antigravity session files. The folder stays as it is.
+     */
+    readonly resetConversation: (input: {
+      readonly botId: BotId;
+      /** Refused from the bot's own thread or its children, which the reset deletes. */
+      readonly callerThreadId: ThreadId | undefined;
+    }) => Effect.Effect<BotConversationReset, BotError>;
     /** Deletes the bot's threads and keeps its folder on disk. */
     readonly delete: (input: BotDeleteInput) => Effect.Effect<BotDeleteResult, BotError>;
     /** Opens a task for a peer Bot and wakes it with the brief. */
@@ -523,8 +541,22 @@ const BOT_AVATAR_MAX_BYTES = 512 * 1024;
 const isBotAvatarImageType = Schema.is(BotAvatarImageType);
 const invalidRequest = (message: string) => new BotError({ code: "invalid_request", message });
 
+export interface BotConversationReset {
+  readonly detail: BotDetailResult;
+  readonly previousThreadId: ThreadId;
+  readonly deletedThreadIds: ReadonlyArray<ThreadId>;
+  readonly reboundScheduledTaskIds: ReadonlyArray<ScheduledTaskId>;
+  readonly removedTranscripts: ReadonlyArray<string>;
+}
+
 const make = Effect.gen(function* () {
   const store = yield* BotStore.BotStore;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const folders = yield* BotFolders.BotFolders;
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
@@ -1124,6 +1156,132 @@ const make = Effect.gen(function* () {
       return { botId: bot.id };
     },
   );
+
+  /** A thread with its live subagents and side chats, which deleting it also deletes. */
+  const familyOf = (threadId: ThreadId) =>
+    projections
+      .listLiveNestedThreads(threadId)
+      .pipe(Effect.map((nested) => [threadId, ...nested.map((child) => child.threadId)]));
+
+  const anyRunning = (threadIds: ReadonlyArray<ThreadId>) =>
+    Effect.forEach(threadIds, (threadId) => threads.getThreadShell(threadId)).pipe(
+      Effect.map((shells) => shells.some((shell) => shell?.activeRunId != null)),
+    );
+
+  const resetConversation: BotService["Service"]["resetConversation"] = Effect.fn(
+    "BotService.resetConversation",
+  )(function* (input) {
+    const bot = yield* requireBot(input.botId);
+    const previous = yield* threads
+      .getThreadShell(bot.threadId)
+      .pipe(Effect.mapError(failed("Couldn't read the Bot's thread.")));
+    if (previous === null) {
+      return yield* invalidRequest(`The Bot's thread ${bot.threadId} no longer exists.`);
+    }
+    const family = yield* familyOf(bot.threadId).pipe(
+      Effect.mapError(failed("Couldn't list the Bot's subagents.")),
+    );
+    if (input.callerThreadId !== undefined && family.includes(input.callerThreadId)) {
+      return yield* invalidRequest(
+        "A Bot can't reset its own conversation, which deletes this thread. Ask the user or another Bot.",
+      );
+    }
+    if (
+      yield* anyRunning(family).pipe(Effect.mapError(failed("Couldn't read the Bot's threads.")))
+    ) {
+      return yield* invalidRequest(
+        `${bot.name} or one of its subagents is working. Reset its conversation once it is idle.`,
+      );
+    }
+
+    const resetId = yield* randomUuidV4;
+    const launched = yield* threadLaunch
+      .launch({
+        commandId: CommandId.make(`bot-reset:${bot.id}:${resetId}`),
+        projectId: previous.projectId,
+        title: bot.name,
+        modelSelection: bot.modelSelection,
+        runtimeMode: bot.runtimeMode,
+        interactionMode: previous.interactionMode,
+        ...(previous.toolOverrides === undefined ? {} : { toolOverrides: previous.toolOverrides }),
+        workspaceStrategy: { type: "existing_worktree", worktreePath: bot.folderPath },
+        createdBy: "user",
+        creationSource: "server",
+      })
+      .pipe(Effect.mapError(failed("Couldn't start the Bot's new thread.")));
+    yield* store
+      .moveThread({
+        botId: bot.id,
+        fromThreadId: bot.threadId,
+        toThreadId: launched.threadId,
+        updatedAt: yield* nowIso,
+      })
+      .pipe(Effect.mapError(failed("Couldn't move the Bot to its new thread.")));
+    workStreaks.delete(bot.threadId);
+    unreadBotThreads.delete(bot.threadId);
+
+    // From here on a retry starts from the new thread, so every failure names the old one.
+    const unfinished = (whatFailed: string, toFinish: string) => (cause?: unknown) =>
+      new BotError({
+        code: "operation_failed",
+        message: `${bot.name} moved to thread ${launched.threadId}, but ${whatFailed} previousThreadId: ${bot.threadId}. To finish, ${toFinish}`,
+        cause,
+      });
+    const deleteOldThread = `delete thread ${bot.threadId} once it is idle.`;
+    // Before the delete: deleting a thread also deletes the scheduled tasks bound to it.
+    const reboundScheduledTaskIds = yield* scheduledTasks
+      .rebindThreadTasks({ fromThreadId: bot.threadId, toThreadId: launched.threadId })
+      .pipe(
+        Effect.mapError(
+          unfinished(
+            "its scheduled tasks are still bound to the old thread.",
+            `bind them to ${launched.threadId}, then ${deleteOldThread}`,
+          ),
+        ),
+      );
+    // A wake that landed before the move started a run here; the delete would cancel it.
+    const settledFamily = yield* familyOf(bot.threadId).pipe(
+      Effect.mapError(unfinished("its old threads couldn't be read.", deleteOldThread)),
+    );
+    const startedRun = yield* anyRunning(settledFamily).pipe(
+      Effect.mapError(unfinished("its old threads couldn't be read.", deleteOldThread)),
+    );
+    if (startedRun) {
+      return yield* unfinished("its old thread started a run after the move.", deleteOldThread)();
+    }
+    const sessions = (yield* Effect.forEach(settledFamily, (threadId) =>
+      threads.getThreadRecords(threadId, ["providerThreads", "providerTurns", "attempts"]),
+    ).pipe(
+      Effect.mapError(unfinished("its old sessions couldn't be read.", deleteOldThread)),
+    )).flatMap(providerSessionsOf);
+    yield* threads
+      .dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make(`bot-reset:${bot.id}:${resetId}:delete`),
+        threadId: bot.threadId,
+      })
+      .pipe(Effect.mapError(unfinished("its old thread couldn't be deleted.", deleteOldThread)));
+    const sessionFiles = `delete the files of sessions ${sessions.map((session) => session.sessionId).join(", ")}.`;
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(unfinished("the server settings couldn't be read.", sessionFiles)),
+    );
+    const removedTranscripts = yield* deleteProviderTranscripts(
+      { settings, stateDir },
+      sessions,
+    ).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(unfinished("its old transcripts couldn't be deleted.", sessionFiles)),
+    );
+    yield* notifyChanged;
+    return {
+      detail: yield* detail({ ...bot, threadId: launched.threadId }),
+      previousThreadId: bot.threadId,
+      deletedThreadIds: settledFamily,
+      reboundScheduledTaskIds,
+      removedTranscripts,
+    };
+  }, rosterLock.withPermits(1));
 
   const sendToBotThread = Effect.fn("BotService.sendToBotThread")(function* (input: {
     readonly bot: BotRecord;
@@ -1961,6 +2119,7 @@ const make = Effect.gen(function* () {
     update,
     listIconRules,
     avatarPath,
+    resetConversation,
     delete: deleteBot,
     createTask,
     done,

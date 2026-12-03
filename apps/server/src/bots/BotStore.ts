@@ -167,6 +167,13 @@ export class BotStore extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<BotId>, BotStoreError>;
     /** Replaces every record column; a primary bot clears the others in the same write. */
     readonly update: (bot: StoredBot) => Effect.Effect<void, BotStoreError>;
+    /** Moves the bot to another thread, with the unfinished tasks its old thread received. */
+    readonly moveThread: (input: {
+      readonly botId: BotId;
+      readonly fromThreadId: ThreadId;
+      readonly toThreadId: ThreadId;
+      readonly updatedAt: IsoDateTime;
+    }) => Effect.Effect<void, BotStoreError>;
     /** Empty when the Bot has none. */
     readonly getIconRules: (botId: BotId) => Effect.Effect<BotIconRules, BotStoreError>;
     readonly listIconRules: (options: {
@@ -728,6 +735,22 @@ const make = Effect.gen(function* () {
     );
   }, mapError("update"));
 
+  const moveThread: BotStore["Service"]["moveThread"] = Effect.fn("BotStore.moveThread")(function* (
+    input,
+  ) {
+    yield* sql.withTransaction(
+      Effect.all([
+        sql`
+            UPDATE bots SET thread_id = ${input.toThreadId}, updated_at = ${input.updatedAt}
+            WHERE bot_id = ${input.botId}
+          `,
+        sql`
+            UPDATE bot_tasks SET target_thread_id = ${input.toThreadId}
+            WHERE target_thread_id = ${input.fromThreadId} AND ${sql.literal(UNFINISHED_TASK)}
+          `,
+      ]),
+    );
+  }, mapError("moveThread"));
   const selectIconRules = SqlSchema.findAll({
     Request: Schema.Struct({ botId: Schema.optional(BotId), includeArchived: Schema.Boolean }),
     Result: Schema.Struct({ botId: BotId, rules: BotIconRulesJson }),
@@ -1014,6 +1037,7 @@ const make = Effect.gen(function* () {
     insertTask,
     listStaleTasks,
     markStaleWoken,
+    moveThread,
     getTask,
     closeTask,
     listTasksForBot,

@@ -717,6 +717,7 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
 const layerBotService = BotService.layer.pipe(
   Layer.provideMerge(layerBotStorage),
   Layer.provide(Scheduler.layer),
+  Layer.provide(ProjectionStoreV2.layer),
 );
 
 const layerBotDreamingWorker = Layer.effectDiscard(
