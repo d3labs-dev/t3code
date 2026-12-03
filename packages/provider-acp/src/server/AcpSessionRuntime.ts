@@ -141,6 +141,8 @@ export interface AcpSessionRuntimeOptions {
   /** Authenticate before opening: Antigravity selects its credential source from the method. */
   readonly authenticateEagerly?: boolean;
   readonly mcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  /** Send http MCP servers even when the agent does not advertise `mcpCapabilities.http`. */
+  readonly acceptsUnadvertisedHttpMcp?: boolean;
   /** Sent on every session/new, load, resume and fork; omitting them clears an agent's stored roots. */
   readonly additionalDirectories?: ReadonlyArray<string>;
   /** The thread's other folders, sent the same way when the agent advertises the capability. */
@@ -2390,7 +2392,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           : (activationOptions?.mcpServers ?? options.mcpServers ?? []);
     // Stdio is the only transport every agent must accept; an agent that
     // does not advertise http rejects the whole session over one entry.
-    return mcpCapabilities?.http === true
+    return mcpCapabilities?.http === true || options.acceptsUnadvertisedHttpMcp === true
       ? selected
       : selected.filter((server) => !("type" in server) || server.type !== "http");
   };

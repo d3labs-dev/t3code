@@ -8,6 +8,7 @@ import {
   BotSlug,
   ChatFileAttachment,
   EnvironmentId,
+  McpServerName,
   MessageId,
   NodeId,
   ProjectId,
@@ -4244,6 +4245,29 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
             endpoint: `http://127.0.0.1:43123/mcp/${threadId}`,
             authorizationHeader: `Bearer t3-${threadId}`,
             browserToolsAvailable: false,
+            tools: {
+              servers:
+                threadId === plainThreadId
+                  ? [
+                      {
+                        name: McpServerName.make("linear"),
+                        transport: {
+                          type: "http",
+                          url: TrimmedNonEmptyString.make("https://mcp.linear.example/mcp"),
+                          headers: [
+                            {
+                              name: TrimmedNonEmptyString.make("Authorization"),
+                              value: "Bearer lin",
+                              sensitive: true,
+                            },
+                          ],
+                        },
+                      },
+                    ]
+                  : [],
+              disabledSkills: [],
+              fingerprint: threadId,
+            },
           });
         }
 
@@ -4271,7 +4295,6 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
                 env: {
                   T3_ACP_ANTIGRAVITY: "1",
                   T3_ACP_AGENT_VERSION: "1.5.1",
-                  T3_ACP_MCP_HTTP: "1",
                   T3_ACP_REQUEST_LOG_PATH: logPath,
                 },
               },
@@ -4362,17 +4385,12 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
         // Bot thread: additionalDirectories carries _shared/ but never attachmentsDir.
         assert.deepEqual(botSessionNew?.additionalDirectories, [sharedDir]);
 
-        // Bot thread: MCP servers keep built-in t3-code and add converted http/sse/stdio servers.
-        assert.deepEqual(botSessionNew?.mcpServers, [
-          {
-            type: "http",
-            name: "t3-code",
-            url: `http://127.0.0.1:43123/mcp/${botThreadId}`,
-            headers: [
-              { name: "Authorization", value: `Bearer t3-${botThreadId}` },
-              { name: "t3-tool-exposure", value: "deferred-proxy" },
-            ],
-          },
+        // Like agy 1.5.17, the mock advertises no MCP capabilities, so t3-code stays on its
+        // stdio bridge while the Bot's http/sse/stdio servers still reach session/new.
+        const [botT3Code, ...botServers] = botSessionNew?.mcpServers ?? [];
+        assert.equal(botT3Code?.name, "t3-code");
+        assert.equal(botT3Code?.type, "stdio");
+        assert.deepEqual(botServers, [
           {
             type: "http",
             name: "whatsapp",
@@ -4416,15 +4434,15 @@ describe("AntigravityAdapterV2 bot harness profile", () => {
         assert.notInclude(plainAppend, "## MEMORY.md");
         assert.notInclude(plainAppend, "## Bot roster");
         assert.isUndefined(plainSessionNew?.additionalDirectories);
-        assert.deepEqual(plainSessionNew?.mcpServers, [
+        const [plainT3Code, ...plainServers] = plainSessionNew?.mcpServers ?? [];
+        assert.equal(plainT3Code?.name, "t3-code");
+        assert.equal(plainT3Code?.type, "stdio");
+        assert.deepEqual(plainServers, [
           {
             type: "http",
-            name: "t3-code",
-            url: `http://127.0.0.1:43123/mcp/${plainThreadId}`,
-            headers: [
-              { name: "Authorization", value: `Bearer t3-${plainThreadId}` },
-              { name: "t3-tool-exposure", value: "deferred-proxy" },
-            ],
+            name: "linear",
+            url: "https://mcp.linear.example/mcp",
+            headers: [{ name: "Authorization", value: "Bearer lin" }],
           },
         ]);
         const plainSharedAttempt = yield* plainRead(
