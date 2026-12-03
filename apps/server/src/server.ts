@@ -713,12 +713,12 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
   IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(ProjectionStoreV2.layer), Layer.provide(layerBotStorage));
 
-const layerBotDreamingWorker = Layer.effectDiscard(
-  BotDreamingService.make.pipe(Effect.flatMap((service) => service.start())),
-).pipe(Layer.provide(ProjectionStoreV2.layer), Layer.provide(layerBotStorage));
-
 // Also exposes the store, so MCP tool access can recognize Bot check-in scout threads.
 const layerBotService = BotService.layer.pipe(Layer.provideMerge(layerBotStorage));
+
+const layerBotDreamingWorker = Layer.effectDiscard(
+  BotDreamingService.make.pipe(Effect.flatMap((service) => service.start())),
+).pipe(Layer.provide(ProjectionStoreV2.layer), Layer.provide(layerBotService));
 
 const layerBotHeartbeatWorker = Layer.effectDiscard(
   BotHeartbeatService.make.pipe(Effect.flatMap((service) => service.start())),

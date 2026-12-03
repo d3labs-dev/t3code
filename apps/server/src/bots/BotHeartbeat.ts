@@ -16,8 +16,6 @@ export const ACTIVE_RUN_STATUSES: ReadonlyArray<OrchestrationV2Run["status"]> = 
   "waiting",
 ];
 
-const MINUTE_MS = 60_000;
-const MINUTES_PER_DAY = 24 * 60;
 // Option ids that pick a provider's reasoning depth: Claude, Codex, an ACP agent such as
 // Antigravity, and OpenCode. A scout only reads, so medium is plenty.
 const REASONING_OPTION_IDS: ReadonlySet<string> = new Set([
@@ -72,30 +70,6 @@ export function isWithinActiveHours(config: ActiveHours, nowMs: number): boolean
   if (start === end) return true;
   const now = localMinutes(config.timezone, nowMs);
   return start < end ? now >= start && now < end : now >= start || now < end;
-}
-
-/**
- * When the next check-in may run: one interval after the last attempt, or after now on startup so
- * a restart never checks in straight away, then moved to the next active minute.
- */
-export function nextHeartbeatAtMs(input: {
-  readonly config: BotProactiveConfig;
-  readonly lastAttemptAtMs: number | null;
-  readonly nowMs: number;
-}): number {
-  const intervalMs = input.config.intervalMinutes * MINUTE_MS;
-  const dueMs =
-    input.lastAttemptAtMs === null
-      ? input.nowMs + intervalMs
-      : Math.max(input.lastAttemptAtMs + intervalMs, input.nowMs);
-  if (isWithinActiveHours(input.config, dueMs)) return dueMs;
-  // Minute steps stay correct across DST shifts; a day and a half covers any window.
-  const firstMinuteMs = Math.ceil(dueMs / MINUTE_MS) * MINUTE_MS;
-  for (let step = 0; step <= MINUTES_PER_DAY * 1.5; step += 1) {
-    const candidateMs = firstMinuteMs + step * MINUTE_MS;
-    if (isWithinActiveHours(input.config, candidateMs)) return candidateMs;
-  }
-  return dueMs;
 }
 
 /** The Bot's own model with its reasoning dialed to medium where the Bot picked one. */
