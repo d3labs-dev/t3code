@@ -17,8 +17,8 @@ import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
 
 const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
 
-/** Claude names transcript files by session id; anything else must not reach a path. */
-const SESSION_ID = /^[A-Za-z0-9-]+$/;
+/** Claude session ids are UUIDs and name transcript files; anything else must not reach a path. */
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface ClaudeSession {
   readonly providerInstanceId: ProviderInstanceId;
