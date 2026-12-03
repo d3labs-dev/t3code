@@ -759,6 +759,9 @@ describe("ChatMarkdown workspace file opens", () => {
       pageCards: true,
     });
     expect(screen.getByRole("group").elements()).toHaveLength(1);
+    await expect
+      .element(screen.getByRole("group").getByText("vendor-comparison.html"))
+      .toBeVisible();
     await screen.getByRole("button", { name: "Open Vendor comparison" }).click();
     expect(
       selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, botThread),

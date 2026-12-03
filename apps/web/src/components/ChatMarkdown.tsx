@@ -63,7 +63,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { isBotPageHref } from "@t3tools/client-runtime/bot-pages";
+import { botPageFileName } from "@t3tools/client-runtime/bot-pages";
 import type {
   CodexArtifactTemplate,
   CodexArtifactTemplateKind,
@@ -441,6 +441,7 @@ function markdownFilePanelPath(meta: MarkdownFileLinkMeta): string | null {
 interface BotPageLink {
   readonly href: string;
   readonly title: string;
+  readonly fileName: string;
   readonly start: number;
   readonly end: number;
 }
@@ -457,9 +458,9 @@ function botPageLink(paragraph: HastElement): BotPageLink | null {
   const start = link?.position?.start.offset;
   const end = link?.position?.end.offset;
   if (start === undefined || end === undefined || typeof href !== "string") return null;
-  if (!isBotPageHref(href)) return null;
+  const fileName = botPageFileName(href);
   const title = hastPlainTextDeep(link).trim();
-  return title ? { href, title, start, end } : null;
+  return fileName && title ? { href, title, fileName, start, end } : null;
 }
 
 /** A component per element, with the hast node it renders, as react-markdown typed them. */
@@ -1231,26 +1232,30 @@ function BotPageCard(props: { readonly page: BotPageLink; readonly onOpen: () =>
       className="surface-glass my-[0.65rem] flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-foreground shadow-xs"
       onClick={props.onOpen}
     >
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-background text-muted-foreground shadow-xs">
-        <FileTextIcon aria-hidden className="size-5" />
-      </span>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium text-foreground">{title}</div>
-        <div className="text-xs text-muted-foreground">
-          <T context="web page">Page</T>
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-baseline gap-2">
+            <div className="min-w-0 truncate text-sm font-medium text-foreground">{title}</div>
+            <div className="shrink-0 text-xs text-muted-foreground">
+              <T context="web page">Page</T>
+            </div>
+          </div>
+          {/* Its click reaches the card's handler. */}
+          <Button
+            data-thread-find-ignore
+            type="button"
+            size="sm"
+            variant="outline"
+            className="shrink-0"
+            aria-label={gt("Open {title}", { title })}
+          >
+            <T context="verb, opens a page">Open</T>
+          </Button>
+        </div>
+        <div dir="ltr" className="truncate font-mono text-xs text-muted-foreground">
+          {props.page.fileName}
         </div>
       </div>
-      {/* Its click reaches the card's handler. */}
-      <Button
-        data-thread-find-ignore
-        type="button"
-        size="sm"
-        variant="outline"
-        className="shrink-0"
-        aria-label={gt("Open {title}", { title })}
-      >
-        <T context="verb, opens a page">Open</T>
-      </Button>
     </div>
   );
 }

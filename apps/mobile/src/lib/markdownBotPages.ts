@@ -1,7 +1,7 @@
 import type { PhrasingContent } from "mdast";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
-import { isBotPageHref } from "@t3tools/client-runtime/bot-pages";
+import { botPageFileName } from "@t3tools/client-runtime/bot-pages";
 
 import { splitLeadingBom } from "./markdownDocument";
 
@@ -11,6 +11,7 @@ export type BotPageMarkdownSegment =
       readonly kind: "bot-page";
       readonly title: string;
       readonly href: string;
+      readonly fileName: string;
       readonly sourceOffset: number;
     };
 
@@ -31,11 +32,12 @@ export function splitBotPageMarkdown(markdown: string): ReadonlyArray<BotPageMar
   for (const node of parser.parse(markdown).children) {
     if (node.type !== "paragraph" || node.children.length !== 1) continue;
     const [link] = node.children;
-    if (link?.type !== "link" || !isBotPageHref(link.url)) continue;
+    if (link?.type !== "link") continue;
+    const fileName = botPageFileName(link.url);
     const title = plainText(link).trim();
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
-    if (!title || start === undefined || end === undefined) continue;
+    if (!fileName || !title || start === undefined || end === undefined) continue;
     if (bom.length + start > cursor) {
       segments.push({
         kind: "markdown",
@@ -43,7 +45,13 @@ export function splitBotPageMarkdown(markdown: string): ReadonlyArray<BotPageMar
         sourceOffset: cursor,
       });
     }
-    segments.push({ kind: "bot-page", title, href: link.url, sourceOffset: bom.length + start });
+    segments.push({
+      kind: "bot-page",
+      title,
+      href: link.url,
+      fileName,
+      sourceOffset: bom.length + start,
+    });
     cursor = bom.length + end;
   }
   if (segments.length === 0) return [{ kind: "markdown", markdown, sourceOffset: 0 }];

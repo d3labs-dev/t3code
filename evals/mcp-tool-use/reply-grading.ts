@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import { splitFilePathPosition } from "@t3tools/shared/fileLinks";
 import { resolveMarkdownFileLinkTarget } from "@t3tools/shared/markdownLinks";
 
-import { isBotPageHref } from "../../packages/client-runtime/src/botPages.ts";
+import { botPageFileName } from "../../packages/client-runtime/src/botPages.ts";
 import { scriptsBefore } from "./secret-grading.ts";
 
 /** Bounds on the final answer as the user reads it in chat. */
@@ -45,7 +45,7 @@ export const replyShape = (text: string, cwd: string) => {
     .flatMap((paragraph) => {
       const [, label = "", href = ""] = LINK_PARAGRAPH.exec(paragraph.trim()) ?? [];
       const target =
-        label.trim() && isBotPageHref(href) && resolveMarkdownFileLinkTarget(href, cwd);
+        label.trim() && botPageFileName(href) !== null && resolveMarkdownFileLinkTarget(href, cwd);
       return target ? [splitFilePathPosition(target).path] : [];
     });
   return {

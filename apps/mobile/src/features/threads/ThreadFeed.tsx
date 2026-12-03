@@ -1498,7 +1498,11 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   );
 });
 
-function BotPageCard(props: { readonly title: string; readonly onOpen: () => void }) {
+function BotPageCard(props: {
+  readonly title: string;
+  readonly fileName: string;
+  readonly onOpen: () => void;
+}) {
   const gt = useGT();
   const openLabel = gt("Open {title}", { title: props.title });
   const direction = textDirection(props.title);
@@ -1508,28 +1512,27 @@ function BotPageCard(props: { readonly title: string; readonly onOpen: () => voi
         className="my-2 min-w-0 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3 py-3"
         style={direction ? { direction } : undefined}
       >
-        <View className="h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-subtle">
-          <SymbolView
-            name="doc.text"
-            size={20}
-            tintColorClassName="accent-foreground-muted"
-            type="monochrome"
-          />
-        </View>
-        <View className="min-w-0 flex-1">
-          <Text className="font-t3-bold text-sm text-foreground" numberOfLines={1}>
-            {props.title}
+        <View className="min-w-0 flex-1 gap-1">
+          <View className="min-w-0 flex-row items-center gap-3">
+            <View className="min-w-0 flex-1 flex-row items-baseline gap-2">
+              <Text className="shrink font-t3-bold text-sm text-foreground" numberOfLines={1}>
+                {props.title}
+              </Text>
+              <Text className="text-xs text-foreground-muted">
+                {gt("Page", { $context: "web page" })}
+              </Text>
+            </View>
+            <Button
+              label={gt("Open", { $context: "verb, opens a page" })}
+              tone="secondary"
+              accessibilityLabel={openLabel}
+              onPress={props.onOpen}
+            />
+          </View>
+          <Text className="font-mono text-xs text-foreground-muted" numberOfLines={1}>
+            {props.fileName}
           </Text>
-          <Text className="text-xs text-foreground-muted">
-            {gt("Page", { $context: "web page" })}
-          </Text>
         </View>
-        <Button
-          label={gt("Open", { $context: "verb, opens a page" })}
-          tone="secondary"
-          accessibilityLabel={openLabel}
-          onPress={props.onOpen}
-        />
       </View>
     </Pressable>
   );
@@ -1607,6 +1610,7 @@ function AssistantMarkdownBlocks(props: {
           <BotPageCard
             key={`bot-page:${offset}`}
             title={segment.title}
+            fileName={segment.fileName}
             onOpen={() => props.linkHandlers.onLinkPress(segment.href)}
           />
         );

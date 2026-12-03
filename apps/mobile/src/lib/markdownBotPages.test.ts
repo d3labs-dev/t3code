@@ -9,7 +9,13 @@ describe("splitBotPageMarkdown", () => {
     const markdown = `Done.\n\n[Vendor comparison](${PAGE})\n\nAcme wins on price.`;
     expect(splitBotPageMarkdown(markdown)).toEqual([
       { kind: "markdown", markdown: "Done.\n\n", sourceOffset: 0 },
-      { kind: "bot-page", title: "Vendor comparison", href: PAGE, sourceOffset: 7 },
+      {
+        kind: "bot-page",
+        title: "Vendor comparison",
+        href: PAGE,
+        fileName: "vendor-comparison.html",
+        sourceOffset: 7,
+      },
       {
         kind: "markdown",
         markdown: "\n\nAcme wins on price.",
