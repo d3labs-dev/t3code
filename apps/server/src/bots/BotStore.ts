@@ -56,13 +56,12 @@ const BotDbRow = Schema.Struct({
   proactive: Schema.fromJsonString(BotProactiveConfig),
 });
 
-/** A message one Bot sent another. A null `wakeDepth` waits for the target's next turn. */
-export interface BotPeerMessage {
+/** A message one Bot sent another without waking it, kept for the target's next turn. */
+export interface QueuedPeerMessage {
   readonly id: string;
   readonly fromBotId: BotId;
   readonly toBotId: BotId;
   readonly text: string;
-  readonly wakeDepth: number | null;
   readonly createdAt: IsoDateTime;
 }
 
@@ -203,11 +202,7 @@ export class BotStore extends Context.Service<
       readonly botId: BotId;
       readonly seenAt: IsoDateTime;
     }) => Effect.Effect<void, BotStoreError>;
-    readonly insertPeerMessage: (message: BotPeerMessage) => Effect.Effect<void, BotStoreError>;
-    /** The deepest wake among these messages; 0 when none of them woke anyone. */
-    readonly maxWakeDepth: (
-      messageIds: ReadonlyArray<string>,
-    ) => Effect.Effect<number, BotStoreError>;
+    readonly insertPeerMessage: (message: QueuedPeerMessage) => Effect.Effect<void, BotStoreError>;
     /** The latest coding-thread task per Bot and thread, newest first. */
     readonly listCodingThreadLinks: (options: {
       readonly includeArchived: boolean;
@@ -356,7 +351,6 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       from_bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
       to_bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
       text TEXT NOT NULL,
-      wake_depth INTEGER,
       created_at TEXT NOT NULL
     )
   `;
@@ -490,7 +484,7 @@ const make = Effect.gen(function* () {
     execute: ({ botId, seenAt }) => sql`
       SELECT from_bot_id AS "fromBotId", text, created_at AS "createdAt"
       FROM bot_messages
-      WHERE to_bot_id = ${botId} AND wake_depth IS NULL AND created_at > ${seenAt}
+      WHERE to_bot_id = ${botId} AND created_at > ${seenAt}
       ORDER BY created_at DESC, rowid DESC
       LIMIT ${INBOX_LIMIT}
     `,
@@ -504,7 +498,7 @@ const make = Effect.gen(function* () {
         (SELECT COUNT(*) FROM bot_tasks
           WHERE requester_bot_id = ${botId} AND status != 'open' AND closed_at > ${seenAt})
         + (SELECT COUNT(*) FROM bot_messages
-          WHERE to_bot_id = ${botId} AND wake_depth IS NULL AND created_at > ${seenAt})
+          WHERE to_bot_id = ${botId} AND created_at > ${seenAt})
         AS "count"
     `,
   });
@@ -758,23 +752,10 @@ const make = Effect.gen(function* () {
         from_bot_id: message.fromBotId,
         to_bot_id: message.toBotId,
         text: message.text,
-        wake_depth: message.wakeDepth,
         created_at: message.createdAt,
       })}
     `;
   }, mapError("insertPeerMessage"));
-
-  const maxWakeDepth: BotStore["Service"]["maxWakeDepth"] = Effect.fn("BotStore.maxWakeDepth")(
-    function* (messageIds) {
-      if (messageIds.length === 0) return 0;
-      const [row] = yield* sql<{ readonly depth: number | null }>`
-        SELECT MAX(wake_depth) AS "depth" FROM bot_messages
-        WHERE ${sql.in("message_id", messageIds)}
-      `.pipe(NodeSqliteClient.readOnly);
-      return row?.depth ?? 0;
-    },
-    mapError("maxWakeDepth"),
-  );
 
   const get: BotStore["Service"]["get"] = Effect.fn("BotStore.get")(function* (botId) {
     return yield* findOne({ botId, includeArchived: true });
@@ -871,7 +852,6 @@ const make = Effect.gen(function* () {
     readInbox,
     markInboxSeen,
     insertPeerMessage,
-    maxWakeDepth,
     listCodingThreadLinks,
     getSeenSetup,
     recordSeenSetup,

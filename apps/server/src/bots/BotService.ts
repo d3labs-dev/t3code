@@ -253,8 +253,9 @@ const askedByCard = (card: RequestCard): AskedRequest => ({
 // A delivered brief keeps this id, so the run that carries it can be found after a steer moves it.
 const taskMessageId = (taskId: BotTaskId) => MessageId.make(`bot-task:${taskId}`);
 
-// A woken peer message keeps this id, so the turn it starts can find how deep its wake was.
-const PEER_MESSAGE_PREFIX = "bot-msg:";
+// A woken peer message's id carries its wake depth, so the turn it starts can read how deep it is.
+const wokenMessageId = (depth: number, id: string) => MessageId.make(`bot-msg:${depth}:${id}`);
+const WOKEN_MESSAGE_DEPTH = /^bot-msg:(\d+):/;
 
 const botLabel = (bot: Pick<BotRecord, "name" | "slug">) => `${bot.name} (${bot.slug})`;
 
@@ -1113,20 +1114,16 @@ const make = Effect.gen(function* () {
     return { task: closed.value };
   });
 
-  /** How deep a `bot_message` wake started the sender's current turn; 0 when none did. */
-  const currentWakeDepth = Effect.fn("BotService.currentWakeDepth")(
+  /** The user messages that started the sender's current turn; none outside a turn. */
+  const currentTurnMessageIds = Effect.fn("BotService.currentTurnMessageIds")(
     function* (sender: BotRecord) {
       const runId = (yield* threads.getThreadShell(sender.threadId))?.activeRunId ?? null;
-      if (runId === null) return 0;
+      if (runId === null) return [];
       const { messages } = yield* threads.getThreadRecords(sender.threadId, ["messages"], {
         messageRunIds: [runId],
         messageRoles: ["user"],
       });
-      return yield* store.maxWakeDepth(
-        messages.flatMap(({ id }) =>
-          id.startsWith(PEER_MESSAGE_PREFIX) ? [id.slice(PEER_MESSAGE_PREFIX.length)] : [],
-        ),
-      );
+      return messages.map(({ id }) => id);
     },
     Effect.mapError(failed("Couldn't read the sender's turn.")),
   );
@@ -1135,20 +1132,25 @@ const make = Effect.gen(function* () {
     function* (input) {
       const { sender, target } = yield* requirePeers(input.fromBotId, input.to);
       const id = yield* randomUuidV4;
-      const wakeDepth = input.wake === true ? (yield* currentWakeDepth(sender)) + 1 : null;
-      const wakes = wakeDepth !== null && wakeDepth <= MAX_WAKE_DEPTH;
-      // Recorded before delivery so the turn it starts can read its wake depth.
-      yield* store
-        .insertPeerMessage({
-          id,
-          fromBotId: sender.id,
-          toBotId: target.id,
-          text: input.message,
-          wakeDepth: wakes ? wakeDepth : null,
-          createdAt: yield* nowIso,
-        })
-        .pipe(Effect.mapError(failed("Couldn't keep the message.")));
-      if (!wakes) {
+      const wakeDepth =
+        input.wake === true
+          ? Math.max(
+              0,
+              ...(yield* currentTurnMessageIds(sender)).map((messageId) =>
+                Number(WOKEN_MESSAGE_DEPTH.exec(messageId)?.[1] ?? 0),
+              ),
+            ) + 1
+          : null;
+      if (wakeDepth === null || wakeDepth > MAX_WAKE_DEPTH) {
+        yield* store
+          .insertPeerMessage({
+            id,
+            fromBotId: sender.id,
+            toBotId: target.id,
+            text: input.message,
+            createdAt: yield* nowIso,
+          })
+          .pipe(Effect.mapError(failed("Couldn't keep the message.")));
         return {
           botId: target.id,
           threadId: target.threadId,
@@ -1157,8 +1159,8 @@ const make = Effect.gen(function* () {
       }
       const sent = yield* sendToBotThread({
         bot: target,
-        commandId: CommandId.make(`${PEER_MESSAGE_PREFIX}${id}`),
-        messageId: MessageId.make(`${PEER_MESSAGE_PREFIX}${id}`),
+        commandId: CommandId.make(wokenMessageId(wakeDepth, id)),
+        messageId: wokenMessageId(wakeDepth, id),
         senderThreadId: sender.threadId,
         text: `[From Bot: ${botLabel(sender)}]\n\n${input.message}`,
         creationSource: "mcp",
