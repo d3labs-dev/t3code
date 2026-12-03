@@ -418,7 +418,7 @@ describe("ServerPush", { concurrent: false }, () => {
       ),
   );
 
-  it.effect("names Bot alerts after the Bot, shows replies, skips NO_REPLY and check-ins", () =>
+  it.effect("names Bot alerts after the Bot, shows replies, skips NO_REPLY and its subagents", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const baseDir = yield* tempBaseDir;
@@ -477,16 +477,16 @@ describe("ServerPush", { concurrent: false }, () => {
             expect(harness.requests[shown]![0]!.data.alert_id).toBeUndefined();
           }
 
-          const checkIn = ThreadId.make("bot-check-in");
+          const subagent = ThreadId.make("bot-subagent");
           const lineage = {
             rootThreadId: replying,
             parentThreadId: replying,
             relationshipToParent: "subagent" as const,
           };
           const shown = harness.requests.length;
-          yield* harness.publish(threadShell(checkIn, now, { lineage }));
+          yield* harness.publish(threadShell(subagent, now, { lineage }));
           yield* harness.publish(
-            threadShell(checkIn, justNow, { ...completed(justNow), latestRunId: runId, lineage }),
+            threadShell(subagent, justNow, { ...completed(justNow), latestRunId: runId, lineage }),
           );
           expect(harness.requests).toHaveLength(shown);
         }).pipe(Effect.provide(harness.layer));
