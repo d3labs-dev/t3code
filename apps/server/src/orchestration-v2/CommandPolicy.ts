@@ -10,7 +10,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
-import { serverBotPromptKind } from "@t3tools/shared/botProactive";
+import { serverBotPromptKind } from "@t3tools/shared/botPrompts";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Context from "effect/Context";

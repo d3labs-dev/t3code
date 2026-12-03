@@ -15,7 +15,7 @@ import {
   isBotNoReplyMessage,
   SERVER_BOT_PROMPT_PREFIXES,
   serverBotPromptKind,
-} from "@t3tools/shared/botProactive";
+} from "@t3tools/shared/botPrompts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";

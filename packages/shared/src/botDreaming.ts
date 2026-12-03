@@ -1,4 +1,4 @@
-import { SERVER_BOT_PROMPT_PREFIXES } from "./botProactive.ts";
+import { SERVER_BOT_PROMPT_PREFIXES } from "./botPrompts.ts";
 
 export const BOT_NOW_SCOPE = "decisions waiting on the user, commitments and exact next actions";
 

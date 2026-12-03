@@ -487,9 +487,9 @@
       "types": "./src/botDreaming.ts",
       "import": "./src/botDreaming.ts"
     },
-    "./botProactive": {
-      "types": "./src/botProactive.ts",
-      "import": "./src/botProactive.ts"
+    "./botPrompts": {
+      "types": "./src/botPrompts.ts",
+      "import": "./src/botPrompts.ts"
     },
     "./nodeSqliteClient": {
       "types": "./src/nodeSqliteClient.ts",

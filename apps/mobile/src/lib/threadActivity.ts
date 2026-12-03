@@ -4,7 +4,7 @@ import type {
 } from "@t3tools/client-runtime/state/thread-requests";
 import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
 import type { BotProposalOrderRole } from "@t3tools/client-runtime/bot-proposal";
-import { isBotNoReplyAnswer } from "@t3tools/shared/botProactive";
+import { isBotNoReplyAnswer } from "@t3tools/shared/botPrompts";
 import { linkRequestTargetName } from "@t3tools/client-runtime/link-request";
 import {
   turnItemIsWithdrawnReply,
