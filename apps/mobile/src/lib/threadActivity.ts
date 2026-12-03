@@ -631,6 +631,7 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
       return "lock";
     case "feedback_request":
     case "card_request":
+    case "bot_design_request":
       return "message";
     case "handoff_request":
       return "computer";
@@ -716,6 +717,8 @@ function itemSummary(
       return resolve(msg("Link {target}", { target: linkRequestTargetName(item, resolve) }));
     case "card_request":
       return item.title ?? "";
+    case "bot_design_request":
+      return item.design.name;
     case "dynamic_tool": {
       const classified = classifyToolActivity({
         itemType: "dynamic_tool_call",
@@ -789,6 +792,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: MessageResolver): s
       return item.preview.subject;
     case "card_request":
       return item.body ?? null;
+    case "bot_design_request":
+      return null;
     case "handoff_request":
       return item.acceptedLabel ?? item.label ?? null;
     case "subagent":

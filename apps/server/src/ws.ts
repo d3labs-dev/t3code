@@ -2129,20 +2129,27 @@ export const layerWsRpc = (
             Effect.andThen(
               startup
                 .enqueueCommand(
-                  (command.type === "prepared-run.retry"
-                    ? threadLaunch.retryPreparation(command)
-                    : ThreadMessageIntake.dispatchCommand(
-                        ThreadManagementService.withCreationProvenance(command, {
-                          createdBy: "user",
-                          creationSource:
-                            "creationSource" in command ? command.creationSource : "web",
-                        }),
-                        {
-                          managesProviders:
-                            currentSession.scopes.includes(AuthProvidersManageScope),
-                        },
-                      )
-                  ).pipe(Effect.provide(intakeContext)),
+                  Effect.gen(function* () {
+                    if (command.type === "prepared-run.retry") {
+                      return yield* threadLaunch.retryPreparation(command);
+                    }
+                    if (
+                      command.type === "runtime-request.respond" &&
+                      command.botDesign !== undefined
+                    ) {
+                      return yield* bots.createProposed(command);
+                    }
+                    return yield* ThreadMessageIntake.dispatchCommand(
+                      ThreadManagementService.withCreationProvenance(command, {
+                        createdBy: "user",
+                        creationSource:
+                          "creationSource" in command ? command.creationSource : "web",
+                      }),
+                      {
+                        managesProviders: currentSession.scopes.includes(AuthProvidersManageScope),
+                      },
+                    );
+                  }).pipe(Effect.provide(intakeContext)),
                 )
                 .pipe(
                   Effect.tap((result) =>

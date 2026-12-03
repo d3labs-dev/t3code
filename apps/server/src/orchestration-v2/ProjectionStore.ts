@@ -814,7 +814,7 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     runId: RunId,
     nodeId: NodeId,
-    cardType: "secret_request" | "link_request" | "card_request",
+    cardType: "secret_request" | "link_request" | "card_request" | "bot_design_request",
   ) => Effect.Effect<
     ProjectionRecords<
       | "runs"
@@ -8625,7 +8625,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   ON item.node_id = request.node_id
                   AND item.type IN (
                     'approval_request', 'user_input_request', 'secret_request', 'link_request',
-                    'feedback_request', 'card_request'
+                    'feedback_request', 'card_request', 'bot_design_request'
                   )
                   AND json_extract(item.payload_json, '$.requestId') = request.runtime_request_id
                 WHERE request.thread_id = ${threadId} AND request.status = 'pending'

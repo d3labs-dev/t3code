@@ -1,4 +1,4 @@
-import { BotDesignApproval } from "./bot.ts";
+import { BotCreateInput, BotDesignApproval, BotId, BotSlug } from "./bot.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import * as DateTime from "effect/DateTime";
@@ -1565,12 +1565,33 @@ export const OrchestrationV2LinkOutcome = Schema.Union([
 ]);
 export type OrchestrationV2LinkOutcome = typeof OrchestrationV2LinkOutcome.Type;
 
+/**
+ * How a proposed Bot ended. `failed` leaves the request pending so the user can retry;
+ * `superseded` means a person's message, or a newer proposal for the same slug, withdrew it.
+ */
+const OrchestrationV2BotDesignCreated = Schema.Struct({
+  type: Schema.Literal("created"),
+  botId: BotId,
+  slug: BotSlug,
+});
+const OrchestrationV2BotDesignFailed = Schema.Struct({
+  type: Schema.Literal("failed"),
+  error: Schema.String,
+});
+export const OrchestrationV2BotDesignOutcome = Schema.Union([
+  OrchestrationV2BotDesignCreated,
+  Schema.Struct({ type: Schema.Literal("superseded") }),
+  OrchestrationV2BotDesignFailed,
+]);
+export type OrchestrationV2BotDesignOutcome = typeof OrchestrationV2BotDesignOutcome.Type;
+
 /** Requests T3 Code itself asks of the user, answered only by the user and never by a provider. */
 export const OrchestrationV2UserRequestKind = Schema.Literals([
   "secret",
   "link",
   "feedback",
   "card",
+  "bot_design",
 ]);
 export type OrchestrationV2UserRequestKind = typeof OrchestrationV2UserRequestKind.Type;
 
@@ -1607,6 +1628,7 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   answers: Schema.optional(ProviderUserInputAnswers),
   link: Schema.optional(OrchestrationV2LinkOutcome),
   card: Schema.optional(OrchestrationV2CardAnswer),
+  botDesign: Schema.optional(OrchestrationV2BotDesignOutcome),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
 
@@ -2102,6 +2124,21 @@ const OrchestrationV2CardRequestFields = {
   actions: Schema.Array(OrchestrationV2CardAction).check(Schema.isMinLength(1)),
 } as const;
 
+export const OrchestrationV2BotDesignField = Schema.Literals(
+  Object.keys(BotCreateInput.fields) as Array<keyof typeof BotCreateInput.fields>,
+);
+export type OrchestrationV2BotDesignField = typeof OrchestrationV2BotDesignField.Type;
+
+/** A Bot proposed with `bot_create`, created from the card's stored design only by the user. */
+const OrchestrationV2BotDesignRequestFields = {
+  type: Schema.Literal("bot_design_request"),
+  requestId: RuntimeRequestId,
+  proposerBotId: BotId,
+  design: BotCreateInput,
+  /** What differs from a withdrawn proposal for the same slug in this thread. */
+  changedFields: Schema.optional(Schema.Array(OrchestrationV2BotDesignField)),
+} as const;
+
 export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -2318,6 +2355,10 @@ export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
     ...OrchestrationV2CardRequestFields,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemBaseFields,
+    ...OrchestrationV2BotDesignRequestFields,
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -3274,6 +3315,10 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
+    ...OrchestrationV2BotDesignRequestFields,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemJsonBaseFields,
     ...OrchestrationV2HandoffRequestFields,
   }),
   Schema.Struct({
@@ -4022,6 +4067,7 @@ export const OrchestrationV2Command = Schema.Union([
     answers: Schema.optional(ProviderUserInputAnswers),
     attachmentsByQuestionId: Schema.optional(UserInputAttachments),
     card: Schema.optional(OrchestrationV2CardAnswer),
+    botDesign: Schema.optional(Schema.Struct({ action: Schema.Literal("create") })),
   }),
   Schema.Struct({
     type: Schema.Literal("runtime-request.dismiss"),
@@ -4416,6 +4462,25 @@ const OrchestrationV2InternalCommand = Schema.Union([
     actions: OrchestrationV2CardRequestFields.actions,
     /** The agent's tool call waits on the answer. */
     held: Schema.Boolean,
+  }),
+  /**
+   * Proposes a Bot, or records how creating it went. Internal so only `bot_create` can propose
+   * and only the server's own create can mark a proposal created.
+   */
+  Schema.Struct({
+    type: Schema.Literal("bot_design_request.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    turnItemId: TurnItemId,
+    proposerBotId: OrchestrationV2BotDesignRequestFields.proposerBotId,
+    design: OrchestrationV2BotDesignRequestFields.design,
+    changedFields: OrchestrationV2BotDesignRequestFields.changedFields,
+    /** Absent for a new proposal. */
+    botDesign: Schema.optional(
+      Schema.Union([OrchestrationV2BotDesignCreated, OrchestrationV2BotDesignFailed]),
+    ),
   }),
   /** The tool call that waited on a card stopped waiting, so its answer comes as a message. */
   Schema.Struct({
