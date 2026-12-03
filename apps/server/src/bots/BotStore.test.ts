@@ -174,14 +174,25 @@ it.effect(
 
       const again = yield* reopen();
       assert.deepStrictEqual(again.tasks, migrated.tasks);
-      const tables = yield* Effect.gen(function* () {
+      const { tables, watchedRuns } = yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        return yield* sql<{ readonly name: string }>`
-          SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'bot_exchanges'
-        `;
+        return {
+          tables: yield* sql<{ readonly name: string }>`
+            SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'bot_exchanges'
+          `,
+          // A Bot task's run comes from its brief; only a coding-thread task keeps one.
+          watchedRuns: yield* sql<{ readonly id: string; readonly run: string | null }>`
+            SELECT task_id AS "id", watched_run_id AS "run" FROM bot_tasks ORDER BY task_id
+          `,
+        };
       }).pipe(
         Effect.provide(NodeSqliteClient.layer({ filename: path.join(stateDir, "bots.sqlite") })),
       );
       assert.deepStrictEqual(tables, []);
+      assert.deepStrictEqual(watchedRuns, [
+        { id: "coding", run: "run-coding" },
+        { id: "pending", run: null },
+        { id: "replied", run: null },
+      ]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

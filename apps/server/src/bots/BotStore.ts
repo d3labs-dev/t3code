@@ -267,7 +267,7 @@ const migrateExchanges = Effect.fn("BotStore.migrateExchanges")(function* (
           '(sent before tasks)',
           CASE status WHEN 'pending' THEN 'open' WHEN 'cancelled' THEN 'cancelled' ELSE 'done' END,
           summary,
-          target_run_id,
+          CASE kind WHEN 'bot_message' THEN NULL ELSE target_run_id END,
           created_at,
           resolved_at
         FROM bot_exchanges
