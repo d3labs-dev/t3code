@@ -1148,7 +1148,7 @@ const createBots = (bots: BotService.BotService["Service"], names: ReadonlyArray
   );
 
 it.effect(
-  "frames a task brief and a woken peer message, and refuses ones to itself or an unknown Bot",
+  "frames a task brief and a woken peer message, and refuses ones to itself, an unknown Bot or an archived one",
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
@@ -1187,12 +1187,13 @@ it.effect(
         );
 
         const refused = (to: BotSlug) =>
-          bots.createTask({ fromBotId: alpha!.id, to, brief: "Hi." }).pipe(
-            Effect.flip,
-            Effect.map(({ code }) => code),
-          );
+          bots
+            .createTask({ fromBotId: alpha!.id, to, brief: "Hi." })
+            .pipe(Effect.match({ onFailure: ({ code }) => code, onSuccess: () => "accepted" }));
         assert.strictEqual(yield* refused(alpha!.slug), "invalid_request");
         assert.strictEqual(yield* refused(BotSlug.make("nobody")), "bot_not_found");
+        yield* bots.update({ botId: beta!.id, archived: true });
+        assert.strictEqual(yield* refused(beta!.slug), "invalid_request");
       }),
     ),
 );
@@ -1284,6 +1285,12 @@ it.effect(
           [[engineer!.threadId, true]],
         );
 
+        const byRequester = yield* bots
+          .done({ fromBotId: lead!.id, taskId: task.id, result: "Done.", notify: "none" })
+          .pipe(Effect.match({ onFailure: ({ code }) => code, onSuccess: () => "closed" }));
+        assert.strictEqual(byRequester, "invalid_request");
+        assert.strictEqual(yield* taskStatus(bots, lead!, task.id), "open");
+
         const closed = yield* bots.done({
           fromBotId: engineer!.id,
           taskId: task.id,
@@ -1312,10 +1319,6 @@ it.effect(
           })
           .pipe(Effect.match({ onFailure: ({ code }) => code, onSuccess: () => "closed again" }));
         assert.strictEqual(again, "invalid_request");
-        const byRequester = yield* bots
-          .done({ fromBotId: lead!.id, taskId: task.id, result: "Done.", notify: "none" })
-          .pipe(Effect.match({ onFailure: ({ code }) => code, onSuccess: () => "closed" }));
-        assert.strictEqual(byRequester, "invalid_request");
         yield* harness.flushReactor(scribe!);
         assert.strictEqual(yield* taskStatus(bots, lead!, task.id), "done");
       }),
