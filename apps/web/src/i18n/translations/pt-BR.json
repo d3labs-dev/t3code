@@ -13601,5 +13601,34 @@
   "7aa35bf615bee310": "Adicionar um rótulo de texto (T)",
   "c0d2a2bfa7216eb5": "Rótulo de texto",
   "e3588d60727537d6": "Não foi possível mover a mensagem da fila para o stash",
-  "4cc9772e657ae667": "A mensagem ainda está na fila."
+  "4cc9772e657ae667": "A mensagem ainda está na fila.",
+  "1a156f831dde64e1": "Trabalhando",
+  "e780d3dcd1a84154": "Esperando você",
+  "2027d7298d9ffd56": "Erro",
+  "4a5539508932c5ff": "Resposta não lida",
+  "72b8a3a027b00c25": "Ocioso",
+  "65da57b04ed06499": "minutos",
+  "5ab27ed0f6bc3262": "horas",
+  "c3ed9ebb2bc1d847": "dias",
+  "5ce88325343b2188": "Mudar o ícone de {state}",
+  "21b365dd586fa274": "Tempo no estado {state}",
+  "65f17b71091c957a": "Unidade de tempo",
+  "62d1071aea34b7b4": "Remover etapa",
+  "802fddadba384424": "Avatar por estado",
+  "f84856b487a5ff5e": "Mostre outro ícone enquanto o Bot trabalha, espera ou descansa. Uma etapa aparece quando o Bot fica esse tempo no estado. Bots silenciados e arquivados mantêm o ícone principal.",
+  "8d374cb1fd49c13e": "Carregando etapas do avatar…",
+  "c3a9b8a88131be6c": "Adicionar etapa",
+  "aa5440690d51cc14": "Mostra o ícone principal.",
+  "9cf0d3c328ff6751": [
+    "Um Bot tem no máximo ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " etapas de avatar."
+  ],
+  "d9d5319c690f07a3": "após",
+  "5e74a3cd68fc6398": "Outra etapa começa no mesmo momento.",
+  "de3a0ac1838418ce": "Duas etapas de avatar do mesmo estado começam no mesmo momento."
 }

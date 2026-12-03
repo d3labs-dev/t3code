@@ -1463,7 +1463,7 @@ describe("sidebar Bots shelf", () => {
         [
           web.environmentId,
           {
-            bots: [{ bot: manet, status: "idle" }],
+            bots: [{ bot: manet, status: "idle", since: 0 }],
             availableMcpServers: [],
             backingProjectId: null,
             codingThreads: [

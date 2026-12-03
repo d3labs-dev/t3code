@@ -122,7 +122,7 @@ export const BotAvatarState = Schema.Literals(["working", "waiting", "error", "u
 export type BotAvatarState = typeof BotAvatarState.Type;
 export const isBotAvatarState = Schema.is(BotAvatarState);
 
-const BOT_ICON_STEP_MAX_AFTER_MINUTES = 30 * 24 * 60;
+export const BOT_ICON_STEP_MAX_AFTER_MINUTES = 30 * 24 * 60;
 export const BOT_ICON_STEPS_MAX = 12;
 
 export const BotIconStep = Schema.Struct({

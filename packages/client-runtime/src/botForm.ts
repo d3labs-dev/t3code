@@ -1,5 +1,8 @@
 import {
   BOT_DOCUMENTS,
+  BOT_ICON_STEP_MAX_AFTER_MINUTES,
+  BOT_ICON_STEPS_MAX,
+  type BotAvatarState,
   type BotDocuments,
   type BotIconRules,
   type BotIconStep,
@@ -9,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import * as Record from "effect/Record";
+import { msg } from "gt-i18n";
 
 import { BOT_AVATAR_COLORS, BOT_AVATAR_SHAPES, BOT_THEME_COLOR } from "./botAvatar.ts";
 import type { ScopedBotEntry } from "./state/bots.ts";
@@ -43,6 +47,18 @@ function changedFields(saved: BotSettings, patch: BotSettingsPatch): BotSettings
   return changes as BotSettingsPatch;
 }
 
+/** The icon states the settings edit, in the order they show. */
+export const BOT_ICON_STATES: ReadonlyArray<{
+  readonly state: BotAvatarState;
+  readonly label: string;
+}> = [
+  { state: "working", label: msg("Working", { $context: "Bot avatar state" }) },
+  { state: "waiting", label: msg("Waiting on you", { $context: "Bot avatar state" }) },
+  { state: "error", label: msg("Error", { $context: "Bot avatar state" }) },
+  { state: "unread", label: msg("Unread reply", { $context: "Bot avatar state" }) },
+  { state: "idle", label: msg("Idle", { $context: "Bot avatar state" }) },
+];
+
 /** Replaces one state's steps, dropping it when none are left; other states, known or not, stay. */
 export function withIconSteps(
   rules: BotIconRules,
@@ -53,8 +69,20 @@ export function withIconSteps(
   return steps.length === 0 ? others : { ...others, [state]: steps };
 }
 
+const iconStepCount = (rules: BotIconRules): number =>
+  Object.values(rules).reduce((count, steps) => count + steps.length, 0);
+
+/** A new step for `steps`: at once when there is none, else half an hour past the last. */
+export function nextIconStep(steps: ReadonlyArray<BotIconStep>, icon: string): BotIconStep {
+  const last = Math.max(-30, ...steps.map((step) => step.after));
+  return { after: Math.min(last + 30, BOT_ICON_STEP_MAX_AFTER_MINUTES), icon };
+}
+
+export const canAddIconStep = (rules: BotIconRules): boolean =>
+  iconStepCount(rules) < BOT_ICON_STEPS_MAX;
+
 /** Steps of one state that start at the same minute as an earlier one; the server refuses them. */
-function duplicateIconSteps(steps: ReadonlyArray<BotIconStep>): ReadonlySet<number> {
+export function duplicateIconSteps(steps: ReadonlyArray<BotIconStep>): ReadonlySet<number> {
   const seen = new Set<number>();
   const duplicates = new Set<number>();
   steps.forEach((step, index) => {
@@ -62,6 +90,40 @@ function duplicateIconSteps(steps: ReadonlyArray<BotIconStep>): ReadonlySet<numb
     seen.add(step.after);
   });
   return duplicates;
+}
+
+export type BotIconStepUnit = "m" | "h" | "d";
+
+const UNIT_MINUTES: { readonly [Unit in BotIconStepUnit]: number } = { m: 1, h: 60, d: 24 * 60 };
+
+export const BOT_ICON_STEP_UNITS: ReadonlyArray<{
+  readonly unit: BotIconStepUnit;
+  readonly label: string;
+}> = [
+  { unit: "m", label: msg("minutes") },
+  { unit: "h", label: msg("hours") },
+  { unit: "d", label: msg("days") },
+];
+
+/** A step's delay in the largest unit that holds it whole. */
+export function iconStepDelay(after: number): {
+  readonly value: number;
+  readonly unit: BotIconStepUnit;
+} {
+  const unit =
+    after === 0
+      ? "m"
+      : after % UNIT_MINUTES.d === 0
+        ? "d"
+        : after % UNIT_MINUTES.h === 0
+          ? "h"
+          : "m";
+  return { value: after / UNIT_MINUTES[unit], unit };
+}
+
+export function iconStepAfter(value: number, unit: BotIconStepUnit): number {
+  const minutes = Math.round((Number.isFinite(value) ? value : 0) * UNIT_MINUTES[unit]);
+  return Math.min(Math.max(minutes, 0), BOT_ICON_STEP_MAX_AFTER_MINUTES);
 }
 
 function updateInput(
@@ -108,10 +170,10 @@ export function botSettingsForm(
   );
   const settled = draftedIds.filter((id) => savedDocuments?.[id] === drafts[id]);
   const dirtyDocuments = draftedIds.filter((id) => savedDocuments?.[id] !== drafts[id]);
-  const saved: BotSettings = { ...bot, iconRules: savedIconRules };
+  const saved = { ...bot, iconRules: savedIconRules };
   const changes = changedFields(saved, patch);
   const changeCount = Object.keys(changes).length + dirtyDocuments.length;
-  const shown: BotSettings = { ...saved, ...patch };
+  const shown = { ...saved, ...patch };
   const nameMissing = shown.name.trim() === "";
   const iconRulesInvalid = Object.values(shown.iconRules).some(
     (steps) => duplicateIconSteps(steps).size > 0,

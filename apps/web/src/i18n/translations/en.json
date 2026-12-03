@@ -13609,5 +13609,34 @@
   "7aa35bf615bee310": "Add a text label (T)",
   "c0d2a2bfa7216eb5": "Text label",
   "e3588d60727537d6": "Could not move the queued message to the stash",
-  "4cc9772e657ae667": "The message is still queued."
+  "4cc9772e657ae667": "The message is still queued.",
+  "1a156f831dde64e1": "Working",
+  "e780d3dcd1a84154": "Waiting on you",
+  "2027d7298d9ffd56": "Error",
+  "4a5539508932c5ff": "Unread reply",
+  "72b8a3a027b00c25": "Idle",
+  "65da57b04ed06499": "minutes",
+  "5ab27ed0f6bc3262": "hours",
+  "c3ed9ebb2bc1d847": "days",
+  "5ce88325343b2188": "Change the {state} icon",
+  "21b365dd586fa274": "Time in the {state} state",
+  "65f17b71091c957a": "Time unit",
+  "62d1071aea34b7b4": "Remove step",
+  "802fddadba384424": "Avatar by state",
+  "f84856b487a5ff5e": "Show another icon while the Bot works, waits or rests. A step shows once the Bot has been in that state that long. Muted and archived Bots keep their main icon.",
+  "8d374cb1fd49c13e": "Loading avatar steps…",
+  "c3a9b8a88131be6c": "Add step",
+  "aa5440690d51cc14": "Shows the main icon.",
+  "9cf0d3c328ff6751": [
+    "A Bot has at most ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " avatar steps."
+  ],
+  "d9d5319c690f07a3": "after",
+  "5e74a3cd68fc6398": "Another step starts at the same time.",
+  "de3a0ac1838418ce": "Two avatar steps of one state start at the same time."
 }

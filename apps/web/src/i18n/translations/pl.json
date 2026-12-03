@@ -13609,5 +13609,34 @@
   "7aa35bf615bee310": "Dodaj etykietę tekstową (T)",
   "c0d2a2bfa7216eb5": "Etykieta tekstowa",
   "e3588d60727537d6": "Nie udało się przenieść wiadomości z kolejki do schowka",
-  "4cc9772e657ae667": "Wiadomość nadal jest w kolejce."
+  "4cc9772e657ae667": "Wiadomość nadal jest w kolejce.",
+  "1a156f831dde64e1": "Pracuje",
+  "e780d3dcd1a84154": "Czeka na ciebie",
+  "2027d7298d9ffd56": "Błąd",
+  "4a5539508932c5ff": "Nieprzeczytana odpowiedź",
+  "72b8a3a027b00c25": "Bezczynny",
+  "65da57b04ed06499": "minuty",
+  "5ab27ed0f6bc3262": "godziny",
+  "c3ed9ebb2bc1d847": "dni",
+  "5ce88325343b2188": "Zmień ikonę dla stanu {state}",
+  "21b365dd586fa274": "Czas w stanie {state}",
+  "65f17b71091c957a": "Jednostka czasu",
+  "62d1071aea34b7b4": "Usuń krok",
+  "802fddadba384424": "Awatar zależny od stanu",
+  "f84856b487a5ff5e": "Pokazuj inną ikonę, gdy Bot pracuje, czeka lub odpoczywa. Krok pojawia się, gdy Bot spędzi tyle czasu w danym stanie. Wyciszone i zarchiwizowane Boty zachowują główną ikonę.",
+  "8d374cb1fd49c13e": "Wczytywanie kroków awatara…",
+  "c3a9b8a88131be6c": "Dodaj krok",
+  "aa5440690d51cc14": "Pokazuje główną ikonę.",
+  "9cf0d3c328ff6751": [
+    "Bot może mieć najwyżej ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " kroków awatara."
+  ],
+  "d9d5319c690f07a3": "po",
+  "5e74a3cd68fc6398": "Inny krok zaczyna się w tym samym czasie.",
+  "de3a0ac1838418ce": "Dwa kroki awatara jednego stanu zaczynają się w tym samym czasie."
 }

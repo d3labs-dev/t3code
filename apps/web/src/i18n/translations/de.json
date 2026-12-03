@@ -13600,5 +13600,34 @@
   "7aa35bf615bee310": "Textbeschriftung hinzufügen (T)",
   "c0d2a2bfa7216eb5": "Textbeschriftung",
   "e3588d60727537d6": "Die Nachricht in der Warteschlange konnte nicht in den Stash verschoben werden",
-  "4cc9772e657ae667": "Die Nachricht ist weiterhin in der Warteschlange."
+  "4cc9772e657ae667": "Die Nachricht ist weiterhin in der Warteschlange.",
+  "1a156f831dde64e1": "Arbeitet",
+  "e780d3dcd1a84154": "Wartet auf dich",
+  "2027d7298d9ffd56": "Fehler",
+  "4a5539508932c5ff": "Ungelesene Antwort",
+  "72b8a3a027b00c25": "Inaktiv",
+  "65da57b04ed06499": "Minuten",
+  "5ab27ed0f6bc3262": "Stunden",
+  "c3ed9ebb2bc1d847": "Tage",
+  "5ce88325343b2188": "Symbol für {state} ändern",
+  "21b365dd586fa274": "Zeit im Zustand {state}",
+  "65f17b71091c957a": "Zeiteinheit",
+  "62d1071aea34b7b4": "Schritt entfernen",
+  "802fddadba384424": "Avatar je nach Zustand",
+  "f84856b487a5ff5e": "Zeige ein anderes Symbol, während der Bot arbeitet, wartet oder ruht. Ein Schritt erscheint, sobald der Bot so lange in diesem Zustand ist. Stummgeschaltete und archivierte Bots behalten ihr Hauptsymbol.",
+  "8d374cb1fd49c13e": "Avatar-Schritte werden geladen…",
+  "c3a9b8a88131be6c": "Schritt hinzufügen",
+  "aa5440690d51cc14": "Zeigt das Hauptsymbol.",
+  "9cf0d3c328ff6751": [
+    "Ein Bot hat höchstens ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " Avatar-Schritte."
+  ],
+  "d9d5319c690f07a3": "nach",
+  "5e74a3cd68fc6398": "Ein anderer Schritt beginnt zur selben Zeit.",
+  "de3a0ac1838418ce": "Zwei Avatar-Schritte eines Zustands beginnen zur selben Zeit."
 }

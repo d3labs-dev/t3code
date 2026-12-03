@@ -13601,5 +13601,34 @@
   "7aa35bf615bee310": "Ajouter une étiquette de texte (T)",
   "c0d2a2bfa7216eb5": "Étiquette de texte",
   "e3588d60727537d6": "Impossible de déplacer le message en file d’attente vers le stash",
-  "4cc9772e657ae667": "Le message est toujours en file d’attente."
+  "4cc9772e657ae667": "Le message est toujours en file d’attente.",
+  "1a156f831dde64e1": "En cours",
+  "e780d3dcd1a84154": "Vous attend",
+  "2027d7298d9ffd56": "Erreur",
+  "4a5539508932c5ff": "Réponse non lue",
+  "72b8a3a027b00c25": "Inactif",
+  "65da57b04ed06499": "minutes",
+  "5ab27ed0f6bc3262": "heures",
+  "c3ed9ebb2bc1d847": "jours",
+  "5ce88325343b2188": "Changer l’icône de {state}",
+  "21b365dd586fa274": "Temps dans l’état {state}",
+  "65f17b71091c957a": "Unité de temps",
+  "62d1071aea34b7b4": "Retirer l’étape",
+  "802fddadba384424": "Avatar selon l’état",
+  "f84856b487a5ff5e": "Affichez une autre icône pendant que le Bot travaille, attend ou se repose. Une étape s’affiche une fois que le Bot est resté aussi longtemps dans cet état. Les Bots en sourdine et archivés gardent leur icône principale.",
+  "8d374cb1fd49c13e": "Chargement des étapes de l’avatar…",
+  "c3a9b8a88131be6c": "Ajouter une étape",
+  "aa5440690d51cc14": "Affiche l’icône principale.",
+  "9cf0d3c328ff6751": [
+    "Un Bot a au plus ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " étapes d’avatar."
+  ],
+  "d9d5319c690f07a3": "après",
+  "5e74a3cd68fc6398": "Une autre étape commence au même moment.",
+  "de3a0ac1838418ce": "Deux étapes d’avatar d’un même état commencent au même moment."
 }
