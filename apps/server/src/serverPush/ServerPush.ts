@@ -13,7 +13,7 @@ import {
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { isBotNoReplyMessage } from "@t3tools/shared/botProactive";
+import { isBotNoReplyMessage } from "@t3tools/shared/botPrompts";
 import type {
   RelayAgentActivityAggregateState,
   RelayAgentActivityState,

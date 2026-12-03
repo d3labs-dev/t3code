@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isBotNoReplyMessage } from "./botProactive.ts";
+import { isBotNoReplyMessage } from "./botPrompts.ts";
 
 describe("isBotNoReplyMessage", () => {
   it.each([

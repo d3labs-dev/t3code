@@ -9,6 +9,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -110,6 +111,14 @@ it.effect(
         Effect.provide(NodeSqliteClient.layer({ filename: path.join(stateDir, "bots.sqlite") })),
       );
 
+      // The upgrade stamps stale times from the wall clock, not the test clock, so read it after.
+      const staleIdsAt = (store: BotStore.BotStore["Service"], hoursLater: number) =>
+        Effect.sync(() =>
+          DateTime.formatIso(DateTime.add(DateTime.nowUnsafe(), { hours: hoursLater })),
+        ).pipe(
+          Effect.flatMap((at) => store.listStaleTasks(at)),
+          Effect.map((tasks) => tasks.map(({ id }) => id)),
+        );
       const reopen = () =>
         withStore((store) =>
           Effect.all({
@@ -117,6 +126,8 @@ it.effect(
             tasks: store.listTasksForBot(engineer.id),
             open: store.listOpenTasksForBot(reviewer.id),
             inbox: store.readInbox(engineer.id),
+            staleNow: staleIdsAt(store, 0),
+            staleNextDay: staleIdsAt(store, 25),
           }),
         );
       const migrated = yield* reopen();
@@ -170,6 +181,8 @@ it.effect(
         ["pending"],
       );
       assert.deepStrictEqual(migrated.inbox, { items: [], olderCount: 0 });
+      assert.deepStrictEqual(migrated.staleNow, []);
+      assert.deepStrictEqual(migrated.staleNextDay, ["pending"]);
 
       const again = yield* reopen();
       assert.deepStrictEqual(again.tasks, migrated.tasks);
