@@ -2,11 +2,11 @@ import type { BotLibrarySkill, BotSkillLibraryResult } from "@t3tools/contracts"
 
 export interface BotSkillRow {
   readonly name: string;
-  readonly listing:
-    | { readonly kind: "listed"; readonly skill: BotLibrarySkill }
-    | { readonly kind: "not-in-library" }
-    | { readonly kind: "loading" };
+  /** Absent for a skill that is on but no longer in the library. */
+  readonly skill: BotLibrarySkill | undefined;
   readonly enabled: boolean;
+  /** On for every Bot from the server settings, so one Bot's settings can't switch it. */
+  readonly shared: boolean;
   readonly userOnlyTag: boolean;
 }
 
@@ -16,73 +16,81 @@ export interface BotSkillPack {
   readonly rows: ReadonlyArray<BotSkillRow>;
   readonly enabledCount: number;
   readonly total: number;
-  /** Acts on the pack's skills that match the search, so it never switches a hidden one. */
-  readonly turnAll: { readonly names: ReadonlyArray<string>; readonly on: boolean };
+  /** Had a skill on when the screen opened, so it sorts first and starts expanded. */
+  readonly startsOpen: boolean;
+  /**
+   * Acts on the pack's skills that match the search, so it never switches a hidden one. Null when
+   * every one of them is shared.
+   */
+  readonly turnAll: { readonly names: ReadonlyArray<string>; readonly on: boolean } | null;
 }
 
 export interface BotOnlySkillRow {
   readonly skill: BotLibrarySkill;
-  readonly replacesShared: boolean;
+  readonly replacesLibrary: boolean;
 }
 
 export interface BotSkillPicker {
   readonly status: "loading" | "empty-library" | "no-match" | "ready";
   /** The skills in the Bot's own folder, which it always has. */
   readonly botOnly: ReadonlyArray<BotOnlySkillRow>;
-  readonly pinned: ReadonlyArray<BotSkillRow>;
   readonly packs: ReadonlyArray<BotSkillPack>;
+  /** On when the screen opened but gone from the library, kept so they can be switched off. */
+  readonly notInLibrary: ReadonlyArray<BotSkillRow>;
   readonly libraryCount: number;
+  /** Shared skills count too. */
+  readonly enabledCount: number;
 }
 
 const matches = (query: string, ...fields: ReadonlyArray<string | undefined>) =>
   query === "" || fields.some((field) => field?.toLowerCase().includes(query));
 
 /**
- * The Bot's own skills come first, each listed once even when it replaces a shared one. The Bot's
- * skills from when the screen opened stay pinned below them, so a row never jumps away from the
- * pointer that switched it. Every other skill sits in its pack, local ones first.
+ * The Bot's own skills come first, each listed once even when it replaces a library one. Every
+ * other skill sits in its pack, local ones first. Packs that had a skill on when the screen opened
+ * go above the rest and start expanded; switching a skill later reorders nothing, so a row never
+ * jumps away from the pointer that switched it.
  */
 export function botSkillPicker(input: {
   /** Null until the environment answers. */
   readonly library: BotSkillLibraryResult | null;
+  /** The skills this picker switches: one Bot's own, or the ones every Bot shares. */
   readonly enabled: ReadonlyArray<string>;
-  readonly pinned: ReadonlySet<string>;
+  /** On for every Bot from the server settings. Empty where the picker edits that set itself. */
+  readonly shared: ReadonlyArray<string>;
+  /** Every skill that was on, shared or not, when the screen opened. */
+  readonly openedWith: ReadonlySet<string>;
   readonly query: string;
 }): BotSkillPicker {
   const query = input.query.trim().toLowerCase();
-  const enabled = new Set(input.enabled);
-  const shared = input.library?.skills ?? [];
+  const shared = new Set(input.shared);
+  const enabled = new Set([...input.shared, ...input.enabled]);
+  const librarySkills = input.library?.skills ?? [];
+  const libraryNames = new Set(librarySkills.map((skill) => skill.name));
   const botSkills = input.library?.botSkills ?? [];
   const botSkillNames = new Set(botSkills.map((skill) => skill.name));
-  const library = shared.filter((skill) => !botSkillNames.has(skill.name));
-  const listed = (skill: BotLibrarySkill): BotSkillRow => ({
-    name: skill.name,
-    listing: { kind: "listed", skill },
-    enabled: enabled.has(skill.name),
-    userOnlyTag: skill.userInvocationOnly === true,
+  const library = librarySkills.filter((skill) => !botSkillNames.has(skill.name));
+  const row = (name: string, skill: BotLibrarySkill | undefined): BotSkillRow => ({
+    name,
+    skill,
+    enabled: enabled.has(name),
+    shared: shared.has(name),
+    userOnlyTag: skill?.userInvocationOnly === true,
   });
   const skillMatches = (skill: BotLibrarySkill) =>
     matches(query, skill.name, skill.description, skill.pack);
-  const byName = new Map(shared.map((skill) => [skill.name, skill]));
   const botOnly = botSkills
     .filter(skillMatches)
-    .map((skill) => ({ skill, replacesShared: byName.has(skill.name) }));
-  const pinned = [...input.pinned]
-    .filter((name) => !botSkillNames.has(name))
-    .sort((left, right) => left.localeCompare(right))
-    .flatMap((name): ReadonlyArray<BotSkillRow> => {
-      const skill = byName.get(name);
-      if (skill !== undefined) return skillMatches(skill) ? [listed(skill)] : [];
-      if (!matches(query, name)) return [];
-      return [
-        {
-          name,
-          listing: { kind: input.library === null ? "loading" : "not-in-library" },
-          enabled: enabled.has(name),
-          userOnlyTag: false,
-        },
-      ];
-    });
+    .map((skill) => ({ skill, replacesLibrary: libraryNames.has(skill.name) }));
+  const missing =
+    input.library === null
+      ? []
+      : [...input.openedWith]
+          .filter((name) => !libraryNames.has(name) && !botSkillNames.has(name))
+          .sort((left, right) => left.localeCompare(right));
+  const notInLibrary = missing
+    .filter((name) => matches(query, name))
+    .map((name) => row(name, undefined));
 
   const skillsByPack = new Map<string | null, Array<BotLibrarySkill>>();
   for (const skill of library) {
@@ -92,33 +100,47 @@ export function botSkillPicker(input: {
     else skills.push(skill);
   }
   const packs = [...skillsByPack]
-    .sort(([left], [right]) =>
-      left === null ? -1 : right === null ? 1 : left.localeCompare(right),
-    )
     .map(([pack, skills]): BotSkillPack => {
       const shown = skills.filter(skillMatches);
+      const switchable = shown.filter((skill) => !shared.has(skill.name));
       return {
         pack,
-        rows: shown.filter((skill) => !input.pinned.has(skill.name)).map(listed),
+        rows: shown.map((skill) => row(skill.name, skill)),
         enabledCount: skills.filter((skill) => enabled.has(skill.name)).length,
         total: skills.length,
-        turnAll: {
-          names: shown.map((skill) => skill.name),
-          on: !shown.every((skill) => enabled.has(skill.name)),
-        },
+        startsOpen: skills.some((skill) => input.openedWith.has(skill.name)),
+        turnAll:
+          switchable.length === 0
+            ? null
+            : {
+                names: switchable.map((skill) => skill.name),
+                on: !switchable.every((skill) => enabled.has(skill.name)),
+              },
       };
     })
-    .filter((pack) => pack.rows.length > 0);
+    .filter((pack) => pack.rows.length > 0)
+    .sort(
+      (left, right) =>
+        Number(right.startsOpen) - Number(left.startsOpen) ||
+        (left.pack === null ? -1 : right.pack === null ? 1 : left.pack.localeCompare(right.pack)),
+    );
 
   const status =
     input.library === null
       ? "loading"
-      : library.length === 0 && botSkills.length === 0 && input.pinned.size === 0
+      : library.length === 0 && botSkills.length === 0 && missing.length === 0
         ? "empty-library"
-        : botOnly.length === 0 && pinned.length === 0 && packs.length === 0
+        : botOnly.length === 0 && notInLibrary.length === 0 && packs.length === 0
           ? "no-match"
           : "ready";
-  return { status, botOnly, pinned, packs, libraryCount: library.length };
+  return {
+    status,
+    botOnly,
+    packs,
+    notInLibrary,
+    libraryCount: library.length,
+    enabledCount: enabled.size,
+  };
 }
 
 export function setBotSkills(

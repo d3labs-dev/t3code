@@ -51,7 +51,7 @@ import {
   useBotTasks,
   useBotsIndex,
 } from "../../state/bots";
-import { useQuietThreadShell } from "../../state/entities";
+import { useQuietThreadShell, useServerConfigs } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BotAvatar } from "./BotAvatar";
 import {
@@ -163,6 +163,8 @@ function BotSettingsSheetBody(props: {
   const editable = canUpdate && !busy;
 
   const model = useBotModelChoice(environmentId, shown.modelSelection);
+  const sharedSkills = useServerConfigs().get(environmentId)?.settings.botSharedSkills ?? [];
+  const skillsOn = [...new Set([...sharedSkills, ...shown.skills])];
 
   const groupSuggestions = botGroupSuggestions(index.bots, environmentId);
 
@@ -454,11 +456,11 @@ function BotSettingsSheetBody(props: {
                 >
                   <View className="min-w-0 flex-1 gap-1">
                     <Text className="text-sm text-foreground">
-                      {gt("{count} on", { count: shown.skills.length })}
+                      {gt("{count} on", { count: skillsOn.length })}
                     </Text>
-                    {shown.skills.length > 0 ? (
+                    {skillsOn.length > 0 ? (
                       <Text className="text-xs text-foreground-muted" numberOfLines={2}>
-                        {shown.skills.join(" · ")}
+                        {skillsOn.join(" · ")}
                       </Text>
                     ) : null}
                   </View>

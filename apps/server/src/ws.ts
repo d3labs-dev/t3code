@@ -2560,9 +2560,9 @@ export const layerWsRpc = (
             Effect.andThen(bots.listTasks(input)),
           ),
         [WS_METHODS.botsListSkillLibrary]: (input) =>
-          Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(
-            Effect.andThen(bots.listSkillLibrary(input)),
-          ),
+          Effect.annotateCurrentSpan(
+            input.botId === undefined ? {} : { "bot.id": input.botId },
+          ).pipe(Effect.andThen(bots.listSkillLibrary(input))),
         [WS_METHODS.botsIconRules]: (input) => bots.listIconRules(input),
         [WS_METHODS.serverProbe]: (_input) =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),

@@ -140,7 +140,7 @@ export function createBotsEnvironmentAtoms<R, E>(
               : undefined;
           const ids =
             live !== undefined
-              ? [...new Set([input.botId, ...live.bots.map(({ id }) => id)])]
+              ? [...new Set([input.botId, ...live.bots.map(({ bot }) => bot.id)])]
               : [input.botId];
           for (const botId of ids) {
             registry.refresh(botDetail({ environmentId, input: { botId } }));

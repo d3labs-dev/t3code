@@ -163,6 +163,12 @@ const SETTINGS_SEARCH_TERMS = {
     msg("submodules", { $context: "settings search keyword" }),
     msg("start from remote", { $context: "settings search keyword" }),
   ],
+  SettingsBots: [
+    msg("skills", { $context: "settings search keyword" }),
+    msg("skills library", { $context: "settings search keyword" }),
+    msg("shared skills", { $context: "settings search keyword" }),
+    msg("skills folder", { $context: "settings search keyword" }),
+  ],
   SettingsLabs: [
     msg("beta", { $context: "settings search keyword" }),
     msg("linked environments", { $context: "settings search keyword" }),

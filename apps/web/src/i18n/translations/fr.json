@@ -13553,7 +13553,6 @@
   "176c4dcfef55f4a3": "From {folder} on this environment. {name} can use only the skills on.",
   "bdf6c42581fca429": "Search skills",
   "701964090d7b3438": "Clear search",
-  "f19c22fc3481b804": "On for {name} · {count}",
   "cc97edd60957f3bf": "Not in library",
   "7e9866a07820718a": "Library · {count}",
   "aa9aea00a6d093b2": "{on} of {total} on",
@@ -13642,5 +13641,21 @@
   "df108f3133763e67": "Shell",
   "79d304d27012a0f2": "Exécuter des commandes dans le terminal.",
   "3b47f7f7139b7857": "Démarrer des fils dans vos projets, leur écrire et les clore. Pour en démarrer un, il faut Shell.",
-  "cb5f9e562163a0c7": "Autres outils"
+  "cb5f9e562163a0c7": "Autres outils",
+  "35fdaf6753475932": "Tous les bots ont ce skill. Modifiez-le dans Paramètres, sous Bots.",
+  "f2991f3ec908ca8d": "Tous les bots",
+  "d8764c6830a0d6cd": "Tous les bots de cet environnement ont les skills activés ici. Les paramètres de chaque bot en ajoutent d’autres pour ce bot.",
+  "e1408c39d6b51287": "Désactiver les skills de tous les bots",
+  "b34243ed4871411f": "Connectez un environnement pour modifier les paramètres de ses bots.",
+  "4c1cdf6afe4dad15": [
+    "Mettez à jour T3 Code sur ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " pour modifier les paramètres de ses bots."
+  ],
+  "b109b318cd3c912f": "Skills pour tous les bots",
+  "b3dbaf7a8b47a7af": "bots skills partagés tous les bots communs par défaut"
 }

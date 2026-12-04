@@ -13561,7 +13561,6 @@
   "176c4dcfef55f4a3": "From {folder} on this environment. {name} can use only the skills on.",
   "bdf6c42581fca429": "Search skills",
   "701964090d7b3438": "Clear search",
-  "f19c22fc3481b804": "On for {name} · {count}",
   "cc97edd60957f3bf": "Not in library",
   "7e9866a07820718a": "Library · {count}",
   "aa9aea00a6d093b2": "{on} of {total} on",
@@ -13650,5 +13649,21 @@
   "df108f3133763e67": "Shell",
   "79d304d27012a0f2": "Run terminal commands.",
   "3b47f7f7139b7857": "Start, message and settle threads in your projects. Starting one needs Shell.",
-  "cb5f9e562163a0c7": "Other tools"
+  "cb5f9e562163a0c7": "Other tools",
+  "35fdaf6753475932": "Every Bot has this skill. Change that in Settings, under Bots.",
+  "f2991f3ec908ca8d": "All Bots",
+  "d8764c6830a0d6cd": "Every Bot on this environment has the skills on here. Each Bot's own settings add more for that Bot.",
+  "e1408c39d6b51287": "Turn off the skills for all Bots",
+  "b34243ed4871411f": "Connect an environment to change its Bots' settings.",
+  "4c1cdf6afe4dad15": [
+    "Update T3 Code on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " to change its Bots' settings."
+  ],
+  "b109b318cd3c912f": "Skills for all Bots",
+  "b3dbaf7a8b47a7af": "bots shared skills every bot common default"
 }

@@ -13560,7 +13560,6 @@
   "176c4dcfef55f4a3": "From {folder} on this environment. {name} can use only the skills on.",
   "bdf6c42581fca429": "Search skills",
   "701964090d7b3438": "Clear search",
-  "f19c22fc3481b804": "On for {name} · {count}",
   "cc97edd60957f3bf": "Not in library",
   "7e9866a07820718a": "Library · {count}",
   "aa9aea00a6d093b2": "{on} of {total} on",
@@ -13649,5 +13648,21 @@
   "df108f3133763e67": "Skal",
   "79d304d27012a0f2": "Köra terminalkommandon.",
   "3b47f7f7139b7857": "Starta trådar i dina projekt, skicka meddelanden till dem och avsluta dem. För att starta en krävs Skal.",
-  "cb5f9e562163a0c7": "Andra verktyg"
+  "cb5f9e562163a0c7": "Andra verktyg",
+  "35fdaf6753475932": "Alla bottar har denna skill. Ändra det i Inställningar, under Bots.",
+  "f2991f3ec908ca8d": "Alla bottar",
+  "d8764c6830a0d6cd": "Alla bottar i den här miljön har de skills som är på här. Varje bots egna inställningar lägger till fler för den botten.",
+  "e1408c39d6b51287": "Stäng av skills för alla bottar",
+  "b34243ed4871411f": "Anslut en miljö för att ändra inställningarna för dess bottar.",
+  "4c1cdf6afe4dad15": [
+    "Uppdatera T3 Code på ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " för att ändra inställningarna för dess bottar."
+  ],
+  "b109b318cd3c912f": "Skills för alla bottar",
+  "b3dbaf7a8b47a7af": "bottar delade skills alla bottar gemensamma standard"
 }
