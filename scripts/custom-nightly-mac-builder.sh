@@ -127,10 +127,12 @@ build_mac() {
   node scripts/update-release-package-versions.ts "$version"
   rm -rf release
   # The zip alone carries updates and first installs; a DMG doubles the upload.
+  # A self-signed identity gains nothing from Apple's timestamp server, and the build fails when it is unreachable.
   timed "Build and package" env -u GH_TOKEN -u GITHUB_TOKEN \
     CSC_NAME="$signing_identity" \
     T3CODE_DESKTOP_UPDATE_REPOSITORY="$repository" \
     T3CODE_MACOS_PASSKEY_SIGNING=false \
+    T3CODE_MACOS_CODESIGN_TIMESTAMP=none \
     vp run dist:desktop:artifact --platform mac --target zip --arch arm64 \
     --build-version "$version" --signed --verbose
 
