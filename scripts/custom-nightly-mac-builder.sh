@@ -26,10 +26,10 @@ log() {
 }
 
 timed() {
-  local label="$1" started=$SECONDS status=0
+  local step="$1" started=$SECONDS status=0
   shift
   "$@" || status=$?
-  log "$label took $((SECONDS - started))s."
+  log "$step took $((SECONDS - started))s."
   return "$status"
 }
 
