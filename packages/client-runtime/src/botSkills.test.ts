@@ -93,6 +93,11 @@ describe("botSkillPicker", () => {
     expect(switched.notInLibrary.map((row) => [row.name, row.enabled])).toEqual([["gone", false]]);
   });
 
+  it("keeps a row for a skill that is on when the library stops listing it while the screen is open", () => {
+    const moved = picker({ skills: [], enabled: ["grilling"], openedWith: [] });
+    expect(moved.notInLibrary.map((row) => [row.name, row.enabled])).toEqual([["grilling", true]]);
+  });
+
   it("shows the skills every Bot shares as on and locked, and leaves them out of a pack's switch", () => {
     const result = picker({
       skills: LIBRARY,

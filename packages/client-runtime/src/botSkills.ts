@@ -85,7 +85,7 @@ export function botSkillPicker(input: {
   const missing =
     input.library === null
       ? []
-      : [...input.openedWith]
+      : [...new Set([...input.openedWith, ...enabled])]
           .filter((name) => !libraryNames.has(name) && !botSkillNames.has(name))
           .sort((left, right) => left.localeCompare(right));
   const notInLibrary = missing
