@@ -1033,7 +1033,7 @@ describe("settle and snooze while the environment is offline", () => {
               commandId: "stored-settle",
               action: { type: "settle" },
               queuedAt: "2026-09-12T10:00:00.000Z",
-              seen: '[null,"idle",0,null,null,null,null,null,null,1789207200000]',
+              seen: '[null,"idle",0,"",null,null,null,null,null,1789207200000]',
             },
           ],
         }),
