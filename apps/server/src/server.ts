@@ -191,6 +191,7 @@ import * as ReplayMarkers from "./auth/replayMarkers.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
+import * as McpEventSignInRoute from "./scheduledTasks/mcpEventSignInRoute.ts";
 import * as RelayDeliveryProof from "./scheduledTasks/RelayDeliveryProof.ts";
 import * as HeldHooksWaker from "./relay/HeldHooksWaker.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
@@ -694,7 +695,12 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
-  Layer.provide(BotMcpEventPublisher.layer.pipe(Layer.provide(layerBotStorage))),
+  Layer.provide(
+    BotMcpEventPublisher.layer.pipe(
+      Layer.provide(layerBotStorage),
+      Layer.provide(ServerSecretStore.layer),
+    ),
+  ),
   // Turn starts read Bot setup changes; without this they get the resolver's no-op default.
   Layer.provide(layerBotHarness),
   Layer.provide(ProviderUsageAnalytics.layer),
@@ -976,6 +982,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(speechHttpApiLayer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
       Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),
+      Layer.provide(McpEventSignInRoute.layer),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
       Layer.provide(ServerHttp.layerApiBodyLimit),
     ),

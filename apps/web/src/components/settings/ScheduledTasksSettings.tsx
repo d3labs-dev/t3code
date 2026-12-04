@@ -67,6 +67,7 @@ import { requestConfirmDialog } from "../../confirmDialog";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useMcpEventSignIn } from "../../hooks/useMcpEventSignIn";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import {
   useEnvironment,
@@ -836,6 +837,14 @@ function ScheduledTaskRow({
   const remove = useAtomCommand(serverEnvironment.deleteScheduledTask, {
     label: "scheduled task delete",
   });
+  const startSignIn = useMcpEventSignIn(environmentId);
+  const needsSignIn = task.subscription?.needsSignIn === true;
+  const signIn = async () => {
+    if (busy || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
+    setBusy(true);
+    await startSignIn(task);
+    setBusy(false);
+  };
   const act = async (action: "toggle" | "run" | "delete") => {
     if (busy || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
     if (action === "delete") {
@@ -904,7 +913,8 @@ function ScheduledTaskRow({
           {task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread" ? (
             <ScheduledTaskThreadLink environmentId={environmentId} threadId={task.threadId} />
           ) : null}
-          {task.subscription?.lastError ? (
+          {/* The label and the Sign in button already say what a sign-in error would. */}
+          {task.subscription?.lastError && !needsSignIn ? (
             <span className="text-destructive">{task.subscription.lastError}</span>
           ) : null}
           {task.lastRunError ? <span className="text-destructive">{task.lastRunError}</span> : null}
@@ -912,6 +922,17 @@ function ScheduledTaskRow({
       }
       control={
         <div className="flex items-center gap-2">
+          {needsSignIn ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || !canOperate}
+              aria-label={gt`Sign in for ${{ title: task.title }}`}
+              onClick={() => void signIn()}
+            >
+              <T>Sign in</T>
+            </Button>
+          ) : null}
           <Switch
             checked={task.enabled}
             disabled={busy || !canOperate}

@@ -514,6 +514,7 @@
   "171d2bd28d10fcc1": "Eine Ansicht mit diesem Namen existiert bereits.",
   "022d9260b1392e3c": ["Bei ", ["event"], " von ", ["server"]],
   "459ff627953ebdf5": ["Bei ", ["event"], " (", ["filters"], ") von ", ["server"]],
+  "cb81967c0bc36f12": "Anmeldung erforderlich",
   "565ea9e3a8ee8461": "Abonniert",
   "0cb595c9af7daaaa": "Wird abonniert…",
   "5aa20c68a0588ae4": "Abonnement fehlgeschlagen",
@@ -10150,6 +10151,7 @@
   "5711fad64864f5bd": "Die aktuelle URL funktioniert sofort nicht mehr.",
   "0e518931a3263996": "Rotieren",
   "5bc4fd28bc869955": "URL konnte nicht rotiert werden",
+  "b7dba7405298738a": "Die Anmeldung konnte nicht gestartet werden",
   "0e7073cce8b153c8": "Aufgabe konnte nicht ausgeführt werden",
   "a38658ac69f74ec8": "Aufgabe konnte nicht aktualisiert werden",
   "6ae5ca29f022cd56": "Aufgabe konnte nicht gelöscht werden",
@@ -12937,7 +12939,6 @@
     ["app"],
     ". Er wurde kopiert. Der Server schließt die Anmeldung ab, auch wenn du die App verlässt."
   ],
-  "b7dba7405298738a": "Die Anmeldung konnte nicht gestartet werden",
   "7eb1224f0e21c438": "Die Anmeldung wurde nicht abgeschlossen",
   "cfd279766f78330b": [
     "Angemeldet. ",

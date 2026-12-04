@@ -39,3 +39,12 @@ export function renderErrorPage(description: string): string {
     <p>Close this page and start the sign-in again from your agent.</p>`,
   );
 }
+
+/** A page with nothing to do on it: a heading and one line. */
+export function renderNoticePage(heading: string, message: string): string {
+  return shell(
+    heading,
+    `<h1>${escapeHtml(heading)}</h1>
+    <p>${escapeHtml(message)}</p>`,
+  );
+}

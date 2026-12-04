@@ -76,4 +76,5 @@ A Bot can subscribe to events that one of its MCP servers publishes, such as a n
 
 - **Batching**: Events that arrive while a turn runs wait, and the next turn takes them together, up to 20 at a time.
 - **Delivery**: The server delivers to this environment's T3 Connect URL when a managed tunnel is set up, and otherwise to its local address, which only an MCP server on the same machine can reach. Each delivery is signed, and unsigned or stale requests are rejected.
+- **Sign-in**: T3 Code subscribes on the Bot's behalf, apart from the agent's own sign-in. A server that needs one shows **Sign-in needed** on the task: choose **Sign in** there and approve access in your browser. The sign-in belongs to that task and ends when you delete it. A server whose configuration already sends an `Authorization` header keeps using that header.
 - **Controls**: The task list shows whether the subscription is active and the last error. Pause, resume, or delete an event task there, and see its **Deliveries**; edit it by asking the Bot.

@@ -132,6 +132,17 @@ model.
   than an MCP tool. The same route mints a code that links another environment at a chosen access
   level, and the linking side's RPC requires the caller to hold that level's scopes.
 
+- **MCP event sign-ins are the server's own OAuth grants.** An event task subscribes from the
+  server, not from the agent, so a provider's MCP sign-in never covers it.
+  [`McpEventAuthorization`](../../apps/server/src/scheduledTasks/McpEventAuthorization.ts) holds
+  one grant per task in the secret store, bound to the MCP server URL it was issued for and removed
+  with the task. Tokens never reach a client, a log, or an agent; clients see only that a sign-in
+  is needed. The callback route takes no session, because the browser that lands on it (the system
+  browser of a desktop or phone) has none: the single-use `state` an `orchestration:operate` RPC
+  minted is its only credential, and PKCE keeps a code useless without the verifier the server
+  kept. Metadata, registration, and token requests go only to https or loopback addresses and
+  follow no redirect.
+
 ### Reusable dev credential
 
 Web development servers can accept a fixed `T3CODE_DEV_AUTH_TOKEN` across worktrees and ports on one
