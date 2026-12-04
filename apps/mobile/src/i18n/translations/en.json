@@ -6080,7 +6080,6 @@
   "c681f6c40281920e": "No skills match “{query}”.",
   "421a535de8a8918f": "{name} · {count} on",
   "bdf6c42581fca429": "Search skills",
-  "f19c22fc3481b804": "On for {name} · {count}",
   "aa9aea00a6d093b2": "{on} of {total} on",
   "c934a3b8c0d90ce4": "Turn all off",
   "badcf96050ff5350": "Turn all on",
@@ -6157,5 +6156,19 @@
   "df108f3133763e67": "Shell",
   "79d304d27012a0f2": "Run terminal commands.",
   "3b47f7f7139b7857": "Start, message and settle threads in your projects. Starting one needs Shell.",
-  "1117d69c561d3997": "Capabilities"
+  "1117d69c561d3997": "Capabilities",
+  "085f3d64c434cafd": "Bots",
+  "f2991f3ec908ca8d": "All Bots",
+  "4a971756322a2fff": "No environment with Bots",
+  "29f84e027894f92f": "Connect an environment that runs Bots to change their settings.",
+  "5da5004be9b28c57": "Skills · {label}",
+  "b109b318cd3c912f": "Skills for all Bots",
+  "0cd179e3588c3a7d": "Every Bot on this environment has these skills. Each Bot's own settings add more for that Bot.",
+  "dd5e7495ea6f8f93": "Skills library folder",
+  "aa6b5058f694ad47": "Folder whose skills/ folder Bots pick skills from, such as ~/.agents or ~/.claude. Leave empty to use ~/.agents.",
+  "0c32cedaa91062d8": "Use an absolute folder or one starting with ~/, such as ~/.claude.",
+  "0413665c677cf6b6": "skills",
+  "42c2e2c16fb65659": "skills library",
+  "1e123a9806667790": "shared skills",
+  "6f280b12f5758493": "skills folder"
 }

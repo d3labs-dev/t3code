@@ -30,9 +30,12 @@ import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentQuery } from "./query";
+import { serverEnvironment } from "./server";
 import { environmentThreadShells } from "./threads";
 
-export const botsEnvironment = createBotsEnvironmentAtoms(connectionAtomRuntime);
+export const botsEnvironment = createBotsEnvironmentAtoms(connectionAtomRuntime, {
+  serverConfigValueAtom: serverEnvironment.configValueAtom,
+});
 
 const EMPTY_BOTS_INDEX: BotsIndex = indexBotsAcrossEnvironments([]);
 
@@ -139,8 +142,14 @@ export function useBotIconRules(environmentId: EnvironmentId, botId: BotId): Bot
   return rules === null ? null : (rules[botId] ?? NO_ICON_RULES);
 }
 
-export function useBotSkillLibrary(environmentId: EnvironmentId, botId: BotId) {
-  return useEnvironmentQuery(botsEnvironment.botSkillLibrary({ environmentId, input: { botId } }));
+/** Without a Bot, the library alone. */
+export function useBotSkillLibrary(environmentId: EnvironmentId, botId?: BotId) {
+  return useEnvironmentQuery(
+    botsEnvironment.botSkillLibrary({
+      environmentId,
+      input: botId === undefined ? {} : { botId },
+    }),
+  );
 }
 
 export function useBotTasks(environmentId: EnvironmentId, botId: BotId) {

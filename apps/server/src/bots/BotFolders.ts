@@ -11,6 +11,7 @@ import {
   botAvatarFileName,
   botAvatarReference,
   botAvatarReferenceFromFileName,
+  type ServerSettingsError,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -95,10 +96,12 @@ export class BotFolders extends Context.Service<
       custom: BotMcpServers,
     ) => Effect.Effect<BotMcpServers>;
     readonly readAuthSettings: Effect.Effect<BotAuthSettings | undefined>;
-    /** The shared library the server settings name, and the skills in the Bot's own folder. */
+    /** The library the server settings name, and the skills in the Bot's own folder when given one. */
     readonly listSkillLibrary: (
-      folderPath: string,
+      folderPath: string | undefined,
     ) => Effect.Effect<BotSkillLibraryResult, BotFolderError>;
+    /** The library skills the server settings give every Bot. */
+    readonly sharedSkills: Effect.Effect<BotRecord["skills"], ServerSettingsError>;
     /** Links the named library skills and the Bot's own into its folder; none when it has none. */
     readonly linkSkills: (
       folderPath: string,
@@ -315,7 +318,8 @@ const make = Effect.gen(function* () {
         {
           libraryPath: Effect.succeed(TrimmedNonEmptyString.make(path.join(storeRoot, "skills"))),
           skills: listBotSkillLibrary(storeRoot),
-          botSkills: listBotSkillLibrary(folderPath),
+          botSkills:
+            folderPath === undefined ? Effect.succeed([]) : listBotSkillLibrary(folderPath),
         },
         { concurrency: "unbounded" },
       );
@@ -325,7 +329,8 @@ const make = Effect.gen(function* () {
     (effect, folderPath) =>
       Effect.mapError(
         effect,
-        (cause) => new BotFolderError({ operation: "list-skills", path: folderPath, cause }),
+        (cause) =>
+          new BotFolderError({ operation: "list-skills", path: folderPath ?? root, cause }),
       ),
   );
 
@@ -354,6 +359,7 @@ const make = Effect.gen(function* () {
     resolveMcpServers,
     readAuthSettings,
     listSkillLibrary,
+    sharedSkills: Effect.map(serverSettings.getSettings, ({ botSharedSkills }) => botSharedSkills),
     linkSkills,
   });
 });

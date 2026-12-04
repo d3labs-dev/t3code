@@ -204,7 +204,7 @@ export const make = Effect.gen(function* () {
           return FiberMap.run(compactions, event.threadId, compactAfterDream(event.threadId));
         }
         if (
-          (event.type === "turn-item.created" || event.type === "turn-item.updated") &&
+          event.type === "turn-item.updated" &&
           event.payload.type === "compaction" &&
           event.payload.status === "completed"
         ) {

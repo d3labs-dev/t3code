@@ -229,14 +229,17 @@ export const BotLibrarySkill = Schema.Struct({
 });
 export type BotLibrarySkill = typeof BotLibrarySkill.Type;
 
-export const BotSkillLibraryInput = Schema.Struct({ botId: BotId });
+export const BotSkillLibraryInput = Schema.Struct({
+  /** Absent lists the library alone, for the server settings that pick from it. */
+  botId: Schema.optionalKey(BotId),
+});
 export type BotSkillLibraryInput = typeof BotSkillLibraryInput.Type;
 
 export const BotSkillLibraryResult = Schema.Struct({
   /** The `skills/` folder of the library the server settings name, resolved on its host. */
   libraryPath: TrimmedNonEmptyString,
   skills: ForwardCompatibleArray(BotLibrarySkill),
-  /** In the Bot's own `skills/` folder: always on for it, and over a shared skill of the same name. */
+  /** In the Bot's own `skills/` folder: always on for it, and over a library skill of the same name. */
   botSkills: ForwardCompatibleArray(BotLibrarySkill),
 });
 export type BotSkillLibraryResult = typeof BotSkillLibraryResult.Type;

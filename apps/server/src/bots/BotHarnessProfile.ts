@@ -298,15 +298,25 @@ export const buildBotHarnessProfile = (
 const failed = (message: string) => (cause: unknown) =>
   new BotError({ code: "operation_failed", message, cause });
 
+/** The thread's Bot, holding every library skill it has: its own, then the ones all Bots share. */
+const findBot = Effect.fn("BotHarnessProfile.findBot")(function* (threadId: ThreadId) {
+  const store = yield* BotStore.BotStore;
+  const folders = yield* BotFolders.BotFolders;
+  const found = yield* store.findByThreadId(threadId);
+  if (Option.isNone(found)) return found;
+  const shared = yield* folders.sharedSkills;
+  return Option.some<BotRecord>({
+    ...found.value,
+    skills: [...new Set([...found.value.skills, ...shared])],
+  });
+});
+
 /** None for any thread that is not a bot's. Reads only storage, so the provider layer can use it. */
 export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(function* (
   threadId: ThreadId,
 ) {
-  const store = yield* BotStore.BotStore;
   const folders = yield* BotFolders.BotFolders;
-  const found = yield* store
-    .findByThreadId(threadId)
-    .pipe(Effect.mapError(failed("Couldn't read the Bot.")));
+  const found = yield* findBot(threadId).pipe(Effect.mapError(failed("Couldn't read the Bot.")));
   if (Option.isNone(found)) return Option.none<BotHarnessProfile>();
   const bot = found.value;
   const [setup, skillPlugin] = yield* Effect.all(
@@ -380,7 +390,7 @@ const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* 
   nativeThreadId: string | null,
 ) {
   const store = yield* BotStore.BotStore;
-  const found = yield* store.findByThreadId(threadId);
+  const found = yield* findBot(threadId);
   if (nativeThreadId === null || Option.isNone(found))
     return Option.none<BotHarnessResolver.BotUpdate>();
   const bot = found.value;

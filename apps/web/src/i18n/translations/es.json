@@ -13548,7 +13548,6 @@
   "176c4dcfef55f4a3": "From {folder} on this environment. {name} can use only the skills on.",
   "bdf6c42581fca429": "Search skills",
   "701964090d7b3438": "Clear search",
-  "f19c22fc3481b804": "On for {name} · {count}",
   "cc97edd60957f3bf": "Not in library",
   "7e9866a07820718a": "Library · {count}",
   "aa9aea00a6d093b2": "{on} of {total} on",
@@ -13637,5 +13636,21 @@
   "df108f3133763e67": "Shell",
   "79d304d27012a0f2": "Ejecutar comandos de terminal.",
   "3b47f7f7139b7857": "Iniciar hilos en tus proyectos, enviarles mensajes y cerrarlos. Para iniciar uno necesita Shell.",
-  "cb5f9e562163a0c7": "Otras herramientas"
+  "cb5f9e562163a0c7": "Otras herramientas",
+  "35fdaf6753475932": "Todos los bots tienen esta skill. Cámbialo en Ajustes, en Bots.",
+  "f2991f3ec908ca8d": "Todos los bots",
+  "d8764c6830a0d6cd": "Todos los bots de este entorno tienen las skills activadas aquí. Los ajustes de cada bot añaden más para ese bot.",
+  "e1408c39d6b51287": "Desactivar las skills de todos los bots",
+  "b34243ed4871411f": "Conecta un entorno para cambiar los ajustes de sus bots.",
+  "4c1cdf6afe4dad15": [
+    "Actualiza T3 Code en ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " para cambiar los ajustes de sus bots."
+  ],
+  "b109b318cd3c912f": "Skills para todos los bots",
+  "b3dbaf7a8b47a7af": "bots skills compartidas todos los bots comunes predeterminadas"
 }

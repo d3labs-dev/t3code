@@ -26,6 +26,14 @@ export function useHasSecretProvidersEnvironment() {
   );
 }
 
+/** Any environment whose server runs Bots; gates the Bots page, nav and search. */
+export function useHasBotsEnvironment() {
+  const { environments } = useEnvironments();
+  return environments.some(
+    (environment) => environment.serverConfig?.environment.capabilities.botSkillsLibrary === true,
+  );
+}
+
 export function useAvailableSettingsSearchItems() {
   const { environments } = useEnvironments();
   // Explicit booleans keep flags out of the filter cache so environment updates do not rebuild the list.
@@ -58,6 +66,7 @@ export function useAvailableSettingsSearchItems() {
         environment.serverConfig.managedPolicy?.limits?.providers?.allowedDrivers === undefined,
     ) === true;
   const hasSecretProvidersEnvironment = useHasSecretProvidersEnvironment();
+  const hasBotsEnvironment = useHasBotsEnvironment();
   const hasThreadAutoSettlement =
     getThreadAutoSettlementSearchAvailability(environments).eligibleEnvironmentIds.length > 0;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -93,5 +102,6 @@ export function useAvailableSettingsSearchItems() {
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
     hasSecretProvidersEnvironment,
+    hasBotsEnvironment,
   });
 }

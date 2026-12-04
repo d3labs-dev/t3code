@@ -6071,7 +6071,6 @@
   "c681f6c40281920e": "No skills match “{query}”.",
   "421a535de8a8918f": "{name} · {count} on",
   "bdf6c42581fca429": "Search skills",
-  "f19c22fc3481b804": "On for {name} · {count}",
   "aa9aea00a6d093b2": "{on} of {total} on",
   "c934a3b8c0d90ce4": "Turn all off",
   "badcf96050ff5350": "Turn all on",
@@ -6148,5 +6147,19 @@
   "df108f3133763e67": "Shell",
   "79d304d27012a0f2": "Executar comandos de terminal.",
   "3b47f7f7139b7857": "Iniciar threads nos seus projetos, enviar mensagens a elas e concluí-las. Para iniciar uma, precisa de Shell.",
-  "1117d69c561d3997": "Capacidades"
+  "1117d69c561d3997": "Capacidades",
+  "085f3d64c434cafd": "Bots",
+  "f2991f3ec908ca8d": "Todos os bots",
+  "4a971756322a2fff": "Nenhum ambiente com bots",
+  "29f84e027894f92f": "Conecte um ambiente que execute bots para alterar as configurações deles.",
+  "5da5004be9b28c57": "Skills · {label}",
+  "b109b318cd3c912f": "Skills para todos os bots",
+  "0cd179e3588c3a7d": "Todos os bots deste ambiente têm estes skills. As configurações de cada bot adicionam outros para esse bot.",
+  "dd5e7495ea6f8f93": "Pasta da biblioteca de skills",
+  "aa6b5058f694ad47": "Pasta cuja pasta skills/ fornece os skills dos bots, como ~/.agents ou ~/.claude. Deixe vazio para usar ~/.agents.",
+  "0c32cedaa91062d8": "Use uma pasta absoluta ou que comece com ~/, como ~/.claude.",
+  "0413665c677cf6b6": "skills",
+  "42c2e2c16fb65659": "biblioteca de skills",
+  "1e123a9806667790": "skills compartilhados",
+  "6f280b12f5758493": "pasta de skills"
 }

@@ -13,6 +13,7 @@ import {
   type OrchestrationV2ThreadShell,
   type ProjectId,
   type ScopedThreadRef,
+  type ServerConfig,
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -37,6 +38,11 @@ import {
 
 export function createBotsEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+  input: {
+    readonly serverConfigValueAtom: (
+      environmentId: EnvironmentId,
+    ) => Atom.Atom<ServerConfig | null>;
+  },
 ) {
   const botDetail = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:bots:detail",
@@ -54,9 +60,13 @@ export function createBotsEnvironmentAtoms<R, E>(
     refreshTrigger: ({ environmentId }) =>
       botsLive({ environmentId, input: { includeArchived: true } }),
   });
+  const skillsLibraryFolder = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(input.serverConfigValueAtom(environmentId))?.settings.botSkillsLibrary),
+  );
   const botSkillLibrary = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:bots:skill-library",
     tag: WS_METHODS.botsListSkillLibrary,
+    refreshTrigger: ({ environmentId }) => skillsLibraryFolder(environmentId),
   });
   const rosterOf = (environmentId: EnvironmentId) =>
     botsLive({ environmentId, input: { includeArchived: true } });
@@ -123,13 +133,14 @@ export function createBotsEnvironmentAtoms<R, E>(
         Effect.sync(() => {
           const live =
             input.documents?.team !== undefined
-              ? AsyncResult.getOrUndefined(
+              ? AsyncResult.getOrElse(
                   registry.get(botsLive({ environmentId, input: { includeArchived: true } })),
+                  () => undefined,
                 )
               : undefined;
           const ids =
             live !== undefined
-              ? [...new Set([input.botId, ...live.bots.map(({ id }) => id)])]
+              ? [...new Set([input.botId, ...live.bots.map(({ bot }) => bot.id)])]
               : [input.botId];
           for (const botId of ids) {
             registry.refresh(botDetail({ environmentId, input: { botId } }));

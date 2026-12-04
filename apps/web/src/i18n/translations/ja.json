@@ -13487,7 +13487,6 @@
   "176c4dcfef55f4a3": "From {folder} on this environment. {name} can use only the skills on.",
   "bdf6c42581fca429": "Search skills",
   "701964090d7b3438": "Clear search",
-  "f19c22fc3481b804": "On for {name} · {count}",
   "cc97edd60957f3bf": "Not in library",
   "7e9866a07820718a": "Library · {count}",
   "aa9aea00a6d093b2": "{on} of {total} on",
@@ -13576,5 +13575,21 @@
   "df108f3133763e67": "シェル",
   "79d304d27012a0f2": "ターミナルコマンドを実行します。",
   "3b47f7f7139b7857": "プロジェクトでスレッドを開始し、メッセージを送り、完了にします。開始にはシェルが必要です。",
-  "cb5f9e562163a0c7": "その他のツール"
+  "cb5f9e562163a0c7": "その他のツール",
+  "35fdaf6753475932": "すべての Bot がこのスキルを持っています。変更は設定の Bot で行えます。",
+  "f2991f3ec908ca8d": "全 Bot",
+  "d8764c6830a0d6cd": "この環境のすべての Bot が、ここでオンにしたスキルを持ちます。各 Bot の設定で、その Bot 用のスキルを追加できます。",
+  "e1408c39d6b51287": "全 Bot 共通のスキルをすべてオフにする",
+  "b34243ed4871411f": "Bot の設定を変更するには、環境に接続してください。",
+  "4c1cdf6afe4dad15": [
+    "Bot の設定を変更するには、",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " の T3 Code を更新してください。"
+  ],
+  "b109b318cd3c912f": "全 Bot 共通のスキル",
+  "b3dbaf7a8b47a7af": "bot 共有 スキル すべての bot 共通 既定"
 }

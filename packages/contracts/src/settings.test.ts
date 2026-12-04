@@ -404,6 +404,16 @@ describe("ServerSettings worktree defaults", () => {
   });
 });
 
+describe("ServerSettings shared Bot skills", () => {
+  it("shares no skills in settings saved before the setting existed, and rejects a blank name", () => {
+    expect(decodeServerSettings({}).botSharedSkills).toEqual([]);
+    expect(decodeServerSettings({ botSharedSkills: [" grilling "] }).botSharedSkills).toEqual([
+      "grilling",
+    ]);
+    expect(() => decodeServerSettingsPatch({ botSharedSkills: [" "] })).toThrow();
+  });
+});
+
 describe("ServerSettings.sourceControlWritingStyle", () => {
   it.each([
     { legacy: "", mode: "repo_conventions", customInstructions: "" },

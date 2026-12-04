@@ -6077,7 +6077,6 @@
   "c681f6c40281920e": "No skills match “{query}”.",
   "421a535de8a8918f": "{name} · {count} on",
   "bdf6c42581fca429": "Search skills",
-  "f19c22fc3481b804": "On for {name} · {count}",
   "aa9aea00a6d093b2": "{on} of {total} on",
   "c934a3b8c0d90ce4": "Turn all off",
   "badcf96050ff5350": "Turn all on",
@@ -6154,5 +6153,19 @@
   "df108f3133763e67": "Shell",
   "79d304d27012a0f2": "Terminalbefehle ausführen.",
   "3b47f7f7139b7857": "Threads in deinen Projekten starten, ihnen schreiben und sie abschließen. Zum Starten braucht er Shell.",
-  "1117d69c561d3997": "Fähigkeiten"
+  "1117d69c561d3997": "Fähigkeiten",
+  "085f3d64c434cafd": "Bots",
+  "f2991f3ec908ca8d": "Alle Bots",
+  "4a971756322a2fff": "Keine Umgebung mit Bots",
+  "29f84e027894f92f": "Verbinde eine Umgebung mit Bots, um deren Einstellungen zu ändern.",
+  "5da5004be9b28c57": "Skills · {label}",
+  "b109b318cd3c912f": "Skills für alle Bots",
+  "0cd179e3588c3a7d": "Jeder Bot in dieser Umgebung hat diese Skills. Die Einstellungen eines Bots fügen weitere für diesen Bot hinzu.",
+  "dd5e7495ea6f8f93": "Skill-Bibliotheksordner",
+  "aa6b5058f694ad47": "Ordner, aus dessen skills/-Ordner Bots Skills auswählen, etwa ~/.agents oder ~/.claude. Leer lassen, um ~/.agents zu verwenden.",
+  "0c32cedaa91062d8": "Verwende einen absoluten Ordner oder einen, der mit ~/ beginnt, etwa ~/.claude.",
+  "0413665c677cf6b6": "skills",
+  "42c2e2c16fb65659": "skill-bibliothek",
+  "1e123a9806667790": "geteilte skills",
+  "6f280b12f5758493": "skills-ordner"
 }

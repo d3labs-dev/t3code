@@ -13561,7 +13561,6 @@
   "176c4dcfef55f4a3": "From {folder} on this environment. {name} can use only the skills on.",
   "bdf6c42581fca429": "Search skills",
   "701964090d7b3438": "Clear search",
-  "f19c22fc3481b804": "On for {name} · {count}",
   "cc97edd60957f3bf": "Not in library",
   "7e9866a07820718a": "Library · {count}",
   "aa9aea00a6d093b2": "{on} of {total} on",
@@ -13650,5 +13649,21 @@
   "df108f3133763e67": "Powłoka",
   "79d304d27012a0f2": "Uruchamianie poleceń w terminalu.",
   "3b47f7f7139b7857": "Uruchamianie wątków w projektach, pisanie do nich i ich zamykanie. Uruchomienie wymaga powłoki.",
-  "cb5f9e562163a0c7": "Inne narzędzia"
+  "cb5f9e562163a0c7": "Inne narzędzia",
+  "35fdaf6753475932": "Każdy bot ma ten skill. Zmienisz to w Ustawieniach, w sekcji Boty.",
+  "f2991f3ec908ca8d": "Wszystkie boty",
+  "d8764c6830a0d6cd": "Każdy bot w tym środowisku ma włączone tutaj skille. Ustawienia danego bota dodają kolejne tylko dla niego.",
+  "e1408c39d6b51287": "Wyłącz skille dla wszystkich botów",
+  "b34243ed4871411f": "Połącz środowisko, aby zmienić ustawienia jego botów.",
+  "4c1cdf6afe4dad15": [
+    "Zaktualizuj T3 Code na ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ", aby zmienić ustawienia jego botów."
+  ],
+  "b109b318cd3c912f": "Skille dla wszystkich botów",
+  "b3dbaf7a8b47a7af": "boty wspólne skille każdy bot domyślne"
 }

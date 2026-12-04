@@ -6071,7 +6071,6 @@
   "c681f6c40281920e": "No skills match “{query}”.",
   "421a535de8a8918f": "{name} · {count} on",
   "bdf6c42581fca429": "Search skills",
-  "f19c22fc3481b804": "On for {name} · {count}",
   "aa9aea00a6d093b2": "{on} of {total} on",
   "c934a3b8c0d90ce4": "Turn all off",
   "badcf96050ff5350": "Turn all on",
@@ -6148,5 +6147,19 @@
   "df108f3133763e67": "Shell",
   "79d304d27012a0f2": "Exécuter des commandes dans le terminal.",
   "3b47f7f7139b7857": "Démarrer des fils dans vos projets, leur écrire et les clore. Pour en démarrer un, il faut Shell.",
-  "1117d69c561d3997": "Capacités"
+  "1117d69c561d3997": "Capacités",
+  "085f3d64c434cafd": "Bots",
+  "f2991f3ec908ca8d": "Tous les bots",
+  "4a971756322a2fff": "Aucun environnement avec des bots",
+  "29f84e027894f92f": "Connectez un environnement qui exécute des bots pour modifier leurs paramètres.",
+  "5da5004be9b28c57": "Skills · {label}",
+  "b109b318cd3c912f": "Skills pour tous les bots",
+  "0cd179e3588c3a7d": "Tous les bots de cet environnement ont ces skills. Les paramètres de chaque bot en ajoutent d’autres pour ce bot.",
+  "dd5e7495ea6f8f93": "Dossier de la bibliothèque de skills",
+  "aa6b5058f694ad47": "Dossier dont le dossier skills/ fournit les skills des bots, comme ~/.agents ou ~/.claude. Laissez vide pour utiliser ~/.agents.",
+  "0c32cedaa91062d8": "Utilisez un dossier absolu ou commençant par ~/, comme ~/.claude.",
+  "0413665c677cf6b6": "skills",
+  "42c2e2c16fb65659": "bibliothèque de skills",
+  "1e123a9806667790": "skills partagés",
+  "6f280b12f5758493": "dossier de skills"
 }
