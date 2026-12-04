@@ -6136,5 +6136,13 @@
   "420b29cb2a71c6ca": "Adicionar uma etapa de {state}",
   "fbb9ff66796e28dc": "Troque o avatar com o tempo em cada estado. Bots silenciados e arquivados mantêm o ícone principal.",
   "2c5c798252f91fdc": "Adicionar",
-  "1adc5499f6e4ef68": "Duas etapas começam no mesmo momento."
+  "1adc5499f6e4ef68": "Duas etapas começam no mesmo momento.",
+  "0116d222ffa20a24": "Editar arquivos",
+  "28cdeff1648b6ce0": "Criar e editar arquivos. Ele sempre pode lê-los.",
+  "4510a80fe73bfb1b": "Web",
+  "40211d2d3ba632b8": "Pesquisar na web e buscar páginas.",
+  "df108f3133763e67": "Shell",
+  "79d304d27012a0f2": "Executar comandos de terminal.",
+  "3b47f7f7139b7857": "Iniciar threads nos seus projetos, enviar mensagens a elas e concluí-las. Para iniciar uma, precisa de Shell.",
+  "1117d69c561d3997": "Capacidades"
 }

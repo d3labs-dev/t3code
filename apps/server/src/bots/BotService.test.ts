@@ -571,6 +571,7 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
         "WebSearch",
         "WebFetch",
         "AskUserQuestion",
+        "CodingThreads",
       ]);
       assert.strictEqual(engineer.runtimeMode, "full-access");
       assert.strictEqual(engineer.systemPromptMode, "custom");

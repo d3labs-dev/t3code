@@ -1,4 +1,5 @@
 import {
+  BOT_CODING_THREADS_TOOL,
   BOT_DOCUMENTS,
   botDocumentChars,
   type BotDocuments,
@@ -276,7 +277,7 @@ export const buildBotHarnessProfile = (
       tasks,
       REPLY_SHAPE_SECTION,
     ].join("\n\n"),
-    tools: bot.tools,
+    tools: bot.tools.filter((tool) => tool !== BOT_CODING_THREADS_TOOL),
     mcpServers: input.mcpServers,
     ...(input.skillPlugin === undefined ? {} : { skillPlugin: input.skillPlugin }),
     additionalDirectories: [TrimmedNonEmptyString.make(input.sharedDir)],

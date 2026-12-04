@@ -61,6 +61,7 @@ import {
   useBotVisualStyle,
   useSetBotVisualStyle,
 } from "./botFormHelpers";
+import { BotCapabilitiesSection } from "./BotCapabilitiesSection";
 import { BotIconRulesSection } from "./BotIconRulesSection";
 import { BotIdentityPicker } from "./BotIdentityPicker";
 
@@ -476,6 +477,12 @@ function BotSettingsSheetBody(props: {
                   />
                 </Pressable>
               </ListSection>
+
+              <BotCapabilitiesSection
+                tools={shown.tools}
+                disabled={!editable}
+                onChange={(tools) => setField({ tools })}
+              />
 
               <ListSection title={gt("Behavior")}>
                 <ListToggleRow

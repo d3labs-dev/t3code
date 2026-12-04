@@ -1,4 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  BOT_CAPABILITIES,
+  hasBotCapability,
+  withBotCapability,
+} from "@t3tools/client-runtime/bot-form";
 import type {
   BotAvailableMcpServer,
   EnvironmentId,
@@ -6,7 +11,7 @@ import type {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { LockIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -17,8 +22,10 @@ import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { scheduledTaskDefaultModel } from "../settings/scheduledTasksSettings.logic";
-import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../settings/settingsLayout";
+import { SettingsGroup } from "../settings/SettingsGroup";
+import { SETTINGS_PICKER_TRIGGER_CLASSNAME, SettingsRow } from "../settings/settingsLayout";
 import { Checkbox } from "../ui/checkbox";
+import { Switch } from "../ui/switch";
 
 const BOT_BUILTIN_MCP_SERVER = "t3-code";
 
@@ -199,5 +206,34 @@ export function BotMcpServerChecklist(props: {
         </p>
       ) : null}
     </div>
+  );
+}
+
+export function BotCapabilitySwitches(props: {
+  readonly tools: ReadonlyArray<string>;
+  readonly disabled: boolean;
+  readonly onChange: (tools: ReadonlyArray<string>) => void;
+}) {
+  const resolve = useMessages();
+  return (
+    <SettingsGroup>
+      {BOT_CAPABILITIES.map((capability) => (
+        <SettingsRow
+          key={capability.id}
+          title={resolve(capability.label)}
+          description={resolve(capability.description)}
+          control={
+            <Switch
+              aria-label={resolve(capability.label)}
+              checked={hasBotCapability(props.tools, capability)}
+              disabled={props.disabled}
+              onCheckedChange={(on) =>
+                props.onChange(withBotCapability(props.tools, capability, on))
+              }
+            />
+          }
+        />
+      ))}
+    </SettingsGroup>
   );
 }

@@ -9314,7 +9314,6 @@
   "f9b742e494b1df0d": "Co Bot może robić bez pytania.",
   "4f4119017d7cb43c": "Prompt systemowy",
   "3f601b52ee515321": "Tryb własny utrzymuje lekkie tury. Preset dodaje pełne instrukcje Claude Code.",
-  "3827b9a08d73ba13": "Wbudowane narzędzia",
   "d62017442fe543ae": "Dodaj narzędzie",
   "dd0f93d9a43b2833": "Dodaj narzędzie, np. {example}",
   "724baefb1716842b": "Serwery MCP",
@@ -13638,5 +13637,13 @@
   "e7a09db4b464547a": "Zmień ikonę dla stanu {state} po {time}",
   "262b30f7c5979dcf": "Usuń krok dla stanu {state} po {time}",
   "b628dcf82ee77d2d": "Zmieniaj awatar z upływem czasu w każdym stanie. Wyciszone i zarchiwizowane Boty zachowują główną ikonę.",
-  "1adc5499f6e4ef68": "Dwa kroki zaczynają się w tym samym czasie."
+  "1adc5499f6e4ef68": "Dwa kroki zaczynają się w tym samym czasie.",
+  "0116d222ffa20a24": "Edycja plików",
+  "28cdeff1648b6ce0": "Zapisywanie i edycja plików. Odczyt jest zawsze możliwy.",
+  "4510a80fe73bfb1b": "Internet",
+  "40211d2d3ba632b8": "Wyszukiwanie w internecie i pobieranie stron.",
+  "df108f3133763e67": "Powłoka",
+  "79d304d27012a0f2": "Uruchamianie poleceń w terminalu.",
+  "3b47f7f7139b7857": "Uruchamianie wątków w projektach, pisanie do nich i ich zamykanie. Uruchomienie wymaga powłoki.",
+  "cb5f9e562163a0c7": "Inne narzędzia"
 }

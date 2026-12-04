@@ -43,6 +43,9 @@ export function slugifyBotName(name: string): BotSlug {
   return BotSlug.make(slug || BOT_FALLBACK_SLUG);
 }
 
+/** Not a Claude Code tool: T3's MCP server offers a Bot its thread tools only when it holds this. */
+export const BOT_CODING_THREADS_TOOL = "CodingThreads";
+
 export const BOT_DEFAULT_TOOLS = [
   "Read",
   "Write",
@@ -53,6 +56,7 @@ export const BOT_DEFAULT_TOOLS = [
   "WebSearch",
   "WebFetch",
   "AskUserQuestion",
+  BOT_CODING_THREADS_TOOL,
 ] as const;
 export const BOT_DEFAULT_ICON = "squircle";
 export const BOT_DEFAULT_COLOR = "#6366f1";

@@ -9344,7 +9344,6 @@
   "f9b742e494b1df0d": "Was der Bot ohne Nachfrage tun darf.",
   "4f4119017d7cb43c": "Systemprompt",
   "3f601b52ee515321": "Benutzerdefiniert hält Turns schlank. Das Preset ergänzt die vollständigen Anweisungen von Claude Code.",
-  "3827b9a08d73ba13": "Integrierte Tools",
   "d62017442fe543ae": "Tool hinzufügen",
   "dd0f93d9a43b2833": "Tool hinzufügen, z. B. {example}",
   "724baefb1716842b": "MCP-Server",
@@ -13629,5 +13628,13 @@
   "e7a09db4b464547a": "Symbol für {state} bei {time} ändern",
   "262b30f7c5979dcf": "Schritt für {state} bei {time} entfernen",
   "b628dcf82ee77d2d": "Wechsle das Avatar mit der Zeit in jedem Zustand. Stummgeschaltete und archivierte Bots behalten ihr Hauptsymbol.",
-  "1adc5499f6e4ef68": "Zwei Schritte beginnen zur selben Zeit."
+  "1adc5499f6e4ef68": "Zwei Schritte beginnen zur selben Zeit.",
+  "0116d222ffa20a24": "Dateien bearbeiten",
+  "28cdeff1648b6ce0": "Dateien schreiben und bearbeiten. Lesen kann er sie immer.",
+  "4510a80fe73bfb1b": "Web",
+  "40211d2d3ba632b8": "Im Web suchen und Seiten abrufen.",
+  "df108f3133763e67": "Shell",
+  "79d304d27012a0f2": "Terminalbefehle ausführen.",
+  "3b47f7f7139b7857": "Threads in deinen Projekten starten, ihnen schreiben und sie abschließen. Zum Starten braucht er Shell.",
+  "cb5f9e562163a0c7": "Weitere Tools"
 }

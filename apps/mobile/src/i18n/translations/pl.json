@@ -6145,5 +6145,13 @@
   "420b29cb2a71c6ca": "Dodaj krok dla stanu {state}",
   "fbb9ff66796e28dc": "Zmieniaj awatar z upływem czasu w każdym stanie. Wyciszone i zarchiwizowane Boty zachowują główną ikonę.",
   "2c5c798252f91fdc": "Dodaj",
-  "1adc5499f6e4ef68": "Dwa kroki zaczynają się w tym samym czasie."
+  "1adc5499f6e4ef68": "Dwa kroki zaczynają się w tym samym czasie.",
+  "0116d222ffa20a24": "Edycja plików",
+  "28cdeff1648b6ce0": "Zapisywanie i edycja plików. Odczyt jest zawsze możliwy.",
+  "4510a80fe73bfb1b": "Internet",
+  "40211d2d3ba632b8": "Wyszukiwanie w internecie i pobieranie stron.",
+  "df108f3133763e67": "Powłoka",
+  "79d304d27012a0f2": "Uruchamianie poleceń w terminalu.",
+  "3b47f7f7139b7857": "Uruchamianie wątków w projektach, pisanie do nich i ich zamykanie. Uruchomienie wymaga powłoki.",
+  "1117d69c561d3997": "Możliwości"
 }
