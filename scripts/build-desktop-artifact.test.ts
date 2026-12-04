@@ -805,7 +805,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.notProperty(mac, "asar");
       assert.notProperty(linux, "asar");
       const transcribeUnpack = ["**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}"];
-      assert.deepStrictEqual(mac.asarUnpack, transcribeUnpack);
+      assert.deepStrictEqual(mac.asarUnpack, [
+        ...transcribeUnpack,
+        "apps/server/dist/client/assets/*.{otf,ttf,woff,woff2,glb}",
+      ]);
       assert.deepStrictEqual(linux.asarUnpack, transcribeUnpack);
       assert.deepStrictEqual(win.asar, { smartUnpack: false });
       assert.deepStrictEqual(win.asarUnpack, [WINDOWS_NATIVE_ASAR_UNPACK_GLOB]);
