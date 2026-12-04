@@ -83,6 +83,7 @@ export const botProfile = () =>
     roster: [scout, ledger],
     peers: new Map([scout, ledger].map((bot) => [bot.id, bot] as const)),
     openTasks: { tasks: [], olderCount: 0 },
+    threadTitles: {},
     mcpServers: {},
     sharedDir: `${BOTS_ROOT}/_shared`,
     authSettings: undefined,
