@@ -90,9 +90,8 @@ export const BOT_CAPABILITIES: ReadonlyArray<{
 type BotCapability = (typeof BOT_CAPABILITIES)[number];
 
 export const hasBotCapability = (tools: ReadonlyArray<string>, capability: BotCapability) =>
-  capability.tools.every((tool) => tools.includes(tool));
+  capability.tools.some((tool) => tools.includes(tool));
 
-/** Turns one switch on or off, leaving every tool it doesn't cover as it was. */
 export const withBotCapability = (
   tools: ReadonlyArray<string>,
   capability: BotCapability,

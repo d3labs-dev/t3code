@@ -165,6 +165,10 @@ describe("Bot capabilities", () => {
     expect(botSettingsForm(ada, { tools: back }, saved, {}).saveInput).toBeNull();
   });
 
+  it("shows a half-granted capability as on so it is never hidden on cards or settings", () => {
+    expect(switchedOn(["Write", "WebFetch"])).toEqual(["editFiles", "web"]);
+  });
+
   it("turns a half-granted capability fully on", () => {
     const tools = withBotCapability(["Read", "WebFetch"], capability("web"), true);
     expect(tools).toEqual(["Read", "WebSearch", "WebFetch"]);

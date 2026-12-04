@@ -252,7 +252,10 @@ const CreateThreadsTool = Tool.make("create_threads", {
   .annotate(Tool.Title, "Create T3 threads")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(
+    McpSchema.EnabledWhen,
+    McpInvocationContext.hiddenFromOutsideClientsOrBotsWithoutCodingThreads,
+  );
 
 const ThreadListTool = Tool.make("t3_thread_list", {
   description:

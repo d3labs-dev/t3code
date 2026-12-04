@@ -414,15 +414,20 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const bot =
       limited.thread !== undefined && Option.isSome(bots)
         ? yield* bots.value.getByThreadId(limited.thread.threadId).pipe(
-            Effect.map(Option.getOrUndefined),
+            Effect.map(
+              Option.match({
+                onNone: () => undefined,
+                onSome: (record) => ({
+                  codingThreads: record.tools.includes(BOT_CODING_THREADS_TOOL),
+                }),
+              }),
+            ),
             Effect.orElseSucceed(() => undefined),
           )
         : undefined;
     return {
       ...limited,
-      ...(bot === undefined
-        ? {}
-        : { bot: { codingThreads: bot.tools.includes(BOT_CODING_THREADS_TOOL) } }),
+      bot,
       linkedEnvironments,
       agentFeedback,
       workflows,

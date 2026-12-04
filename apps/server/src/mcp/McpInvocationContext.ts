@@ -241,6 +241,10 @@ export const hiddenFromBotsWithoutCodingThreads = (): boolean => {
   return scope?.bot?.codingThreads !== false;
 };
 
+/** `hiddenFromOutsideClients`, and hidden from Bots without Coding threads. */
+export const hiddenFromOutsideClientsOrBotsWithoutCodingThreads = (): boolean =>
+  hiddenFromOutsideClients() && hiddenFromBotsWithoutCodingThreads();
+
 /** `McpSchema.EnabledWhen` for tools only a client outside a thread drives, such as the CLI. */
 export const hiddenFromThreads = (): boolean => {
   const fiber = Fiber.getCurrent();
