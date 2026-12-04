@@ -25,6 +25,14 @@ log() {
   printf '[d3code-builder] %s\n' "$*"
 }
 
+timed() {
+  local label="$1" started=$SECONDS status=0
+  shift
+  "$@" || status=$?
+  log "$label took $((SECONDS - started))s."
+  return "$status"
+}
+
 notify() {
   osascript -e "display notification \"$1\" with title \"D3 Code builder\"" || true
 }
@@ -113,16 +121,18 @@ load_connect_config() {
 build_mac() {
   local tag="$1" version="${1#v}"
   cd "$repo_root"
-  use_toolchain
-  vp install --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
+  timed "Toolchain" use_toolchain
+  timed "Install" vp install --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
   load_connect_config
   node scripts/update-release-package-versions.ts "$version"
   rm -rf release
-  CSC_NAME="$signing_identity" \
+  # The zip alone carries updates and first installs; a DMG doubles the upload.
+  timed "Build and package" env -u GH_TOKEN -u GITHUB_TOKEN \
+    CSC_NAME="$signing_identity" \
     T3CODE_DESKTOP_UPDATE_REPOSITORY="$repository" \
     T3CODE_MACOS_PASSKEY_SIGNING=false \
-    env -u GH_TOKEN -u GITHUB_TOKEN \
-    vp run dist:desktop:dmg:arm64 --build-version "$version" --signed --verbose
+    vp run dist:desktop:artifact --platform mac --target zip --arch arm64 \
+    --build-version "$version" --signed --verbose
 
   local archives=(release/*-arm64.zip)
   [[ ${#archives[@]} -eq 1 && -f release/nightly-mac.yml && -f "${archives[0]}.blockmap" ]]
@@ -137,7 +147,7 @@ build_mac() {
   grep -F "repo: ${repository#*/}" "$app_bundle/Contents/Resources/app-update.yml"
   rm -rf "$verification_dir"
 
-  stage_build "$tag" mac release/*.dmg release/*.zip release/*.blockmap release/nightly-mac.yml release/*.zip.sha256
+  stage_build "$tag" mac release/*.zip release/*.blockmap release/nightly-mac.yml release/*.zip.sha256
 }
 
 # Keeps a verified build until its upload succeeds, so a failed upload retries
@@ -157,7 +167,7 @@ stage_build() {
 # last. Runs inside an `if`, where `set -e` is off.
 upload_mac() {
   local tag="$1" built="$built_root/$1/mac"
-  gh release upload "$tag" "$built"/*.{dmg,zip,blockmap,sha256} --repo "$repository" --clobber || return
+  timed "Upload" gh release upload "$tag" "$built"/*.{zip,blockmap,sha256} --repo "$repository" --clobber || return
   gh release upload "$tag" "$built/nightly-mac.yml" --repo "$repository" --clobber
 }
 
