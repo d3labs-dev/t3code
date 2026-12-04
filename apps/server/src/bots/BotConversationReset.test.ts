@@ -366,7 +366,7 @@ it.effect(
             ["bot-dream:kelsier", newThreadId],
           ]);
           expect(yield* fileSystem.readDirectory(projectsDir)).toEqual([`${otherSessionId}.jsonl`]);
-          expect(folderBefore.map(([name]) => name)).toContain("SOUL.md");
+          expect(folderBefore.map(([name]) => name)).toContain("AGENTS.md");
           expect(yield* folderContents).toEqual(folderBefore);
         }),
     ),

@@ -1,14 +1,18 @@
 import {
+  BOT_CODING_THREADS_TOOL,
+  BOT_DEFAULT_TOOLS,
   BOT_DOCUMENTS,
   BOT_ICON_STEP_MAX_AFTER_MINUTES,
   BOT_ICON_STEPS_MAX,
   type BotAvatarState,
+  type BotDocumentName,
   type BotDocuments,
   type BotIconRules,
   type BotIconStep,
   type BotRecord,
   type BotUpdateInput,
   type EnvironmentId,
+  botDocumentFits,
 } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import * as Record from "effect/Record";
@@ -21,20 +25,21 @@ type BotSettingsField = Exclude<keyof BotRecord & keyof BotUpdateInput, "slug">;
 type BotSettings = Pick<BotRecord, BotSettingsField> & { readonly iconRules: BotIconRules };
 export type BotSettingsPatch = Partial<BotSettings>;
 
-export type BotDocumentName = keyof BotDocuments;
 export type BotDocumentDrafts = { [Name in BotDocumentName]?: string };
 
 const DOCUMENT_PLACEHOLDERS: { readonly [Name in BotDocumentName]: string } = {
-  soul: "Who is this Bot? How should it think, talk and decide?",
-  now: "Active threads, open commitments, and next actions (kept concise).",
-  memory: "What should this Bot remember between conversations?",
+  soul: msg("Who is this Bot? How should it think, talk and decide?"),
+  now: msg("Active threads, open commitments, and next actions (kept concise)."),
+  memory: msg("What should this Bot remember between conversations?"),
+  team: msg("Rules every Bot follows, such as how they hand off work."),
 };
 
-/** The documents a Bot's settings show. */
+/** The documents a Bot's settings show. `shared` ones are the same in every Bot's settings. */
 export const BOT_DOCUMENT_FIELDS = Record.toEntries(BOT_DOCUMENTS).map(([id, document]) => ({
   id,
   ...document,
   placeholder: DOCUMENT_PLACEHOLDERS[id],
+  shared: id === "team",
 }));
 
 function changedFields(saved: BotSettings, patch: BotSettingsPatch): BotSettingsPatch {
@@ -46,6 +51,67 @@ function changedFields(saved: BotSettings, patch: BotSettingsPatch): BotSettings
   }
   return changes as BotSettingsPatch;
 }
+
+/**
+ * The switches a Bot's settings show, each over the tools it grants. Read, Glob, Grep and
+ * AskUserQuestion have none: every new Bot gets them and no switch takes them away.
+ */
+export const BOT_CAPABILITIES: ReadonlyArray<{
+  readonly id: "editFiles" | "web" | "shell" | "codingThreads";
+  readonly label: string;
+  readonly description: string;
+  readonly tools: ReadonlyArray<string>;
+}> = [
+  {
+    id: "editFiles",
+    label: msg("Edit files"),
+    description: msg("Write and edit files. It can always read them."),
+    tools: ["Write", "Edit"],
+  },
+  {
+    id: "web",
+    label: msg("Web", { $context: "Bot capability to search and browse the web" }),
+    description: msg("Search the web and fetch pages."),
+    tools: ["WebSearch", "WebFetch"],
+  },
+  {
+    id: "shell",
+    label: msg("Shell", { $context: "Bot capability to run terminal commands" }),
+    description: msg("Run terminal commands."),
+    tools: ["Bash"],
+  },
+  {
+    id: "codingThreads",
+    label: msg("Coding threads"),
+    description: msg(
+      "Start, message and settle threads in your projects. Starting one needs Shell.",
+    ),
+    tools: [BOT_CODING_THREADS_TOOL],
+  },
+];
+
+type BotCapability = (typeof BOT_CAPABILITIES)[number];
+
+export const hasBotCapability = (tools: ReadonlyArray<string>, capability: BotCapability) =>
+  capability.tools.some((tool) => tools.includes(tool));
+
+export const withBotCapability = (
+  tools: ReadonlyArray<string>,
+  capability: BotCapability,
+  on: boolean,
+): ReadonlyArray<string> => [
+  ...tools.filter((tool) => !capability.tools.includes(tool)),
+  ...(on ? capability.tools : []),
+];
+
+const DEFAULT_TOOLS: ReadonlySet<string> = new Set(BOT_DEFAULT_TOOLS);
+
+/** Tools a Bot holds that no switch covers and a new Bot doesn't get, such as `NotebookEdit`. */
+export const extraBotTools = (tools: ReadonlyArray<string>) =>
+  tools.filter((tool) => !DEFAULT_TOOLS.has(tool));
+
+const sameNames = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) =>
+  left.length === right.length && left.every((name) => right.includes(name));
 
 /** The icon states the settings edit, in the order they show. */
 export const BOT_ICON_STATES: ReadonlyArray<{
@@ -170,8 +236,16 @@ export function botSettingsForm(
   );
   const settled = draftedIds.filter((id) => savedDocuments?.[id] === drafts[id]);
   const dirtyDocuments = draftedIds.filter((id) => savedDocuments?.[id] !== drafts[id]);
+  const overBudgetDocument = dirtyDocuments.find(
+    (id) => !botDocumentFits(id, savedDocuments?.[id] ?? "", drafts[id] ?? ""),
+  );
   const saved = { ...bot, iconRules: savedIconRules };
-  const changes = changedFields(saved, patch);
+  // Switches reorder the tools, and a Bot reads them as a set.
+  const { tools, ...rest } = patch;
+  const changes = changedFields(
+    saved,
+    tools !== undefined && sameNames(tools, bot.tools) ? rest : patch,
+  );
   const changeCount = Object.keys(changes).length + dirtyDocuments.length;
   const shown = { ...saved, ...patch };
   const nameMissing = shown.name.trim() === "";
@@ -184,9 +258,10 @@ export function botSettingsForm(
     iconRulesInvalid,
     changeCount,
     dirtyDocuments,
+    overBudgetDocument,
     pendingDrafts: settled.length === 0 ? drafts : withoutDrafts(drafts, settled),
     saveInput:
-      changeCount === 0 || nameMissing || iconRulesInvalid
+      changeCount === 0 || nameMissing || iconRulesInvalid || overBudgetDocument !== undefined
         ? null
         : updateInput(bot, changes, drafts, dirtyDocuments),
   };

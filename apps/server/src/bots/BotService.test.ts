@@ -431,7 +431,23 @@ const makeHarness = Effect.gen(function* () {
         launchLayer,
         threadsLayer,
         Layer.mock(ThreadSearch.ThreadSearch)({}),
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadAndProjectTitles: (threadIds) =>
+            Effect.sync(() =>
+              Object.fromEntries(
+                threadIds.flatMap((threadId) => {
+                  const thread = threads.get(threadId);
+                  if (thread === undefined) return [];
+                  const project = bootstraps.find(
+                    ({ projectId }) => projectId === thread.projectId,
+                  );
+                  return [
+                    [threadId, { title: thread.title, projectTitle: project?.title ?? null }],
+                  ];
+                }),
+              ),
+            ),
+        }),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         ServerSettings.ServerSettingsService.layerTest(),
         ServerConfig.layerTest(baseDir, baseDir),
@@ -510,7 +526,12 @@ const withBots = <A, E>(
   ) => Effect.Effect<
     A,
     E,
-    Scope.Scope | FileSystem.FileSystem | Path.Path | BotStore.BotStore | BotFolders.BotFolders
+    | Scope.Scope
+    | FileSystem.FileSystem
+    | Path.Path
+    | BotStore.BotStore
+    | BotFolders.BotFolders
+    | ProjectionStore.ProjectionStoreV2
   >,
 ) =>
   Effect.gen(function* () {
@@ -550,6 +571,7 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
         "WebSearch",
         "WebFetch",
         "AskUserQuestion",
+        "CodingThreads",
       ]);
       assert.strictEqual(engineer.runtimeMode, "full-access");
       assert.strictEqual(engineer.systemPromptMode, "custom");
@@ -590,10 +612,6 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       assert.strictEqual(writer.documents.soul, "I write release notes.");
       assert.strictEqual(writer.documents.now, "- Draft the 2.0 notes.");
       assert.include(writer.documents.memory, "# Memory");
-      assert.strictEqual(
-        yield* fileSystem.readFileString(path.join(writer.bot.folderPath, "NOW.md")),
-        "- Draft the 2.0 notes.",
-      );
       assert.strictEqual((yield* bots.get({ botId: engineer.id })).documents.now, "");
       const roster = yield* bots.list({});
       assert.deepStrictEqual(
@@ -613,21 +631,17 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       );
 
       const engineerFolder = engineer.folderPath;
-      assert.include(
-        yield* fileSystem.readFileString(path.join(engineerFolder, "SOUL.md")),
-        "Ships code",
-      );
+      assert.include((yield* bots.get({ botId: engineer.id })).documents.soul, "Ships code");
       const agentsFile = yield* fileSystem.readFileString(path.join(engineerFolder, "AGENTS.md"));
-      assert.include(agentsFile, "`SOUL.md`");
       assert.include(agentsFile, "`notes/`");
       assert.notInclude(agentsFile, "You are");
       assert.isTrue(yield* fileSystem.exists(path.join(engineerFolder, "notes")));
       assert.isTrue(yield* fileSystem.exists(path.join(harness.baseDir, "bots", "_shared")));
-      assert.strictEqual(yield* fileSystem.readFileString(path.join(engineerFolder, "NOW.md")), "");
-      assert.isFalse(yield* fileSystem.exists(path.join(engineerFolder, "HEARTBEAT.md")));
-      yield* fileSystem.remove(path.join(engineerFolder, "NOW.md"));
-      yield* bots.get({ botId: engineer.id });
-      assert.strictEqual(yield* fileSystem.readFileString(path.join(engineerFolder, "NOW.md")), "");
+      assert.deepStrictEqual((yield* fileSystem.readDirectory(engineerFolder)).toSorted(), [
+        "AGENTS.md",
+        "notes",
+        "pages",
+      ]);
     }),
   ),
 );
@@ -737,7 +751,7 @@ it.effect(
           (yield* bots.get({ botId: scout.id }).pipe(Effect.flip)).code,
           "bot_not_found",
         );
-        assert.isTrue(yield* fileSystem.exists(path.join(scout.folderPath, "MEMORY.md")));
+        assert.isTrue(yield* fileSystem.exists(path.join(scout.folderPath, "notes")));
       }),
     ),
 );
@@ -1197,6 +1211,10 @@ it.effect(
             memory: "- The repo uses vp.",
           },
         })).bot;
+        yield* bots.update({
+          botId: engineer.id,
+          documents: { team: "- Review each other's PRs." },
+        });
         yield* bots.create({ name: "Reviewer", role: "Reviews PRs", modelSelection });
 
         const available = (yield* bots.list({})).availableMcpServers;
@@ -1256,15 +1274,18 @@ it.effect(
             (line) => line.includes("complete brief") && line.includes("end your turn"),
           ),
         );
-        assert.include(profile.staticInstructions, "notes/<topic>.md");
+        assert.include(profile.dynamicContext, "notes/<topic>.md");
         assert.include(profile.staticInstructions, "bot_search_history");
         assert.include(profile.dynamicContext, `- Folder: ${engineer.folderPath}`);
-        const soulAt = profile.dynamicContext.indexOf("## SOUL.md\n\nI ship small PRs.");
+        const soulAt = profile.dynamicContext.indexOf("## SOUL\n\nI ship small PRs.");
+        const teamAt = profile.dynamicContext.indexOf(
+          "## TEAM [26/2,048 chars]\n\n- Review each other's PRs.",
+        );
         const nowAt = profile.dynamicContext.indexOf(
-          "## NOW.md [29/4,000 chars]\n\n- Waiting on review of PR 42.",
+          "## NOW [29/2,048 chars]\n\n- Waiting on review of PR 42.",
         );
         const memoryAt = profile.dynamicContext.indexOf("- The repo uses vp.");
-        assert.isTrue(soulAt !== -1 && soulAt < nowAt && nowAt < memoryAt);
+        assert.isTrue(soulAt !== -1 && soulAt < teamAt && teamAt < nowAt && nowAt < memoryAt);
         assert.include(
           profile.dynamicContext,
           "| engineer (you, primary) | Engineer | Ships code |",
@@ -1278,9 +1299,136 @@ it.effect(
           );
         // 1,000 code points: 1,500 UTF-16 units and 3,000 UTF-8 bytes.
         const multibyte = yield* contextFor({ now: "🚀é".repeat(500), memory: "" });
-        assert.include(multibyte, `## NOW.md [1,000/4,000 chars]\n\n${"🚀é".repeat(500)}`);
-        assert.include(multibyte, "## MEMORY.md [0/8,000 chars]\n\n(empty)");
+        assert.include(multibyte, `## NOW [1,000/2,048 chars]\n\n${"🚀é".repeat(500)}`);
+        assert.include(multibyte, "## MEMORY [0/4,096 chars]\n\n(empty)");
+
+        const writePages = (count: number) =>
+          Effect.forEach(
+            Array.from({ length: count }, (_, index) => index),
+            (index) =>
+              fileSystem.writeFileString(
+                path.join(engineer.folderPath, "pages", `page-${index}.html`),
+                "<h1>Page</h1>",
+              ),
+          );
+        yield* writePages(20);
+        yield* fileSystem.writeFileString(path.join(engineer.folderPath, "pages", "draft.md"), "");
+        assert.notInclude(yield* contextFor({}), "## pages/");
+        yield* writePages(21);
+        const pagesOverCap = yield* contextFor({});
+        assert.include(
+          pagesOverCap,
+          "## pages/ [21/20 pages]\n\nDelete pages for finished work that NOW and MEMORY don't link, oldest first",
+        );
+        assert.strictEqual(
+          pagesOverCap.lastIndexOf("\n## "),
+          pagesOverCap.indexOf("\n## Reply shape"),
+        );
       }),
+    ),
+);
+
+it.effect(
+  "refuses a NOW, MEMORY or TEAM past its limit with the saved text, but takes a cut to one imported long",
+  () =>
+    withBots((_harness, bots, store) =>
+      Effect.gen(function* () {
+        const engineer = (yield* bots.create({
+          name: "Engineer",
+          modelSelection,
+          documents: { now: "- Ship 2.0." },
+        })).bot;
+        const refusal = (documents: { now?: string; memory?: string; team?: string }) =>
+          bots.update({ botId: engineer.id, documents }).pipe(Effect.flip);
+
+        const now = yield* refusal({ now: "x".repeat(2_049) });
+        assert.strictEqual(now.code, "invalid_request");
+        assert.include(
+          now.message,
+          "NOW would be 2,049 characters, over its 2,048-character limit",
+        );
+        assert.include(now.message, "Current NOW (11 characters):\n\n- Ship 2.0.");
+        assert.include(
+          (yield* refusal({ memory: "x".repeat(4_097) })).message,
+          "MEMORY would be 4,097 characters, over its 4,096-character limit",
+        );
+        assert.include(
+          (yield* refusal({ team: "x".repeat(2_049) })).message,
+          "TEAM would be 2,049 characters, over its 2,048-character limit",
+        );
+        assert.strictEqual((yield* bots.get({ botId: engineer.id })).documents.now, "- Ship 2.0.");
+
+        yield* store.writeDocuments(engineer.id, { now: "x".repeat(3_000) });
+        assert.include(
+          (yield* refusal({ now: "x".repeat(3_000) })).message,
+          "NOW would be 3,000 characters",
+        );
+        const shorter = "x".repeat(2_500);
+        yield* bots.update({ botId: engineer.id, documents: { now: shorter } });
+        assert.strictEqual((yield* bots.get({ botId: engineer.id })).documents.now, shorter);
+      }),
+    ),
+);
+
+it.effect(
+  "tells a Bot's session the TEAM or NOW someone else changed, in full, but not its own NOW edits",
+  () =>
+    withBots((_harness, bots) =>
+      Effect.gen(function* () {
+        const resolver = yield* BotHarnessResolver.BotHarnessResolver;
+        const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const reviewer = (yield* bots.create({ name: "Reviewer", modelSelection })).bot;
+        const thread = { threadId: engineer.threadId, cwd: engineer.folderPath };
+        const turn = <E>(duringTurn: Effect.Effect<unknown, E>) =>
+          Effect.gen(function* () {
+            const update = Option.getOrThrow(
+              yield* resolver.pendingUpdate({ ...thread, nativeThreadId: "session" }),
+            );
+            yield* duringTurn;
+            yield* update.record("session");
+            return update.text;
+          });
+        const notice = (section: string) =>
+          `<bot-update>\nYour Bot setup changed. Any section below replaces the one in your instructions.\n\n${section}\n</bot-update>`;
+
+        yield* turn(Effect.void);
+        const ownNowEdit = yield* turn(
+          bots.update({ botId: engineer.id, documents: { now: "- Ship 2.0." } }),
+        );
+        yield* bots.update({ botId: reviewer.id, documents: { team: "- Pair on reviews." } });
+        const teamChanged = yield* turn(Effect.void);
+        yield* bots.update({ botId: engineer.id, documents: { now: "- Ship 2.1." } });
+        const nowChanged = yield* turn(Effect.void);
+        const quiet = yield* turn(Effect.void);
+        assert.deepStrictEqual(
+          [ownNowEdit, teamChanged, nowChanged, quiet],
+          [
+            "",
+            notice("## TEAM [18/2,048 chars]\n\n- Pair on reviews."),
+            notice("## NOW [11/2,048 chars]\n\n- Ship 2.1."),
+            "",
+          ],
+        );
+
+        const store = yield* BotStore.BotStore;
+        yield* store.forgetSeenOwnDocuments(engineer.id);
+        const afterCompact = yield* turn(Effect.void);
+        assert.include(afterCompact, "## NOW [11/2,048 chars]\n\n- Ship 2.1.");
+        assert.include(afterCompact, "## MEMORY [10/4,096 chars]\n\n# Memory");
+
+        // Simulate an upgraded Claude session whose snapshot predates `documentRules`.
+        const currentSeen = Option.getOrThrow(yield* store.getSeenSetup("session"));
+        const { documentRules: _dropped, ...preUpgradeSeen } = currentSeen;
+        yield* store.recordSeenSetup({
+          botId: engineer.id,
+          nativeThreadId: "session",
+          digests: preUpgradeSeen,
+        });
+        const afterUpgrade = yield* turn(Effect.void);
+        assert.include(afterUpgrade, "## Your documents");
+        assert.include(afterUpgrade, "Save a change with `bot_update`");
+        assert.strictEqual(yield* turn(Effect.void), "");
+      }).pipe(Effect.provide(layerBotHarnessResolver)),
     ),
 );
 
@@ -1936,7 +2084,7 @@ it.effect("settles on start the tasks whose runs ended while no reactor ran, wak
 );
 
 it.effect(
-  "refuses a task only for a loop or a depth over 4 in its own parent chain, not for other open tasks",
+  "refuses a task only for a loop or a depth over 3 in its own parent chain, not for other open tasks",
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
@@ -1974,16 +2122,15 @@ it.effect(
 
         const chain = yield* createBots(
           bots,
-          Array.from({ length: 7 }, (_, index) => `Bot ${index}`),
+          Array.from({ length: 6 }, (_, index) => `Bot ${index}`),
         );
         let parent: { readonly id: BotTaskId } | undefined;
-        for (let index = 0; index < 5; index++) {
+        for (let index = 0; index < 4; index++) {
           parent = (yield* handOff(chain[index]!, chain[index + 1]!, parent)).task;
         }
-        assert.strictEqual(
-          (yield* verdict(handOff(chain[5]!, chain[6]!, parent))).code,
-          "handoff_refused",
-        );
+        const tooDeep = yield* verdict(handOff(chain[4]!, chain[5]!, parent));
+        assert.strictEqual(tooDeep.code, "handoff_refused");
+        assert.include(tooDeep.message, "more than 3 tasks deep");
       }),
     ),
 );
@@ -2028,12 +2175,24 @@ it.effect(
           "Fix the login redirect.\n\nThe callback drops the next param.",
         );
         const flaky = yield* launch("Flaky test", "Deflake the login test.");
+        const flakyThread = harness.threads.get(flaky.threadId)!;
+        harness.threads.set(flaky.threadId, {
+          ...flakyThread,
+          projectId: ProjectId.make("project:deleted"),
+        });
         yield* harness.flushReactor(scribe!);
 
         const watching = promptSection(yield* nextPrompt(engineer!), "Open tasks");
-        assert.include(watching, `coding thread ${fix.threadId}`);
+        assert.include(watching, `on coding thread "Fix login" (Bots, ${fix.threadId}), opened`);
+        assert.include(watching, `on coding thread "Flaky test" (${flaky.threadId}), opened`);
         assert.include(watching, "Fix the login redirect.");
         assert.notInclude(watching, "The callback drops the next param.");
+
+        const fixThread = harness.threads.get(fix.threadId)!;
+        harness.threads.delete(fix.threadId);
+        const unknown = promptSection(yield* nextPrompt(engineer!), "Open tasks");
+        harness.threads.set(fix.threadId, fixThread);
+        assert.include(unknown, `on coding thread ${fix.threadId}, opened`);
 
         yield* Queue.offer(harness.events, runUpdated(fix.threadId, fix.runId, "completed"));
         yield* Queue.offer(harness.events, runUpdated(flaky.threadId, flaky.runId, "failed"));

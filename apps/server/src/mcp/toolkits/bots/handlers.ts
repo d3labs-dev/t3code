@@ -1,4 +1,6 @@
 import {
+  type BotDocuments,
+  type BotDocumentsPatch,
   type BotError,
   type BotId,
   type BotMcpServerConfig,
@@ -44,14 +46,11 @@ const invalidRequest = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
 
 const documentsPatch = (documents: {
-  readonly soul?: string | undefined;
-  readonly now?: string | undefined;
-  readonly memory?: string | undefined;
-}) => ({
-  ...(documents.soul === undefined ? {} : { soul: documents.soul }),
-  ...(documents.now === undefined ? {} : { now: documents.now }),
-  ...(documents.memory === undefined ? {} : { memory: documents.memory }),
-});
+  readonly [Name in keyof BotDocuments]?: string | undefined;
+}): typeof BotDocumentsPatch.Type =>
+  Object.fromEntries(
+    Object.entries(documents).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
 
 const savedBot = (scope: McpInvocationContext.McpInvocationScope, bot: BotRecord) => ({
   botId: bot.id,
@@ -61,12 +60,17 @@ const savedBot = (scope: McpInvocationContext.McpInvocationScope, bot: BotRecord
   link: McpInvocationContext.threadLinkFor(scope, bot.threadId, bot.name),
 });
 
+/** The Bot `botId` or `slug` names, else the calling Bot. */
 const findBotId = Effect.fn("mcp.findBotId")(function* (
   botId: BotId | undefined,
   slug: BotSlug | undefined,
 ) {
   if (botId !== undefined) return botId;
-  if (slug === undefined) return yield* invalidRequest("Pass botId or slug.");
+  if (slug === undefined) {
+    const caller = yield* callerBot;
+    if (Option.isSome(caller)) return caller.value.id;
+    return yield* invalidRequest("Pass botId or slug.");
+  }
   const bots = yield* BotService.BotService;
   const bot = yield* bots.getBySlug(slug).pipe(Effect.mapError(toMcpFailure));
   if (Option.isNone(bot)) return yield* invalidRequest(`No Bot has the slug "${slug}".`);
@@ -88,7 +92,7 @@ const callingBot = Effect.fn("mcp.callingBot")(function* (tool: string) {
 
 // The approval step follows rohit3a/t3code@5012a601 (MIT, same notice as this repo's LICENSE),
 // apps/server/src/mcp/toolkits/bots/factory.ts and bots/BotFactoryPolicy.ts.
-const BOT_GRANTS_APPROVAL = "bot-grants";
+const BOT_UPDATE_APPROVAL = "bot-update";
 
 const capabilityDenied = (message: string) =>
   new OrchestratorMcpFailure({ code: "capability_denied", message });
@@ -225,6 +229,23 @@ const grantChangeQuestion = (
     : undefined;
 };
 
+/** A SOUL shapes who a Bot is and TEAM binds every Bot, so the user approves each new text. */
+const documentChangeQuestion = (
+  bot: BotRecord,
+  saved: BotDocuments,
+  change: typeof BotDocumentsPatch.Type,
+) => {
+  const parts = [
+    change.soul === undefined || change.soul === saved.soul
+      ? undefined
+      : `Replace the SOUL of the Bot "${bot.name}" (@${bot.slug}) with:\n\n${change.soul}`,
+    change.team === undefined || change.team === saved.team
+      ? undefined
+      : `Replace the TEAM rules every Bot follows with:\n\n${change.team}`,
+  ].filter((part) => part !== undefined);
+  return parts.length === 0 ? undefined : parts.join("\n\n");
+};
+
 /** The user's answer to `message`: one this call brings back for the same `state`, else a new ask. */
 const approval = Effect.fn("mcp.approval")(function* (key: string, state: string, message: string) {
   const reply = yield* McpClientInput.answered(key);
@@ -247,10 +268,10 @@ const approvalRefused = (
           : "Waiting for the user's approval.",
   );
 
-const BOT_GRANTS_REFUSAL = {
-  asking: "Widening what a Bot can use",
+const BOT_UPDATE_REFUSAL = {
+  asking: "This Bot change",
   fallback: "Share the change so the user can make it from a client that shows approvals.",
-  unchanged: "Nothing about the Bot changed.",
+  unchanged: "Nothing changed.",
 };
 
 const MESSAGE_DELIVERY_NOTE = {
@@ -354,19 +375,22 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
     }),
   ),
   bot_update: McpToolAccess.writesEnvironment(
-    ({ botId, slug, soul, now, memory, resetConversation, ...input }, check) =>
+    ({ botId, slug, soul, now, memory, team, resetConversation, ...input }, check) =>
       Effect.gen(function* () {
         yield* check;
         const bots = yield* BotService.BotService;
         const change = {
           ...input,
           botId: yield* findBotId(botId, slug),
-          documents: documentsPatch({ soul, now, memory }),
+          documents: documentsPatch({ soul, now, memory, team }),
         };
         // The user's approval is the only gate on widening, even when a Bot changes its own.
-        const { bot: held } = yield* bots
+        const { bot: held, documents: saved } = yield* bots
           .get({ botId: change.botId })
           .pipe(Effect.mapError(toMcpFailure));
+        yield* BotService.checkDocumentBudgets(saved, change.documents).pipe(
+          Effect.mapError(toMcpFailure),
+        );
         if (change.modelSelection !== undefined && Option.isSome(yield* callerBot)) {
           yield* refuseBotProviderChange(
             held.modelSelection.instanceId,
@@ -377,20 +401,25 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
           change.modelSelection === undefined
             ? []
             : yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
-        const question = grantChangeQuestion(
-          held,
-          change,
-          providerOptionDescriptors(
-            providers.find((provider) => provider.instanceId === change.modelSelection?.instanceId),
+        const questions = [
+          grantChangeQuestion(
+            held,
+            change,
+            providerOptionDescriptors(
+              providers.find(
+                (provider) => provider.instanceId === change.modelSelection?.instanceId,
+              ),
+            ),
           ),
-        );
-        if (question !== undefined) {
+          documentChangeQuestion(held, saved, change.documents),
+        ].filter((question) => question !== undefined);
+        if (questions.length > 0) {
           const answer = yield* approval(
-            BOT_GRANTS_APPROVAL,
+            BOT_UPDATE_APPROVAL,
             yield* approvalState(encodeUpdate(change)),
-            question,
+            questions.join("\n\n"),
           );
-          if (answer !== "accepted") return yield* approvalRefused(answer, BOT_GRANTS_REFUSAL);
+          if (answer !== "accepted") return yield* approvalRefused(answer, BOT_UPDATE_REFUSAL);
         }
         const { scope } = yield* check;
         const { bot } = yield* bots.update(change).pipe(Effect.mapError(toMcpFailure));

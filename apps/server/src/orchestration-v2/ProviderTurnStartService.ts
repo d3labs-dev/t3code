@@ -2792,7 +2792,7 @@ export const layer: Layer.Layer<
         hasUnpairedRunInterruptRequest: runControls.hasUnpairedRunInterruptRequest,
         loadRunInterruptReason: runControls.loadRunInterruptReason,
         hasWorkspaceMoved: runControls.hasWorkspaceMoved,
-        // Recorded at turn end, so the Bot's own NOW.md and MEMORY.md edits are no news to it.
+        // Recorded at turn end, so the Bot's own NOW and MEMORY edits are no news to it.
         afterProviderTurn: (terminal) =>
           botUpdate === undefined || botUpdateSession === undefined || terminal.promptDropped
             ? Effect.void

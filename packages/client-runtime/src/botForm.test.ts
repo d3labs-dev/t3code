@@ -1,5 +1,7 @@
 import {
+  BOT_DEFAULT_TOOLS,
   BotId,
+  BOT_DOCUMENTS,
   type BotDocuments,
   type BotRecord,
   BotSlug,
@@ -11,11 +13,15 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { BOT_THEME_COLOR } from "./botAvatar.ts";
 import {
+  BOT_CAPABILITIES,
   botGroupSuggestions,
   botSettingsForm,
+  extraBotTools,
   formatIconStepAfter,
   parseIconStepAfter,
+  hasBotCapability,
   shuffleBotIdentity,
+  withBotCapability,
   withIconSteps,
 } from "./botForm.ts";
 
@@ -50,7 +56,7 @@ const bot = (
   ...overrides,
 });
 
-const saved: BotDocuments = { soul: "soul", now: "", memory: "memory" };
+const saved: BotDocuments = { soul: "soul", now: "", memory: "memory", team: "" };
 
 describe("botSettingsForm", () => {
   it("saves only what changed, with the name and group trimmed", () => {
@@ -118,10 +124,70 @@ describe("botSettingsForm", () => {
     expect(botSettingsForm(ada, { iconRules: clash }, null, {}, saved).saveInput).toBeNull();
   });
 
+  it("holds a document past its limit back from saving, unless it shrinks one already past it", () => {
+    const ada = bot("ada");
+    const tooLong = "x".repeat(BOT_DOCUMENTS.team.charBudget + 1);
+    const blocked = botSettingsForm(ada, {}, saved, { team: tooLong });
+    expect(blocked.overBudgetDocument).toBe("team");
+    expect(blocked.saveInput).toBeNull();
+
+    const imported = { ...saved, now: "x".repeat(BOT_DOCUMENTS.now.charBudget + 50) };
+    const shrunk = "x".repeat(BOT_DOCUMENTS.now.charBudget + 10);
+    expect(botSettingsForm(ada, {}, imported, { now: shrunk }).saveInput).toEqual({
+      botId: ada.id,
+      documents: { now: shrunk },
+    });
+  });
+
   it("treats every draft as unsaved while the documents load", () => {
     const form = botSettingsForm(bot("ada"), {}, null, { soul: "soul" });
     expect(form.dirtyDocuments).toEqual(["soul"]);
     expect(form.pendingDrafts).toEqual({ soul: "soul" });
+  });
+});
+
+describe("Bot capabilities", () => {
+  const capability = (id: (typeof BOT_CAPABILITIES)[number]["id"]) =>
+    BOT_CAPABILITIES.find((entry) => entry.id === id)!;
+  const switchedOn = (tools: ReadonlyArray<string>) =>
+    BOT_CAPABILITIES.filter((entry) => hasBotCapability(tools, entry)).map(({ id }) => id);
+
+  it("starts a new Bot with every switch on", () => {
+    expect(switchedOn(BOT_DEFAULT_TOOLS)).toEqual(["editFiles", "web", "shell", "codingThreads"]);
+  });
+
+  it("reads a Bot saved before Coding threads with that switch off and the rest on", () => {
+    const before = BOT_DEFAULT_TOOLS.filter((tool) => tool !== "CodingThreads");
+    expect(switchedOn(before)).toEqual(["editFiles", "web", "shell"]);
+  });
+
+  it("saves a switch turned off with the tools no switch covers intact", () => {
+    const ada = {
+      ...bot("ada"),
+      tools: ["Read", "Write", "Edit", "NotebookEdit", "CodingThreads"],
+    };
+    const tools = withBotCapability(ada.tools, capability("editFiles"), false);
+    expect(botSettingsForm(ada, { tools }, saved, {}).saveInput).toEqual({
+      botId: ada.id,
+      tools: ["Read", "NotebookEdit", "CodingThreads"],
+    });
+    expect(extraBotTools(tools)).toEqual(["NotebookEdit"]);
+  });
+
+  it("has nothing to save once a switch is turned back on", () => {
+    const ada = { ...bot("ada"), tools: [...BOT_DEFAULT_TOOLS, "NotebookEdit"] };
+    const off = withBotCapability(ada.tools, capability("shell"), false);
+    const back = withBotCapability(off, capability("shell"), true);
+    expect(botSettingsForm(ada, { tools: back }, saved, {}).saveInput).toBeNull();
+  });
+
+  it("shows a half-granted capability as on so it is never hidden on cards or settings", () => {
+    expect(switchedOn(["Write", "WebFetch"])).toEqual(["editFiles", "web"]);
+  });
+
+  it("turns a half-granted capability fully on", () => {
+    const tools = withBotCapability(["Read", "WebFetch"], capability("web"), true);
+    expect(tools).toEqual(["Read", "WebSearch", "WebFetch"]);
   });
 });
 

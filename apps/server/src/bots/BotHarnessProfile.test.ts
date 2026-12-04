@@ -9,6 +9,7 @@ import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessRes
 import * as BotFolders from "./BotFolders.ts";
 import { layerBotHarnessResolver } from "./BotHarnessProfile.ts";
 import * as BotStore from "./BotStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 
 const unreadable = new BotStore.BotStoreError({ operation: "findByThreadId", cause: "disk" });
 
@@ -24,6 +25,7 @@ it.layer(
           sharedDir: "/home/user/.t3/bots/_shared",
           folderFor: (botId) => `/home/user/.t3/bots/${botId}`,
         }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
         NodeServices.layer,
       ),
     ),

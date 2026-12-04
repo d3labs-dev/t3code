@@ -43,6 +43,9 @@ export function slugifyBotName(name: string): BotSlug {
   return BotSlug.make(slug || BOT_FALLBACK_SLUG);
 }
 
+/** Not a Claude Code tool: T3's MCP server offers a Bot its thread tools only when it holds this. */
+export const BOT_CODING_THREADS_TOOL = "CodingThreads";
+
 export const BOT_DEFAULT_TOOLS = [
   "Read",
   "Write",
@@ -53,6 +56,7 @@ export const BOT_DEFAULT_TOOLS = [
   "WebSearch",
   "WebFetch",
   "AskUserQuestion",
+  BOT_CODING_THREADS_TOOL,
 ] as const;
 export const BOT_DEFAULT_ICON = "squircle";
 export const BOT_DEFAULT_COLOR = "#6366f1";
@@ -261,23 +265,34 @@ export const BotDocuments = Schema.Struct({
   soul: Schema.String,
   now: Schema.String,
   memory: Schema.String,
+  /** Shared by every Bot: one text, whichever Bot's documents carry it. */
+  team: Schema.String,
 });
 export type BotDocuments = typeof BotDocuments.Type;
+export type BotDocumentName = keyof BotDocuments;
 
-/** Where each document lives in a Bot's folder, and the characters past which the Bot is asked to prune it. */
+/** Each document's heading, and the most characters a write may leave in it. */
 export const BOT_DOCUMENTS = {
-  soul: { file: "SOUL.md", charBudget: null },
-  now: { file: "NOW.md", charBudget: 4_000 },
-  memory: { file: "MEMORY.md", charBudget: 8_000 },
+  soul: { heading: "SOUL", charBudget: null },
+  now: { heading: "NOW", charBudget: 2_048 },
+  memory: { heading: "MEMORY", charBudget: 4_096 },
+  team: { heading: "TEAM", charBudget: 2_048 },
 } as const satisfies {
-  readonly [Name in keyof BotDocuments]: {
-    readonly file: string;
+  readonly [Name in BotDocumentName]: {
+    readonly heading: string;
     readonly charBudget: number | null;
   };
 };
 
 /** Counts code points, so "é" or an emoji is one character to the Bot and to its settings. */
 export const botDocumentChars = (text: string) => [...text].length;
+
+/** A write fits its budget, or shrinks a document already past it, such as one imported long. */
+export const botDocumentFits = (name: BotDocumentName, saved: string, next: string) => {
+  const budget = BOT_DOCUMENTS[name].charBudget;
+  const chars = botDocumentChars(next);
+  return budget === null || chars <= budget || chars < botDocumentChars(saved);
+};
 
 export const BotAvailableMcpServer = Schema.Struct({
   name: TrimmedNonEmptyString,
@@ -353,7 +368,11 @@ export const BotDocumentsPatch = Schema.Struct({
   soul: Schema.optionalKey(Schema.String),
   now: Schema.optionalKey(Schema.String),
   memory: Schema.optionalKey(Schema.String),
+  team: Schema.optionalKey(Schema.String),
 });
+
+/** A new Bot's own documents; the shared TEAM changes only through an update. */
+export const BotOwnDocumentsPatch = Schema.Struct(Struct.omit(BotDocumentsPatch.fields, ["team"]));
 
 const BotIconRulesInput = Schema.optionalKey(BotIconRules).annotate({
   description: `Avatar icons by state and time. Keys: ${BotAvatarState.literals.join(", ")}. Each step shows its icon (a shape, emoji or image) once the Bot has spent \`after\` minutes in that state. Replaces all rules; {} clears them.`,
@@ -363,7 +382,7 @@ export const BotCreateInput = Schema.Struct({
   ...Struct.mapOmit(BotEditableFields, ["name", "modelSelection"], Schema.optionalKey),
   slug: Schema.optionalKey(BotSlug).annotate({ description: "Default: derived from the name." }),
   iconRules: BotIconRulesInput,
-  documents: Schema.optionalKey(BotDocumentsPatch),
+  documents: Schema.optionalKey(BotOwnDocumentsPatch),
 });
 export type BotCreateInput = typeof BotCreateInput.Type;
 

@@ -2,6 +2,8 @@ import { BOT_THEME_COLOR, DEFAULT_BOT_AVATAR_SHAPE } from "@t3tools/client-runti
 import { botGroupSuggestions, shuffleBotIdentity } from "@t3tools/client-runtime/bot-form";
 import {
   AuthOrchestrationOperateScope,
+  BOT_DEFAULT_TOOLS,
+  BOT_DOCUMENTS,
   type BotCreateInput,
   type EnvironmentId,
   type ModelSelection,
@@ -30,6 +32,7 @@ import {
   useOpenThreadInMode,
 } from "./botActions";
 import {
+  BotCapabilitySwitches,
   BotField,
   BotMcpServerChecklist,
   BotModelPicker,
@@ -45,6 +48,7 @@ interface NewBotDraft {
   readonly icon: string;
   readonly color: string;
   readonly model: ModelSelection | null;
+  readonly tools: ReadonlyArray<string>;
   readonly mcpServerNames: ReadonlyArray<string>;
   readonly soul: string;
 }
@@ -56,6 +60,7 @@ const EMPTY_DRAFT: NewBotDraft = {
   icon: DEFAULT_BOT_AVATAR_SHAPE.id,
   color: BOT_THEME_COLOR,
   model: null,
+  tools: BOT_DEFAULT_TOOLS,
   mcpServerNames: [],
   soul: "",
 };
@@ -146,6 +151,7 @@ function NewBotForm(props: {
       groupName: groupName === "" ? null : groupName,
       icon: draft.icon,
       color: draft.color,
+      tools: draft.tools,
       mcpServerNames: draft.mcpServerNames,
       ...(soul === "" ? {} : { documents: { soul: draft.soul } }),
     };
@@ -300,6 +306,13 @@ function NewBotForm(props: {
                     onChange={(selection) => update({ model: selection })}
                   />
                 </BotField>
+                <BotField label={gt("Capabilities")}>
+                  <BotCapabilitySwitches
+                    tools={draft.tools}
+                    disabled={saving}
+                    onChange={(tools) => update({ tools })}
+                  />
+                </BotField>
                 <BotField label={gt("MCP servers")}>
                   <BotMcpServerChecklist
                     available={availableMcpServers}
@@ -309,7 +322,7 @@ function NewBotForm(props: {
                   />
                 </BotField>
                 <BotField
-                  label={gt("Starter {fileName}", { fileName: "SOUL.md" })}
+                  label={gt("Starter {fileName}", { fileName: BOT_DOCUMENTS.soul.heading })}
                   htmlFor="new-bot-soul"
                   hint={gt("Optional.")}
                 >

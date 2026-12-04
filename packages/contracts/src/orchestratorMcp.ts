@@ -75,7 +75,7 @@ const OrchestratorMcpSchedule = Schema.Union([
   OrchestratorMcpScheduleFromJsonString,
 ]).annotate({
   description:
-    "Trigger: {type:'interval',everyMs}, {type:'fixed_time',timeOfDay,weekdays?}, {type:'once',runAt}, {type:'webhook'}, or {type:'mcp_event',server,event,arguments?}.",
+    "Trigger: {type:'interval',everyMs}, {type:'fixed_time',timeOfDay,weekdays?}, {type:'once',runAt}, {type:'webhook'}, or {type:'mcp_event',server,event,arguments?,coalesceWindowSeconds?}.",
 });
 
 const OrchestratorMcpTargetOptionsFromRecord = Schema.Record(
@@ -1005,7 +1005,9 @@ export type OrchestratorMcpRequestSecretResult = typeof OrchestratorMcpRequestSe
 
 export const OrchestratorMcpAskUserInput = Schema.Struct({
   title: TrimmedNonEmptyString.annotate({ description: "The question, in one line." }),
-  body: Schema.optional(TrimmedNonEmptyString).annotate({ description: "Markdown under it." }),
+  body: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "Markdown under it: context only, never the options again.",
+  }),
   fields: Schema.optional(Schema.Array(OrchestrationV2CardField).check(Schema.isMaxLength(8))),
   actions: Schema.Array(OrchestrationV2CardAction)
     .check(Schema.isMinLength(1), Schema.isMaxLength(4))

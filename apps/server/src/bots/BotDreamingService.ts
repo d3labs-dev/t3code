@@ -34,8 +34,8 @@ const DREAM_RUN_LOOKBACK = 32;
 const dreamTaskId = (bot: BotRecord) => ScheduledTaskId.make(`${DREAM_TASK_PREFIX}${bot.id}`);
 
 /**
- * Each Bot's scheduled task `bot-dream:<botId>` asks it, in its own thread, to consolidate NOW.md
- * and MEMORY.md once it has been idle long enough; the task's gate skips every other occurrence.
+ * Each Bot's scheduled task `bot-dream:<botId>` asks it, in its own thread, to consolidate its NOW
+ * and MEMORY once it has been idle long enough; the task's gate skips every other occurrence.
  * When a consolidation completes, providers that have one get a native `/compact`.
  */
 export const make = Effect.gen(function* () {
@@ -164,6 +164,25 @@ export const make = Effect.gen(function* () {
       ),
   );
 
+  const forgetOwnDocumentsOnCompaction = Effect.fn(
+    "BotDreamingService.forgetOwnDocumentsOnCompaction",
+  )(
+    function* (threadId: ThreadId) {
+      const bot = yield* bots.findByThreadId(threadId);
+      if (Option.isNone(bot)) return;
+      yield* bots.forgetSeenOwnDocuments(bot.value.id);
+    },
+    (effect, threadId) =>
+      effect.pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Couldn't clear Bot document digests after compaction.", {
+            threadId,
+            cause,
+          }),
+        ),
+      ),
+  );
+
   const start = Effect.fn("BotDreamingService.start")(function* () {
     yield* scheduledTasks.registerRunGate(DREAM_TASK_PREFIX, mayDream);
     yield* forkParked(
@@ -180,11 +199,19 @@ export const make = Effect.gen(function* () {
     );
     const compactions = yield* FiberMap.make<ThreadId>();
     yield* forkParked(
-      Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
-        event.type === "run.updated" && event.payload.status === "completed"
-          ? FiberMap.run(compactions, event.threadId, compactAfterDream(event.threadId))
-          : Effect.void,
-      ),
+      Stream.runForEach(orchestrator.streamDomainEvents, (event) => {
+        if (event.type === "run.updated" && event.payload.status === "completed") {
+          return FiberMap.run(compactions, event.threadId, compactAfterDream(event.threadId));
+        }
+        if (
+          (event.type === "turn-item.created" || event.type === "turn-item.updated") &&
+          event.payload.type === "compaction" &&
+          event.payload.status === "completed"
+        ) {
+          return forgetOwnDocumentsOnCompaction(event.threadId);
+        }
+        return Effect.void;
+      }),
     );
   });
   return { start };
