@@ -262,7 +262,9 @@ describe("botsLive", () => {
         }),
       ),
     );
-    const roster = createBotsEnvironmentAtoms(runtime).botsLive({
+    const roster = createBotsEnvironmentAtoms(runtime, {
+      serverConfigValueAtom: () => Atom.make(null),
+    }).botsLive({
       environmentId: local,
       input: { includeArchived: true },
     });
@@ -547,7 +549,9 @@ describe("botTasks", () => {
             Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
         } as EnvironmentRegistry.EnvironmentRegistry["Service"]),
       );
-      const { botsLive, botTasks } = createBotsEnvironmentAtoms(runtime);
+      const { botsLive, botTasks } = createBotsEnvironmentAtoms(runtime, {
+        serverConfigValueAtom: () => Atom.make(null),
+      });
       const registry = AtomRegistry.make();
       yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
       const tasks = botTasks({ environmentId, input: { botId } });

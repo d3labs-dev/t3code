@@ -214,6 +214,7 @@ it.layer(NodeServices.layer)("the skills library folder setting", (it) => {
           ["grilling"],
         );
         assert.equal(library.libraryPath, path.join(libraryRoot, "skills"));
+        assert.deepEqual(yield* folders.listSkillLibrary(undefined), library);
         const plugin = yield* folders.linkSkills(folderPath, ["grilling"]);
         assert.deepEqual(
           plugin?.skills.map((skill) => skill.name),

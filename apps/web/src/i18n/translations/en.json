@@ -9217,10 +9217,6 @@
     " is reserved for T3 Code's built-in MCP server."
   ],
   "62c6fff87f8a6306": "Enter a valid http:// or https:// URL.",
-  "9419d9e98aa47209": "local",
-  "e59856a251390a12": "Loading skills…",
-  "7471fda5dad07d13": ["No skills in ", ["folder"], " on this environment."],
-  "9c609f3243355926": ["No skills match “", ["query"], "”."],
   "3625049ca3119da9": "Skills",
   "f94b108e02cc9706": [["on"], " on · ", ["total"], " in library"],
   "104e6fc8494769de": [
@@ -9230,6 +9226,10 @@
     ["name"],
     " can use only the skills on."
   ],
+  "9419d9e98aa47209": "local",
+  "e59856a251390a12": "Loading skills…",
+  "7471fda5dad07d13": ["No skills in ", ["folder"], " on this environment."],
+  "9c609f3243355926": ["No skills match “", ["query"], "”."],
   "56b74515b80d312a": "Search skills",
   "26e56746321a6c45": [
     "Search ",
@@ -9245,7 +9245,6 @@
   ],
   "7396d44bd1e6a2d7": "Clear search",
   "5ea1b8fbe375c8c0": ["Only ", ["name"]],
-  "c9cfc65db69c4b2f": ["On for ", ["name"], " · ", ["count"]],
   "1247dc5fd01e9ba9": "Not in library",
   "330fba37a5e6c56b": ["Library · ", ["count"]],
   "6ecbb736f54a0dab": [["on"], " of ", ["total"], " on"],
@@ -9253,6 +9252,8 @@
   "013e218976cd7ff6": "Turn all off",
   "679d3abddf07b649": "Bot only",
   "75374c447a11e244": "Replaces shared",
+  "14f2513b7b73f816": "Every Bot has this skill. Change that in Settings, under Bots.",
+  "346336d4d231c921": "All Bots",
   "59a3c984e3c75a5a": ["Runs only when someone types /", ["name"], " in the Bot's thread."],
   "d3a66f4e89590a90": "user-only",
   "187834d342d41e2d": [
@@ -15812,7 +15813,17 @@
   "a782991cdd9b71a7": "Use an absolute folder or one starting with ~/, such as ~/.claude.",
   "a17822849aa8251a": "Reset skills library folder to default",
   "253f24b0b5bc36cc": "Skills library folder",
-  "bb45f1f3e73b1a88": "Mixed",
+  "1d222d849456d1a1": "Every Bot on this environment has the skills on here. Each Bot's own settings add more for that Bot.",
+  "aac385fa2f2fe82a": "Turn off the skills for all Bots",
+  "b34243ed4871411f": "Connect an environment to change its Bots' settings.",
+  "bae41429fc844251": [
+    "Update T3 Code on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to change its Bots' settings."
+  ],
   "f9808ed6776e5b04": "Static prefix",
   "902116e86a4329e5": "Semantic prefix",
   "696d4f99ef8a6902": "Custom instructions",
@@ -17337,6 +17348,7 @@
   "1740c3938dd7faa9": "How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.",
   "a8db80235fa5f820": "Reset skipped runs kept to default",
   "b02798098387a77e": "Skipped runs kept",
+  "bb45f1f3e73b1a88": "Mixed",
   "1fdf38562bbcf86e": "Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart.",
   "ab8c13ed56c1c28b": "Suggest next prompt",
   "a9a30551ce8c448f": "Simlock device hosts",
@@ -20736,6 +20748,8 @@
   "97338960aeefa5d8": "Worktree cleanup",
   "28bd74dbcf420b82": "disk storage automatic delete deleted archived threads old inactive merged settled unchanged worktrees retention days project inherit off custom",
   "9ee69f50e0f95e40": "bots skills library folder agents claude path",
+  "9a18d7e3ff10b1cb": "Skills for all Bots",
+  "f477934469524bf5": "bots shared skills every bot common default",
   "f144f369ccedfeb3": "worktree location folder directory path drive external disk",
   "4bd0a9f2670abf4d": "disk storage delete old browser artifacts screenshots captures rotated logs cleanup retention",
   "86ec9e3898be8799": "Project defaults and overrides",

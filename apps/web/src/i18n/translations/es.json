@@ -9360,10 +9360,6 @@
     " está reservado para el servidor MCP integrado de T3 Code."
   ],
   "62c6fff87f8a6306": "Introduce una URL http:// o https:// válida.",
-  "9419d9e98aa47209": "local",
-  "e59856a251390a12": "Loading skills…",
-  "7471fda5dad07d13": ["No skills in ", ["folder"], " on this environment."],
-  "9c609f3243355926": ["No skills match “", ["query"], "”."],
   "3625049ca3119da9": "Skills",
   "f94b108e02cc9706": [["on"], " on · ", ["total"], " in library"],
   "104e6fc8494769de": [
@@ -9373,6 +9369,10 @@
     ["name"],
     " can use only the skills on."
   ],
+  "9419d9e98aa47209": "local",
+  "e59856a251390a12": "Loading skills…",
+  "7471fda5dad07d13": ["No skills in ", ["folder"], " on this environment."],
+  "9c609f3243355926": ["No skills match “", ["query"], "”."],
   "56b74515b80d312a": "Search skills",
   "26e56746321a6c45": [
     "Search ",
@@ -9388,7 +9388,6 @@
   ],
   "7396d44bd1e6a2d7": "Clear search",
   "5ea1b8fbe375c8c0": ["Solo ", ["name"]],
-  "c9cfc65db69c4b2f": ["On for ", ["name"], " · ", ["count"]],
   "1247dc5fd01e9ba9": "Not in library",
   "330fba37a5e6c56b": ["Library · ", ["count"]],
   "6ecbb736f54a0dab": [["on"], " of ", ["total"], " on"],
@@ -9396,6 +9395,8 @@
   "013e218976cd7ff6": "Turn all off",
   "679d3abddf07b649": "Solo este bot",
   "75374c447a11e244": "Reemplaza el skill compartido",
+  "14f2513b7b73f816": "Todos los bots tienen esta skill. Cámbialo en Ajustes, en Bots.",
+  "346336d4d231c921": "Todos los bots",
   "59a3c984e3c75a5a": ["Runs only when someone types /", ["name"], " in the Bot's thread."],
   "d3a66f4e89590a90": "user-only",
   "187834d342d41e2d": [
@@ -16000,7 +16001,17 @@
   "a782991cdd9b71a7": "Usa una carpeta absoluta o una que empiece por ~/, como ~/.claude.",
   "a17822849aa8251a": "Restablecer la carpeta de la biblioteca de skills",
   "253f24b0b5bc36cc": "Carpeta de la biblioteca de skills",
-  "bb45f1f3e73b1a88": "Mixto",
+  "1d222d849456d1a1": "Todos los bots de este entorno tienen las skills activadas aquí. Los ajustes de cada bot añaden más para ese bot.",
+  "aac385fa2f2fe82a": "Desactivar las skills de todos los bots",
+  "b34243ed4871411f": "Conecta un entorno para cambiar los ajustes de sus bots.",
+  "bae41429fc844251": [
+    "Actualiza T3 Code en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " para cambiar los ajustes de sus bots."
+  ],
   "f9808ed6776e5b04": "Prefijo fijo",
   "902116e86a4329e5": "Prefijo semántico",
   "696d4f99ef8a6902": "Instrucciones personalizadas",
@@ -17533,6 +17544,7 @@
   "1740c3938dd7faa9": "Cuántas ejecuciones omitidas conserva cada flujo de trabajo en su historial. Las ejecuciones omitidas más antiguas se eliminan; las que hicieron algo se conservan siempre.",
   "a8db80235fa5f820": "Restablecer las ejecuciones omitidas conservadas al valor predeterminado",
   "b02798098387a77e": "Ejecuciones omitidas conservadas",
+  "bb45f1f3e73b1a88": "Mixto",
   "1fdf38562bbcf86e": "Muestra un mensaje siguiente previsto en el cuadro de mensaje vacío tras un turno de Claude o Codex. Tab lo usa. Cada uno es una solicitud extra en caché de tu plan. Requiere Codex 0.165+. Los hilos de Claude se actualizan al reiniciar.",
   "ab8c13ed56c1c28b": "Sugerir el siguiente prompt",
   "a9a30551ce8c448f": "Hosts de dispositivos Simlock",
@@ -20982,6 +20994,8 @@
   "97338960aeefa5d8": "Limpieza de worktrees",
   "28bd74dbcf420b82": "disco almacenamiento eliminar automáticamente eliminados archivados hilos antiguos inactivos fusionados resueltos sin cambios worktrees retención días proyecto heredar desactivado personalizado",
   "9ee69f50e0f95e40": "bots skills biblioteca carpeta agents claude ruta",
+  "9a18d7e3ff10b1cb": "Skills para todos los bots",
+  "f477934469524bf5": "bots skills compartidas todos los bots comunes predeterminadas",
   "f144f369ccedfeb3": "worktree ubicación carpeta directorio ruta unidad disco externo",
   "4bd0a9f2670abf4d": "disco almacenamiento eliminar artefactos antiguos del navegador capturas de pantalla registros rotados limpieza retención",
   "86ec9e3898be8799": "Valores predeterminados y anulaciones del proyecto",

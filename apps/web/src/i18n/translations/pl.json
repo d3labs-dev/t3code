@@ -10301,10 +10301,6 @@
     " jest zarezerwowane dla wbudowanego serwera MCP T3 Code."
   ],
   "62c6fff87f8a6306": "Wpisz prawidłowy adres URL http:// lub https://.",
-  "9419d9e98aa47209": "local",
-  "e59856a251390a12": "Loading skills…",
-  "7471fda5dad07d13": ["No skills in ", ["folder"], " on this environment."],
-  "9c609f3243355926": ["No skills match “", ["query"], "”."],
   "3625049ca3119da9": "Umiejętności",
   "f94b108e02cc9706": [["on"], " on · ", ["total"], " in library"],
   "104e6fc8494769de": [
@@ -10314,6 +10310,10 @@
     ["name"],
     " can use only the skills on."
   ],
+  "9419d9e98aa47209": "local",
+  "e59856a251390a12": "Loading skills…",
+  "7471fda5dad07d13": ["No skills in ", ["folder"], " on this environment."],
+  "9c609f3243355926": ["No skills match “", ["query"], "”."],
   "56b74515b80d312a": "Search skills",
   "26e56746321a6c45": [
     "Search ",
@@ -10329,7 +10329,6 @@
   ],
   "7396d44bd1e6a2d7": "Clear search",
   "5ea1b8fbe375c8c0": ["Tylko ", ["name"]],
-  "c9cfc65db69c4b2f": ["On for ", ["name"], " · ", ["count"]],
   "1247dc5fd01e9ba9": "Not in library",
   "330fba37a5e6c56b": ["Library · ", ["count"]],
   "6ecbb736f54a0dab": [["on"], " of ", ["total"], " on"],
@@ -10337,6 +10336,8 @@
   "013e218976cd7ff6": "Turn all off",
   "679d3abddf07b649": "Tylko ten bot",
   "75374c447a11e244": "Zastępuje współdzielony skill",
+  "14f2513b7b73f816": "Każdy bot ma ten skill. Zmienisz to w Ustawieniach, w sekcji Boty.",
+  "346336d4d231c921": "Wszystkie boty",
   "59a3c984e3c75a5a": ["Runs only when someone types /", ["name"], " in the Bot's thread."],
   "d3a66f4e89590a90": "user-only",
   "187834d342d41e2d": [
@@ -17333,7 +17334,17 @@
   "a782991cdd9b71a7": "Użyj folderu bezwzględnego lub zaczynającego się od ~/, np. ~/.claude.",
   "a17822849aa8251a": "Przywróć domyślny folder biblioteki skilli",
   "253f24b0b5bc36cc": "Folder biblioteki skilli",
-  "bb45f1f3e73b1a88": "Mieszane",
+  "1d222d849456d1a1": "Każdy bot w tym środowisku ma włączone tutaj skille. Ustawienia danego bota dodają kolejne tylko dla niego.",
+  "aac385fa2f2fe82a": "Wyłącz skille dla wszystkich botów",
+  "b34243ed4871411f": "Połącz środowisko, aby zmienić ustawienia jego botów.",
+  "bae41429fc844251": [
+    "Zaktualizuj T3 Code na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", aby zmienić ustawienia jego botów."
+  ],
   "f9808ed6776e5b04": "Prefiks statyczny",
   "902116e86a4329e5": "Prefiks semantyczny",
   "696d4f99ef8a6902": "Niestandardowe instrukcje",
@@ -18944,6 +18955,7 @@
   "1740c3938dd7faa9": "Ile pominiętych uruchomień każdy workflow przechowuje w swojej historii. Starsze pominięte uruchomienia są usuwane, a uruchomienia, które coś zrobiły, są zawsze przechowywane.",
   "a8db80235fa5f820": "Przywróć domyślną liczbę przechowywanych pominiętych uruchomień",
   "b02798098387a77e": "Przechowywane pominięte uruchomienia",
+  "bb45f1f3e73b1a88": "Mieszane",
   "1fdf38562bbcf86e": "Pokazuj przewidywaną następną wiadomość w pustym composerze po turze Claude lub Codex. Tab ją wpisuje. Każda to dodatkowe zapisane żądanie w ramach Twojego planu. Wymaga Codex 0.165+. Wątki Claude aktualizują się po restarcie.",
   "ab8c13ed56c1c28b": "Proponuj następny prompt",
   "a9a30551ce8c448f": "Hosty urządzeń Simlock",
@@ -22482,6 +22494,8 @@
   "97338960aeefa5d8": "Czyszczenie worktree",
   "28bd74dbcf420b82": "dysk pamięć automatyczne usuwanie usunięte zarchiwizowane wątki stare nieaktywne scalone dokończone niezmienione worktree przechowywanie dni projekt dziedzicz wyłącz własne",
   "9ee69f50e0f95e40": "boty skille biblioteka folder agents claude ścieżka",
+  "9a18d7e3ff10b1cb": "Skille dla wszystkich botów",
+  "f477934469524bf5": "boty wspólne skille każdy bot domyślne",
   "f144f369ccedfeb3": "worktree lokalizacja folder katalog ścieżka napęd zewnętrzny dysk",
   "4bd0a9f2670abf4d": "dysk pamięć usuwanie stare artefakty przeglądarki zrzuty ekranu przechwytywania rotowane logi czyszczenie przechowywanie",
   "86ec9e3898be8799": "Wartości domyślne projektu i nadpisania",

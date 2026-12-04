@@ -8570,10 +8570,6 @@
     " 已保留给 T3 Code 的内置 MCP 服务器。"
   ],
   "62c6fff87f8a6306": "请输入有效的 http:// 或 https:// URL。",
-  "9419d9e98aa47209": "local",
-  "e59856a251390a12": "Loading skills…",
-  "7471fda5dad07d13": ["No skills in ", ["folder"], " on this environment."],
-  "9c609f3243355926": ["No skills match “", ["query"], "”."],
   "3625049ca3119da9": "技能",
   "f94b108e02cc9706": [["on"], " on · ", ["total"], " in library"],
   "104e6fc8494769de": [
@@ -8583,6 +8579,10 @@
     ["name"],
     " can use only the skills on."
   ],
+  "9419d9e98aa47209": "local",
+  "e59856a251390a12": "Loading skills…",
+  "7471fda5dad07d13": ["No skills in ", ["folder"], " on this environment."],
+  "9c609f3243355926": ["No skills match “", ["query"], "”."],
   "56b74515b80d312a": "Search skills",
   "26e56746321a6c45": [
     "Search ",
@@ -8598,7 +8598,6 @@
   ],
   "7396d44bd1e6a2d7": "Clear search",
   "5ea1b8fbe375c8c0": [["name"], " 专属"],
-  "c9cfc65db69c4b2f": ["On for ", ["name"], " · ", ["count"]],
   "1247dc5fd01e9ba9": "Not in library",
   "330fba37a5e6c56b": ["Library · ", ["count"]],
   "6ecbb736f54a0dab": [["on"], " of ", ["total"], " on"],
@@ -8606,6 +8605,8 @@
   "013e218976cd7ff6": "Turn all off",
   "679d3abddf07b649": "仅此 Bot",
   "75374c447a11e244": "替换共享技能",
+  "14f2513b7b73f816": "每个 Bot 都有此技能。可在设置的 Bot 中更改。",
+  "346336d4d231c921": "所有 Bot",
   "59a3c984e3c75a5a": ["Runs only when someone types /", ["name"], " in the Bot's thread."],
   "d3a66f4e89590a90": "user-only",
   "187834d342d41e2d": [
@@ -14857,7 +14858,17 @@
   "a782991cdd9b71a7": "请使用绝对路径或以 ~/ 开头的文件夹，例如 ~/.claude。",
   "a17822849aa8251a": "将技能库文件夹重置为默认值",
   "253f24b0b5bc36cc": "技能库文件夹",
-  "bb45f1f3e73b1a88": "各不相同",
+  "1d222d849456d1a1": "此环境中的每个 Bot 都拥有这里开启的技能。各 Bot 自己的设置可为该 Bot 添加更多技能。",
+  "aac385fa2f2fe82a": "关闭所有 Bot 共用的技能",
+  "b34243ed4871411f": "连接一个环境以更改其 Bot 的设置。",
+  "bae41429fc844251": [
+    "更新 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 上的 T3 Code 以更改其 Bot 的设置。"
+  ],
   "f9808ed6776e5b04": "固定前缀",
   "902116e86a4329e5": "语义前缀",
   "696d4f99ef8a6902": "自定义指令",
@@ -16320,6 +16331,7 @@
   "1740c3938dd7faa9": "每个工作流在历史中保留的已跳过运行数量。较早的已跳过运行会被删除；执行过操作的运行始终保留。",
   "a8db80235fa5f820": "将保留的已跳过运行数重置为默认值",
   "b02798098387a77e": "保留的已跳过运行",
+  "bb45f1f3e73b1a88": "各不相同",
   "1fdf38562bbcf86e": "Claude 或 Codex 完成一轮回复后，在空输入框中预测下一条消息。按 Tab 使用它。每次预测都会在你的套餐上产生一次额外的缓存请求。需要 Codex 0.165+。Claude 会话在重启后更新。",
   "ab8c13ed56c1c28b": "建议下一条提示词",
   "a9a30551ce8c448f": "Simlock 设备主机",
@@ -19633,6 +19645,8 @@
   "97338960aeefa5d8": "工作树清理",
   "28bd74dbcf420b82": "磁盘 存储 自动 删除 已删除 已归档 会话 旧 不活跃 已合并 已搞定 未更改 工作树 保留 天数 项目 继承 关闭 自定义",
   "9ee69f50e0f95e40": "Bot 技能 库 文件夹 agents claude 路径",
+  "9a18d7e3ff10b1cb": "所有 Bot 共用的技能",
+  "f477934469524bf5": "Bot 共享 技能 每个 Bot 通用 默认",
   "f144f369ccedfeb3": "工作树 位置 文件夹 目录 路径 驱动器 外部 磁盘",
   "4bd0a9f2670abf4d": "磁盘 存储 删除 旧 浏览器 产物 截图 捕获 轮换 日志 清理 保留",
   "86ec9e3898be8799": "项目默认设置与覆盖",

@@ -9316,10 +9316,6 @@
     " är reserverat för T3 Codes inbyggda MCP-server."
   ],
   "62c6fff87f8a6306": "Ange en giltig http://- eller https://-URL.",
-  "9419d9e98aa47209": "local",
-  "e59856a251390a12": "Loading skills…",
-  "7471fda5dad07d13": ["No skills in ", ["folder"], " on this environment."],
-  "9c609f3243355926": ["No skills match “", ["query"], "”."],
   "3625049ca3119da9": "Färdigheter",
   "f94b108e02cc9706": [["on"], " on · ", ["total"], " in library"],
   "104e6fc8494769de": [
@@ -9329,6 +9325,10 @@
     ["name"],
     " can use only the skills on."
   ],
+  "9419d9e98aa47209": "local",
+  "e59856a251390a12": "Loading skills…",
+  "7471fda5dad07d13": ["No skills in ", ["folder"], " on this environment."],
+  "9c609f3243355926": ["No skills match “", ["query"], "”."],
   "56b74515b80d312a": "Search skills",
   "26e56746321a6c45": [
     "Search ",
@@ -9344,7 +9344,6 @@
   ],
   "7396d44bd1e6a2d7": "Clear search",
   "5ea1b8fbe375c8c0": ["Endast ", ["name"]],
-  "c9cfc65db69c4b2f": ["On for ", ["name"], " · ", ["count"]],
   "1247dc5fd01e9ba9": "Not in library",
   "330fba37a5e6c56b": ["Library · ", ["count"]],
   "6ecbb736f54a0dab": [["on"], " of ", ["total"], " on"],
@@ -9352,6 +9351,8 @@
   "013e218976cd7ff6": "Turn all off",
   "679d3abddf07b649": "Endast denna bot",
   "75374c447a11e244": "Ersätter den delade skillen",
+  "14f2513b7b73f816": "Alla bottar har denna skill. Ändra det i Inställningar, under Bots.",
+  "346336d4d231c921": "Alla bottar",
   "59a3c984e3c75a5a": ["Runs only when someone types /", ["name"], " in the Bot's thread."],
   "d3a66f4e89590a90": "user-only",
   "187834d342d41e2d": [
@@ -15929,7 +15930,17 @@
   "a782991cdd9b71a7": "Använd en absolut mapp eller en som börjar med ~/, till exempel ~/.claude.",
   "a17822849aa8251a": "Återställ mappen för skill-biblioteket",
   "253f24b0b5bc36cc": "Mapp för skill-biblioteket",
-  "bb45f1f3e73b1a88": "Blandat",
+  "1d222d849456d1a1": "Alla bottar i den här miljön har de skills som är på här. Varje bots egna inställningar lägger till fler för den botten.",
+  "aac385fa2f2fe82a": "Stäng av skills för alla bottar",
+  "b34243ed4871411f": "Anslut en miljö för att ändra inställningarna för dess bottar.",
+  "bae41429fc844251": [
+    "Uppdatera T3 Code på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " för att ändra inställningarna för dess bottar."
+  ],
   "f9808ed6776e5b04": "Statiskt prefix",
   "902116e86a4329e5": "Semantiskt prefix",
   "696d4f99ef8a6902": "Anpassade instruktioner",
@@ -17453,6 +17464,7 @@
   "1740c3938dd7faa9": "Hur många överhoppade körningar varje arbetsflöde behåller i sin historik. Äldre överhoppade körningar tas bort; körningar som gjorde något behålls alltid.",
   "a8db80235fa5f820": "Återställ antal sparade överhoppade körningar till standard",
   "b02798098387a77e": "Sparade överhoppade körningar",
+  "bb45f1f3e73b1a88": "Blandat",
   "1fdf38562bbcf86e": "Visa ett förutsagt nästa meddelande i det tomma inmatningsfältet efter en omgång med Claude eller Codex. Tab använder det. Varje förslag är en extra cachad begäran i ditt abonnemang. Kräver Codex 0.165+. Claude-trådar uppdateras vid omstart.",
   "ab8c13ed56c1c28b": "Föreslå nästa prompt",
   "a9a30551ce8c448f": "Simlock-enhetsvärdar",
@@ -20891,6 +20903,8 @@
   "97338960aeefa5d8": "Rensning av worktrees",
   "28bd74dbcf420b82": "disk lagring automatisk ta bort borttagna arkiverade trådar gamla inaktiva mergade klara oförändrade worktrees kvarhållning dagar projekt ärv av anpassad",
   "9ee69f50e0f95e40": "bottar skills bibliotek mapp agents claude sökväg",
+  "9a18d7e3ff10b1cb": "Skills för alla bottar",
+  "f477934469524bf5": "bottar delade skills alla bottar gemensamma standard",
   "f144f369ccedfeb3": "worktree plats mapp katalog sökväg enhet extern disk",
   "4bd0a9f2670abf4d": "disk lagring ta bort gamla webbläsarartefakter skärmbilder inspelningar roterade loggar rensning kvarhållning",
   "86ec9e3898be8799": "Projektstandarder och åsidosättningar",

@@ -135,6 +135,15 @@ describe("serverSettings helpers", () => {
     });
   });
 
+  it("replaces the skills every Bot shares with the patched list, so one switched off is gone", () => {
+    const saved = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      botSharedSkills: ["grilling", "design-md"],
+    });
+    expect(
+      applyServerSettingsPatch(saved, { botSharedSkills: ["design-md"] }).botSharedSkills,
+    ).toEqual(["design-md"]);
+  });
+
   it("keeps a source control host's saved tokens when a patch sets another host's token", () => {
     const reference = { provider: "vault", reference: "github/token" };
     const saved = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {

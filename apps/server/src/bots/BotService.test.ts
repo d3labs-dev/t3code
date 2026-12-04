@@ -407,6 +407,8 @@ const makeHarness = Effect.gen(function* () {
   });
 
   const schedulerPasses = new Map<string, Effect.Effect<void>>();
+  // One layer value, so Bot folders read the settings a test changes.
+  const settingsLayer = ServerSettings.ServerSettingsService.layerTest();
   const layer = BotService.layer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(
@@ -425,7 +427,7 @@ const makeHarness = Effect.gen(function* () {
           Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
           Layer.provide(Layer.succeed(HostProcess.HomeDirectory, home)),
           Layer.provide(NodeCrypto.layer),
-          Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
+          Layer.provide(settingsLayer),
         ),
         projectsLayer,
         launchLayer,
@@ -449,7 +451,7 @@ const makeHarness = Effect.gen(function* () {
             ),
         }),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-        ServerSettings.ServerSettingsService.layerTest(),
+        settingsLayer,
         ServerConfig.layerTest(baseDir, baseDir),
       ),
     ),
@@ -532,6 +534,7 @@ const withBots = <A, E>(
     | BotStore.BotStore
     | BotFolders.BotFolders
     | ProjectionStore.ProjectionStoreV2
+    | ServerSettings.ServerSettingsService
   >,
 ) =>
   Effect.gen(function* () {
@@ -1452,13 +1455,14 @@ it.effect("lets a default Bot ask structured questions in Claude", () =>
 );
 
 it.effect(
-  "tells a Bot's session once when its skill names change, not when its skills relink",
+  "links a Bot's own and shared skills, and tells its session once when their names change",
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const resolver = yield* BotHarnessResolver.BotHarnessResolver;
+        const settings = yield* ServerSettings.ServerSettingsService;
         const skillFolder = path.join(harness.home, ".agents", "skills", "grilling");
         yield* fileSystem.makeDirectory(skillFolder, { recursive: true });
         const describeSkill = (description: string) =>
@@ -1469,15 +1473,16 @@ it.effect(
         yield* describeSkill("Grill a plan.");
         const bot = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
         const thread = { threadId: bot.threadId, cwd: bot.folderPath };
-        const turn = (skills: ReadonlyArray<string>) =>
+        const turn = (skills: ReadonlyArray<string>, shared: ReadonlyArray<string> = []) =>
           Effect.gen(function* () {
             yield* bots.update({ botId: bot.id, skills });
-            yield* resolver.resolve(thread);
+            yield* settings.updateSettings({ botSharedSkills: shared });
+            const profile = Option.getOrThrow(yield* resolver.resolve(thread));
             const update = Option.getOrThrow(
               yield* resolver.pendingUpdate({ ...thread, nativeThreadId: "session" }),
             );
             yield* update.record("session");
-            return update.text;
+            return [update.text, profile.skillPlugin?.skills.map((skill) => skill.name)];
           });
         const notice = (skills: string) =>
           `<bot-update>\nYour Bot setup changed. Any section below replaces the one in your instructions.\n\n## Skills\n\n${skills}\n</bot-update>`;
@@ -1487,9 +1492,20 @@ it.effect(
         yield* describeSkill("Grill a plan until it holds.");
         const relinked = yield* turn(["grilling"]);
         const removed = yield* turn([]);
+        const shared = yield* turn([], ["grilling"]);
+        const sharedAndOwn = yield* turn(["grilling"], ["grilling"]);
+        const unshared = yield* turn(["grilling"]);
         assert.deepStrictEqual(
-          [first, added, relinked, removed],
-          ["", notice("grilling"), "", notice("(none)")],
+          [first, added, relinked, removed, shared, sharedAndOwn, unshared],
+          [
+            ["", undefined],
+            [notice("grilling"), ["agents:grilling"]],
+            ["", ["agents:grilling"]],
+            [notice("(none)"), undefined],
+            [notice("grilling"), ["agents:grilling"]],
+            ["", ["agents:grilling"]],
+            ["", ["agents:grilling"]],
+          ],
         );
       }).pipe(Effect.provide(layerBotHarnessResolver)),
     ),

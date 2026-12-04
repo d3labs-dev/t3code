@@ -163,6 +163,12 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`submodules`,
     msg({ context: "settings search keyword" })`start from remote`,
   ],
+  SettingsBots: [
+    msg({ context: "settings search keyword" })`skills`,
+    msg({ context: "settings search keyword" })`skills library`,
+    msg({ context: "settings search keyword" })`shared skills`,
+    msg({ context: "settings search keyword" })`skills folder`,
+  ],
   SettingsLabs: [
     msg({ context: "settings search keyword" })`beta`,
     msg({ context: "settings search keyword" })`linked environments`,
