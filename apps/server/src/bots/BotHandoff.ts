@@ -1,7 +1,7 @@
 import type { BotId, BotTask } from "@t3tools/contracts";
 import * as Result from "effect/Result";
 
-export const MAX_HANDOFF_DEPTH = 4;
+export const MAX_HANDOFF_DEPTH = 3;
 
 /**
  * How many `bot_message` wakes may follow one another: a question and its answer. A turn that

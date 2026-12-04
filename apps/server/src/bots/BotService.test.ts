@@ -431,7 +431,23 @@ const makeHarness = Effect.gen(function* () {
         launchLayer,
         threadsLayer,
         Layer.mock(ThreadSearch.ThreadSearch)({}),
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadAndProjectTitles: (threadIds) =>
+            Effect.sync(() =>
+              Object.fromEntries(
+                threadIds.flatMap((threadId) => {
+                  const thread = threads.get(threadId);
+                  if (thread === undefined) return [];
+                  const project = bootstraps.find(
+                    ({ projectId }) => projectId === thread.projectId,
+                  );
+                  return [
+                    [threadId, { title: thread.title, projectTitle: project?.title ?? null }],
+                  ];
+                }),
+              ),
+            ),
+        }),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         ServerSettings.ServerSettingsService.layerTest(),
         ServerConfig.layerTest(baseDir, baseDir),
@@ -510,7 +526,12 @@ const withBots = <A, E>(
   ) => Effect.Effect<
     A,
     E,
-    Scope.Scope | FileSystem.FileSystem | Path.Path | BotStore.BotStore | BotFolders.BotFolders
+    | Scope.Scope
+    | FileSystem.FileSystem
+    | Path.Path
+    | BotStore.BotStore
+    | BotFolders.BotFolders
+    | ProjectionStore.ProjectionStoreV2
   >,
 ) =>
   Effect.gen(function* () {
@@ -1959,7 +1980,7 @@ it.effect("settles on start the tasks whose runs ended while no reactor ran, wak
 );
 
 it.effect(
-  "refuses a task only for a loop or a depth over 4 in its own parent chain, not for other open tasks",
+  "refuses a task only for a loop or a depth over 3 in its own parent chain, not for other open tasks",
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
@@ -1997,16 +2018,15 @@ it.effect(
 
         const chain = yield* createBots(
           bots,
-          Array.from({ length: 7 }, (_, index) => `Bot ${index}`),
+          Array.from({ length: 6 }, (_, index) => `Bot ${index}`),
         );
         let parent: { readonly id: BotTaskId } | undefined;
-        for (let index = 0; index < 5; index++) {
+        for (let index = 0; index < 4; index++) {
           parent = (yield* handOff(chain[index]!, chain[index + 1]!, parent)).task;
         }
-        assert.strictEqual(
-          (yield* verdict(handOff(chain[5]!, chain[6]!, parent))).code,
-          "handoff_refused",
-        );
+        const tooDeep = yield* verdict(handOff(chain[4]!, chain[5]!, parent));
+        assert.strictEqual(tooDeep.code, "handoff_refused");
+        assert.include(tooDeep.message, "more than 3 tasks deep");
       }),
     ),
 );
@@ -2051,12 +2071,24 @@ it.effect(
           "Fix the login redirect.\n\nThe callback drops the next param.",
         );
         const flaky = yield* launch("Flaky test", "Deflake the login test.");
+        const flakyThread = harness.threads.get(flaky.threadId)!;
+        harness.threads.set(flaky.threadId, {
+          ...flakyThread,
+          projectId: ProjectId.make("project:deleted"),
+        });
         yield* harness.flushReactor(scribe!);
 
         const watching = promptSection(yield* nextPrompt(engineer!), "Open tasks");
-        assert.include(watching, `coding thread ${fix.threadId}`);
+        assert.include(watching, `on coding thread "Fix login" (Bots, ${fix.threadId}), opened`);
+        assert.include(watching, `on coding thread "Flaky test" (${flaky.threadId}), opened`);
         assert.include(watching, "Fix the login redirect.");
         assert.notInclude(watching, "The callback drops the next param.");
+
+        const fixThread = harness.threads.get(fix.threadId)!;
+        harness.threads.delete(fix.threadId);
+        const unknown = promptSection(yield* nextPrompt(engineer!), "Open tasks");
+        harness.threads.set(fix.threadId, fixThread);
+        assert.include(unknown, `on coding thread ${fix.threadId}, opened`);
 
         yield* Queue.offer(harness.events, runUpdated(fix.threadId, fix.runId, "completed"));
         yield* Queue.offer(harness.events, runUpdated(flaky.threadId, flaky.runId, "failed"));

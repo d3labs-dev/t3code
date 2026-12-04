@@ -7745,7 +7745,11 @@ describe("orchestration v2 provider switching", () => {
       }).pipe(
         Effect.provide(
           ProviderReplayHarness.layerWithRegistry({ name: "bot-setup-update" }, layerRegistry).pipe(
-            Layer.provide(layerBotHarnessResolver),
+            Layer.provide(
+              layerBotHarnessResolver.pipe(
+                Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
+              ),
+            ),
             Layer.provideMerge(layerBots),
           ),
         ),

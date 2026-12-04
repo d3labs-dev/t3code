@@ -23,6 +23,7 @@ import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessRes
 import * as BotFolders from "./BotFolders.ts";
 import { MAX_HANDOFF_DEPTH, MAX_WAKE_DEPTH } from "./BotHandoff.ts";
 import * as BotStore from "./BotStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 
 export type BotRosterLine = Pick<BotRecord, "slug" | "name" | "role" | "isPrimary">;
@@ -69,9 +70,10 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 
 ## Coding work
 - Hand work longer than a few tool calls to a thread or a subagent with a complete brief, tell the user in one sentence what's running, and end your turn.
-- \`t3_thread_launch\` opens a thread in a project, here or in another environment (\`environmentId\`). You supervise it: a \`[Coding thread update: ...]\` message wakes you when it ends or asks something. The user has asked you to launch one whenever your work needs it.
+- \`t3_thread_launch\` opens a thread in a project, here or in another environment (\`environmentId\`), with the project's worktree strategy. Run all repo work through launched threads. You supervise it: a \`[Coding thread update: ...]\` message wakes you when it ends or asks something. The user has asked you to launch one whenever your work needs it.
+- Send follow-ups, fixes and the next phase on the same branch or PR to the thread already on it with \`t3_thread_send\`; Open tasks names the threads you watch. Launch a new thread for a new branch or parallel, independent work.
 - Settle a thread you launched with \`t3_thread_organize\` (action \`settle\`) once its work is done.
-- \`delegate_task\` opens a subagent nested under you, starting in your folder.`;
+- \`delegate_task\` runs a nested subagent in your folder for non-repo work. For an independent review of repo work, launch a fresh thread or have the coding thread run a read-only \`delegate_task\` (\`isolation: "shared"\`) inside its worktree.`;
 
 const tableCell = (value: string) => value.replaceAll("|", "\\|").replace(/\s+/g, " ").trim();
 
@@ -174,10 +176,22 @@ const firstLine = (text: string) => {
 
 type OpenTasks = Effect.Success<ReturnType<BotStore.BotStore["Service"]["listOpenTasksForBot"]>>;
 
+type ThreadTitles = Effect.Success<
+  ReturnType<ProjectionStore.ProjectionStoreV2["Service"]["getThreadAndProjectTitles"]>
+>;
+
+const codingThreadLabel = (threadId: ThreadId, titles: ThreadTitles) => {
+  const found = titles[threadId];
+  if (found === undefined) return threadId;
+  const where = found.projectTitle === null ? threadId : `${found.projectTitle}, ${threadId}`;
+  return `${JSON.stringify(found.title)} (${where})`;
+};
+
 const openTasksSection = (
   bot: BotRecord,
   { tasks, olderCount }: OpenTasks,
   peers: ReadonlyMap<BotId, BotRecord>,
+  threadTitles: ThreadTitles,
 ) =>
   [
     "## Open tasks",
@@ -189,7 +203,7 @@ const openTasksSection = (
           ...tasks.map((task) => {
             const peer =
               task.kind === "thread"
-                ? `on coding thread ${task.targetThreadId}`
+                ? `on coding thread ${codingThreadLabel(task.targetThreadId, threadTitles)}`
                 : task.requesterBotId === bot.id
                   ? `to ${peerSlug(peers, task.targetBotId)}`
                   : `from ${peerSlug(peers, task.requesterBotId)}`;
@@ -225,12 +239,20 @@ const newsSection = ({ items, olderCount }: BotInbox, peers: ReadonlyMap<BotId, 
       ].join("\n");
 
 /** The sections a changed setup sends in full. */
-const setupSections = ({ bot, documents, roster, peers, openTasks, sharedDir }: BotSetup) => ({
+const setupSections = ({
+  bot,
+  documents,
+  roster,
+  peers,
+  openTasks,
+  threadTitles,
+  sharedDir,
+}: BotSetup) => ({
   identity: identitySection(bot, [`- Shared folder: ${sharedDir}`]),
   soul: documentSection(documents, "soul"),
   roster: rosterSection(bot, roster),
   skills: ["## Skills", "", bot.skills.length === 0 ? "(none)" : bot.skills.join(", ")].join("\n"),
-  tasks: openTasksSection(bot, openTasks, peers),
+  tasks: openTasksSection(bot, openTasks, peers, threadTitles),
 });
 
 export const buildBotHarnessProfile = (
@@ -265,7 +287,7 @@ export const buildBotHarnessProfile = (
 const failed = (message: string) => (cause: unknown) =>
   new BotError({ code: "operation_failed", message, cause });
 
-/** None for any thread that is not a bot's. Reads only bot storage, so the provider layer can use it. */
+/** None for any thread that is not a bot's. Reads only storage, so the provider layer can use it. */
 export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(function* (
   threadId: ThreadId,
 ) {
@@ -288,6 +310,26 @@ export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(f
   return Option.some(buildBotHarnessProfile({ ...setup, skillPlugin }));
 });
 
+/** Titles only label tasks, so a failed read falls back to thread ids instead of stopping the turn. */
+const readThreadTitles = Effect.fn("BotHarnessProfile.readThreadTitles")(function* (
+  tasks: OpenTasks["tasks"],
+) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const localThreadIds = tasks.flatMap((task) =>
+    task.kind === "thread" && task.watchedEnvironmentId === null ? [task.targetThreadId] : [],
+  );
+  if (localThreadIds.length === 0) return {};
+  return yield* projections
+    .getThreadAndProjectTitles(localThreadIds)
+    .pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Couldn't read coding thread titles for a Bot.", { cause }).pipe(
+          Effect.as<ThreadTitles>({}),
+        ),
+      ),
+    );
+});
+
 const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: BotRecord) {
   const store = yield* BotStore.BotStore;
   const folders = yield* BotFolders.BotFolders;
@@ -306,6 +348,7 @@ const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: Bo
     ],
     { concurrency: "unbounded" },
   );
+  const threadTitles = yield* readThreadTitles(openTasks.tasks);
   return {
     bot,
     documents,
@@ -313,6 +356,7 @@ const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: Bo
     roster: bots.filter((peer) => peer.archivedAt === null),
     peers: new Map(bots.map((peer) => [peer.id, peer] as const)),
     openTasks,
+    threadTitles,
     mcpServers,
     sharedDir: folders.sharedDir,
     authSettings,
@@ -383,7 +427,9 @@ const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* 
 export const layerBotHarnessResolver = Layer.effect(
   BotHarnessResolver.BotHarnessResolver,
   Effect.gen(function* () {
-    const storage = yield* Effect.context<BotStore.BotStore | BotFolders.BotFolders>();
+    const storage = yield* Effect.context<
+      BotStore.BotStore | BotFolders.BotFolders | ProjectionStore.ProjectionStoreV2
+    >();
     const { root } = yield* BotFolders.BotFolders;
     const path = yield* Path.Path;
     // Every Bot thread works in its folder under the Bots root. One there must not run
