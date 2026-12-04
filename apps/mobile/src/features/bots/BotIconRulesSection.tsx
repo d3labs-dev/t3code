@@ -10,7 +10,7 @@ import {
 } from "@t3tools/client-runtime/bot-form";
 import { BOT_ICON_STEPS_MAX, type BotIconRules, type BotIconStep } from "@t3tools/contracts";
 import * as Haptics from "expo-haptics";
-import { T, useGT, useMessages, Var } from "gt-react-native";
+import { T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -46,10 +46,7 @@ function IconStepTile(props: {
     <View className="w-16 items-center gap-1.5">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Change the {state} icon at {time}", {
-          state: props.stateLabel,
-          time,
-        })}
+        accessibilityLabel={gt`Change the ${{ state: props.stateLabel }} icon at ${{ time }}`}
         accessibilityState={{ selected: props.selected, disabled: props.disabled }}
         disabled={props.disabled}
         onPress={() => {
@@ -70,7 +67,7 @@ function IconStepTile(props: {
         />
       </Pressable>
       <TextInput
-        accessibilityLabel={gt("Time in the {state} state", { state: props.stateLabel })}
+        accessibilityLabel={gt`Time in the ${{ state: props.stateLabel }} state`}
         autoCapitalize="none"
         autoCorrect={false}
         value={typed ?? time}
@@ -92,7 +89,7 @@ function IconStepTile(props: {
 
 function IconStateCard(props: {
   readonly state: string;
-  readonly label: string;
+  readonly label: string | Msg;
   readonly description: string;
   readonly first: boolean;
   readonly rules: BotIconRules;
@@ -137,7 +134,7 @@ function IconStateCard(props: {
           <View className="w-16 items-center gap-1.5">
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Add a {state} step", { state: label })}
+              accessibilityLabel={gt`Add a ${{ state: label }} step`}
               disabled={props.disabled}
               onPress={() => {
                 void Haptics.selectionAsync();
@@ -179,7 +176,7 @@ function IconStateCard(props: {
             tone="text"
             size="compact"
             icon="trash"
-            label={gt("Remove step")}
+            label={gt`Remove step`}
             disabled={props.disabled}
             onPress={() => {
               setSelected(null);
@@ -204,10 +201,8 @@ export function BotIconRulesSection(props: {
   const gt = useGT();
   return (
     <ListSection
-      title={gt("Avatar by state")}
-      footer={gt(
-        "Swap the avatar as time passes in each state. Muted and archived Bots keep their main icon.",
-      )}
+      title={gt`Avatar by state`}
+      footer={gt`Swap the avatar as time passes in each state. Muted and archived Bots keep their main icon.`}
     >
       {BOT_ICON_STATES.map((entry, index) => (
         <IconStateCard

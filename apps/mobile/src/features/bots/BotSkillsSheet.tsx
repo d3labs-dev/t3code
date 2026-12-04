@@ -3,7 +3,7 @@ import { type BotSkillRow, botSkillPicker, setBotSkills } from "@t3tools/client-
 import { BotId, EnvironmentId } from "@t3tools/contracts";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
-import { useGT } from "gt-react-native";
+import { useGT, plural, part } from "gt-react-native";
 import { useRef, useState } from "react";
 import {
   Pressable,
@@ -55,7 +55,7 @@ export function BotSkillsSheet(
     query,
   });
   const searching = query.trim() !== "";
-  const localPack = gt("local", { $context: "pack name for skills added by hand" });
+  const localPack = gt({ context: "pack name for skills added by hand" })`local`;
   const set = (names: ReadonlyArray<string>, on: boolean) => {
     void Haptics.selectionAsync();
     setPicks((current) => ({ ...current, skills: setBotSkills(selected, names, on) }));
@@ -77,12 +77,12 @@ export function BotSkillsSheet(
             .filter(Boolean)
             .join(" · ")
         : row.listing.kind === "not-in-library"
-          ? gt("Not in library")
+          ? gt`Not in library`
           : undefined,
     descriptionLines: 2,
     meta: row.userOnlyTag ? (
       <SkillTag>
-        {gt("user-only", { $context: "tag on a skill only a person can run, by typing its name" })}
+        {gt({ context: "tag on a skill only a person can run, by typing its name" })`user-only`}
       </SkillTag>
     ) : undefined,
     value: row.enabled,
@@ -91,30 +91,26 @@ export function BotSkillsSheet(
   });
 
   const status = {
-    loading: library.error ?? gt("Loading skills…"),
-    "empty-library": gt("No skills in {folder} on this environment.", {
-      folder: library.data?.libraryPath,
-    }),
-    "no-match": gt("No skills match “{query}”.", { query: query.trim() }),
+    loading: library.error ?? gt`Loading skills…`,
+    "empty-library": gt`No skills in ${{ folder: library.data?.libraryPath }} on this environment.`,
+    "no-match": gt`No skills match “${{ query: query.trim() }}”.`,
     ready: null,
   }[picker.status];
 
   return (
     <View className="flex-1 bg-sheet">
       <SheetHeader
-        title={gt("Skills")}
-        subtitle={gt("{name} · {count} on", { name: botName, count: selected.length })}
+        title={gt`Skills`}
+        subtitle={gt`${{ name: botName }} · ${{ count: selected.length }} on`}
         onClose={() => navigation.goBack()}
       />
       <View className="flex-row px-5 pb-3" style={{ paddingTop: barOverlap + 8 }}>
         <SearchField
           inputRef={searchRef}
           autoFocus={false}
-          accessibilityLabel={gt("Search skills")}
-          clearAccessibilityLabel={gt("Clear search")}
-          placeholder={gt("Search {count, plural, one {{count} skill} other {{count} skills}}", {
-            count: picker.libraryCount,
-          })}
+          accessibilityLabel={gt`Search skills`}
+          clearAccessibilityLabel={gt`Clear search`}
+          placeholder={gt`Search ${plural({ count: picker.libraryCount }, { one: part`${{ count: picker.libraryCount }} skill`, other: part`${{ count: picker.libraryCount }} skills` })}`}
           value={query}
           onChangeText={(next) => {
             setQuery(next);
@@ -136,21 +132,21 @@ export function BotSkillsSheet(
           </Text>
         )}
         {picker.botOnly.length === 0 ? null : (
-          <ListSection title={gt("Only {name}", { name: botName })}>
+          <ListSection title={gt`Only ${{ name: botName }}`}>
             {picker.botOnly.map((row, index) => (
               <View key={row.skill.name}>
                 {index > 0 ? <View className="ms-4 h-px bg-border-subtle" /> : null}
                 <ListRowLayout
                   label={row.skill.name}
                   description={
-                    [row.replacesShared ? gt("Replaces shared") : undefined, row.skill.description]
+                    [row.replacesShared ? gt`Replaces shared` : undefined, row.skill.description]
                       .filter(Boolean)
                       .join(" · ") || undefined
                   }
                   descriptionLines={2}
                   meta={
                     <SkillTag>
-                      {gt("Bot only", { $context: "tag on a skill in one Bot's own folder" })}
+                      {gt({ context: "tag on a skill in one Bot's own folder" })`Bot only`}
                     </SkillTag>
                   }
                 />
@@ -160,10 +156,7 @@ export function BotSkillsSheet(
         )}
         {picker.pinned.length === 0 ? null : (
           <ListSection
-            title={gt("On for {name} · {count}", {
-              name: botName,
-              count: picker.pinned.filter((row) => row.enabled).length,
-            })}
+            title={gt`On for ${{ name: botName }} · ${{ count: picker.pinned.filter((row) => row.enabled).length }}`}
           >
             {picker.pinned.map((row, index) => (
               <View key={row.name}>
@@ -178,7 +171,7 @@ export function BotSkillsSheet(
             <CollapsibleListSection
               key={pack.pack ?? ""}
               title={pack.pack ?? localPack}
-              count={gt("{on} of {total} on", { on: pack.enabledCount, total: pack.total })}
+              count={gt`${{ on: pack.enabledCount }} of ${{ total: pack.total }} on`}
               expanded={searching || expanded.has(pack.pack)}
               onToggle={() => toggleExpanded(pack.pack)}
               trailing={
@@ -189,7 +182,7 @@ export function BotSkillsSheet(
                   className="rounded-full bg-grouped-card px-2.5 py-1 active:opacity-70 disabled:opacity-45"
                 >
                   <Text textRole="footnote" className="font-t3-medium text-foreground">
-                    {pack.turnAll.on ? gt("Turn all on") : gt("Turn all off")}
+                    {pack.turnAll.on ? gt`Turn all on` : gt`Turn all off`}
                   </Text>
                 </Pressable>
               }

@@ -4,13 +4,13 @@ import {
   isBotHexColor,
 } from "@t3tools/client-runtime/bot-avatar";
 import { BOT_DEFAULT_COLOR } from "@t3tools/contracts";
-import { msg } from "gt-react-native";
+import { msg, type Msg } from "gt-react-native";
 
 export const BOT_VISUAL_STYLES = [
-  { id: "flat", label: msg("Flat", { $context: "Bot avatar finish" }) },
-  { id: "glass", label: msg("Glass", { $context: "Bot avatar finish" }) },
-  { id: "minimal", label: msg("Outline", { $context: "Bot avatar finish" }) },
-] as const satisfies ReadonlyArray<{ id: BotVisualStyle; label: string }>;
+  { id: "flat", label: msg({ context: "Bot avatar finish" })`Flat` },
+  { id: "glass", label: msg({ context: "Bot avatar finish" })`Glass` },
+  { id: "minimal", label: msg({ context: "Bot avatar finish" })`Outline` },
+] as const satisfies ReadonlyArray<{ id: BotVisualStyle; label: string | Msg }>;
 
 type Rgb = readonly [number, number, number];
 

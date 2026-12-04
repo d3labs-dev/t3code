@@ -10,17 +10,17 @@ import type {
 } from "@t3tools/contracts";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M, Msg } from "gt-i18n";
 
 import { BOT_CAPABILITIES, extraBotTools, hasBotCapability } from "./botForm.ts";
 import { formatModelSelectionEffort, readSelectedEffortValue } from "./state/threadExecution.ts";
 
 const RUNTIME_MODE_LABELS = {
-  "approval-required": msg("Supervised", { $context: "permission mode, agent asks before acting" }),
+  "approval-required": msg({ context: "permission mode, agent asks before acting" })`Supervised`,
   "auto-accept-edits": msg("Auto-accept edits"),
-  auto: msg("Auto", { $context: "permission mode, provider approves routine actions" }),
+  auto: msg({ context: "permission mode, provider approves routine actions" })`Auto`,
   "full-access": msg("Full access"),
-} satisfies Record<RuntimeMode, string>;
+} satisfies Record<RuntimeMode, string | Msg>;
 
 export type BotProposalItem = Extract<
   OrchestrationV2TurnItem,
@@ -79,7 +79,7 @@ function soulRest(soul: string): string {
 /** What a proposed Bot's card says, so web and mobile draw the same card. */
 export function botProposalCard(
   design: BotDesign,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
   providers: ReadonlyArray<ServerProvider> = [],
 ) {
   const soul = design.documents?.soul;
@@ -93,7 +93,7 @@ export function botProposalCard(
   const facts = [
     { label: resolve(msg("Model")), value: effort === null ? model : `${model} · ${effort}` },
     {
-      label: resolve(msg("Access", { $context: "a Bot's permission mode" })),
+      label: resolve(msg({ context: "a Bot's permission mode" })`Access`),
       value: resolve(RUNTIME_MODE_LABELS[design.runtimeMode]),
     },
     ...(design.mcpServerNames.length === 0
@@ -116,37 +116,37 @@ export function botProposalCard(
             hasBotCapability(design.tools, capability) ? [resolve(capability.label)] : [],
           ),
           ...extraBotTools(design.tools),
-        ].join(", ") || resolve(msg("none", { $context: "no tools or servers" })),
+        ].join(", ") || resolve(msg({ context: "no tools or servers" })`none`),
     },
     soul: soul === undefined ? "" : soulRest(soul),
   };
 }
 
 const BOT_DESIGN_FIELD_LABELS = {
-  name: msg("name", { $context: "a Bot setting that changed" }),
-  slug: msg("handle", { $context: "a Bot setting that changed" }),
-  role: msg("role", { $context: "a Bot setting that changed" }),
-  groupName: msg("group", { $context: "a Bot setting that changed" }),
-  icon: msg("icon", { $context: "a Bot setting that changed" }),
-  color: msg("color", { $context: "a Bot setting that changed" }),
-  isPrimary: msg("primary", { $context: "a Bot setting that changed" }),
-  modelSelection: msg("model", { $context: "a Bot setting that changed" }),
-  runtimeMode: msg("access", { $context: "a Bot setting that changed" }),
-  tools: msg("tools", { $context: "a Bot setting that changed" }),
-  mcpServerNames: msg("MCP servers", { $context: "a Bot setting that changed" }),
-  skills: msg("skills", { $context: "a Bot setting that changed" }),
-  systemPromptMode: msg("system prompt", { $context: "a Bot setting that changed" }),
-  documents: msg("SOUL", { $context: "a Bot setting that changed" }),
-} satisfies Record<OrchestrationV2BotDesignField, string>;
+  name: msg({ context: "a Bot setting that changed" })`name`,
+  slug: msg({ context: "a Bot setting that changed" })`handle`,
+  role: msg({ context: "a Bot setting that changed" })`role`,
+  groupName: msg({ context: "a Bot setting that changed" })`group`,
+  icon: msg({ context: "a Bot setting that changed" })`icon`,
+  color: msg({ context: "a Bot setting that changed" })`color`,
+  isPrimary: msg({ context: "a Bot setting that changed" })`primary`,
+  modelSelection: msg({ context: "a Bot setting that changed" })`model`,
+  runtimeMode: msg({ context: "a Bot setting that changed" })`access`,
+  tools: msg({ context: "a Bot setting that changed" })`tools`,
+  mcpServerNames: msg({ context: "a Bot setting that changed" })`MCP servers`,
+  skills: msg({ context: "a Bot setting that changed" })`skills`,
+  systemPromptMode: msg({ context: "a Bot setting that changed" })`system prompt`,
+  documents: msg({ context: "a Bot setting that changed" })`SOUL`,
+} satisfies Record<OrchestrationV2BotDesignField, string | Msg>;
 
 /** "Changed: model, role" for a proposal that replaces one a user message withdrew. */
 export function botProposalChanges(
   fields: ReadonlyArray<OrchestrationV2BotDesignField> | undefined,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string | null {
   if (fields === undefined || fields.length === 0) return null;
   const labels = [...new Set(fields.map((field) => resolve(BOT_DESIGN_FIELD_LABELS[field])))];
-  return resolve(msg("Changed: {fields}", { fields: labels.join(", ") }));
+  return resolve(msg`Changed: ${{ fields: labels.join(", ") }}`);
 }
 
 /** What an entry is to the ordering of proposal cards; null for anything else. */

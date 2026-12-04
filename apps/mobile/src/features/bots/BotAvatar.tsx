@@ -13,7 +13,7 @@ import {
 import type { BotAvatarReference, BotStatus } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { Image } from "expo-image";
-import { msg } from "gt-react-native";
+import { msg, type Msg } from "gt-react-native";
 import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import Svg, { G, Path, Rect } from "react-native-svg";
@@ -52,11 +52,11 @@ const STATUS_DOT_PX: Record<BotAvatarSize, number> = {
   xl: 16,
 };
 
-export const BOT_STATUS_LABEL: Record<BotStatus, string> = {
-  idle: msg("Idle", { $context: "Bot status" }),
-  working: msg("Working", { $context: "Bot status" }),
-  waiting: msg("Waiting", { $context: "Bot status" }),
-  error: msg("Error", { $context: "Bot status" }),
+export const BOT_STATUS_LABEL: Record<BotStatus, string | Msg> = {
+  idle: msg({ context: "Bot status" })`Idle`,
+  working: msg({ context: "Bot status" })`Working`,
+  waiting: msg({ context: "Bot status" })`Waiting`,
+  error: msg({ context: "Bot status" })`Error`,
 };
 
 function BotFace(props: {

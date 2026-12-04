@@ -174,7 +174,7 @@ function ArchivedBotRow({ entry }: { readonly entry: ScopedBotEntry }) {
   const [restoring, setRestoring] = useState(false);
   const restore = async () => {
     setRestoring(true);
-    await update(environmentId, { botId: bot.id, archived: false }, gt("Could not restore Bot"));
+    await update(environmentId, { botId: bot.id, archived: false }, gt`Could not restore Bot`);
     setRestoring(false);
   };
   return (
@@ -193,7 +193,7 @@ function ArchivedBotRow({ entry }: { readonly entry: ScopedBotEntry }) {
       <Button
         size="xs"
         variant="ghost-muted"
-        aria-label={gt("Restore {name}", { name: bot.name })}
+        aria-label={gt`Restore ${{ name: bot.name }}`}
         disabled={!canUpdate || restoring}
         onClick={() => void restore()}
       >
@@ -256,7 +256,7 @@ function BotGroup(props: {
             )}
             aria-hidden
           />
-          <span className="min-w-0 truncate">{props.name ?? gt("Ungrouped")}</span>
+          <span className="min-w-0 truncate">{props.name ?? gt`Ungrouped`}</span>
           <span className="tabular-nums opacity-70">{props.bots.length}</span>
         </button>
       ) : null}
@@ -323,13 +323,13 @@ function BotEntry(props: { readonly entry: ScopedBotEntry; readonly featured: bo
             {bot.isPrimary ? (
               <StarIcon
                 className="size-3 shrink-0 fill-current text-warning"
-                aria-label={gt("Primary Bot")}
+                aria-label={gt`Primary Bot`}
               />
             ) : null}
             {bot.muted ? (
               <BellOffIcon
                 className="size-3 shrink-0 text-sidebar-muted-foreground"
-                aria-label={gt("Muted", { $context: "Bot notifications are off" })}
+                aria-label={gt({ context: "Bot notifications are off" })`Muted`}
               />
             ) : null}
           </span>
@@ -342,14 +342,14 @@ function BotEntry(props: { readonly entry: ScopedBotEntry; readonly featured: bo
         {attention.kind === "waiting" ? (
           <span
             className="me-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning/15 px-1 text-2xs font-semibold text-warning-foreground tabular-nums transition-opacity group-hover/bot-row:opacity-0 group-has-focus-visible/bot-row:opacity-0 motion-reduce:transition-none"
-            aria-label={gt("{count} waiting on you", { count: attention.count })}
+            aria-label={gt`${{ count: attention.count }} waiting on you`}
           >
             {attention.count}
           </span>
         ) : attention.kind === "unread" ? (
           <span
             className="me-2 size-1.5 rounded-full bg-info transition-opacity group-hover/bot-row:opacity-0 group-has-focus-visible/bot-row:opacity-0 motion-reduce:transition-none"
-            aria-label={gt("New results")}
+            aria-label={gt`New results`}
           />
         ) : null}
         <span className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/bot-row:opacity-100 group-has-focus-visible/bot-row:opacity-100 motion-reduce:transition-none">
@@ -359,7 +359,7 @@ function BotEntry(props: { readonly entry: ScopedBotEntry; readonly featured: bo
                 <Button
                   size="icon-micro"
                   variant="ghost-muted"
-                  aria-label={gt("{name} settings", { name: bot.name })}
+                  aria-label={gt`${{ name: bot.name }} settings`}
                   onClick={() => openBotSettings({ environmentId, botId: bot.id })}
                 />
               }
@@ -377,9 +377,7 @@ function BotEntry(props: { readonly entry: ScopedBotEntry; readonly featured: bo
                   size="icon-micro"
                   variant="ghost-muted"
                   aria-label={
-                    bot.muted
-                      ? gt("Unmute {name}", { name: bot.name })
-                      : gt("Mute {name}", { name: bot.name })
+                    bot.muted ? gt`Unmute ${{ name: bot.name }}` : gt`Mute ${{ name: bot.name }}`
                   }
                   disabled={!canUpdate}
                   onClick={() => void toggleMuted(entry)}
@@ -390,8 +388,8 @@ function BotEntry(props: { readonly entry: ScopedBotEntry; readonly featured: bo
             </TooltipTrigger>
             <TooltipPopup>
               {bot.muted
-                ? gt("Unmute", { $context: "Bot notifications" })
-                : gt("Mute", { $context: "Bot notifications" })}
+                ? gt({ context: "Bot notifications" })`Unmute`
+                : gt({ context: "Bot notifications" })`Mute`}
             </TooltipPopup>
           </Tooltip>
         </span>

@@ -1,4 +1,4 @@
-import { msg } from "gt-react-native";
+import { msg, type Msg } from "gt-react-native";
 
 export const NAVIGATION_TAB_ORDER = ["bots", "threads", "pullRequests", "issues", "usage"] as const;
 /** Built, but left out of the tab bar while workflows are a soft launch on web. */
@@ -52,13 +52,13 @@ function hiddenTabHost(tab: NavigationTab): NavigationTab | undefined {
   return tab === "pullRequests" ? "threads" : undefined;
 }
 
-export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string>> = {
-  bots: msg("Bots", { $context: "navigation tab, persistent named agents" }),
-  threads: msg("Threads", { $context: "navigation tab, list of chat threads" }),
-  pullRequests: msg("Pulls", { $context: "navigation tab, pull requests" }),
-  issues: msg("Issues", { $context: "navigation tab, issues from an issue tracker" }),
-  workflows: msg("Workflows", { $context: "navigation tab, durable workflow runs" }),
-  usage: msg("Usage", { $context: "navigation tab, provider usage limits" }),
+export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string | Msg>> = {
+  bots: msg({ context: "navigation tab, persistent named agents" })`Bots`,
+  threads: msg({ context: "navigation tab, list of chat threads" })`Threads`,
+  pullRequests: msg({ context: "navigation tab, pull requests" })`Pulls`,
+  issues: msg({ context: "navigation tab, issues from an issue tracker" })`Issues`,
+  workflows: msg({ context: "navigation tab, durable workflow runs" })`Workflows`,
+  usage: msg({ context: "navigation tab, provider usage limits" })`Usage`,
 };
 
 function isNavigationTab(value: unknown): value is NavigationTab {

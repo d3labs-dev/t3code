@@ -31,11 +31,19 @@ const notFound = (method: string, path: string) =>
     pathOrDescriptor: path,
   });
 
-/** An Ubuntu host with the userns restriction on, the browser installed, and a system font. */
-const runSetupAsRoot = (input: { readonly profile: string | undefined }) => {
+/**
+ * A French-locale Ubuntu host with the browser installed and a system font: either the userns
+ * restriction on, or the restriction off and the browser missing libasound.
+ */
+const runSetupAsRoot = (input: {
+  readonly profile: string | undefined;
+  readonly missingAudioLibrary?: boolean;
+}) => {
+  const environment = { SUDO_USER: "me", LC_ALL: "fr_FR.UTF-8" };
   const files = new Map([
-    [USERNS_RESTRICTION, "1\n"],
+    [USERNS_RESTRICTION, input.missingAudioLibrary ? "0\n" : "1\n"],
     [BROWSER, ""],
+    ["/usr/bin/apt-get", ""],
   ]);
   if (input.profile !== undefined) {
     files.set(SHELL_PROFILE.path, input.profile);
@@ -63,16 +71,24 @@ const runSetupAsRoot = (input: { readonly profile: string | undefined }) => {
   });
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.sync(() => {
-      const { command: name, args } = command as unknown as {
-        readonly command: string;
-        readonly args: ReadonlyArray<string>;
-      };
+      if (command._tag !== "StandardCommand") throw new Error("Expected a standard command");
+      const { command: name, args, options } = command;
       commands.push([name, ...args].join(" "));
-      const output =
-        name === "fc-match" ? "/usr/share/fonts/sans.ttf" : name === BROWSER ? "Chrome 154\n" : "";
+      let output = "";
+      if (name === "fc-match") output = "/usr/share/fonts/sans.ttf";
+      if (name === BROWSER) {
+        output = input.missingAudioLibrary
+          ? "error while loading shared libraries: libasound.so.2: cannot open shared object file\n"
+          : "Chrome 154\n";
+      }
+      if (name === "apt-cache" && args[1] === "libasound2") {
+        const locale = options.env?.LC_ALL ?? environment.LC_ALL;
+        output = locale === "C" ? "Candidate: 1.2.8-1\n" : "Candidat : 1.2.8-1\n";
+      }
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+        exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
@@ -96,11 +112,15 @@ const runSetupAsRoot = (input: { readonly profile: string | undefined }) => {
       profile: files.get(SHELL_PROFILE.path),
       chromeProfile: files.get(CHROME_PROFILE.path),
       loads: commands.filter((command) => command.startsWith("apparmor_parser")),
+      audioPackages: commands
+        .find((command) => command.startsWith("apt-get install "))
+        ?.split(" ")
+        .filter((arg) => arg.startsWith("libasound")),
     };
   }).pipe(
     Effect.provideService(HostProcess.Platform, "linux"),
     Effect.provideService(HostProcess.UserId, 0),
-    Effect.provideService(HostProcess.Environment, { SUDO_USER: "me" }),
+    Effect.provideService(HostProcess.Environment, environment),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provide(Layer.mergeAll(NodeServices.layer, Layer.fresh(TestConsole.layer))),
@@ -143,5 +163,12 @@ it.effect.each([
     expect(result.chromeProfile).toBe(CHROME_PROFILE.content);
     expect(result.output).toContain(input.said);
     expect(result.output).toContain("This host is ready for T3's browser.");
+  }),
+);
+
+it.effect("selects the available library alias under a French apt locale", () =>
+  Effect.gen(function* () {
+    const result = yield* runSetupAsRoot({ profile: undefined, missingAudioLibrary: true });
+    expect(result.audioPackages).toEqual(["libasound2"]);
   }),
 );

@@ -49,7 +49,7 @@ export function RequestCardFrame(props: {
 }) {
   const gt = useGT();
   const asker = useAskingBot(props.environmentId, props.threadId);
-  const name = asker?.bot.name ?? gt("Agent");
+  const name = asker?.bot.name ?? gt`Agent`;
   return (
     <section
       data-v2-item-type={props.itemType}
@@ -68,9 +68,7 @@ export function RequestCardFrame(props: {
           <>
             <span aria-hidden>·</span>
             <span className={cn("truncate", props.waiting && "text-warning-foreground")}>
-              {props.waiting
-                ? gt("{name} is waiting for this", { name })
-                : gt("{name} keeps working", { name })}
+              {props.waiting ? gt`${{ name }} is waiting for this` : gt`${{ name }} keeps working`}
             </span>
           </>
         ) : null}
@@ -80,7 +78,7 @@ export function RequestCardFrame(props: {
             size="icon-xs"
             variant="ghost-muted"
             className="ms-auto"
-            aria-label={gt("Hide", { $context: "verb, hides a card the agent asked" })}
+            aria-label={gt({ context: "verb, hides a card the agent asked" })`Hide`}
             disabled={props.hideDisabled}
             onClick={props.onHide}
           >

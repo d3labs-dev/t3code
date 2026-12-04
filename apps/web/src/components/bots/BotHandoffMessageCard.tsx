@@ -73,18 +73,18 @@ export function BotHandoffMessageCard({
       : (peerBot?.bot.name ?? (handoff.kind === "to_bot" ? handoff.botSlug : handoff.botName));
   const heading =
     handoff.kind === "from_bot"
-      ? gt("From {name}", { name: peerName })
+      ? gt`From ${{ name: peerName }}`
       : handoff.kind === "to_bot"
-        ? gt("To {name}", { name: peerName })
+        ? gt`To ${{ name: peerName }}`
         : handoff.kind === "bot_reply"
-          ? gt("Reply from {name}", { name: peerName })
+          ? gt`Reply from ${{ name: peerName }}`
           : handoff.kind === "mention"
-            ? gt("Mentioned in {title}", { title: handoff.title })
+            ? gt`Mentioned in ${{ title: handoff.title }}`
             : handoff.title;
   const openLabel =
     handoff.kind === "coding_thread_update"
-      ? gt("Open coding thread {title}", { title: handoff.title })
-      : gt("Open {name}", { name: peerName });
+      ? gt`Open coding thread ${{ title: handoff.title }}`
+      : gt`Open ${{ name: peerName }}`;
 
   const statusLabel = botHandoffStatusLabel(handoff);
   const statusVariant =
@@ -179,7 +179,7 @@ export function BotHandoffMessageCard({
               <ArrowUpRightIcon aria-hidden />
             </TooltipTrigger>
             <TooltipPopup>
-              {handoff.kind === "coding_thread_update" ? gt("Open coding thread") : openLabel}
+              {handoff.kind === "coding_thread_update" ? gt`Open coding thread` : openLabel}
             </TooltipPopup>
           </Tooltip>
         ) : null}

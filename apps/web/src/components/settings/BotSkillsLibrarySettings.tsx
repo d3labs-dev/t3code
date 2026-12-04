@@ -37,16 +37,14 @@ export function BotSkillsLibrarySection() {
   const scopeKey = targets.map((target) => target.environmentId).join(",");
 
   return (
-    <SettingsSection id="bots" title={gt("Bots")}>
+    <SettingsSection id="bots" title={gt`Bots`}>
       <SettingsRow
         {...setting("bots-skills-library")}
-        description={gt(
-          "Folder whose skills/ folder Bots pick skills from, such as ~/.agents or ~/.claude. Leave empty to use ~/.agents.",
-        )}
+        description={gt`Folder whose skills/ folder Bots pick skills from, such as ~/.agents or ~/.claude. Leave empty to use ~/.agents.`}
         status={
           invalid ? (
             <span className="text-destructive">
-              {gt("Use an absolute folder or one starting with ~/, such as ~/.claude.")}
+              {gt`Use an absolute folder or one starting with ~/, such as ~/.claude.`}
             </span>
           ) : undefined
         }
@@ -55,7 +53,7 @@ export function BotSkillsLibrarySection() {
         resetAction={
           mixed || settings.botSkillsLibrary !== "" ? (
             <SettingResetButton
-              ariaLabel={gt("Reset skills library folder to default")}
+              ariaLabel={gt`Reset skills library folder to default`}
               onClick={() => {
                 setInvalid(false);
                 updateSettings({ botSkillsLibrary: "" });
@@ -66,11 +64,11 @@ export function BotSkillsLibrarySection() {
         control={
           <Input
             key={`${scopeKey}:${mixed}:${settings.botSkillsLibrary}`}
-            aria-label={gt("Skills library folder")}
+            aria-label={gt`Skills library folder`}
             aria-invalid={invalid}
             autoCapitalize="none"
             spellCheck={false}
-            placeholder={mixed ? gt("Mixed") : "~/.agents"}
+            placeholder={mixed ? gt`Mixed` : "~/.agents"}
             defaultValue={mixed ? "" : settings.botSkillsLibrary}
             onFocus={(event) => {
               draft.current = event.target.value;

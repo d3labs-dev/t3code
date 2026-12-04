@@ -141,8 +141,6 @@ export interface AcpSessionRuntimeOptions {
   /** Authenticate before opening: Antigravity selects its credential source from the method. */
   readonly authenticateEagerly?: boolean;
   readonly mcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
-  /** Send http MCP servers even when the agent does not advertise `mcpCapabilities.http`. */
-  readonly acceptsUnadvertisedHttpMcp?: boolean;
   /** Sent on every session/new, load, resume and fork; omitting them clears an agent's stored roots. */
   readonly additionalDirectories?: ReadonlyArray<string>;
   /** The thread's other folders, sent the same way when the agent advertises the capability. */
@@ -164,6 +162,8 @@ export interface AcpSessionRuntimeOptions {
   ) => Effect.Effect<void, never>;
   readonly acpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  /** Only for dedicated first-party flavors whose agent takes HTTP MCP servers without advertising them. */
+  readonly acceptsUnadvertisedHttpMcp?: boolean;
   readonly requestLogger?: (event: AcpSessionRequestLogEvent) => Effect.Effect<void, never>;
   readonly protocolLogging?: {
     readonly logIncoming?: boolean;
@@ -3107,19 +3107,22 @@ const handleSessionUpdate =
     }
     const parsed = parseSessionUpdateEvent(params);
     const modeId = parsed.modeId;
-    if (modeId) {
+    if (modeId !== undefined) {
       yield* Ref.update(modeStateRef, (current) =>
         current === undefined ? current : updateModeState(current, modeId),
       );
       // A mode-only update would otherwise leave the mode option showing the old mode.
       const configOptions = yield* SubscriptionRef.get(configOptionsRef);
       const isStaleMode = (option: (typeof configOptions)[number]) =>
-        option.category === "mode" && option.type === "select" && option.currentValue !== modeId;
+        option.category === "mode" &&
+        option.type === "select" &&
+        option.currentValue !== modeId &&
+        (modeId !== "" || collectSessionConfigOptionValues(option).includes(""));
       if (configOptions.some(isStaleMode)) {
         yield* SubscriptionRef.set(
           configOptionsRef,
           configOptions.map((option) =>
-            option.category === "mode" && option.type === "select"
+            option.type === "select" && isStaleMode(option)
               ? { ...option, currentValue: modeId }
               : option,
           ),

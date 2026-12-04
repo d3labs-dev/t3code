@@ -28,7 +28,7 @@ export function BotModeSwitcher() {
   return (
     <div
       role="tablist"
-      aria-label={gt("Sidebar mode")}
+      aria-label={gt`Sidebar mode`}
       className="flex h-8 min-w-0 items-center gap-0.5 rounded-lg border border-sidebar-border/60 bg-sidebar-control-surface/45 p-0.5"
     >
       {MODES.map((option) => {
@@ -51,7 +51,7 @@ export function BotModeSwitcher() {
             {option.id === "bots" && activeWork > 0 ? (
               <span
                 className="inline-flex h-4 shrink-0 items-center gap-1 rounded-full bg-info/15 px-1.5 text-2xs font-semibold tabular-nums text-info-foreground"
-                aria-label={gt("{count} active", { count: activeWork })}
+                aria-label={gt`${{ count: activeWork }} active`}
               >
                 <span className="size-1.5 rounded-full bg-info" aria-hidden />
                 {activeWork}

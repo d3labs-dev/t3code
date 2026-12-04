@@ -16,7 +16,7 @@ import {
 } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import * as Record from "effect/Record";
-import { msg } from "gt-i18n";
+import { msg, type Msg } from "gt-i18n";
 
 import { BOT_AVATAR_COLORS, BOT_AVATAR_SHAPES, BOT_THEME_COLOR } from "./botAvatar.ts";
 import type { ScopedBotEntry } from "./state/bots.ts";
@@ -58,7 +58,7 @@ function changedFields(saved: BotSettings, patch: BotSettingsPatch): BotSettings
  */
 export const BOT_CAPABILITIES: ReadonlyArray<{
   readonly id: "editFiles" | "web" | "shell" | "codingThreads";
-  readonly label: string;
+  readonly label: string | Msg;
   readonly description: string;
   readonly tools: ReadonlyArray<string>;
 }> = [
@@ -70,13 +70,13 @@ export const BOT_CAPABILITIES: ReadonlyArray<{
   },
   {
     id: "web",
-    label: msg("Web", { $context: "Bot capability to search and browse the web" }),
+    label: msg({ context: "Bot capability to search and browse the web" })`Web`,
     description: msg("Search the web and fetch pages."),
     tools: ["WebSearch", "WebFetch"],
   },
   {
     id: "shell",
-    label: msg("Shell", { $context: "Bot capability to run terminal commands" }),
+    label: msg({ context: "Bot capability to run terminal commands" })`Shell`,
     description: msg("Run terminal commands."),
     tools: ["Bash"],
   },
@@ -116,27 +116,27 @@ const sameNames = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) =>
 /** The icon states the settings edit, in the order they show. */
 export const BOT_ICON_STATES: ReadonlyArray<{
   readonly state: BotAvatarState;
-  readonly label: string;
+  readonly label: string | Msg;
   readonly description: string;
 }> = [
   {
     state: "working",
-    label: msg("Working", { $context: "Bot avatar state" }),
+    label: msg({ context: "Bot avatar state" })`Working`,
     description: msg("Time since it started working. Breaks under 15 minutes don't reset it."),
   },
   {
     state: "needsYou",
-    label: msg("Needs you", { $context: "Bot avatar state" }),
+    label: msg({ context: "Bot avatar state" })`Needs you`,
     description: msg("Time since it asked you something or replied."),
   },
   {
     state: "error",
-    label: msg("Error", { $context: "Bot avatar state" }),
+    label: msg({ context: "Bot avatar state" })`Error`,
     description: msg("Time since its last run failed."),
   },
   {
     state: "idle",
-    label: msg("Idle", { $context: "Bot avatar state" }),
+    label: msg({ context: "Bot avatar state" })`Idle`,
     description: msg("Time since it finished, once you've seen its reply."),
   },
 ];

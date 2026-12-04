@@ -30,7 +30,7 @@ import { BOT_VISUAL_STYLES } from "./botAvatarPaint";
 const SOURCES = [
   { id: "shape", label: msg("Shape") },
   { id: "emoji", label: msg("Emoji") },
-  { id: "upload", label: msg("Upload", { $context: "avatar source: an uploaded image" }) },
+  { id: "upload", label: msg({ context: "avatar source: an uploaded image" })`Upload` },
 ] as const;
 type AvatarSource = (typeof SOURCES)[number]["id"];
 
@@ -93,14 +93,14 @@ function CustomColorPanel(props: {
   return (
     <div className="w-56">
       <ColorSaturationValuePlane
-        label={gt("Bot color")}
+        label={gt`Bot color`}
         value={hsv}
         onChange={changeHsv}
         variant="edge"
       />
       <div className="grid gap-3 p-3">
         <ColorHueSlider
-          label={gt("Bot color hue")}
+          label={gt`Bot color hue`}
           value={hsv.h}
           onChange={(h) => changeHsv({ ...hsv, h })}
         />
@@ -109,7 +109,7 @@ function CustomColorPanel(props: {
           size="compact"
           font="mono"
           spellCheck={false}
-          aria-label={gt("Custom hex color")}
+          aria-label={gt`Custom hex color`}
           value={hexDraft ?? currentColor}
           onChange={(event) => {
             const next = event.currentTarget.value.trim();
@@ -136,10 +136,10 @@ function ColorRow(props: {
   const curated = BOT_AVATAR_COLORS.some((option) => option.value === normalized);
   const customColor = !curated && isBotHexColor(normalized) ? normalized : null;
   return (
-    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={gt("Bot color")}>
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={gt`Bot color`}>
       {BOT_AVATAR_COLORS.map((option) => {
         const theme = option.value === BOT_THEME_COLOR;
-        const label = theme ? gt("Match wallpaper") : resolve(option.label);
+        const label = theme ? gt`Match wallpaper` : resolve(option.label);
         return (
           <Tooltip key={option.id}>
             <TooltipTrigger
@@ -172,7 +172,7 @@ function ColorRow(props: {
                   "border border-dashed border-border text-muted-foreground hover:text-foreground",
               )}
               style={customColor === null ? undefined : { backgroundColor: customColor }}
-              aria-label={gt("Custom color")}
+              aria-label={gt`Custom color`}
               aria-pressed={customColor !== null}
               disabled={props.disabled}
             />
@@ -202,7 +202,7 @@ function ShapeGrid(props: {
   const resolve = useMessages();
   const selectedId = findBotAvatarShape(props.icon)?.id ?? null;
   return (
-    <div className="grid grid-cols-7 gap-1" role="group" aria-label={gt("Bot shape")}>
+    <div className="grid grid-cols-7 gap-1" role="group" aria-label={gt`Bot shape`}>
       {BOT_AVATAR_SHAPES.map((shape) => {
         const selected = selectedId === shape.id;
         return (
@@ -250,8 +250,8 @@ function EmojiChooser(props: {
     <div className="flex flex-col gap-2">
       <Input
         disabled={props.disabled}
-        aria-label={gt("Custom emoji")}
-        placeholder={gt("Type or paste an emoji")}
+        aria-label={gt`Custom emoji`}
+        placeholder={gt`Type or paste an emoji`}
         value={draft ?? (iconIsEmoji ? props.icon : "")}
         onChange={(event) => {
           const value = event.currentTarget.value;
@@ -264,7 +264,7 @@ function EmojiChooser(props: {
         }}
         onBlur={() => setDraft(null)}
       />
-      <div className="grid grid-cols-8 gap-1" role="group" aria-label={gt("Suggested emoji")}>
+      <div className="grid grid-cols-8 gap-1" role="group" aria-label={gt`Suggested emoji`}>
         {QUICK_EMOJI.map((emoji) => (
           <button
             key={emoji}
@@ -301,8 +301,8 @@ function ImageUploader(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Unsupported image"),
-          description: gt("Choose a PNG, JPEG, WebP or GIF."),
+          title: gt`Unsupported image`,
+          description: gt`Choose a PNG, JPEG, WebP or GIF.`,
         }),
       );
       return;
@@ -314,7 +314,7 @@ function ImageUploader(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not read image"),
+          title: gt`Could not read image`,
           description: error instanceof Error ? error.message : String(error),
         }),
       );
@@ -367,11 +367,7 @@ function ImageUploader(props: {
         )}
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="text-sm font-medium text-foreground">
-            {reading
-              ? gt("Reading image…")
-              : hasImage
-                ? gt("Replace image")
-                : gt("Choose an image")}
+            {reading ? gt`Reading image…` : hasImage ? gt`Replace image` : gt`Choose an image`}
           </span>
           <span className="text-xs text-muted-foreground">
             <T>Or drop one here. PNG, JPEG, WebP or GIF, cropped to a circle.</T>
@@ -422,7 +418,7 @@ export function BotIdentityPicker({
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <ToggleGroup
-        aria-label={gt("Avatar source")}
+        aria-label={gt`Avatar source`}
         className="w-full"
         value={[source]}
         onValueChange={(values) => {
@@ -464,7 +460,7 @@ export function BotIdentityPicker({
             <T>Avatar finish</T>
           </span>
           <ToggleGroup
-            aria-label={gt("Avatar finish")}
+            aria-label={gt`Avatar finish`}
             className="w-full"
             value={visualStyle ? [visualStyle] : []}
             onValueChange={(values) => {

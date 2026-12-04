@@ -466,7 +466,7 @@ const durable = { durable: { aggregateID: SESSION, seq: 1, version: 1 } };
 
 export const mcpRules = [
   { action: "t3-code-*", resource: "*", effect: "deny" },
-  { action: "t3-code-thread_opencode2-adapter_*", resource: "*", effect: "allow" },
+  { action: "t3-code-c26f2f1fb6fbbcc2_*", resource: "*", effect: "allow" },
   { action: "t3u-*", resource: "*", effect: "deny" },
 ];
 export const t3Rules = [{ action: "*", resource: "*", effect: "allow" }, ...mcpRules];

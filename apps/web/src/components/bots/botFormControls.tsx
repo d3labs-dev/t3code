@@ -196,7 +196,7 @@ export function BotMcpServerChecklist(props: {
           />
           <span className="min-w-0 flex-1 truncate text-foreground">{server.name}</span>
           <span className="text-2xs text-muted-foreground">
-            {server.transport ?? gt("Not configured")}
+            {server.transport ?? gt`Not configured`}
           </span>
         </label>
       ))}

@@ -81,15 +81,12 @@ export function CardRequestCard(props: {
     const result = await command.finally(() => setSending(false));
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       setError(
-        errorDisplayMessage(squashAtomCommandFailure(result), m) ??
-          gt("Could not send your answer."),
+        errorDisplayMessage(squashAtomCommandFailure(result), m) ?? gt`Could not send your answer.`,
       );
     }
   };
   const input = { threadId: item.threadId, requestId: item.requestId };
-  const otherLabel = gt("Other", {
-    $context: "a choice's row where the user types their own answer",
-  });
+  const otherLabel = gt({ context: "a choice's row where the user types their own answer" })`Other`;
   const fields = item.fields ?? [];
   const stepped = fields.length > 1;
   const lastStep = !stepped || step === fields.length - 1;
@@ -180,7 +177,7 @@ export function CardRequestCard(props: {
       <View className="flex-row flex-wrap justify-end gap-2">
         {stepped && step > 0 ? (
           <Button
-            label={gt("Previous", { $context: "button that goes to the previous question" })}
+            label={gt({ context: "button that goes to the previous question" })`Previous`}
             size="compact"
             tone="secondary"
             disabled={sending}
@@ -207,7 +204,7 @@ export function CardRequestCard(props: {
           })
         ) : (
           <Button
-            label={gt("Next", { $context: "button that goes to the next question" })}
+            label={gt({ context: "button that goes to the next question" })`Next`}
             size="compact"
             tone="primary"
             disabled={!shownFields.every((field) => isCardFieldReady(field, draft))}

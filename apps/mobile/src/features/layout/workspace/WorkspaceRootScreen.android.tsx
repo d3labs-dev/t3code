@@ -97,9 +97,7 @@ function WorkspaceRoot() {
           <NativeStackScreenOptions options={{ headerShown: false }} />
           <AppBar
             embedded
-            title={gt("Bots", {
-              $context: "navigation tab, persistent named agents",
-            })}
+            title={gt({ context: "navigation tab, persistent named agents" })`Bots`}
           />
           <WorkspaceEmptyDetail tab="bots" />
         </>
@@ -119,8 +117,8 @@ function WorkspaceRoot() {
           embedded
           title={
             tab === "issues"
-              ? gt("Issues", { $context: "screen title, list of issues" })
-              : gt("Pull requests")
+              ? gt({ context: "screen title, list of issues" })`Issues`
+              : gt`Pull requests`
           }
         />
         <WorkspaceEmptyDetail tab={tab} />

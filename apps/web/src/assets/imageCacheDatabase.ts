@@ -28,8 +28,16 @@ export function createIndexedDbImageCacheStorage<Entry>(
           request.result.createObjectStore(STORE_NAME);
         }
       });
-      request.addEventListener("success", () => resolve(request.result));
-      request.addEventListener("error", () => reject(request.error));
+      request.addEventListener("success", () => {
+        database = Promise.resolve(request.result);
+        resolve(request.result);
+      });
+      request.addEventListener("error", () => {
+        database = undefined;
+        reject(request.error);
+      });
+      // A blocked open stays pending until other tabs close their connections, and a new open
+      // would queue behind it. Fail fast meanwhile; its eventual success replaces the rejection.
       request.addEventListener("blocked", () => reject(new Error("Image cache is blocked.")));
     }));
 

@@ -8,7 +8,7 @@ import {
   type EnvironmentId,
   type ModelSelection,
 } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { T, useGT, plural, part } from "gt-react";
 import { ChevronRightIcon, ShuffleIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -76,8 +76,8 @@ export function NewBotDialog() {
         {defaultEnvironmentId === null ? (
           <>
             <WizardHeader
-              title={gt("New Bot")}
-              description={gt("Connect an environment to create a Bot.")}
+              title={gt`New Bot`}
+              description={gt`Connect an environment to create a Bot.`}
             />
             <WizardFooter>
               <Button variant="outline" onClick={close}>
@@ -127,7 +127,7 @@ function NewBotForm(props: {
     model.label,
     mcpCount === 0
       ? null
-      : gt("{count, plural, one {{count} MCP} other {{count} MCPs}}", { count: mcpCount }),
+      : gt`${plural({ count: mcpCount }, { one: part`${{ count: mcpCount }} MCP`, other: part`${{ count: mcpCount }} MCPs` })}`,
   ]
     .filter((part) => part !== null)
     .join(" · ");
@@ -161,7 +161,7 @@ function NewBotForm(props: {
     submitting.current = false;
     setSaving(false);
     if (result._tag === "Failure") {
-      reportBotFailure(gt("Could not create Bot"), result);
+      reportBotFailure(gt`Could not create Bot`, result);
       return;
     }
     props.onClose();
@@ -177,8 +177,8 @@ function NewBotForm(props: {
       }}
     >
       <WizardHeader
-        title={gt("New Bot")}
-        description={gt("A long-lived agent with its own folder, memory and thread.")}
+        title={gt`New Bot`}
+        description={gt`A long-lived agent with its own folder, memory and thread.`}
       />
       <WizardPanel>
         <div className="flex flex-col gap-5">
@@ -193,7 +193,7 @@ function NewBotForm(props: {
                         type="button"
                         size="icon-xs"
                         variant="ghost-muted"
-                        aria-label={gt("Randomize look")}
+                        aria-label={gt`Randomize look`}
                         onClick={randomize}
                       />
                     }
@@ -209,15 +209,15 @@ function NewBotForm(props: {
             <div className="flex w-full max-w-xs flex-col items-center gap-0.5 pt-1">
               <input
                 autoFocus
-                aria-label={gt("Bot name")}
-                placeholder={gt("Name your Bot")}
+                aria-label={gt`Bot name`}
+                placeholder={gt`Name your Bot`}
                 value={draft.name}
                 onChange={(event) => update({ name: event.currentTarget.value })}
                 className="h-9 w-full rounded-lg bg-transparent px-3 text-center text-lg font-semibold text-foreground outline-none transition-colors placeholder:font-medium placeholder:text-muted-foreground/60 hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40 motion-reduce:transition-none"
               />
               <input
-                aria-label={gt("Bot role")}
-                placeholder={gt("Role (e.g. Chief of Staff, Designer)")}
+                aria-label={gt`Bot role`}
+                placeholder={gt`Role (e.g. Chief of Staff, Designer)`}
                 value={draft.role}
                 onChange={(event) => update({ role: event.currentTarget.value })}
                 className="h-7 w-full rounded-md bg-transparent px-3 text-center text-xs text-muted-foreground outline-none transition-colors placeholder:text-muted-foreground/55 hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40 motion-reduce:transition-none"
@@ -248,10 +248,10 @@ function NewBotForm(props: {
             </CollapsibleTrigger>
             <CollapsiblePanel>
               <div className="flex flex-col gap-4 px-0.5 pt-4">
-                <BotField label={gt("Group", { $context: "Bot group" })} htmlFor="new-bot-group">
+                <BotField label={gt({ context: "Bot group" })`Group`} htmlFor="new-bot-group">
                   <Input
                     id="new-bot-group"
-                    placeholder={gt("Ungrouped")}
+                    placeholder={gt`Ungrouped`}
                     value={draft.groupName}
                     onChange={(event) => update({ groupName: event.currentTarget.value })}
                   />
@@ -272,7 +272,7 @@ function NewBotForm(props: {
                   </div>
                 </BotField>
                 {connectedIds.length > 1 ? (
-                  <BotField label={gt("Environment")}>
+                  <BotField label={gt`Environment`}>
                     <Select
                       value={environmentId}
                       onValueChange={(value) => {
@@ -280,7 +280,7 @@ function NewBotForm(props: {
                         if (next) setChosenEnvironmentId(next);
                       }}
                     >
-                      <SelectTrigger aria-label={gt("Environment")}>
+                      <SelectTrigger aria-label={gt`Environment`}>
                         <SelectValue>
                           {environments.find((entry) => entry.environmentId === environmentId)
                             ?.label ?? environmentId}
@@ -296,7 +296,7 @@ function NewBotForm(props: {
                     </Select>
                   </BotField>
                 ) : null}
-                <BotField label={gt("Model")}>
+                <BotField label={gt`Model`}>
                   <BotModelPicker
                     environmentId={environmentId}
                     selection={model.selection}
@@ -306,14 +306,14 @@ function NewBotForm(props: {
                     onChange={(selection) => update({ model: selection })}
                   />
                 </BotField>
-                <BotField label={gt("Capabilities")}>
+                <BotField label={gt`Capabilities`}>
                   <BotCapabilitySwitches
                     tools={draft.tools}
                     disabled={saving}
                     onChange={(tools) => update({ tools })}
                   />
                 </BotField>
-                <BotField label={gt("MCP servers")}>
+                <BotField label={gt`MCP servers`}>
                   <BotMcpServerChecklist
                     available={availableMcpServers}
                     selected={draft.mcpServerNames}
@@ -322,13 +322,13 @@ function NewBotForm(props: {
                   />
                 </BotField>
                 <BotField
-                  label={gt("Starter {fileName}", { fileName: BOT_DOCUMENTS.soul.heading })}
+                  label={gt`Starter ${{ fileName: BOT_DOCUMENTS.soul.heading }}`}
                   htmlFor="new-bot-soul"
-                  hint={gt("Optional.")}
+                  hint={gt`Optional.`}
                 >
                   <Textarea
                     id="new-bot-soul"
-                    placeholder={gt("Who is this Bot? How should it think, talk and decide?")}
+                    placeholder={gt`Who is this Bot? How should it think, talk and decide?`}
                     rows={5}
                     value={draft.soul}
                     onChange={(event) => update({ soul: event.currentTarget.value })}
@@ -347,7 +347,7 @@ function NewBotForm(props: {
           type="submit"
           disabled={!canCreate || saving || name === "" || model.selection === null}
         >
-          {saving ? gt("Creating…") : gt("Create Bot")}
+          {saving ? gt`Creating…` : gt`Create Bot`}
         </Button>
       </WizardFooter>
     </form>

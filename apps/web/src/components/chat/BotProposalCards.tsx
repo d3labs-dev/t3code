@@ -162,7 +162,7 @@ function WaitingBotProposal(props: {
       if (!isAtomCommandInterrupted(result)) {
         setSendError(
           errorDisplayMessage(squashAtomCommandFailure(result), m) ??
-            gt("Could not send your answer."),
+            gt`Could not send your answer.`,
         );
       }
       return;
@@ -195,7 +195,7 @@ function WaitingBotProposal(props: {
             type="button"
             size="icon-xs"
             variant="ghost-muted"
-            aria-label={gt("Hide", { $context: "verb, hides a card the agent asked" })}
+            aria-label={gt({ context: "verb, hides a card the agent asked" })`Hide`}
             disabled={busy}
             onClick={() => void send("hide")}
           >

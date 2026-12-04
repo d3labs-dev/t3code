@@ -20,7 +20,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M, Msg } from "gt-i18n";
 
 import { botAvatarState, botIconAt } from "../botAvatar.ts";
 import { deadlineStore, fromServerClock, toServerClock } from "../clock.ts";
@@ -161,18 +161,18 @@ export type ScopedCodingThreadSupervisor = {
 
 /** A `thread` task is the link through which a Bot watches a coding thread it messaged. */
 export const BOT_TASK_STATUS_LABEL: {
-  readonly [Kind in BotTask["kind"]]: { readonly [Status in BotTaskStatus]: string };
+  readonly [Kind in BotTask["kind"]]: { readonly [Status in BotTaskStatus]: string | Msg };
 } = {
   bot: {
-    open: msg("Open", { $context: "a task still in progress" }),
-    done: msg("Done", { $context: "a finished task" }),
-    blocked: msg("Blocked", { $context: "a task that cannot go on" }),
-    cancelled: msg("Cancelled", { $context: "a task called off" }),
+    open: msg({ context: "a task still in progress" })`Open`,
+    done: msg({ context: "a finished task" })`Done`,
+    blocked: msg({ context: "a task that cannot go on" })`Blocked`,
+    cancelled: msg({ context: "a task called off" })`Cancelled`,
   },
   thread: {
     open: msg("Watching"),
     done: msg("Finished"),
-    blocked: msg("Stopped", { $context: "a watched coding thread that stopped" }),
+    blocked: msg({ context: "a watched coding thread that stopped" })`Stopped`,
     cancelled: msg("Stopped watching"),
   },
 };
@@ -353,10 +353,8 @@ const WAITING_LABEL: { readonly [For in BotWaitingFor]: string } = {
   card: msg("Waiting on you: card"),
 };
 
-export const botWaitingLabel = (
-  waitingFor: BotWaitingFor,
-  resolve: MFunctionType = mFallback,
-): string => resolve(WAITING_LABEL[waitingFor]);
+export const botWaitingLabel = (waitingFor: BotWaitingFor, resolve: M = mFallback): string =>
+  resolve(WAITING_LABEL[waitingFor]);
 
 /** A subagent's questions go to the agent that started it, so only its cards roll up as input. */
 const SUBAGENT_WAITING_FOR: { readonly [Request in PendingSubagentRequest]: BotWaitingFor } = {

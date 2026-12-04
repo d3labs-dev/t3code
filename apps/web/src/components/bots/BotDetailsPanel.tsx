@@ -98,7 +98,7 @@ export function BotDetailsPanel({
       <BotDetailsHeader entry={entry} onOpenSettings={openSettings} />
       <ThreadDetailsSection
         headingId="bot-details-workspace-heading"
-        title={gt("Workspace")}
+        title={gt`Workspace`}
         separated={false}
         showHeading={false}
       >
@@ -160,7 +160,7 @@ function BotDetailsHeader(props: {
           {bot.isPrimary ? (
             <StarIcon
               className="size-3 shrink-0 fill-current text-muted-foreground/70"
-              aria-label={gt("Primary Bot")}
+              aria-label={gt`Primary Bot`}
             />
           ) : null}
         </span>
@@ -180,7 +180,7 @@ function BotDetailsHeader(props: {
           ) : status === "idle" ? (
             <span className="shrink-0 text-muted-foreground">
               {bot.muted
-                ? gt("Muted", { $context: "Bot notifications are off" })
+                ? gt({ context: "Bot notifications are off" })`Muted`
                 : resolve(BOT_STATUS_LABEL.idle)}
             </span>
           ) : (
@@ -204,9 +204,7 @@ function BotDetailsHeader(props: {
               variant="ghost"
               part="icon"
               aria-label={
-                bot.muted
-                  ? gt("Unmute {name}", { name: bot.name })
-                  : gt("Mute {name}", { name: bot.name })
+                bot.muted ? gt`Unmute ${{ name: bot.name }}` : gt`Mute ${{ name: bot.name }}`
               }
               disabled={!canUpdate}
               onClick={() => void toggleMuted(entry)}
@@ -221,8 +219,8 @@ function BotDetailsHeader(props: {
         />
         <TooltipPopup>
           {bot.muted
-            ? gt("Unmute", { $context: "Bot notifications" })
-            : gt("Mute", { $context: "Bot notifications" })}
+            ? gt({ context: "Bot notifications" })`Unmute`
+            : gt({ context: "Bot notifications" })`Mute`}
         </TooltipPopup>
       </Tooltip>
       <Tooltip>
@@ -232,7 +230,7 @@ function BotDetailsHeader(props: {
               size="icon-xs"
               variant="ghost"
               part="icon"
-              aria-label={gt("Bot settings")}
+              aria-label={gt`Bot settings`}
               onClick={props.onOpenSettings}
             >
               <SettingsIcon className="size-3.5" aria-hidden />
@@ -256,7 +254,7 @@ function CodingThreadsDisclosure(props: { readonly links: ReadonlyArray<ScopedCo
   return (
     <ThreadDetailsDisclosure
       icon={CodeXmlIcon}
-      label={gt("Coding threads")}
+      label={gt`Coding threads`}
       count={props.links.length}
     >
       <ThreadLineageRowList
@@ -285,7 +283,7 @@ function CodingThreadLinkRow({ scoped }: { readonly scoped: ScopedCodingThreadLi
       onClick={() => openThread("threads", environmentId, link.threadId)}
     >
       <CornerDownRightIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-      <span className="min-w-0 flex-1 truncate">{shell?.title ?? gt("Thread not loaded")}</span>
+      <span className="min-w-0 flex-1 truncate">{shell?.title ?? gt`Thread not loaded`}</span>
       <Badge size="sm" variant={TASK_STATUS_VARIANT[link.status]}>
         {m(BOT_TASK_STATUS_LABEL.thread[link.status])}
       </Badge>
@@ -301,12 +299,12 @@ function BotTasksSection({ entry }: { readonly entry: ScopedBotEntry }) {
   return (
     <ThreadDetailsSection
       headingId="bot-details-tasks-heading"
-      title={gt("Tasks")}
+      title={gt`Tasks`}
       showHeading={false}
     >
       <ThreadDetailsDisclosure
         icon={ListTodoIcon}
-        label={gt("Tasks")}
+        label={gt`Tasks`}
         count={listed.length}
         actions={
           <Tooltip>
@@ -316,7 +314,7 @@ function BotTasksSection({ entry }: { readonly entry: ScopedBotEntry }) {
                   size="icon-xs"
                   variant="ghost"
                   part="icon"
-                  aria-label={gt("Refresh tasks")}
+                  aria-label={gt`Refresh tasks`}
                   disabled={tasks.isPending}
                   onClick={tasks.refresh}
                 >
@@ -362,14 +360,14 @@ function BotTaskRow({ entry, task }: { readonly entry: ScopedBotEntry; readonly 
     )?.bot.name ?? null;
   const title =
     task.kind === "thread"
-      ? (shell?.title ?? gt("Coding thread"))
+      ? (shell?.title ?? gt`Coding thread`)
       : outgoing
         ? peer === null
-          ? gt("To another Bot")
-          : gt("To {name}", { name: peer })
+          ? gt`To another Bot`
+          : gt`To ${{ name: peer }}`
         : peer === null
-          ? gt("From another Bot")
-          : gt("From {name}", { name: peer });
+          ? gt`From another Bot`
+          : gt`From ${{ name: peer }}`;
   const Icon = task.kind === "thread" ? CodeXmlIcon : MessagesSquareIcon;
   const brief = botHandoffPreviewLine(task.brief);
   const result =

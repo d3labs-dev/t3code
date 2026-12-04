@@ -165,18 +165,15 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
         title="T3 Code"
         titleContent={
           <WorkspaceBrandTitle
-            accessibilityLabel={gt("{product}, {title}", {
-              product: "T3 Code",
-              title: gt("Bots", { $context: "navigation tab, persistent named agents" }),
-            })}
+            accessibilityLabel={gt`${{ product: "T3 Code" }}, ${{ title: gt({ context: "navigation tab, persistent named agents" })`Bots` }}`}
             onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
           />
         }
         search={{
           value: searchQuery,
           onChangeText: (query) => workspace?.dispatch({ type: "query", query, tab: "bots" }),
-          placeholder: gt("Search bots"),
-          accessibilityLabel: gt("Search bots"),
+          placeholder: gt`Search bots`,
+          accessibilityLabel: gt`Search bots`,
           active: searching,
           onOpen: () => workspace?.dispatch({ type: "search", tab: "bots" }),
           onClose: () => workspace?.cancelSearch("bots"),
@@ -186,9 +183,9 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
 
   const emptyContent = !catalogState.hasConnections ? (
     <EmptyState
-      title={gt("No environments connected")}
-      detail={gt("Connect an environment to create and chat with your Bots.")}
-      actionLabel={gt("Add environment")}
+      title={gt`No environments connected`}
+      detail={gt`Connect an environment to create and chat with your Bots.`}
+      actionLabel={gt`Add environment`}
       onAction={() => openSettings(navigation, "SettingsEnvironmentNew")}
       variant="plain"
     />
@@ -198,8 +195,8 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
     </View>
   ) : normalizedQuery !== "" ? (
     <EmptyState
-      title={gt("No matching Bots")}
-      detail={gt('No Bots match "{query}".', { query: searchQuery.trim() })}
+      title={gt`No matching Bots`}
+      detail={gt`No Bots match "${{ query: searchQuery.trim() }}".`}
       variant="plain"
     />
   ) : (
@@ -225,7 +222,7 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
         <Button
           tone="primary"
           icon="plus"
-          label={gt("Create your first Bot")}
+          label={gt`Create your first Bot`}
           disabled={!canCreate}
           onPress={openNewBot}
         />
@@ -328,7 +325,7 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
                           tintColorClassName="accent-foreground-muted"
                         />
                         <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-                          {group.name ?? gt("Ungrouped")}
+                          {group.name ?? gt`Ungrouped`}
                         </Text>
                         <Text textRole="caption" className="tabular-nums text-foreground-muted/70">
                           {group.bots.length}
@@ -359,7 +356,7 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
               {!showAndroidFab && canCreate ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={gt("New Bot")}
+                  accessibilityLabel={gt`New Bot`}
                   onPress={openNewBot}
                   className="flex-row items-center justify-center gap-2 rounded-2xl border border-dashed border-border bg-grouped-card/70 px-4 py-3 active:opacity-75"
                 >
@@ -397,7 +394,7 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
           }
         >
           <FloatingActionButton
-            label={gt("New Bot")}
+            label={gt`New Bot`}
             icon="plus"
             variant="extended"
             expanded={!floatingTabsEnabled}
@@ -416,7 +413,7 @@ function BotAttentionMark(props: { readonly attention: BotAttention }) {
     return (
       <View
         accessible
-        accessibilityLabel={gt("{count} waiting on you", { count: props.attention.count })}
+        accessibilityLabel={gt`${{ count: props.attention.count }} waiting on you`}
         className="min-w-5 items-center rounded-full bg-warning/20 px-1.5 py-0.5"
       >
         <Text className="text-xs font-t3-semibold tabular-nums text-warning-foreground">
@@ -429,7 +426,7 @@ function BotAttentionMark(props: { readonly attention: BotAttention }) {
     return (
       <View
         accessible
-        accessibilityLabel={gt("New results")}
+        accessibilityLabel={gt`New results`}
         className="size-2 rounded-full bg-primary"
       />
     );
@@ -452,7 +449,7 @@ function PrimaryBotHeroCard(props: {
     <View className="overflow-hidden rounded-[22px] border border-border bg-card">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("{name}, Primary Bot", { name: bot.name })}
+        accessibilityLabel={gt`${{ name: bot.name }}, Primary Bot`}
         onPress={props.onOpen}
         className="flex-row items-center gap-3.5 px-4 py-4 active:opacity-80"
       >
@@ -488,7 +485,7 @@ function PrimaryBotHeroCard(props: {
           <BotAttentionMark attention={props.attention} />
           <IconButton
             icon="slider.horizontal.3"
-            accessibilityLabel={gt("{name} settings", { name: bot.name })}
+            accessibilityLabel={gt`${{ name: bot.name }} settings`}
             onPress={props.onOpenSettings}
           />
         </View>
@@ -544,7 +541,7 @@ function BotListRow(props: {
           <BotAttentionMark attention={props.attention} />
           <IconButton
             icon="slider.horizontal.3"
-            accessibilityLabel={gt("{name} settings", { name: bot.name })}
+            accessibilityLabel={gt`${{ name: bot.name }} settings`}
             onPress={props.onOpenSettings}
           />
         </View>
@@ -613,7 +610,7 @@ function ArchivedBotRow(props: {
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Open archived Bot {name}", { name: bot.name })}
+        accessibilityLabel={gt`Open archived Bot ${{ name: bot.name }}`}
         onPress={props.onOpenThread}
         className="min-w-0 flex-1 flex-row items-center gap-2.5 active:opacity-70"
       >
@@ -623,7 +620,7 @@ function ArchivedBotRow(props: {
         </Text>
       </Pressable>
       <Button
-        label={gt("Restore", { $context: "verb, unarchives the Bot" })}
+        label={gt({ context: "verb, unarchives the Bot" })`Restore`}
         tone="text"
         size="compact"
         loading={restoring}

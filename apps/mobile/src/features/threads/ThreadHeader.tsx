@@ -56,13 +56,13 @@ export function ThreadHeader(props: {
   const botEntry = props.botEntry ?? null;
   const displayTitle = botEntry ? botEntry.bot.name : props.title;
   const displaySubtitle = botEntry
-    ? props.subtitle || botEntry.bot.role.trim() || gt("Bot")
+    ? props.subtitle || botEntry.bot.role.trim() || gt`Bot`
     : props.subtitle;
   const actions: AppBarAction[] = [
     ...(botEntry && props.onOpenBotSettings
       ? [
           {
-            accessibilityLabel: gt("{name} settings", { name: botEntry.bot.name }),
+            accessibilityLabel: gt`${{ name: botEntry.bot.name }} settings`,
             icon: "slider.horizontal.3" as const,
             separateBackground: false,
             onPress: props.onOpenBotSettings,
@@ -72,7 +72,7 @@ export function ThreadHeader(props: {
     ...(props.hasThreadCwd
       ? [
           {
-            accessibilityLabel: filesVisible ? gt("Close files") : gt("Open files"),
+            accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
             icon: "folder" as const,
             selected: filesVisible,
             disabled: !props.gitControls.canOpenFiles,
@@ -84,7 +84,7 @@ export function ThreadHeader(props: {
   ];
   if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
     actions.push({
-      accessibilityLabel: gt("Open in {editor}", { editor: "Devin" }),
+      accessibilityLabel: gt`Open in ${{ editor: "Devin" }}`,
       icon: "desktopcomputer",
       subtitle: serverConfig.environment.label,
       overflowOnly: true,
@@ -97,10 +97,7 @@ export function ThreadHeader(props: {
           input: { cwd: props.cwd, editor: "devin" },
         });
         if (AsyncResult.isFailure(result)) {
-          Dialog.alert(
-            gt("Open in {editor}", { editor: "Devin" }),
-            String(Cause.squash(result.cause)),
-          );
+          Dialog.alert(gt`Open in ${{ editor: "Devin" }}`, String(Cause.squash(result.cause)));
         }
       },
     });
@@ -143,7 +140,7 @@ export function ThreadHeader(props: {
       backInSplitView={
         props.onReturnToThread
           ? {
-              accessibilityLabel: gt("Return to chat"),
+              accessibilityLabel: gt`Return to chat`,
               icon: "chevron.left",
               onPress: props.onReturnToThread,
             }

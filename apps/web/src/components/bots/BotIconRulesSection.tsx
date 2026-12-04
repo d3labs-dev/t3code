@@ -9,7 +9,7 @@ import {
   withIconSteps,
 } from "@t3tools/client-runtime/bot-form";
 import { BOT_ICON_STEPS_MAX, type BotIconRules, type BotIconStep } from "@t3tools/contracts";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -78,7 +78,7 @@ export function BotIconRulesSection(props: {
 
 function IconStateCard(props: {
   readonly state: string;
-  readonly label: string;
+  readonly label: string | Msg;
   readonly description: string;
   readonly rules: BotIconRules;
   readonly baseIcon: string;
@@ -126,7 +126,7 @@ function IconStateCard(props: {
             <button
               type="button"
               className={`${TILE_CLASS} border border-dashed border-border text-muted-foreground transition-colors hover:bg-accent/40 motion-reduce:transition-none`}
-              aria-label={gt("Add a {state} step", { state: label })}
+              aria-label={gt`Add a ${{ state: label }} step`}
               disabled={!props.editable}
               onClick={() => {
                 setSteps([...steps, nextIconStep(steps, props.baseIcon)]);
@@ -186,10 +186,7 @@ function IconStepTile(props: {
               type="button"
               className={TILE_CLASS}
               disabled={!props.editable}
-              aria-label={gt("Change the {state} icon at {time}", {
-                state: props.stateLabel,
-                time,
-              })}
+              aria-label={gt`Change the ${{ state: props.stateLabel }} icon at ${{ time }}`}
             />
           }
         >
@@ -219,10 +216,7 @@ function IconStepTile(props: {
             type="button"
             size="icon-tiny"
             variant="ghost-muted"
-            aria-label={gt("Remove the {state} step at {time}", {
-              state: props.stateLabel,
-              time,
-            })}
+            aria-label={gt`Remove the ${{ state: props.stateLabel }} step at ${{ time }}`}
             onClick={props.onRemove}
           >
             <XIcon aria-hidden />
@@ -238,7 +232,7 @@ function IconStepTile(props: {
         autoComplete="off"
         placeholder="0m"
         disabled={!props.editable}
-        aria-label={gt("Time in the {state} state", { state: props.stateLabel })}
+        aria-label={gt`Time in the ${{ state: props.stateLabel }} state`}
         aria-invalid={props.invalid || (typed !== null && parseIconStepAfter(typed) === null)}
         value={typed ?? time}
         onChange={(event) => setTyped(event.currentTarget.value)}

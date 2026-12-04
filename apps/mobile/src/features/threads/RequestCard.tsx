@@ -50,7 +50,7 @@ export function RequestCardFrame(props: {
 }) {
   const gt = useGT();
   const asker = useAskingBot(props.environmentId, props.threadId);
-  const name = asker?.bot.name ?? gt("Agent");
+  const name = asker?.bot.name ?? gt`Agent`;
   return (
     <View
       className={cn(
@@ -66,15 +66,13 @@ export function RequestCardFrame(props: {
           {props.waiting === null
             ? name
             : `${name} · ${
-                props.waiting
-                  ? gt("{name} is waiting for this", { name })
-                  : gt("{name} keeps working", { name })
+                props.waiting ? gt`${{ name }} is waiting for this` : gt`${{ name }} keeps working`
               }`}
         </Text>
         {props.onHide !== undefined ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Hide", { $context: "verb, hides a card the agent asked" })}
+            accessibilityLabel={gt({ context: "verb, hides a card the agent asked" })`Hide`}
             disabled={props.hideDisabled}
             hitSlop={12}
             className="ml-auto"

@@ -153,12 +153,12 @@ export function NewBotSheet(
   if (environmentId === null) {
     return (
       <View collapsable={false} className="flex-1 bg-sheet">
-        <SheetHeader title={gt("New Bot")} onCancel={() => navigation.goBack()} />
+        <SheetHeader title={gt`New Bot`} onCancel={() => navigation.goBack()} />
         <ScreenContent>
           <View className="flex-1 items-center justify-center px-6">
             <EmptyState
-              title={gt("No environment connected")}
-              detail={gt("Connect an environment before creating a Bot.")}
+              title={gt`No environment connected`}
+              detail={gt`Connect an environment before creating a Bot.`}
               variant="plain"
             />
           </View>
@@ -175,11 +175,11 @@ export function NewBotSheet(
       className="flex-1 bg-sheet"
     >
       <SheetHeader
-        title={gt("New Bot")}
+        title={gt`New Bot`}
         onCancel={() => navigation.goBack()}
         dismissDisabled={saving}
         confirm={{
-          label: gt("Create", { $context: "verb, creates the Bot" }),
+          label: gt({ context: "verb, creates the Bot" })`Create`,
           loading: saving,
           disabled: !canSubmit,
           onPress: () => void handleSubmit(),
@@ -201,7 +201,7 @@ export function NewBotSheet(
               <View className="absolute right-0 bottom-0">
                 <IconButton
                   icon="arrow.clockwise"
-                  accessibilityLabel={gt("Randomize look")}
+                  accessibilityLabel={gt`Randomize look`}
                   disabled={saving}
                   onPress={handleRandomize}
                 />
@@ -210,8 +210,8 @@ export function NewBotSheet(
             <View className="w-full gap-2 pt-1">
               <TextInput
                 autoFocus
-                accessibilityLabel={gt("Bot name")}
-                placeholder={gt("Name your Bot")}
+                accessibilityLabel={gt`Bot name`}
+                placeholder={gt`Name your Bot`}
                 value={name}
                 editable={!saving}
                 onChangeText={setName}
@@ -219,8 +219,8 @@ export function NewBotSheet(
                 className="min-h-12 text-center text-lg font-t3-semibold"
               />
               <TextInput
-                accessibilityLabel={gt("Bot role")}
-                placeholder={gt("Role (e.g. Chief of Staff, Designer)")}
+                accessibilityLabel={gt`Bot role`}
+                placeholder={gt`Role (e.g. Chief of Staff, Designer)`}
                 value={role}
                 editable={!saving}
                 onChangeText={setRole}
@@ -273,8 +273,8 @@ export function NewBotSheet(
                     <T>Group</T>
                   </Text>
                   <TextInput
-                    accessibilityLabel={gt("Group", { $context: "noun, Bot group name" })}
-                    placeholder={gt("Ungrouped")}
+                    accessibilityLabel={gt({ context: "noun, Bot group name" })`Group`}
+                    placeholder={gt`Ungrouped`}
                     value={groupName}
                     editable={!saving}
                     onChangeText={setGroupName}
@@ -315,7 +315,7 @@ export function NewBotSheet(
                 </View>
 
                 {connectedIds.length > 1 ? (
-                  <ListSection title={gt("Environment")}>
+                  <ListSection title={gt`Environment`}>
                     {connectedIds.map((id, idx) => {
                       const selected = id === environmentId;
                       const label =
@@ -371,7 +371,7 @@ export function NewBotSheet(
                       className="flex-row items-center justify-between gap-2 px-4 py-3 active:opacity-75"
                     >
                       <Text className="min-w-0 flex-1 text-sm text-foreground" numberOfLines={1}>
-                        {model.label ?? gt("No models available")}
+                        {model.label ?? gt`No models available`}
                       </Text>
                       <SymbolView
                         name="chevron.right"
@@ -391,8 +391,8 @@ export function NewBotSheet(
                     </T>
                   </Text>
                   <TextInput
-                    accessibilityLabel={gt("Starter {file}", { file: BOT_DOCUMENTS.soul.heading })}
-                    placeholder={gt("Who is this Bot? How should it think, talk and decide?")}
+                    accessibilityLabel={gt`Starter ${{ file: BOT_DOCUMENTS.soul.heading }}`}
+                    placeholder={gt`Who is this Bot? How should it think, talk and decide?`}
                     value={soul}
                     editable={!saving}
                     onChangeText={setSoul}
@@ -408,7 +408,7 @@ export function NewBotSheet(
           <Button
             fullWidth
             tone="primary"
-            label={saving ? gt("Creating…") : gt("Create Bot")}
+            label={saving ? gt`Creating…` : gt`Create Bot`}
             loading={saving}
             disabled={!canSubmit}
             onPress={() => void handleSubmit()}

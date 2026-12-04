@@ -11,7 +11,7 @@ import {
   resolveBotAvatarGlyph,
 } from "@t3tools/client-runtime/bot-avatar";
 import type { BotAvatarReference, BotStatus } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -52,11 +52,11 @@ const BOT_STATUS_DOT_CLASS: Record<Exclude<BotStatus, "idle">, string> = {
   error: "bg-destructive",
 };
 
-export const BOT_STATUS_LABEL: Record<BotStatus, string> = {
-  idle: msg("Idle", { $context: "Bot status" }),
-  working: msg("Working", { $context: "Bot status" }),
-  waiting: msg("Waiting", { $context: "Bot status" }),
-  error: msg("Error", { $context: "Bot status" }),
+export const BOT_STATUS_LABEL: Record<BotStatus, string | Msg> = {
+  idle: msg({ context: "Bot status" })`Idle`,
+  working: msg({ context: "Bot status" })`Working`,
+  waiting: msg({ context: "Bot status" })`Waiting`,
+  error: msg({ context: "Bot status" })`Error`,
 };
 
 function BotFace(props: {

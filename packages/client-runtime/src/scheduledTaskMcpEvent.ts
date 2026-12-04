@@ -1,6 +1,6 @@
 import type { ScheduledTask } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 type McpEventSchedule = Extract<ScheduledTask["schedule"], { readonly type: "mcp_event" }>;
 
@@ -13,24 +13,19 @@ export const isFormScheduledTask = (task: ScheduledTask): task is FormScheduledT
   task.schedule.type !== "mcp_event";
 
 /** Such as "On whatsapp.message.received (chatType=group) from executor". */
-export function mcpEventScheduleLabel(
-  schedule: McpEventSchedule,
-  resolve: MFunctionType = mFallback,
-): string {
+export function mcpEventScheduleLabel(schedule: McpEventSchedule, resolve: M = mFallback): string {
   const filters = Object.entries(schedule.arguments).map(
     ([name, value]) => `${name}=${String(value)}`,
   );
   const { event, server } = schedule;
   return filters.length === 0
-    ? resolve(msg("On {event} from {server}", { event, server }))
-    : resolve(
-        msg("On {event} ({filters}) from {server}", { event, filters: filters.join(", "), server }),
-      );
+    ? resolve(msg`On ${{ event }} from ${{ server }}`)
+    : resolve(msg`On ${{ event }} (${{ filters: filters.join(", ") }}) from ${{ server }}`);
 }
 
 export function mcpEventSubscriptionLabel(
   subscription: NonNullable<ScheduledTask["subscription"]>,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   switch (subscription.status) {
     case "active":

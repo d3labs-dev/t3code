@@ -175,7 +175,7 @@ function WaitingBotProposal(props: {
       if (!isAtomCommandInterrupted(result)) {
         setSendError(
           errorDisplayMessage(squashAtomCommandFailure(result), m) ??
-            gt("Could not send your answer."),
+            gt`Could not send your answer.`,
         );
       }
       return;
@@ -199,7 +199,7 @@ function WaitingBotProposal(props: {
         {props.actionable ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Hide", { $context: "verb, hides a card the agent asked" })}
+            accessibilityLabel={gt({ context: "verb, hides a card the agent asked" })`Hide`}
             accessibilityHint={design.name}
             disabled={busy}
             hitSlop={12}
@@ -255,7 +255,7 @@ function WaitingBotProposal(props: {
         </Pressable>
         {props.actionable ? (
           <Button
-            label={gt("Create", { $context: "creates a proposed Bot" })}
+            label={gt({ context: "creates a proposed Bot" })`Create`}
             accessibilityHint={design.name}
             size="compact"
             tone="primary"

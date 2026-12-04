@@ -5,7 +5,7 @@ import {
   setBotSkills,
 } from "@t3tools/client-runtime/bot-skills";
 import type { BotId, EnvironmentId } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, plural, part } from "gt-react";
 import { ChevronRightIcon, SearchIcon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
@@ -39,7 +39,7 @@ export function BotSkillsField(props: {
   });
   const libraryPath = library.data?.libraryPath;
   const searching = query.trim() !== "";
-  const localPack = gt("local", { $context: "pack name for skills added by hand" });
+  const localPack = gt({ context: "pack name for skills added by hand" })`local`;
   const set = (names: ReadonlyArray<string>, on: boolean) =>
     props.onChange(setBotSkills(props.selected, names, on));
   const toggleExpanded = (pack: string | null) =>
@@ -50,30 +50,24 @@ export function BotSkillsField(props: {
     });
 
   const status = {
-    loading: library.error ?? gt("Loading skills…"),
-    "empty-library": gt("No skills in {folder} on this environment.", { folder: libraryPath }),
-    "no-match": gt("No skills match “{query}”.", { query: query.trim() }),
+    loading: library.error ?? gt`Loading skills…`,
+    "empty-library": gt`No skills in ${{ folder: libraryPath }} on this environment.`,
+    "no-match": gt`No skills match “${{ query: query.trim() }}”.`,
     ready: null,
   }[picker.status];
 
   return (
     <BotField
-      label={gt("Skills")}
+      label={gt`Skills`}
       trailing={
         <span className="text-2xs text-muted-foreground tabular-nums">
-          {gt("{on} on · {total} in library", {
-            on: props.selected.length,
-            total: picker.libraryCount,
-          })}
+          {gt`${{ on: props.selected.length }} on · ${{ total: picker.libraryCount }} in library`}
         </span>
       }
       hint={
         libraryPath === undefined
           ? undefined
-          : gt("From {folder} on this environment. {name} can use only the skills on.", {
-              folder: libraryPath,
-              name: props.botName,
-            })
+          : gt`From ${{ folder: libraryPath }} on this environment. ${{ name: props.botName }} can use only the skills on.`
       }
     >
       <div className="flex flex-col gap-2">
@@ -86,11 +80,8 @@ export function BotSkillsField(props: {
             role="searchbox"
             size="sm"
             value={query}
-            aria-label={gt("Search skills")}
-            placeholder={gt(
-              "Search {count, plural, one {{count} skill} other {{count} skills}} by name, description or pack",
-              { count: picker.libraryCount },
-            )}
+            aria-label={gt`Search skills`}
+            placeholder={gt`Search ${plural({ count: picker.libraryCount }, { one: part`${{ count: picker.libraryCount }} skill`, other: part`${{ count: picker.libraryCount }} skills` })} by name, description or pack`}
             onChange={(event) => setQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.key !== "Escape" || query === "") return;
@@ -104,7 +95,7 @@ export function BotSkillsField(props: {
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label={gt("Clear search")}
+                aria-label={gt`Clear search`}
                 onClick={() => setQuery("")}
               >
                 <XIcon aria-hidden />
@@ -118,7 +109,7 @@ export function BotSkillsField(props: {
           )}
           {picker.botOnly.length === 0 ? null : (
             <>
-              <SkillsSubhead>{gt("Only {name}", { name: props.botName })}</SkillsSubhead>
+              <SkillsSubhead>{gt`Only ${{ name: props.botName }}`}</SkillsSubhead>
               {picker.botOnly.map((row) => (
                 <BotOnlyRow key={row.skill.name} row={row} />
               ))}
@@ -127,10 +118,7 @@ export function BotSkillsField(props: {
           {picker.pinned.length === 0 ? null : (
             <>
               <SkillsSubhead>
-                {gt("On for {name} · {count}", {
-                  name: props.botName,
-                  count: picker.pinned.filter((row) => row.enabled).length,
-                })}
+                {gt`On for ${{ name: props.botName }} · ${{ count: picker.pinned.filter((row) => row.enabled).length }}`}
               </SkillsSubhead>
               {picker.pinned.map((row) => (
                 <SkillRow
@@ -140,7 +128,7 @@ export function BotSkillsField(props: {
                     row.listing.kind === "listed"
                       ? (row.listing.skill.pack ?? localPack)
                       : row.listing.kind === "not-in-library"
-                        ? gt("Not in library")
+                        ? gt`Not in library`
                         : undefined
                   }
                   disabled={props.disabled}
@@ -150,7 +138,7 @@ export function BotSkillsField(props: {
             </>
           )}
           {picker.packs.length === 0 ? null : (
-            <SkillsSubhead>{gt("Library · {count}", { count: picker.libraryCount })}</SkillsSubhead>
+            <SkillsSubhead>{gt`Library · ${{ count: picker.libraryCount }}`}</SkillsSubhead>
           )}
           {picker.packs.map((pack) => {
             const open = searching || expanded.has(pack.pack);
@@ -175,7 +163,7 @@ export function BotSkillsField(props: {
                       {pack.pack ?? localPack}
                     </span>
                     <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
-                      {gt("{on} of {total} on", { on: pack.enabledCount, total: pack.total })}
+                      {gt`${{ on: pack.enabledCount }} of ${{ total: pack.total }} on`}
                     </span>
                   </button>
                   <Button
@@ -184,7 +172,7 @@ export function BotSkillsField(props: {
                     disabled={props.disabled}
                     onClick={() => set(pack.turnAll.names, pack.turnAll.on)}
                   >
-                    {pack.turnAll.on ? gt("Turn all on") : gt("Turn all off")}
+                    {pack.turnAll.on ? gt`Turn all on` : gt`Turn all off`}
                   </Button>
                 </div>
                 {open
@@ -222,7 +210,7 @@ function BotOnlyRow({ row }: { readonly row: BotOnlySkillRow }) {
     <div className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm">
       <span className="max-w-1/2 shrink-0 truncate text-foreground">{row.skill.name}</span>
       <Badge size="sm" variant="secondary">
-        {gt("Bot only", { $context: "tag on a skill in one Bot's own folder" })}
+        {gt({ context: "tag on a skill in one Bot's own folder" })`Bot only`}
       </Badge>
       {description === undefined ? (
         <span className="flex-1" />
@@ -236,7 +224,7 @@ function BotOnlyRow({ row }: { readonly row: BotOnlySkillRow }) {
         </SharedTooltipTrigger>
       )}
       {row.replacesShared ? (
-        <span className="shrink-0 text-2xs text-muted-foreground">{gt("Replaces shared")}</span>
+        <span className="shrink-0 text-2xs text-muted-foreground">{gt`Replaces shared`}</span>
       ) : null}
     </div>
   );
@@ -268,13 +256,9 @@ function SkillRow(props: {
       {row.userOnlyTag ? (
         <SharedTooltipTrigger
           render={<Badge size="sm" variant="secondary" />}
-          label={gt("Runs only when someone types /{name} in the Bot's thread.", {
-            name: row.name,
-          })}
+          label={gt`Runs only when someone types /${{ name: row.name }} in the Bot's thread.`}
         >
-          {gt("user-only", {
-            $context: "tag on a skill only a person can run, by typing its name",
-          })}
+          {gt({ context: "tag on a skill only a person can run, by typing its name" })`user-only`}
         </SharedTooltipTrigger>
       ) : null}
       {description === undefined ? (

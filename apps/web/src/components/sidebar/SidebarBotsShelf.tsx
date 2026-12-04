@@ -1,7 +1,7 @@
 import type { BotShelfGroup } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { useGT } from "gt-react";
+import { useGT, plural, part } from "gt-react";
 import { Fragment, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
@@ -54,7 +54,7 @@ export function SidebarBotsShelf(props: {
             </span>
           }
         >
-          {gt("Bots", { $context: "sidebar section" })}
+          {gt({ context: "sidebar section" })`Bots`}
         </CollapsibleSectionHeader>
       </div>
       <ul role="presentation" className="flex flex-col gap-px">
@@ -105,11 +105,8 @@ export function SidebarBotsShelf(props: {
                           className={cn("size-4 shrink-0", group.canShowLess && "rotate-180")}
                         />
                         {group.canShowLess
-                          ? gt("Show less")
-                          : gt(
-                              "{count, plural, one {Show {count} more} other {Show {count} more}}",
-                              { count: group.hiddenCount },
-                            )}
+                          ? gt`Show less`
+                          : gt`${plural({ count: group.hiddenCount }, { one: part`Show ${{ count: group.hiddenCount }} more`, other: part`Show ${{ count: group.hiddenCount }} more` })}`}
                       </button>
                     </li>
                   ) : null}

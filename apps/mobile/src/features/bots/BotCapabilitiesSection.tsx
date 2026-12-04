@@ -18,7 +18,7 @@ export function BotCapabilitiesSection(props: {
   const gt = useGT();
   const resolve = useMessages();
   return (
-    <ListSection title={gt("Capabilities")}>
+    <ListSection title={gt`Capabilities`}>
       {BOT_CAPABILITIES.map((capability, index) => (
         <Fragment key={capability.id}>
           {index > 0 ? <View className="h-px bg-border-subtle" /> : null}

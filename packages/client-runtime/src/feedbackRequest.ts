@@ -1,6 +1,6 @@
-import { mFallback, msg } from "gt-i18n";
+import { mFallback, msg, plural, part as gtPart, select } from "gt-i18n";
 import { userRequestStatus } from "./cardRequest.ts";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 import type {
   AgentFeedbackPreview,
   OrchestrationV2RuntimeRequest,
@@ -22,7 +22,7 @@ export function feedbackRequestDisplay(
   item: Pick<FeedbackRequestItem, "status">,
   request: Pick<OrchestrationV2RuntimeRequest, "status"> | null,
   visibility: "local" | "inherited" | "synthetic",
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): FeedbackRequestDisplay {
   switch (userRequestStatus(item, request)) {
     case "pending":
@@ -64,12 +64,12 @@ const KIND_LABELS: Record<AgentFeedbackPreview["kind"], string> = {
 /** The report's fields in reading order, the empty workaround left out. */
 export function feedbackPreviewFields(
   preview: AgentFeedbackPreview,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): ReadonlyArray<{ readonly label: string; readonly value: string }> {
   return [
     { label: resolve(msg("Kind")), value: resolve(KIND_LABELS[preview.kind]) },
     {
-      label: resolve(msg("About", { $context: "feedback report field: its subject" })),
+      label: resolve(msg({ context: "feedback report field: its subject" })`About`),
       value: preview.subject,
     },
     { label: resolve(msg("Expected")), value: preview.expected },
@@ -83,7 +83,7 @@ const seconds = (ms: number) => `${(ms / 1_000).toFixed(ms < 10_000 ? 1 : 0)} s`
 /** One line per outline entry, plus the message text that goes with it. */
 export function feedbackTraceLines(
   trace: NonNullable<AgentFeedbackPreview["trace"]>,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): ReadonlyArray<{ readonly key: string; readonly line: string; readonly text?: string }> {
   return trace.entries.map((entry, index) => {
     const what =
@@ -96,17 +96,17 @@ export function feedbackTraceLines(
             .filter((part) => part !== undefined)
             .join(" · ")
         : resolve(
-            msg(
-              "{count, plural, one {{speaker} · {count} character} other {{speaker} · {count} characters}}",
+            msg`${plural(
+              { count: entry.length ?? 0 },
               {
-                speaker: resolve(entry.type === "user" ? msg("You") : msg("Agent")),
-                count: entry.length ?? 0,
+                one: gtPart`${{ speaker: resolve(entry.type === "user" ? msg("You") : msg("Agent")) }} · ${{ count: entry.length ?? 0 }} character`,
+                other: gtPart`${{ speaker: resolve(entry.type === "user" ? msg("You") : msg("Agent")) }} · ${{ count: entry.length ?? 0 }} characters`,
               },
-            ),
+            )}`,
           );
     return {
       key: `${index}`,
-      line: resolve(msg("Turn {turn} · {what}", { turn: entry.turn, what })),
+      line: resolve(msg`Turn ${{ turn: entry.turn }} · ${{ what }}`),
       ...(entry.text === undefined ? {} : { text: entry.text }),
     };
   });
@@ -123,30 +123,43 @@ const textSpan = (trace: Trace) => {
 };
 
 /** What the outline holds, in one line. */
-export function feedbackTraceSummary(trace: Trace, resolve: MFunctionType = mFallback): string {
+export function feedbackTraceSummary(trace: Trace, resolve: M = mFallback): string {
+  const { turns } = trace;
+  const textTurns = textSpan(trace);
   return resolve(
-    msg(
-      "Outline of {turns, plural, one {{turns} recent turn} other {{turns} recent turns}}, {textTurns, plural, =0 {no message text} one {message text of the last turn} other {message text of the last {textTurns} turns}}{truncated, select, yes {, shortened to fit} other {}}",
-      { turns: trace.turns, textTurns: textSpan(trace), truncated: trace.truncated ? "yes" : "no" },
-    ),
+    msg`Outline of ${plural(
+      { turns },
+      { one: gtPart`${{ turns }} recent turn`, other: gtPart`${{ turns }} recent turns` },
+    )}, ${plural(
+      { textTurns },
+      {
+        "=0": "no message text",
+        one: "message text of the last turn",
+        other: gtPart`message text of the last ${{ textTurns }} turns`,
+      },
+    )}${select(
+      { truncated: trace.truncated ? "yes" : "no" },
+      {
+        yes: ", shortened to fit",
+        other: "",
+      },
+    )}`,
   );
 }
 
 /** What the conversation switch adds: the text of the turns the agent said the problem spans. */
-export function feedbackConversationHint(trace: Trace, resolve: MFunctionType = mFallback): string {
+export function feedbackConversationHint(trace: Trace, resolve: M = mFallback): string {
+  const textTurns = textSpan(trace);
   return resolve(
-    msg(
-      "Adds the text of your messages and the agent's replies in the last {textTurns, plural, one {turn} other {{textTurns} turns}}.",
-      { textTurns: textSpan(trace) },
-    ),
+    msg`Adds the text of your messages and the agent's replies in the last ${plural(
+      { textTurns },
+      { one: "turn", other: gtPart`${{ textTurns }} turns` },
+    )}.`,
   );
 }
 
 /** The server's own message for a failed answer, else a generic one. */
-export function feedbackRequestFailureMessage(
-  failure: unknown,
-  resolve: MFunctionType = mFallback,
-): string {
+export function feedbackRequestFailureMessage(failure: unknown, resolve: M = mFallback): string {
   return typeof failure === "object" &&
     failure !== null &&
     "_tag" in failure &&

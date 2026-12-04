@@ -87,12 +87,12 @@ export function BotSettingsSheet(
   if (entry === null) {
     return (
       <View collapsable={false} className="flex-1 bg-sheet">
-        <SheetHeader title={gt("Bot settings")} onClose={() => navigation.goBack()} />
+        <SheetHeader title={gt`Bot settings`} onClose={() => navigation.goBack()} />
         <ScreenContent>
           <View className="flex-1 items-center justify-center px-6">
             <EmptyState
-              title={gt("Bot unavailable")}
-              detail={gt("This Bot is not available in the current roster.")}
+              title={gt`Bot unavailable`}
+              detail={gt`This Bot is not available in the current roster.`}
               variant="plain"
             />
           </View>
@@ -174,9 +174,9 @@ function BotSettingsSheetBody(props: {
       return;
     }
     Dialog.confirm({
-      title: m(msg("Discard unsaved changes to {name}?", { name: bot.name })),
+      title: m(msg`Discard unsaved changes to ${{ name: bot.name }}?`),
       message: m(msg("Your edits to this Bot have not been saved yet.")),
-      confirmText: m(msg("Discard", { $context: "verb, drops unsaved edits" })),
+      confirmText: m(msg({ context: "verb, drops unsaved edits" })`Discard`),
       destructive: true,
       onConfirm: () => navigation.goBack(),
     });
@@ -218,11 +218,11 @@ function BotSettingsSheetBody(props: {
   const handleConfirmDelete = () => {
     if (!canDelete || busy) return;
     Dialog.confirm({
-      title: m(msg("Delete {name}?", { name: bot.name })),
+      title: m(msg`Delete ${{ name: bot.name }}?`),
       message: m(
         msg("This removes the Bot and deletes its chat. Its files on disk stay untouched."),
       ),
-      confirmText: m(msg("Delete", { $context: "verb, confirms deleting the Bot" })),
+      confirmText: m(msg({ context: "verb, confirms deleting the Bot" })`Delete`),
       destructive: true,
       onConfirm: () => {
         void (async () => {
@@ -258,13 +258,13 @@ function BotSettingsSheetBody(props: {
     >
       <SheetHeader
         title={shown.name.trim() || bot.name}
-        subtitle={shown.role.trim() || gt("Bot settings")}
+        subtitle={shown.role.trim() || gt`Bot settings`}
         onClose={handleRequestClose}
         dismissDisabled={busy}
         confirm={
           changeCount > 0
             ? {
-                label: gt("Save"),
+                label: gt`Save`,
                 loading: busy,
                 disabled: saveInput === null || !canUpdate || busy,
                 onPress: () => void handleSave(),
@@ -279,15 +279,15 @@ function BotSettingsSheetBody(props: {
             size="compact"
             selected={tab}
             options={[
-              { value: "profile", label: gt("Profile", { $context: "Bot settings tab" }) },
+              { value: "profile", label: gt({ context: "Bot settings tab" })`Profile` },
               {
                 value: "soul",
                 label:
                   dirtyDocuments.length > 0
-                    ? gt("Soul •", { $context: "Bot settings tab with unsaved document edits" })
-                    : gt("Soul", { $context: "Bot settings tab for its documents" }),
+                    ? gt({ context: "Bot settings tab with unsaved document edits" })`Soul •`
+                    : gt({ context: "Bot settings tab for its documents" })`Soul`,
               },
-              { value: "activity", label: gt("Activity", { $context: "Bot settings tab" }) },
+              { value: "activity", label: gt({ context: "Bot settings tab" })`Activity` },
             ]}
             onSelect={(next) => {
               void Haptics.selectionAsync();
@@ -326,16 +326,16 @@ function BotSettingsSheetBody(props: {
                 ) : null}
                 <View className="w-full gap-2">
                   <TextInput
-                    accessibilityLabel={gt("Bot name")}
-                    placeholder={gt("Bot name")}
+                    accessibilityLabel={gt`Bot name`}
+                    placeholder={gt`Bot name`}
                     value={shown.name}
                     editable={editable}
                     onChangeText={(value) => setField({ name: value })}
                     className="min-h-12 text-center text-base font-t3-semibold"
                   />
                   <TextInput
-                    accessibilityLabel={gt("Bot role")}
-                    placeholder={gt("Role", { $context: "placeholder for the Bot's job title" })}
+                    accessibilityLabel={gt`Bot role`}
+                    placeholder={gt({ context: "placeholder for the Bot's job title" })`Role`}
                     value={shown.role}
                     editable={editable}
                     onChangeText={(value) => setField({ role: value })}
@@ -371,8 +371,8 @@ function BotSettingsSheetBody(props: {
                   <T>Group</T>
                 </Text>
                 <TextInput
-                  accessibilityLabel={gt("Group", { $context: "noun, Bot group name" })}
-                  placeholder={gt("Ungrouped")}
+                  accessibilityLabel={gt({ context: "noun, Bot group name" })`Group`}
+                  placeholder={gt`Ungrouped`}
                   value={shown.groupName ?? ""}
                   editable={editable}
                   onChangeText={(value) => setField({ groupName: value === "" ? null : value })}
@@ -410,7 +410,7 @@ function BotSettingsSheetBody(props: {
                 </View>
               </View>
 
-              <ListSection title={gt("Model")}>
+              <ListSection title={gt`Model`}>
                 <Pressable
                   accessibilityRole="button"
                   disabled={!editable || model.options.length === 0}
@@ -436,7 +436,7 @@ function BotSettingsSheetBody(props: {
                 </Pressable>
               </ListSection>
 
-              <ListSection title={gt("Skills")}>
+              <ListSection title={gt`Skills`}>
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => {
@@ -454,7 +454,7 @@ function BotSettingsSheetBody(props: {
                 >
                   <View className="min-w-0 flex-1 gap-1">
                     <Text className="text-sm text-foreground">
-                      {gt("{count} on", { count: shown.skills.length })}
+                      {gt`${{ count: shown.skills.length }} on`}
                     </Text>
                     {shown.skills.length > 0 ? (
                       <Text className="text-xs text-foreground-muted" numberOfLines={2}>
@@ -476,18 +476,18 @@ function BotSettingsSheetBody(props: {
                 onChange={(tools) => setField({ tools })}
               />
 
-              <ListSection title={gt("Behavior")}>
+              <ListSection title={gt`Behavior`}>
                 <ListToggleRow
-                  label={gt("Primary Bot")}
-                  description={gt("Feature at the top of your Bots list.")}
+                  label={gt`Primary Bot`}
+                  description={gt`Feature at the top of your Bots list.`}
                   value={shown.isPrimary}
                   disabled={!editable}
                   onValueChange={(value) => setField({ isPrimary: value })}
                 />
                 <View className="h-px bg-border-subtle" />
                 <ListToggleRow
-                  label={gt("Muted", { $context: "Bot setting that pauses its notifications" })}
-                  description={gt("Pause notifications and sleep its avatar.")}
+                  label={gt({ context: "Bot setting that pauses its notifications" })`Muted`}
+                  description={gt`Pause notifications and sleep its avatar.`}
                   value={shown.muted}
                   disabled={!editable}
                   onValueChange={(value) => setField({ muted: value })}
@@ -499,7 +499,7 @@ function BotSettingsSheetBody(props: {
                   fullWidth
                   tone="secondary"
                   icon="archivebox"
-                  label={bot.archivedAt === null ? gt("Archive Bot") : gt("Restore Bot")}
+                  label={bot.archivedAt === null ? gt`Archive Bot` : gt`Restore Bot`}
                   disabled={!editable}
                   onPress={() => void handleToggleArchive()}
                 />
@@ -507,7 +507,7 @@ function BotSettingsSheetBody(props: {
                   fullWidth
                   tone="danger"
                   icon="trash"
-                  label={gt("Delete Bot")}
+                  label={gt`Delete Bot`}
                   disabled={!canDelete || busy}
                   onPress={handleConfirmDelete}
                 />
@@ -529,9 +529,9 @@ function BotSettingsSheetBody(props: {
               {savedDocuments === null ? (
                 detail.error ? (
                   <EmptyState
-                    title={gt("Could not load Bot documents")}
+                    title={gt`Could not load Bot documents`}
                     detail={detail.error}
-                    actionLabel={gt("Retry")}
+                    actionLabel={gt`Retry`}
                     onAction={detail.refresh}
                   />
                 ) : (
@@ -563,10 +563,7 @@ function BotSettingsSheetBody(props: {
                         <View className="flex-row items-center gap-2">
                           {doc.charBudget !== null && chars > doc.charBudget ? (
                             <Text textRole="caption" className="font-mono text-warning-foreground">
-                              {gt("{used} / {limit} characters", {
-                                used: chars.toLocaleString(locale),
-                                limit: doc.charBudget.toLocaleString(locale),
-                              })}
+                              {gt`${{ used: chars.toLocaleString(locale) }} / ${{ limit: doc.charBudget.toLocaleString(locale) }} characters`}
                             </Text>
                           ) : null}
                           {isDirty ? (
@@ -596,7 +593,7 @@ function BotSettingsSheetBody(props: {
           ) : (
             <View className="gap-5">
               <CollapsibleListSection
-                title={gt("Coding threads")}
+                title={gt`Coding threads`}
                 count={props.links.length}
                 expanded={codingThreadsExpanded}
                 onToggle={() => setCodingThreadsExpanded((value) => !value)}
@@ -620,7 +617,7 @@ function BotSettingsSheetBody(props: {
               </CollapsibleListSection>
 
               <CollapsibleListSection
-                title={gt("Tasks")}
+                title={gt`Tasks`}
                 count={listedTasks.length}
                 expanded={tasksExpanded}
                 onToggle={() => setTasksExpanded((value) => !value)}
@@ -685,7 +682,7 @@ function ActivityCodingThreadRow(props: {
     >
       <View className="min-w-0 flex-1 gap-0.5">
         <Text className="text-sm font-t3-medium text-foreground" numberOfLines={1}>
-          {shell?.title ?? gt("Thread not loaded")}
+          {shell?.title ?? gt`Thread not loaded`}
         </Text>
         <Text className="text-xs text-foreground-muted" numberOfLines={1}>
           {resolve(BOT_TASK_STATUS_LABEL.thread[link.status])}
@@ -718,14 +715,14 @@ function BotTaskRow(props: {
     )?.bot ?? null;
   const title =
     task.kind === "thread"
-      ? (shell?.title ?? gt("Coding thread"))
+      ? (shell?.title ?? gt`Coding thread`)
       : outgoing
         ? peer === null
-          ? gt("To another Bot")
-          : gt("To {name}", { name: peer.name })
+          ? gt`To another Bot`
+          : gt`To ${{ name: peer.name }}`
         : peer === null
-          ? gt("From another Bot")
-          : gt("From {name}", { name: peer.name });
+          ? gt`From another Bot`
+          : gt`From ${{ name: peer.name }}`;
   const brief = botHandoffPreviewLine(task.brief);
   const result =
     task.status === "open" || task.result === null ? "" : botHandoffPreviewLine(task.result);

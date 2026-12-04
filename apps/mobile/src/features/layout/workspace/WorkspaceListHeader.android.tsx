@@ -74,7 +74,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         openPullRequests
           ? [
               {
-                accessibilityLabel: gt("Pull requests"),
+                accessibilityLabel: gt`Pull requests`,
                 icon: PullRequestGlyph.pullRequest,
                 onPress: openPullRequests,
               },
@@ -94,7 +94,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         connectionState.hasConnections
           ? [
               {
-                title: gt("Filter threads"),
+                title: gt`Filter threads`,
                 icon: workspaceListFilterIcon(props.filter.customized),
                 items: props.filter.items,
               },

@@ -25,7 +25,7 @@ export function BotSupervisedBar(props: {
     <View className="px-4 pb-2">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Supervised by {name}. Open {name}", { name: bot.name })}
+        accessibilityLabel={gt`Supervised by ${{ name: bot.name }}. Open ${{ name: bot.name }}`}
         onPress={() => {
           void Haptics.selectionAsync();
           props.onOpenBot();

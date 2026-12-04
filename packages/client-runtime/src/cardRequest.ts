@@ -7,7 +7,7 @@ import {
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 /**
  * The status of a card T3 Code asked the user. A card reads its record from the thread that asked.
@@ -111,13 +111,13 @@ export function isCardFieldReady(field: CardField, draft: CardDraft): boolean {
 export function cardOutcome(
   item: Pick<CardRequestItem, "actions" | "fields">,
   request: Pick<OrchestrationV2RuntimeRequest, "status" | "card">,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): { readonly answered: boolean; readonly label: string } {
   if (request.status === "dismissed") return { answered: false, label: resolve(msg("Hidden")) };
   if (request.card === undefined)
     return {
       answered: false,
-      label: resolve(msg("Closed", { $context: "a card that ended without an answer" })),
+      label: resolve(msg({ context: "a card that ended without an answer" })`Closed`),
     };
   const { actionId, values } = request.card;
   const action = item.actions.find((candidate) => candidate.id === actionId)?.label ?? actionId;
@@ -127,6 +127,6 @@ export function cardOutcome(
   });
   return {
     answered: true,
-    label: [resolve(msg("You chose {action}", { action })), ...parts].join(" · "),
+    label: [resolve(msg`You chose ${{ action }}`), ...parts].join(" · "),
   };
 }

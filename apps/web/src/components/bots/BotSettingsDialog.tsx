@@ -19,7 +19,7 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -134,7 +134,7 @@ function BotSettingsDialogBody(props: {
   const requestClose = async () => {
     if (changeCount > 0) {
       const discard =
-        (await requestConfirmDialog(gt("Discard unsaved changes to {name}?", { name: bot.name }), {
+        (await requestConfirmDialog(gt`Discard unsaved changes to ${{ name: bot.name }}?`, {
           variant: "destructive",
         })) ?? true;
       if (!discard) return;
@@ -150,7 +150,7 @@ function BotSettingsDialogBody(props: {
   const save = async () => {
     if (saveInput === null || busy) return;
     setBusy(true);
-    const saved = await update(environmentId, saveInput, gt("Could not save Bot settings"));
+    const saved = await update(environmentId, saveInput, gt`Could not save Bot settings`);
     setBusy(false);
     if (saved) setPatch({});
   };
@@ -170,7 +170,7 @@ function BotSettingsDialogBody(props: {
     >
       <WizardPopup size="wide">
         <WizardHeader
-          title={gt("{name} settings", { name: bot.name })}
+          title={gt`${{ name: bot.name }} settings`}
           identity={
             <div className="flex min-w-0 items-center gap-3 pe-8">
               <BotAvatar
@@ -201,7 +201,7 @@ function BotSettingsDialogBody(props: {
           }
         >
           <ToggleGroup
-            aria-label={gt("Bot settings section")}
+            aria-label={gt`Bot settings section`}
             className="mt-3 w-full"
             value={[tab]}
             onValueChange={(values) => {
@@ -213,7 +213,7 @@ function BotSettingsDialogBody(props: {
               <SegmentToggle key={option.id} value={option.id} className="flex-1">
                 {resolve(option.label)}
                 {option.id === "soul" && dirtyDocuments.length > 0 ? (
-                  <span className="size-1.5 rounded-full bg-warning" aria-label={gt("Unsaved")} />
+                  <span className="size-1.5 rounded-full bg-warning" aria-label={gt`Unsaved`} />
                 ) : null}
               </SegmentToggle>
             ))}
@@ -248,19 +248,14 @@ function BotSettingsDialogBody(props: {
           leading={
             <span className="self-center text-xs text-muted-foreground">
               {nameMissing
-                ? gt("A Bot needs a name.")
+                ? gt`A Bot needs a name.`
                 : iconRulesInvalid
-                  ? gt("Two avatar steps of one state start at the same time.")
+                  ? gt`Two avatar steps of one state start at the same time.`
                   : overBudget !== undefined
-                    ? gt("{document} is over its character limit.", {
-                        document: BOT_DOCUMENTS[overBudget].heading,
-                      })
+                    ? gt`${{ document: BOT_DOCUMENTS[overBudget].heading }} is over its character limit.`
                     : changeCount === 0
-                      ? gt("All changes saved")
-                      : gt(
-                          "{count, plural, one {{count} unsaved change} other {{count} unsaved changes}}",
-                          { count: changeCount },
-                        )}
+                      ? gt`All changes saved`
+                      : gt`${plural({ count: changeCount }, { one: part`${{ count: changeCount }} unsaved change`, other: part`${{ count: changeCount }} unsaved changes` })}`}
             </span>
           }
         >
@@ -273,7 +268,7 @@ function BotSettingsDialogBody(props: {
             <T>Close</T>
           </Button>
           <Button disabled={saveInput === null || !canUpdate || busy} onClick={() => void save()}>
-            {busy ? gt("Saving…") : gt("Save")}
+            {busy ? gt`Saving…` : gt`Save`}
           </Button>
         </WizardFooter>
       </WizardPopup>
@@ -307,7 +302,7 @@ function ProfileSection(props: {
           />
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-3">
-          <BotField label={gt("Name")} htmlFor="bot-settings-name">
+          <BotField label={gt`Name`} htmlFor="bot-settings-name">
             <Input
               id="bot-settings-name"
               disabled={!editable}
@@ -316,19 +311,19 @@ function ProfileSection(props: {
               onChange={(event) => set({ name: event.currentTarget.value })}
             />
           </BotField>
-          <BotField label={gt("Role", { $context: "Bot job title" })} htmlFor="bot-settings-role">
+          <BotField label={gt({ context: "Bot job title" })`Role`} htmlFor="bot-settings-role">
             <Input
               id="bot-settings-role"
-              placeholder={gt("Chief of Staff, Designer, Engineering Lead")}
+              placeholder={gt`Chief of Staff, Designer, Engineering Lead`}
               disabled={!editable}
               value={shown.role}
               onChange={(event) => set({ role: event.currentTarget.value })}
             />
           </BotField>
-          <BotField label={gt("Group", { $context: "Bot group" })} htmlFor="bot-settings-group">
+          <BotField label={gt({ context: "Bot group" })`Group`} htmlFor="bot-settings-group">
             <Input
               id="bot-settings-group"
-              placeholder={gt("Ungrouped")}
+              placeholder={gt`Ungrouped`}
               disabled={!editable}
               value={shown.groupName ?? ""}
               onChange={(event) =>
@@ -360,11 +355,11 @@ function ProfileSection(props: {
       />
       <SettingsGroup>
         <SettingsRow
-          title={gt("Primary Bot")}
-          description={gt("Pinned to the top of the Bots sidebar.")}
+          title={gt`Primary Bot`}
+          description={gt`Pinned to the top of the Bots sidebar.`}
           control={
             <Switch
-              aria-label={gt("Primary Bot")}
+              aria-label={gt`Primary Bot`}
               checked={shown.isPrimary}
               disabled={!editable}
               onCheckedChange={(isPrimary) => set({ isPrimary })}
@@ -372,11 +367,11 @@ function ProfileSection(props: {
           }
         />
         <SettingsRow
-          title={gt("Muted", { $context: "Bot notifications are off" })}
-          description={gt("Shown asleep and dimmed in the sidebar.")}
+          title={gt({ context: "Bot notifications are off" })`Muted`}
+          description={gt`Shown asleep and dimmed in the sidebar.`}
           control={
             <Switch
-              aria-label={gt("Muted", { $context: "Bot notifications are off" })}
+              aria-label={gt({ context: "Bot notifications are off" })`Muted`}
               checked={shown.muted}
               disabled={!editable}
               onCheckedChange={(muted) => set({ muted })}
@@ -412,21 +407,21 @@ function BotDangerZone({ entry }: { readonly entry: ScopedBotEntry }) {
     const changed = await update(
       environmentId,
       { botId: bot.id, archived: next },
-      next ? gt("Could not archive Bot") : gt("Could not restore Bot"),
+      next ? gt`Could not archive Bot` : gt`Could not restore Bot`,
     );
     setBusy(false);
     if (!changed || !next) return;
     toastManager.add(
       stackedThreadToast({
         type: "success",
-        title: gt("Archived {name}", { name: bot.name }),
+        title: gt`Archived ${{ name: bot.name }}`,
         actionProps: {
-          children: gt("Undo"),
+          children: gt`Undo`,
           onClick: () => {
             void update(
               environmentId,
               { botId: bot.id, archived: false },
-              gt("Could not restore Bot"),
+              gt`Could not restore Bot`,
             );
           },
         },
@@ -438,10 +433,7 @@ function BotDangerZone({ entry }: { readonly entry: ScopedBotEntry }) {
     if (busy) return;
     const confirmed =
       (await requestConfirmDialog(
-        gt(
-          "Delete {name}? Its chat is deleted and it stops watching its coding threads. Its folder stays on disk.",
-          { name: bot.name },
-        ),
+        gt`Delete ${{ name: bot.name }}? Its chat is deleted and it stops watching its coding threads. Its folder stays on disk.`,
         { variant: "destructive" },
       )) ?? false;
     if (!confirmed) return;
@@ -449,7 +441,7 @@ function BotDangerZone({ entry }: { readonly entry: ScopedBotEntry }) {
     const result = await deleteBot({ environmentId, input: { botId: bot.id } });
     setBusy(false);
     if (result._tag === "Failure") {
-      reportBotFailure(gt("Could not delete Bot"), result);
+      reportBotFailure(gt`Could not delete Bot`, result);
       return;
     }
     close();
@@ -464,11 +456,11 @@ function BotDangerZone({ entry }: { readonly entry: ScopedBotEntry }) {
   return (
     <SettingsGroup>
       <SettingsRow
-        title={archived ? gt("Restore Bot") : gt("Archive Bot")}
+        title={archived ? gt`Restore Bot` : gt`Archive Bot`}
         description={
           archived
-            ? gt("Brings this Bot back to the sidebar.")
-            : gt("Hides this Bot from the sidebar. You can restore it later.")
+            ? gt`Brings this Bot back to the sidebar.`
+            : gt`Hides this Bot from the sidebar. You can restore it later.`
         }
         control={
           <Button
@@ -478,13 +470,13 @@ function BotDangerZone({ entry }: { readonly entry: ScopedBotEntry }) {
             onClick={() => void setArchived(!archived)}
           >
             {archived ? <ArchiveRestoreIcon aria-hidden /> : <ArchiveIcon aria-hidden />}
-            {archived ? gt("Restore") : gt("Archive")}
+            {archived ? gt`Restore` : gt`Archive`}
           </Button>
         }
       />
       <SettingsRow
-        title={gt("Delete Bot")}
-        description={gt("Deletes its chat and stops its watches. Its folder stays on disk.")}
+        title={gt`Delete Bot`}
+        description={gt`Deletes its chat and stops its watches. Its folder stays on disk.`}
         control={
           <Button
             size="sm"
@@ -548,10 +540,7 @@ function SoulSection(props: {
                       : "text-muted-foreground",
                   )}
                 >
-                  {gt("{used} / {limit} characters", {
-                    used: chars.toLocaleString(locale),
-                    limit: document.charBudget.toLocaleString(locale),
-                  })}
+                  {gt`${{ used: chars.toLocaleString(locale) }} / ${{ limit: document.charBudget.toLocaleString(locale) }} characters`}
                 </span>
               ) : null}
             </div>
@@ -565,7 +554,7 @@ function SoulSection(props: {
               <Textarea
                 id={`bot-settings-${document.id}`}
                 rows={document.id === "soul" ? 12 : 8}
-                placeholder={props.saved === null ? gt("Loading…") : resolve(document.placeholder)}
+                placeholder={props.saved === null ? gt`Loading…` : resolve(document.placeholder)}
                 disabled={!props.editable}
                 value={value}
                 onChange={(event) => props.onChange(document.id, event.currentTarget.value)}
@@ -581,7 +570,7 @@ function SoulSection(props: {
 function BotFolderPath({ path }: { readonly path: string }) {
   const gt = useGT();
   const { copyToClipboard, isCopied } = useCopyToClipboard({
-    target: namedClipboardTarget(gt("Bot folder path")),
+    target: namedClipboardTarget(gt`Bot folder path`),
   });
   return (
     <div className="flex min-w-0 items-center gap-2 rounded-xl border border-border/60 bg-muted/30 py-1 ps-3 pe-1">
@@ -593,14 +582,14 @@ function BotFolderPath({ path }: { readonly path: string }) {
             <Button
               size="icon-xs"
               variant="ghost-muted"
-              aria-label={gt("Copy folder path")}
+              aria-label={gt`Copy folder path`}
               onClick={() => copyToClipboard(path)}
             />
           }
         >
           {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
         </TooltipTrigger>
-        <TooltipPopup>{isCopied ? gt("Copied") : gt("Copy path")}</TooltipPopup>
+        <TooltipPopup>{isCopied ? gt`Copied` : gt`Copy path`}</TooltipPopup>
       </Tooltip>
     </div>
   );
@@ -772,7 +761,7 @@ function CustomMcpServersEditor(props: {
                       <Button
                         size="icon-xs"
                         variant="ghost-muted"
-                        aria-label={gt("Remove {name}", { name: serverName })}
+                        aria-label={gt`Remove ${{ name: serverName }}`}
                         disabled={props.disabled}
                         onClick={() => remove(serverName)}
                       />
@@ -780,7 +769,7 @@ function CustomMcpServersEditor(props: {
                   >
                     <XIcon aria-hidden />
                   </TooltipTrigger>
-                  <TooltipPopup>{gt("Remove {name}", { name: serverName })}</TooltipPopup>
+                  <TooltipPopup>{gt`Remove ${{ name: serverName }}`}</TooltipPopup>
                 </Tooltip>
               </div>
             );
@@ -796,9 +785,9 @@ function CustomMcpServersEditor(props: {
           <Input
             size="sm"
             className="sm:w-40 sm:shrink-0"
-            aria-label={gt("Custom MCP server name")}
+            aria-label={gt`Custom MCP server name`}
             aria-invalid={nameIsReserved || undefined}
-            placeholder={gt("Name (e.g. whatsapp)")}
+            placeholder={gt`Name (e.g. whatsapp)`}
             disabled={props.disabled}
             value={name}
             onChange={(event) => setName(event.currentTarget.value)}
@@ -814,7 +803,7 @@ function CustomMcpServersEditor(props: {
             <SelectTrigger
               size="sm"
               className="w-full sm:w-24 sm:min-w-24 sm:shrink-0"
-              aria-label={gt("Custom MCP server transport")}
+              aria-label={gt`Custom MCP server transport`}
             >
               <SelectValue>
                 {CUSTOM_MCP_TRANSPORTS.find((option) => option.id === transport)?.label}
@@ -832,7 +821,7 @@ function CustomMcpServersEditor(props: {
             size="sm"
             font="mono"
             className="min-w-0 flex-1"
-            aria-label={gt("Custom MCP server URL")}
+            aria-label={gt`Custom MCP server URL`}
             aria-invalid={urlInvalid || undefined}
             placeholder="https://..."
             disabled={props.disabled}
@@ -847,8 +836,8 @@ function CustomMcpServersEditor(props: {
             type="password"
             autoComplete="off"
             className="min-w-0 flex-1"
-            aria-label={gt("Authorization header")}
-            placeholder={gt("Authorization header (optional)")}
+            aria-label={gt`Authorization header`}
+            placeholder={gt`Authorization header (optional)`}
             disabled={props.disabled}
             value={authorization}
             onChange={(event) => setAuthorization(event.currentTarget.value)}
@@ -856,7 +845,7 @@ function CustomMcpServersEditor(props: {
           />
           <Button size="sm" variant="outline" disabled={!canAdd} onClick={add}>
             <PlusIcon aria-hidden />
-            {isUpdating ? gt("Update", { $context: "verb, saves an existing entry" }) : gt("Add")}
+            {isUpdating ? gt({ context: "verb, saves an existing entry" })`Update` : gt`Add`}
           </Button>
         </div>
         {nameIsReserved ? (
@@ -894,8 +883,8 @@ function CapabilitiesSection(props: {
     <div className="flex flex-col gap-5">
       <SettingsGroup>
         <SettingsRow
-          title={gt("Model")}
-          description={gt("Runs every turn of this Bot.")}
+          title={gt`Model`}
+          description={gt`Runs every turn of this Bot.`}
           control={
             <BotModelPicker
               environmentId={environmentId}
@@ -908,8 +897,8 @@ function CapabilitiesSection(props: {
           }
         />
         <SettingsRow
-          title={gt("Runtime permissions")}
-          description={gt("What the Bot may do without asking.")}
+          title={gt`Runtime permissions`}
+          description={gt`What the Bot may do without asking.`}
           control={
             <Select
               value={shown.runtimeMode}
@@ -919,7 +908,7 @@ function CapabilitiesSection(props: {
                 if (runtimeMode) set({ runtimeMode });
               }}
             >
-              <SelectTrigger aria-label={gt("Runtime permissions")}>
+              <SelectTrigger aria-label={gt`Runtime permissions`}>
                 <SelectValue>{resolve(runtimeModeConfig[shown.runtimeMode].label)}</SelectValue>
               </SelectTrigger>
               <SelectPopup>
@@ -933,10 +922,8 @@ function CapabilitiesSection(props: {
           }
         />
         <SettingsRow
-          title={gt("System prompt")}
-          description={gt(
-            "Custom keeps turns light. The preset adds Claude Code's full instructions.",
-          )}
+          title={gt`System prompt`}
+          description={gt`Custom keeps turns light. The preset adds Claude Code's full instructions.`}
           control={
             <Select
               value={shown.systemPromptMode}
@@ -945,7 +932,7 @@ function CapabilitiesSection(props: {
                 if (value === "custom" || value === "preset") set({ systemPromptMode: value });
               }}
             >
-              <SelectTrigger aria-label={gt("System prompt")}>
+              <SelectTrigger aria-label={gt`System prompt`}>
                 <SelectValue>{resolve(SYSTEM_PROMPT_MODES[shown.systemPromptMode])}</SelectValue>
               </SelectTrigger>
               <SelectPopup>
@@ -964,7 +951,7 @@ function CapabilitiesSection(props: {
         disabled={!editable}
         onChange={(tools) => set({ tools })}
       />
-      <BotField label={gt("Other tools")}>
+      <BotField label={gt`Other tools`}>
         <div className="flex flex-col gap-2">
           {extraTools.length > 0 ? (
             <div className="flex flex-wrap gap-1">
@@ -989,14 +976,14 @@ function CapabilitiesSection(props: {
             </div>
           ) : null}
           <ChipInput
-            label={gt("Add tool")}
-            placeholder={gt("Add a tool, like {example}", { example: "NotebookEdit" })}
+            label={gt`Add tool`}
+            placeholder={gt`Add a tool, like ${{ example: "NotebookEdit" }}`}
             disabled={!editable}
             onAdd={(tool) => set({ tools: [...shown.tools.filter((name) => name !== tool), tool] })}
           />
         </div>
       </BotField>
-      <BotField label={gt("MCP servers")}>
+      <BotField label={gt`MCP servers`}>
         <BotMcpServerChecklist
           available={availableMcpServers}
           selected={shown.mcpServerNames}
@@ -1013,8 +1000,8 @@ function CapabilitiesSection(props: {
         onChange={(skills) => set({ skills })}
       />
       <BotField
-        label={gt("Custom MCP servers")}
-        hint={gt("Attach scoped MCP server URLs directly to this Bot.")}
+        label={gt`Custom MCP servers`}
+        hint={gt`Attach scoped MCP server URLs directly to this Bot.`}
       >
         <CustomMcpServersEditor
           servers={shown.customMcpServers}
