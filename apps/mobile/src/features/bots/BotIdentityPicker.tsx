@@ -15,7 +15,7 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
+import { AppText as Text } from "../../components/ui/AppText";
 import { IconButton } from "../../components/ui/IconButton";
 import * as Dialog from "../../components/ui/Dialog";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
@@ -89,7 +89,7 @@ function BotImageChoice(props: BotIconChoiceProps) {
   );
 }
 
-/** A shape, an emoji or initials, or an image from the photo library. */
+/** A shape, or an image from the photo library. */
 export function BotIconChoice(props: BotIconChoiceProps) {
   const { colors } = useControlTheme();
   const gt = useGT();
@@ -138,24 +138,6 @@ export function BotIconChoice(props: BotIconChoiceProps) {
             </Pressable>
           );
         })}
-      </View>
-      <View className="mt-1 flex-row items-center gap-2">
-        <TextInput
-          accessibilityLabel={gt`Custom emoji or initials`}
-          placeholder={gt`Or type an emoji / 2 chars (e.g. 🦊)`}
-          value={customEmoji}
-          editable={!props.disabled}
-          maxLength={8}
-          onChangeText={(text) => {
-            const trimmed = text.trim();
-            if (trimmed === "") {
-              props.onIconChange(BOT_AVATAR_SHAPES[2].id);
-            } else {
-              props.onIconChange(trimmed);
-            }
-          }}
-          className="min-h-10 flex-1 rounded-xl px-3 py-2 text-sm"
-        />
       </View>
       <BotImageChoice {...props} />
     </View>
