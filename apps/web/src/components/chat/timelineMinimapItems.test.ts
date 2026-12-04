@@ -51,7 +51,7 @@ describe("deriveTimelineMinimapItems", () => {
         message: {
           id: MessageId.make("peer"),
           role: "user",
-          text: "[From Bot: Navani (navani). Reply with bot_message.]\n\nThanks. I'll take it to Diego.",
+          text: "[From Bot: Navani (navani)]\n\nThanks. I'll take it to Diego.",
           createdBy: "agent",
           runId: null,
           streaming: false,
