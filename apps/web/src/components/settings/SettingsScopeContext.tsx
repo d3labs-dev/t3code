@@ -5,7 +5,9 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { createContext, type ReactNode, useContext } from "react";
 
+import { useBotsIndex } from "../../state/bots";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import { botsSettingsEnvironmentId } from "./BotsSettings.logic";
 import { getProjectFileQueryAtom, optimisticFileAtom } from "../files/projectFilesQueryState";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
 import {
@@ -61,17 +63,24 @@ function useMemberProjectFiles(scope: ReturnType<typeof resolveSettingsScope>) {
   );
 }
 
-function useResolvedSettingsScope(rawSearch: SettingsScopeSearch, singleEnvironment: boolean) {
+function useResolvedSettingsScope(
+  rawSearch: SettingsScopeSearch,
+  singleEnvironment: boolean,
+  preferEnvironmentWithBots: boolean,
+) {
   const groups = useSettingsProjectGroups();
   const { environments: availableEnvironments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const { bots } = useBotsIndex();
   const m = useMessages();
   const search = singleEnvironment
     ? selectSingleEnvironmentScope(
         rawSearch,
         resolveSettingsScope(rawSearch, groups, availableEnvironments, m),
         availableEnvironments,
-        primaryEnvironmentId,
+        (preferEnvironmentWithBots
+          ? botsSettingsEnvironmentId(bots, primaryEnvironmentId)
+          : null) ?? primaryEnvironmentId,
       )
     : rawSearch;
   const scope = resolveSettingsScope(search, groups, availableEnvironments, m);
@@ -109,16 +118,19 @@ export function SettingsScopeProvider({
   onChange,
   children,
   singleEnvironment = false,
+  preferEnvironmentWithBots = false,
   deviceOnly = false,
 }: {
   singleEnvironment?: boolean;
+  /** With `singleEnvironment`, opens on an environment that runs Bots instead of this device's own. */
+  preferEnvironmentWithBots?: boolean;
   /** The page hides the scope picker, so its client settings save for this device. */
   deviceOnly?: boolean;
   search: SettingsScopeSearch;
   onChange: (next: SettingsScopeSearch) => void;
   children: ReactNode;
 }) {
-  const resolved = useResolvedSettingsScope(search, singleEnvironment);
+  const resolved = useResolvedSettingsScope(search, singleEnvironment, preferEnvironmentWithBots);
   const value = { ...resolved, singleEnvironment, deviceOnly, selectScope: onChange };
   return <SettingsScopeContext value={value}>{children}</SettingsScopeContext>;
 }
