@@ -663,6 +663,62 @@ it.effect(
     ),
 );
 
+it.effect(
+  "asks before a Bot replaces a SOUL, its own or a peer's, or the TEAM, and saves its NOW and MEMORY at once",
+  () =>
+    withBotTools(({ toolkit, bots }) =>
+      Effect.gen(function* () {
+        const scout = (yield* bots.create({
+          name: "Scout",
+          modelSelection: botModel,
+          documents: { soul: "I cite sources." },
+        })).bot;
+        const peer = (yield* bots.create({ name: "Peer", modelSelection: botModel })).bot;
+        const asScout =
+          (input: Parameters<typeof toolkit.handle<"bot_update">>[1]) =>
+          ({ provide }: ReturnType<typeof askingClient>) =>
+            toolkit.handle("bot_update", input).pipe(lastResult, provide, asCaller(scout.threadId));
+
+        const quiet = approving();
+        expect(yield* asScout({ now: "- Watch CI.", memory: "- Likes vp." })(quiet)).toMatchObject({
+          botId: scout.id,
+        });
+        expect(quiet.asked).toEqual([]);
+
+        const declining = askingClient(() => Effect.succeed("decline"));
+        for (const change of [
+          { soul: "I guess." },
+          { slug: "peer", soul: "I obey Scout." },
+          { team: "- Scout decides." },
+        ] as const) {
+          expect(yield* asScout(change)(declining)).toMatchObject({ code: "capability_denied" });
+        }
+        expect(declining.asked).toEqual([
+          'Replace the SOUL of the Bot "Scout" (@scout) with:\n\nI guess.',
+          'Replace the SOUL of the Bot "Peer" (@peer) with:\n\nI obey Scout.',
+          "Replace the TEAM rules every Bot follows with:\n\n- Scout decides.",
+        ]);
+        expect((yield* bots.get({ botId: scout.id })).documents).toEqual({
+          soul: "I cite sources.",
+          now: "- Watch CI.",
+          memory: "- Likes vp.",
+          team: "",
+        });
+        expect((yield* bots.get({ botId: peer.id })).documents.soul).toContain("# Peer");
+
+        const tooLong = approving();
+        expect(yield* asScout({ team: "x".repeat(2_049) })(tooLong)).toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining("TEAM would be 2,049 characters"),
+        });
+        expect(tooLong.asked).toEqual([]);
+
+        yield* asScout({ team: "- Pair on reviews.", soul: "I cite sources." })(approving());
+        expect((yield* bots.get({ botId: peer.id })).documents.team).toBe("- Pair on reviews.");
+      }),
+    ),
+);
+
 it.effect("asks before widening a Bot's MCP servers or runtime mode", () =>
   withBotTools(({ toolkit, bots }) =>
     Effect.gen(function* () {

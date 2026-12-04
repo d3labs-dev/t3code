@@ -11502,6 +11502,7 @@
   ],
   "97585565390197f6": "Discard",
   "aba29e77e52bca46": "Delete",
+  "9b62f1427b7bc612": "Shared by every Bot",
   "e09a36ef3ffd9115": "Unsaved",
   "e5c2b1ce947631ad": [
     "Could not load ",
@@ -11566,6 +11567,9 @@
   "853d923f26bcb9bb": "Starter {fileName}",
   "ad347e60266a7109": "Optional.",
   "4280e276a63ee239": "Who is this Bot? How should it think, talk and decide?",
+  "1066549237cad60e": "Active threads, open commitments, and next actions (kept concise).",
+  "c69ee0c7a374dc37": "What should this Bot remember between conversations?",
+  "8cbeeb432e31ab96": "Rules every Bot follows, such as how they hand off work.",
   "c0fce4a3555c5c17": "Connect",
   "0d1eba54ff075d77": "Use it",
   "035dc7d3b0f3e526": "Thread titles and other generated text",
@@ -13629,6 +13633,7 @@
     " avatar steps."
   ],
   "de3a0ac1838418ce": "Two avatar steps of one state start at the same time.",
+  "88785d78714309d9": "{document} is over its character limit.",
   "a6540d15e88c079d": "Time since it started working. Breaks under 15 minutes don't reset it.",
   "c1dcdc62c912c828": "Time since it asked you something or replied.",
   "7898ce18e2cd4779": "Time since its last run failed.",

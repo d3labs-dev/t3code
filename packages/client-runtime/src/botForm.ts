@@ -5,12 +5,14 @@ import {
   BOT_ICON_STEP_MAX_AFTER_MINUTES,
   BOT_ICON_STEPS_MAX,
   type BotAvatarState,
+  type BotDocumentName,
   type BotDocuments,
   type BotIconRules,
   type BotIconStep,
   type BotRecord,
   type BotUpdateInput,
   type EnvironmentId,
+  botDocumentFits,
 } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import * as Record from "effect/Record";
@@ -23,20 +25,21 @@ type BotSettingsField = Exclude<keyof BotRecord & keyof BotUpdateInput, "slug">;
 type BotSettings = Pick<BotRecord, BotSettingsField> & { readonly iconRules: BotIconRules };
 export type BotSettingsPatch = Partial<BotSettings>;
 
-export type BotDocumentName = keyof BotDocuments;
 export type BotDocumentDrafts = { [Name in BotDocumentName]?: string };
 
 const DOCUMENT_PLACEHOLDERS: { readonly [Name in BotDocumentName]: string } = {
-  soul: "Who is this Bot? How should it think, talk and decide?",
-  now: "Active threads, open commitments, and next actions (kept concise).",
-  memory: "What should this Bot remember between conversations?",
+  soul: msg("Who is this Bot? How should it think, talk and decide?"),
+  now: msg("Active threads, open commitments, and next actions (kept concise)."),
+  memory: msg("What should this Bot remember between conversations?"),
+  team: msg("Rules every Bot follows, such as how they hand off work."),
 };
 
-/** The documents a Bot's settings show. */
+/** The documents a Bot's settings show. `shared` ones are the same in every Bot's settings. */
 export const BOT_DOCUMENT_FIELDS = Record.toEntries(BOT_DOCUMENTS).map(([id, document]) => ({
   id,
   ...document,
   placeholder: DOCUMENT_PLACEHOLDERS[id],
+  shared: id === "team",
 }));
 
 function changedFields(saved: BotSettings, patch: BotSettingsPatch): BotSettingsPatch {
@@ -233,6 +236,9 @@ export function botSettingsForm(
   );
   const settled = draftedIds.filter((id) => savedDocuments?.[id] === drafts[id]);
   const dirtyDocuments = draftedIds.filter((id) => savedDocuments?.[id] !== drafts[id]);
+  const overBudgetDocument = dirtyDocuments.find(
+    (id) => !botDocumentFits(id, savedDocuments?.[id] ?? "", drafts[id] ?? ""),
+  );
   const saved = { ...bot, iconRules: savedIconRules };
   // Switches reorder the tools, and a Bot reads them as a set.
   const { tools, ...rest } = patch;
@@ -252,9 +258,10 @@ export function botSettingsForm(
     iconRulesInvalid,
     changeCount,
     dirtyDocuments,
+    overBudgetDocument,
     pendingDrafts: settled.length === 0 ? drafts : withoutDrafts(drafts, settled),
     saveInput:
-      changeCount === 0 || nameMissing || iconRulesInvalid
+      changeCount === 0 || nameMissing || iconRulesInvalid || overBudgetDocument !== undefined
         ? null
         : updateInput(bot, changes, drafts, dirtyDocuments),
   };

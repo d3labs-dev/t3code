@@ -11501,6 +11501,7 @@
   ],
   "97585565390197f6": "Kasta",
   "aba29e77e52bca46": "Ta bort",
+  "9b62f1427b7bc612": "Delas av alla bottar",
   "e09a36ef3ffd9115": "Osparad",
   "e5c2b1ce947631ad": [
     "Kunde inte läsa in ",
@@ -11565,6 +11566,9 @@
   "853d923f26bcb9bb": "Start-{fileName}",
   "ad347e60266a7109": "Valfritt.",
   "4280e276a63ee239": "Vem är den här Boten? Hur ska den tänka, tala och fatta beslut?",
+  "1066549237cad60e": "Aktiva trådar, öppna åtaganden och nästa steg (kortfattat).",
+  "c69ee0c7a374dc37": "Vad ska den här botten komma ihåg mellan samtal?",
+  "8cbeeb432e31ab96": "Regler som varje bot följer, till exempel hur de lämnar över arbete.",
   "c0fce4a3555c5c17": "Anslut",
   "0d1eba54ff075d77": "Använd den",
   "035dc7d3b0f3e526": "Trådtitlar och annan genererad text",
@@ -13628,6 +13632,7 @@
     " avatarsteg."
   ],
   "de3a0ac1838418ce": "Två avatarsteg i samma tillstånd börjar vid samma tid.",
+  "88785d78714309d9": "{document} överskrider sin teckengräns.",
   "a6540d15e88c079d": "Tid sedan den började arbeta. Pauser under 15 minuter nollställer den inte.",
   "c1dcdc62c912c828": "Tid sedan den frågade dig något eller svarade.",
   "7898ce18e2cd4779": "Tid sedan dess senaste körning misslyckades.",

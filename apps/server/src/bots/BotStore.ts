@@ -2,6 +2,8 @@ import {
   BOT_CODING_THREADS_TOOL,
   BOT_TASK_DEFAULT_STALE_AFTER_MINUTES,
   BotCodingThreadLink,
+  type BotDocuments,
+  type BotDocumentsPatch,
   BotIconRules,
   type BotIconRulesResult,
   BotId,
@@ -65,6 +67,9 @@ const BotDbRow = Schema.Struct({
   customMcpServers: Schema.fromJsonString(Schema.Record(TrimmedNonEmptyString, BotMcpServerConfig)),
   skills: BotNamesJson,
 });
+
+export type BotOwnDocuments = Omit<BotDocuments, "team">;
+const EMPTY_DOCUMENTS: BotOwnDocuments = { soul: "", now: "", memory: "" };
 
 /** A message one Bot sent another without waking it, kept for the target's next turn. */
 export interface QueuedPeerMessage {
@@ -161,6 +166,14 @@ export class BotStore extends Context.Service<
     readonly insert: (
       bot: StoredBot,
       createdByThreadId?: ThreadId,
+      documents?: BotOwnDocuments,
+    ) => Effect.Effect<void, BotStoreError>;
+    /** The Bot's own documents and the TEAM every Bot shares. */
+    readonly readDocuments: (botId: BotId) => Effect.Effect<BotDocuments, BotStoreError>;
+    /** Replaces the documents the patch names; `team` replaces the one every Bot shares. */
+    readonly writeDocuments: (
+      botId: BotId,
+      documents: typeof BotDocumentsPatch.Type,
     ) => Effect.Effect<void, BotStoreError>;
     /** Bots this thread has made, including ones deleted since. */
     readonly listCreatedBy: (
@@ -273,6 +286,8 @@ export class BotStore extends Context.Service<
       readonly nativeThreadId: string;
       readonly digests: BotSetupDigests;
     }) => Effect.Effect<void, BotStoreError>;
+    /** Drops recorded NOW and MEMORY digests so the next turn re-sends them after compaction. */
+    readonly forgetSeenOwnDocuments: (botId: BotId) => Effect.Effect<void, BotStoreError>;
   }
 >()("t3/bots/BotStore") {}
 
@@ -483,6 +498,20 @@ const setup = Effect.fn("BotStore.setup")(function* () {
     CREATE INDEX IF NOT EXISTS bot_creations_thread ON bot_creations (created_by_thread_id)
   `;
   yield* sql`
+    CREATE TABLE IF NOT EXISTS bot_documents (
+      bot_id TEXT PRIMARY KEY REFERENCES bots (bot_id) ON DELETE CASCADE,
+      soul TEXT NOT NULL,
+      now TEXT NOT NULL,
+      memory TEXT NOT NULL
+    )
+  `;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS bot_team (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      team TEXT NOT NULL
+    )
+  `;
+  yield* sql`
     CREATE TABLE IF NOT EXISTS bot_session_setup (
       native_thread_id TEXT PRIMARY KEY,
       bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
@@ -491,9 +520,90 @@ const setup = Effect.fn("BotStore.setup")(function* () {
   `;
 });
 
-const make = Effect.gen(function* () {
+interface DocumentFiles {
+  readonly botsRoot: string;
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly path: Path.Path;
+}
+
+/**
+ * Documents were files before they lived here: each Bot's `SOUL.md`, `NOW.md` and `MEMORY.md` in
+ * its folder, and the crew's rules in `_shared/`. A Bot without a documents row has not been
+ * imported yet. Its files are renamed after, so neither it nor its user mistakes them for live ones.
+ */
+const importDocumentFiles = Effect.fn("BotStore.importDocumentFiles")(function* (
+  sql: SqlClient.SqlClient,
+  { botsRoot, fileSystem, path }: DocumentFiles,
+) {
+  const readIfPresent = (filePath: string) =>
+    fileSystem.readFileString(filePath).pipe(
+      Effect.asSome,
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeed(Option.none<string>()),
+      ),
+    );
+  const pending = yield* sql<{ readonly botId: string; readonly folderPath: string }>`
+    SELECT bot_id AS "botId", folder_path AS "folderPath" FROM bots
+    WHERE bot_id NOT IN (SELECT bot_id FROM bot_documents)
+  `;
+  for (const { botId, folderPath } of pending) {
+    const files = {
+      soul: path.join(folderPath, "SOUL.md"),
+      now: path.join(folderPath, "NOW.md"),
+      memory: path.join(folderPath, "MEMORY.md"),
+    };
+    const read = yield* Effect.all({
+      soul: readIfPresent(files.soul),
+      now: readIfPresent(files.now),
+      memory: readIfPresent(files.memory),
+    }).pipe(Effect.option);
+    if (Option.isNone(read)) {
+      yield* Effect.logWarning("Couldn't import a Bot's documents; will retry next start.", {
+        botId,
+        folderPath,
+      });
+      continue;
+    }
+    const contents = read.value;
+    yield* sql`
+      INSERT OR IGNORE INTO bot_documents ${sql.insert({
+        bot_id: botId,
+        soul: Option.getOrElse(contents.soul, () => ""),
+        now: Option.getOrElse(contents.now, () => ""),
+        memory: Option.getOrElse(contents.memory, () => ""),
+      })}
+    `;
+    for (const name of ["soul", "now", "memory"] as const) {
+      if (Option.isSome(contents[name])) {
+        yield* fileSystem
+          .rename(files[name], `${files[name]}.imported`)
+          .pipe(Effect.ignore({ log: true }));
+      }
+    }
+  }
+  if ((yield* sql`SELECT 1 FROM bot_team`).length > 0) return;
+  const sharedDir = path.join(botsRoot, "_shared");
+  const team = yield* Effect.all([
+    readIfPresent(path.join(sharedDir, "TEAM.md")),
+    readIfPresent(path.join(sharedDir, "crew-rules.md")),
+  ]).pipe(Effect.map(Option.firstSomeOf), Effect.option);
+  if (Option.isNone(team)) {
+    yield* Effect.logWarning("Couldn't import the Bots' TEAM; will retry next start.", {
+      sharedDir,
+    });
+    return;
+  }
+  yield* sql`
+    INSERT OR IGNORE INTO bot_team (id, team)
+    VALUES (1, ${Option.getOrElse(team.value, () => "")})
+  `;
+});
+
+const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles | null) {
   const sql = yield* SqlClient.SqlClient;
   yield* setup();
+  if (documentFiles !== null) yield* importDocumentFiles(sql, documentFiles);
   const encodeBot = Schema.encodeEffect(BotDbRow);
 
   const mapError =
@@ -711,6 +821,7 @@ const make = Effect.gen(function* () {
   const insert: BotStore["Service"]["insert"] = Effect.fn("BotStore.insert")(function* (
     bot,
     createdByThreadId,
+    documents = EMPTY_DOCUMENTS,
   ) {
     const encoded = yield* encodeBot(bot);
     const rules = yield* iconRulesColumn(bot.iconRules);
@@ -718,6 +829,9 @@ const make = Effect.gen(function* () {
       clearOtherPrimaries(bot).pipe(
         Effect.andThen(
           sql`INSERT INTO bots ${sql.insert({ bot_id: encoded.id, ...botColumns(encoded), ...rules })}`,
+        ),
+        Effect.andThen(
+          sql`INSERT INTO bot_documents ${sql.insert({ bot_id: bot.id, ...documents })}`,
         ),
         Effect.andThen(
           createdByThreadId === undefined
@@ -730,6 +844,40 @@ const make = Effect.gen(function* () {
       ),
     );
   }, mapError("insert"));
+
+  const readDocuments: BotStore["Service"]["readDocuments"] = Effect.fn("BotStore.readDocuments")(
+    function* (botId) {
+      const [own] = yield* sql<BotOwnDocuments>`
+        SELECT soul, now, memory FROM bot_documents WHERE bot_id = ${botId}
+      `.pipe(NodeSqliteClient.readOnly);
+      const [shared] = yield* sql<{ readonly team: string }>`SELECT team FROM bot_team`.pipe(
+        NodeSqliteClient.readOnly,
+      );
+      return { ...(own ?? EMPTY_DOCUMENTS), team: shared?.team ?? "" };
+    },
+    mapError("readDocuments"),
+  );
+
+  const writeDocuments: BotStore["Service"]["writeDocuments"] = Effect.fn(
+    "BotStore.writeDocuments",
+  )(function* (botId, { team, ...own }) {
+    yield* sql.withTransaction(
+      Effect.all([
+        Object.keys(own).length === 0
+          ? Effect.void
+          : sql`
+              INSERT INTO bot_documents ${sql.insert({ bot_id: botId, ...EMPTY_DOCUMENTS, ...own })}
+              ON CONFLICT (bot_id) DO UPDATE SET ${sql.update(own)}
+            `,
+        team === undefined
+          ? Effect.void
+          : sql`
+              INSERT INTO bot_team (id, team) VALUES (1, ${team})
+              ON CONFLICT (id) DO UPDATE SET team = excluded.team
+            `,
+      ]),
+    );
+  }, mapError("writeDocuments"));
 
   const selectCreations = SqlSchema.findAll({
     Request: ThreadId,
@@ -1047,8 +1195,20 @@ const make = Effect.gen(function* () {
     `;
   }, mapError("recordSeenSetup"));
 
+  const forgetSeenOwnDocuments: BotStore["Service"]["forgetSeenOwnDocuments"] = Effect.fn(
+    "BotStore.forgetSeenOwnDocuments",
+  )(function* (botId) {
+    yield* sql`
+      UPDATE bot_session_setup
+      SET digests_json = json_remove(digests_json, '$.now', '$.memory')
+      WHERE bot_id = ${botId}
+    `;
+  }, mapError("forgetSeenOwnDocuments"));
+
   return BotStore.of({
     insert,
+    readDocuments,
+    writeDocuments,
     listCreatedBy,
     update,
     getIconRules,
@@ -1075,16 +1235,19 @@ const make = Effect.gen(function* () {
     listCodingThreadLinks,
     getSeenSetup,
     recordSeenSetup,
+    forgetSeenOwnDocuments,
   });
 });
 
-const layerWith = (database: Layer.Layer<SqlClient.SqlClient, SqlError.SqlError>) =>
-  Layer.effect(BotStore, make).pipe(Layer.provide(database));
+const layerWith = (
+  database: Layer.Layer<SqlClient.SqlClient, SqlError.SqlError>,
+  documentFiles: DocumentFiles | null,
+) => Layer.effect(BotStore, make(documentFiles)).pipe(Layer.provide(database));
 
 /** Bots keep their own database beside statev2.sqlite so the orchestration schema stays untouched. */
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
-    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const { stateDir, baseDir } = yield* ServerConfig.ServerConfig;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     yield* fileSystem.makeDirectory(stateDir, { recursive: true });
@@ -1095,8 +1258,9 @@ export const layer = Layer.unwrap(
         writerWorker: true,
         spanAttributes: { "db.name": "bots.sqlite", "service.name": "t3code-server" },
       }),
+      { botsRoot: path.resolve(baseDir, "bots"), fileSystem, path },
     );
   }),
 );
 
-export const layerMemory = layerWith(NodeSqliteClient.layer({ filename: ":memory:" }));
+export const layerMemory = layerWith(NodeSqliteClient.layer({ filename: ":memory:" }), null);

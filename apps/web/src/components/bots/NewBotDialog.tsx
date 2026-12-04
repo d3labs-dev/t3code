@@ -3,6 +3,7 @@ import { botGroupSuggestions, shuffleBotIdentity } from "@t3tools/client-runtime
 import {
   AuthOrchestrationOperateScope,
   BOT_DEFAULT_TOOLS,
+  BOT_DOCUMENTS,
   type BotCreateInput,
   type EnvironmentId,
   type ModelSelection,
@@ -321,7 +322,7 @@ function NewBotForm(props: {
                   />
                 </BotField>
                 <BotField
-                  label={gt("Starter {fileName}", { fileName: "SOUL.md" })}
+                  label={gt("Starter {fileName}", { fileName: BOT_DOCUMENTS.soul.heading })}
                   htmlFor="new-bot-soul"
                   hint={gt("Optional.")}
                 >

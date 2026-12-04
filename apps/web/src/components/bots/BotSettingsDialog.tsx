@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   type BotDocumentDrafts,
-  type BotDocumentName,
   type BotSettingsPatch,
   BOT_DOCUMENT_FIELDS,
   botSettingsForm,
@@ -9,7 +8,9 @@ import {
 } from "@t3tools/client-runtime/bot-form";
 import { type ScopedBotEntry, botKey } from "@t3tools/client-runtime/state/bots";
 import {
+  BOT_DOCUMENTS,
   botDocumentChars,
+  type BotDocumentName,
   type BotDocuments,
   type BotIconRules,
   type BotMcpServerConfig,
@@ -124,6 +125,7 @@ function BotSettingsDialogBody(props: {
     iconRulesInvalid,
     changeCount,
     dirtyDocuments,
+    overBudgetDocument: overBudget,
     pendingDrafts,
     saveInput,
   } = botSettingsForm(bot, patch, savedDocuments, documentDrafts, savedIconRules ?? undefined);
@@ -249,12 +251,16 @@ function BotSettingsDialogBody(props: {
                 ? gt("A Bot needs a name.")
                 : iconRulesInvalid
                   ? gt("Two avatar steps of one state start at the same time.")
-                  : changeCount === 0
-                    ? gt("All changes saved")
-                    : gt(
-                        "{count, plural, one {{count} unsaved change} other {{count} unsaved changes}}",
-                        { count: changeCount },
-                      )}
+                  : overBudget !== undefined
+                    ? gt("{document} is over its character limit.", {
+                        document: BOT_DOCUMENTS[overBudget].heading,
+                      })
+                    : changeCount === 0
+                      ? gt("All changes saved")
+                      : gt(
+                          "{count, plural, one {{count} unsaved change} other {{count} unsaved changes}}",
+                          { count: changeCount },
+                        )}
             </span>
           }
         >
@@ -505,6 +511,7 @@ function SoulSection(props: {
   readonly onChange: (id: BotDocumentName, value: string) => void;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   const locale = useLocale();
   return (
     <div className="flex flex-col gap-5">
@@ -519,8 +526,13 @@ function SoulSection(props: {
                 htmlFor={`bot-settings-${document.id}`}
                 className="font-mono text-xs font-medium text-muted-foreground"
               >
-                {document.file}
+                {document.heading}
               </label>
+              {document.shared ? (
+                <span className="text-2xs text-muted-foreground">
+                  <T>Shared by every Bot</T>
+                </span>
+              ) : null}
               {props.dirty.includes(document.id) ? (
                 <span className="flex items-center gap-1 text-2xs text-warning-foreground">
                   <span className="size-1.5 rounded-full bg-warning" aria-hidden />
@@ -546,14 +558,14 @@ function SoulSection(props: {
             {props.loadError !== null ? (
               <p className="text-xs text-destructive">
                 <T>
-                  Could not load <Var>{document.file}</Var>: <Var>{props.loadError}</Var>
+                  Could not load <Var>{document.heading}</Var>: <Var>{props.loadError}</Var>
                 </T>
               </p>
             ) : (
               <Textarea
                 id={`bot-settings-${document.id}`}
                 rows={document.id === "soul" ? 12 : 8}
-                placeholder={props.saved === null ? gt("Loading…") : document.placeholder}
+                placeholder={props.saved === null ? gt("Loading…") : resolve(document.placeholder)}
                 disabled={!props.editable}
                 value={value}
                 onChange={(event) => props.onChange(document.id, event.currentTarget.value)}

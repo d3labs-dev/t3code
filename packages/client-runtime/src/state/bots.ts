@@ -120,9 +120,21 @@ export function createBotsEnvironmentAtoms<R, E>(
       label: "environment-data:bots:update",
       tag: WS_METHODS.botsUpdate,
       onSuccess: ({ environmentId, input }, registry) =>
-        Effect.sync(() =>
-          registry.refresh(botDetail({ environmentId, input: { botId: input.botId } })),
-        ),
+        Effect.sync(() => {
+          const live =
+            input.documents?.team !== undefined
+              ? AsyncResult.getOrUndefined(
+                  registry.get(botsLive({ environmentId, input: { includeArchived: true } })),
+                )
+              : undefined;
+          const ids =
+            live !== undefined
+              ? [...new Set([input.botId, ...live.bots.map(({ id }) => id)])]
+              : [input.botId];
+          for (const botId of ids) {
+            registry.refresh(botDetail({ environmentId, input: { botId } }));
+          }
+        }),
     }),
     deleteBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:bots:delete",

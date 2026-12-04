@@ -7691,8 +7691,9 @@ describe("orchestration v2 provider switching", () => {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const folders = yield* BotFolders.BotFolders;
+        const store = yield* BotStore.BotStore;
         const folderPath = yield* folders.ensure(folders.folderFor(primaryBot.id));
-        yield* (yield* BotStore.BotStore).insert({ ...primaryBot, folderPath });
+        yield* store.insert({ ...primaryBot, folderPath });
         yield* orchestrator.dispatch({
           type: "thread.create",
           commandId: CommandId.make("bot-setup-update:create"),
@@ -7724,11 +7725,11 @@ describe("orchestration v2 provider switching", () => {
 
         yield* send("First").pipe(Effect.andThen(settle));
         const edits = { soul: "Speak like a pirate.", now: "- Ship the release." };
-        yield* folders.writeDocuments(folderPath, edits, "replace");
+        yield* store.writeDocuments(primaryBot.id, edits);
         yield* send("Second").pipe(Effect.andThen(settle));
         yield* send("Third");
         yield* Deferred.await(ownEditTurn);
-        yield* folders.writeDocuments(folderPath, { now: "- Release shipped." }, "replace");
+        yield* store.writeDocuments(primaryBot.id, { now: "- Release shipped." });
         yield* Deferred.succeed(ownEditMade, undefined);
         yield* settle;
         yield* send("Fourth").pipe(Effect.andThen(settle));
@@ -7737,7 +7738,7 @@ describe("orchestration v2 provider switching", () => {
           (yield* Ref.get(capturedTurns)).map((turn) => turn.text),
           [
             "First",
-            "<bot-update>\nYour Bot setup changed. Any section below replaces the one in your instructions.\n\n## SOUL.md\n\nSpeak like a pirate.\n\nNOW.md changed since your session started; re-read it before relying on it.\n</bot-update>\n\nUser message:\nSecond",
+            "<bot-update>\nYour Bot setup changed. Any section below replaces the one in your instructions.\n\n## SOUL\n\nSpeak like a pirate.\n\n## NOW [19/2,048 chars]\n\n- Ship the release.\n</bot-update>\n\nUser message:\nSecond",
             "Third",
             "Fourth",
           ],

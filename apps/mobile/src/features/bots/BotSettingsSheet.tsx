@@ -152,15 +152,7 @@ function BotSettingsSheetBody(props: {
   const [tasksExpanded, setTasksExpanded] = useState(false);
 
   const savedDocuments = detail.data?.documents ?? null;
-  const {
-    shown,
-    nameMissing,
-    iconRulesInvalid,
-    changeCount,
-    dirtyDocuments,
-    pendingDrafts,
-    saveInput,
-  } = botSettingsForm(
+  const { shown, changeCount, dirtyDocuments, pendingDrafts, saveInput } = botSettingsForm(
     bot,
     { ...patch, ...sheetPicks },
     savedDocuments,
@@ -274,7 +266,7 @@ function BotSettingsSheetBody(props: {
             ? {
                 label: gt("Save"),
                 loading: busy,
-                disabled: nameMissing || iconRulesInvalid || !canUpdate || busy,
+                disabled: saveInput === null || !canUpdate || busy,
                 onPress: () => void handleSave(),
               }
             : undefined
@@ -555,12 +547,19 @@ function BotSettingsSheetBody(props: {
                   return (
                     <View key={doc.id} className="gap-2">
                       <View className="flex-row items-center justify-between px-1">
-                        <Text
-                          textRole="footnote"
-                          className="font-mono font-t3-medium text-foreground-muted"
-                        >
-                          {doc.file}
-                        </Text>
+                        <View className="flex-row items-baseline gap-2">
+                          <Text
+                            textRole="footnote"
+                            className="font-mono font-t3-medium text-foreground-muted"
+                          >
+                            {doc.heading}
+                          </Text>
+                          {doc.shared ? (
+                            <Text textRole="caption" className="text-foreground-muted">
+                              <T>Shared by every Bot</T>
+                            </Text>
+                          ) : null}
+                        </View>
                         <View className="flex-row items-center gap-2">
                           {doc.charBudget !== null && chars > doc.charBudget ? (
                             <Text textRole="caption" className="font-mono text-warning-foreground">
@@ -578,7 +577,7 @@ function BotSettingsSheetBody(props: {
                         </View>
                       </View>
                       <TextInput
-                        accessibilityLabel={doc.file}
+                        accessibilityLabel={doc.heading}
                         placeholder={resolve(doc.placeholder)}
                         value={value}
                         editable={editable}
