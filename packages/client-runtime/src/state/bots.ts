@@ -123,13 +123,14 @@ export function createBotsEnvironmentAtoms<R, E>(
         Effect.sync(() => {
           const live =
             input.documents?.team !== undefined
-              ? AsyncResult.getOrUndefined(
+              ? AsyncResult.getOrElse(
                   registry.get(botsLive({ environmentId, input: { includeArchived: true } })),
+                  () => undefined,
                 )
               : undefined;
           const ids =
             live !== undefined
-              ? [...new Set([input.botId, ...live.bots.map(({ id }) => id)])]
+              ? [...new Set([input.botId, ...live.bots.map(({ bot }) => bot.id)])]
               : [input.botId];
           for (const botId of ids) {
             registry.refresh(botDetail({ environmentId, input: { botId } }));
