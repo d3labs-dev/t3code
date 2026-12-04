@@ -36,6 +36,7 @@ import { useState } from "react";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { namedClipboardTarget, useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { botsEnvironment, useBotDetail, useBotIconRules, useBotsIndex } from "../../state/bots";
+import { useEnvironment } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { cn } from "../../lib/utils";
 import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig";
@@ -78,6 +79,8 @@ const SYSTEM_PROMPT_MODES: Record<BotSystemPromptMode, string> = {
   custom: msg("Custom (lightweight)"),
   preset: msg("Claude Code preset"),
 };
+
+const NO_SHARED_MCP_SERVERS: ReadonlyArray<string> = [];
 
 export function BotSettingsDialog() {
   const target = useBotsUiStore((state) => state.botSettings);
@@ -878,6 +881,9 @@ function CapabilitiesSection(props: {
   const index = useBotsIndex();
   const model = useBotModelChoice(environmentId, shown.modelSelection);
   const availableMcpServers = index.availableMcpServersByEnvironment.get(environmentId) ?? [];
+  const sharedMcpServers =
+    useEnvironment(environmentId)?.serverConfig?.settings.botSharedMcpServers ??
+    NO_SHARED_MCP_SERVERS;
   const extraTools = extraBotTools([...new Set([...props.entry.bot.tools, ...shown.tools])]);
   return (
     <div className="flex flex-col gap-5">
@@ -987,6 +993,7 @@ function CapabilitiesSection(props: {
         <BotMcpServerChecklist
           available={availableMcpServers}
           selected={shown.mcpServerNames}
+          shared={sharedMcpServers}
           disabled={!editable}
           onChange={(mcpServerNames) => set({ mcpServerNames })}
         />

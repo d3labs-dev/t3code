@@ -298,16 +298,20 @@ export const buildBotHarnessProfile = (
 const failed = (message: string) => (cause: unknown) =>
   new BotError({ code: "operation_failed", message, cause });
 
-/** The thread's Bot, holding every library skill it has: its own, then the ones all Bots share. */
+/** The thread's Bot, holding every library skill and MCP server it has: its own, then the shared ones. */
 const findBot = Effect.fn("BotHarnessProfile.findBot")(function* (threadId: ThreadId) {
   const store = yield* BotStore.BotStore;
   const folders = yield* BotFolders.BotFolders;
   const found = yield* store.findByThreadId(threadId);
   if (Option.isNone(found)) return found;
-  const shared = yield* folders.sharedSkills;
+  const [sharedSkills, sharedMcpServers] = yield* Effect.all([
+    folders.sharedSkills,
+    folders.sharedMcpServers,
+  ]);
   return Option.some<BotRecord>({
     ...found.value,
-    skills: [...new Set([...found.value.skills, ...shared])],
+    skills: [...new Set([...found.value.skills, ...sharedSkills])],
+    mcpServerNames: [...new Set([...found.value.mcpServerNames, ...sharedMcpServers])],
   });
 });
 

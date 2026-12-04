@@ -1484,6 +1484,10 @@ export const ServerSettings = Schema.Struct({
   botSharedSkills: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
+  /** MCP servers from Claude's global config that every Bot has, besides its own. */
+  botSharedMcpServers: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   /** macOS only, Labs beta: clone new worktrees from a cached checkout instead of writing every file. */
   fastWorktreeCheckout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Server-maintained history keeps old worktrees eligible for cleanup and review diffs. */
@@ -1984,6 +1988,7 @@ export const ServerSettingsPatch = Schema.Struct({
   worktreesDirectory: Schema.optionalKey(TrimmedString),
   botSkillsLibrary: Schema.optionalKey(BotSkillsLibraryFolder),
   botSharedSkills: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+  botSharedMcpServers: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
   agentFeedback: Schema.optionalKey(Schema.Struct({ mode: AgentFeedbackMode })),

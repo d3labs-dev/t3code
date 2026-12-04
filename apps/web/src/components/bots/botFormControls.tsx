@@ -24,7 +24,9 @@ import { TraitsPicker } from "../chat/TraitsPicker";
 import { scheduledTaskDefaultModel } from "../settings/scheduledTasksSettings.logic";
 import { SettingsGroup } from "../settings/SettingsGroup";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME, SettingsRow } from "../settings/settingsLayout";
+import { Badge } from "../ui/badge";
 import { Checkbox } from "../ui/checkbox";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 
 const BOT_BUILTIN_MCP_SERVER = "t3-code";
@@ -155,13 +157,16 @@ export function BotModelPicker(props: {
 export function BotMcpServerChecklist(props: {
   readonly available: ReadonlyArray<BotAvailableMcpServer>;
   readonly selected: ReadonlyArray<string>;
+  /** On for every Bot, so locked here. */
+  readonly shared?: ReadonlyArray<string>;
   readonly disabled?: boolean;
   readonly onChange: (names: ReadonlyArray<string>) => void;
 }) {
   const gt = useGT();
   const discovered = props.available.filter((server) => server.name !== BOT_BUILTIN_MCP_SERVER);
+  const shared = props.shared ?? [];
   // Names a Bot already uses stay listed after their server leaves this environment's config.
-  const missing = props.selected.filter(
+  const missing = [...new Set([...shared, ...props.selected])].filter(
     (name) => name !== BOT_BUILTIN_MCP_SERVER && !discovered.some((server) => server.name === name),
   );
   const toggle = (name: string, checked: boolean) =>
@@ -190,11 +195,19 @@ export function BotMcpServerChecklist(props: {
           className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-sm hover:bg-accent has-disabled:cursor-not-allowed has-disabled:opacity-64"
         >
           <Checkbox
-            checked={props.selected.includes(server.name)}
-            disabled={props.disabled}
+            checked={shared.includes(server.name) || props.selected.includes(server.name)}
+            disabled={props.disabled || shared.includes(server.name)}
             onCheckedChange={(checked) => toggle(server.name, checked === true)}
           />
           <span className="min-w-0 flex-1 truncate text-foreground">{server.name}</span>
+          {shared.includes(server.name) ? (
+            <SharedTooltipTrigger
+              render={<Badge size="sm" variant="secondary" />}
+              label={gt`Every Bot has this MCP server. Change that in Settings, under Bots.`}
+            >
+              {gt({ context: "tag on an MCP server every Bot has" })`All Bots`}
+            </SharedTooltipTrigger>
+          ) : null}
           <span className="text-2xs text-muted-foreground">
             {server.transport ?? gt`Not configured`}
           </span>
