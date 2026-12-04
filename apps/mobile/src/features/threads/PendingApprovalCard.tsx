@@ -5,7 +5,9 @@ import type {
   RuntimeRequestId,
 } from "@t3tools/contracts";
 import {
+  type ApprovalDiffLine,
   type ApprovalTextPart,
+  approvalDiffLines,
   approvalTextParts,
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
@@ -171,21 +173,41 @@ function ApprovalTextScroll(props: {
   );
 }
 
+const DIFF_LINE_CLASS: Record<NonNullable<ApprovalDiffLine["change"]>, string> = {
+  hunk: "text-foreground-muted",
+  added: "bg-emerald-500/10",
+  removed: "bg-rose-500/10",
+};
+
 function ApprovalTextParts(props: { readonly parts: ReadonlyArray<ApprovalTextPart> }) {
+  const lines = approvalDiffLines(props.parts);
   return (
     <Text className="font-sans text-sm leading-normal text-foreground-secondary">
-      {props.parts.map((part, index) =>
-        part.named ? (
-          // Tinted only: a second font inside wrapped lines makes Android lay the text out shorter
-          // than it draws, which cuts off its last lines.
-          // oxlint-disable-next-line react/no-array-index-key -- parts never reorder and two may read alike
-          <Text key={index} className="text-warning-foreground">
-            {part.text}
+      {lines ? (
+        lines.map((line, index) => (
+          // oxlint-disable-next-line react/no-array-index-key -- lines never reorder and two may read alike
+          <Text key={index} className={line.change ? DIFF_LINE_CLASS[line.change] : undefined}>
+            <NamedParts parts={line.parts} />
           </Text>
-        ) : (
-          part.text
-        ),
+        ))
+      ) : (
+        <NamedParts parts={props.parts} />
       )}
     </Text>
+  );
+}
+
+function NamedParts(props: { readonly parts: ReadonlyArray<ApprovalTextPart> }) {
+  return props.parts.map((part, index) =>
+    part.named ? (
+      // Tinted only: a second font inside wrapped lines makes Android lay the text out shorter
+      // than it draws, which cuts off its last lines.
+      // oxlint-disable-next-line react/no-array-index-key -- parts never reorder and two may read alike
+      <Text key={index} className="text-warning-foreground">
+        {part.text}
+      </Text>
+    ) : (
+      part.text
+    ),
   );
 }

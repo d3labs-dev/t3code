@@ -23,6 +23,7 @@ import {
   type PendingThreadRequests,
   derivePendingThreadRequests,
   APPROVAL_TEXT_LIMIT,
+  approvalDiffLines,
   approvalTextParts,
   declinePendingApprovals,
   sendApprovalFeedback,
@@ -700,6 +701,30 @@ it("loads only child approvals and retains their destination across environments
   expect(readDetails).not.toHaveBeenCalled();
   unmount();
   registry.dispose();
+});
+
+it("marks the lines of a unified diff hunk in an approval and leaves other text unmarked", () => {
+  const marked = (text: string) =>
+    approvalDiffLines(approvalTextParts(text).parts)?.map(({ parts, change }) => [
+      change ?? "",
+      parts.map((part) => (part.named ? `<${part.text}>` : part.text)).join(""),
+    ]);
+  expect(
+    marked(
+      "Change the SOUL:\n\n@@ -1,2 +1,2 @@\n keep\n-old\r\n+new\n\nChange the TEAM:\n+not in a hunk",
+    ),
+  ).toEqual([
+    ["", "Change the SOUL:\n"],
+    ["", "\n"],
+    ["hunk", "@@ -1,2 +1,2 @@\n"],
+    ["", " keep\n"],
+    ["removed", "-old<\\r>\n"],
+    ["added", "+new\n"],
+    ["", "\n"],
+    ["", "Change the TEAM:\n"],
+    ["", "+not in a hunk"],
+  ]);
+  expect(marked("rm -rf build\n+ echo done")).toBeUndefined();
 });
 
 it("names the characters of an approval that a screen would not draw", () => {

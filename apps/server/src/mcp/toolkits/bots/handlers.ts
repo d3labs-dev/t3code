@@ -11,6 +11,7 @@ import {
   BotUpdateInput,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
+import { structuredPatch } from "diff";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -229,7 +230,21 @@ const grantChangeQuestion = (
     : undefined;
 };
 
-/** A SOUL shapes who a Bot is and TEAM binds every Bot, so the user approves each new text. */
+/**
+ * The unified diff hunks that turn `saved` into `next`, which clients draw as a diff. A missing
+ * line break at the end is marked only when that is part of the change.
+ */
+const documentDiff = (saved: string, next: string) => {
+  const endingChanges = saved.endsWith("\n") !== next.endsWith("\n");
+  return structuredPatch("", "", saved, next, "", "", { context: 1 })
+    .hunks.flatMap((hunk) => [
+      `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`,
+      ...hunk.lines.filter((line) => endingChanges || !line.startsWith("\\")),
+    ])
+    .join("\n");
+};
+
+/** A SOUL shapes who a Bot is and TEAM binds every Bot, so the user approves each change. */
 const documentChangeQuestion = (
   bot: BotRecord,
   saved: BotDocuments,
@@ -238,10 +253,10 @@ const documentChangeQuestion = (
   const parts = [
     change.soul === undefined || change.soul === saved.soul
       ? undefined
-      : `Replace the SOUL of the Bot "${bot.name}" (@${bot.slug}) with:\n\n${change.soul}`,
+      : `Change the SOUL of the Bot "${bot.name}" (@${bot.slug}):\n\n${documentDiff(saved.soul, change.soul)}`,
     change.team === undefined || change.team === saved.team
       ? undefined
-      : `Replace the TEAM rules every Bot follows with:\n\n${change.team}`,
+      : `Change the TEAM rules every Bot follows:\n\n${documentDiff(saved.team, change.team)}`,
   ].filter((part) => part !== undefined);
   return parts.length === 0 ? undefined : parts.join("\n\n");
 };
@@ -416,7 +431,12 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
         if (questions.length > 0) {
           const answer = yield* approval(
             BOT_UPDATE_APPROVAL,
-            yield* approvalState(encodeUpdate(change)),
+            // The question shows documents as diffs from the saved ones, so it covers only those.
+            yield* approvalState(
+              encodeUpdate(change).pipe(
+                Effect.map((encoded) => JSON.stringify([encoded, saved.soul, saved.team])),
+              ),
+            ),
             questions.join("\n\n"),
           );
           if (answer !== "accepted") return yield* approvalRefused(answer, BOT_UPDATE_REFUSAL);

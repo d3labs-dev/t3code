@@ -83,7 +83,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
         )
       }
     >
-      <div className="ms-7.5 flex min-w-0 flex-col gap-1 pb-1 text-xs">
+      <div className="ms-7.5 mt-1.5 flex min-w-0 flex-col gap-1 pb-1 text-xs">
         {pushHooks ? <PushHooksApprovalDetails pushHooks={pushHooks} /> : null}
         {approval.appName ? (
           <span className="text-muted-foreground wrap-anywhere">{approval.appName}</span>
