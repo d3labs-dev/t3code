@@ -286,6 +286,8 @@ export class BotStore extends Context.Service<
       readonly nativeThreadId: string;
       readonly digests: BotSetupDigests;
     }) => Effect.Effect<void, BotStoreError>;
+    /** Drops recorded NOW and MEMORY digests so the next turn re-sends them after compaction. */
+    readonly forgetSeenOwnDocuments: (botId: BotId) => Effect.Effect<void, BotStoreError>;
   }
 >()("t3/bots/BotStore") {}
 
@@ -1193,6 +1195,16 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     `;
   }, mapError("recordSeenSetup"));
 
+  const forgetSeenOwnDocuments: BotStore["Service"]["forgetSeenOwnDocuments"] = Effect.fn(
+    "BotStore.forgetSeenOwnDocuments",
+  )(function* (botId) {
+    yield* sql`
+      UPDATE bot_session_setup
+      SET digests_json = json_remove(digests_json, '$.now', '$.memory')
+      WHERE bot_id = ${botId}
+    `;
+  }, mapError("forgetSeenOwnDocuments"));
+
   return BotStore.of({
     insert,
     readDocuments,
@@ -1223,6 +1235,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     listCodingThreadLinks,
     getSeenSetup,
     recordSeenSetup,
+    forgetSeenOwnDocuments,
   });
 });
 

@@ -1274,7 +1274,7 @@ it.effect(
             (line) => line.includes("complete brief") && line.includes("end your turn"),
           ),
         );
-        assert.include(profile.staticInstructions, "notes/<topic>.md");
+        assert.include(profile.dynamicContext, "notes/<topic>.md");
         assert.include(profile.staticInstructions, "bot_search_history");
         assert.include(profile.dynamicContext, `- Folder: ${engineer.folderPath}`);
         const soulAt = profile.dynamicContext.indexOf("## SOUL\n\nI ship small PRs.");
@@ -1409,6 +1409,25 @@ it.effect(
             "",
           ],
         );
+
+        const store = yield* BotStore.BotStore;
+        yield* store.forgetSeenOwnDocuments(engineer.id);
+        const afterCompact = yield* turn(Effect.void);
+        assert.include(afterCompact, "## NOW [11/2,048 chars]\n\n- Ship 2.1.");
+        assert.include(afterCompact, "## MEMORY [10/4,096 chars]\n\n# Memory");
+
+        // Simulate an upgraded Claude session whose snapshot predates `documentRules`.
+        const currentSeen = Option.getOrThrow(yield* store.getSeenSetup("session"));
+        const { documentRules: _dropped, ...preUpgradeSeen } = currentSeen;
+        yield* store.recordSeenSetup({
+          botId: engineer.id,
+          nativeThreadId: "session",
+          digests: preUpgradeSeen,
+        });
+        const afterUpgrade = yield* turn(Effect.void);
+        assert.include(afterUpgrade, "## Your documents");
+        assert.include(afterUpgrade, "Save a change with `bot_update`");
+        assert.strictEqual(yield* turn(Effect.void), "");
       }).pipe(Effect.provide(layerBotHarnessResolver)),
     ),
 );

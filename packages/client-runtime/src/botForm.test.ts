@@ -128,7 +128,7 @@ describe("botSettingsForm", () => {
     const ada = bot("ada");
     const tooLong = "x".repeat(BOT_DOCUMENTS.team.charBudget + 1);
     const blocked = botSettingsForm(ada, {}, saved, { team: tooLong });
-    expect(blocked.overBudgetDocuments).toEqual(["team"]);
+    expect(blocked.overBudgetDocument).toBe("team");
     expect(blocked.saveInput).toBeNull();
 
     const imported = { ...saved, now: "x".repeat(BOT_DOCUMENTS.now.charBudget + 50) };

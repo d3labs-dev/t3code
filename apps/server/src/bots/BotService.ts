@@ -546,21 +546,19 @@ const BOT_AVATAR_MAX_BYTES = 512 * 1024;
 const isBotAvatarImageType = Schema.is(BotAvatarImageType);
 const invalidRequest = (message: string) => new BotError({ code: "invalid_request", message });
 
-const EMPTY_DOCUMENTS: BotDocuments = { soul: "", now: "", memory: "", team: "" };
-
 /** Refuses a write that leaves a document past its budget, with what the writer needs to compact it. */
 export const checkDocumentBudgets = (
-  saved: BotDocuments,
+  saved: Partial<BotDocuments>,
   patch: typeof BotDocumentsPatch.Type,
 ): Effect.Effect<void, BotError> => {
   const refusals = Object.entries(patch).flatMap(([key, next]) => {
     const name = key as keyof BotDocuments;
     const { heading, charBudget } = BOT_DOCUMENTS[name];
-    if (next === undefined || charBudget === null || botDocumentFits(name, saved[name], next)) {
+    const current = saved[name] ?? "";
+    if (charBudget === null || botDocumentFits(name, current, next)) {
       return [];
     }
     const count = (chars: number) => chars.toLocaleString("en-US");
-    const current = saved[name];
     return [
       `${heading} would be ${count(botDocumentChars(next))} characters, over its ${count(charBudget)}-character limit. Current ${heading} (${count(botDocumentChars(current))} characters):\n\n${current.trim() === "" ? "(empty)" : current}`,
     ];
@@ -801,7 +799,7 @@ const make = Effect.gen(function* () {
     createdByThreadId,
   ) {
     if (createdByThreadId !== undefined) yield* assertCanCreateFrom(createdByThreadId);
-    yield* checkDocumentBudgets(EMPTY_DOCUMENTS, input.documents ?? {});
+    yield* checkDocumentBudgets({}, input.documents ?? {});
     const existing = yield* store
       .list({ includeArchived: true })
       .pipe(Effect.mapError(failed("Couldn't list Bots.")));
@@ -886,7 +884,7 @@ const make = Effect.gen(function* () {
     design: proposal,
   }) {
     yield* assertCanCreateFrom(proposer.threadId);
-    yield* checkDocumentBudgets(EMPTY_DOCUMENTS, proposal.documents ?? {});
+    yield* checkDocumentBudgets({}, proposal.documents ?? {});
     const capped = yield* capToProposer(proposer, proposal);
     const { runs, turnItems, runtimeRequests } = yield* threads
       .getThreadRecords(proposer.threadId, ["runs", "turnItems", "runtimeRequests"], {

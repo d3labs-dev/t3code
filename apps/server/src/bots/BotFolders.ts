@@ -136,15 +136,6 @@ const make = Effect.gen(function* () {
   const claudeConfigPath = path.join(homeDirectory, ".claude.json");
   const claudeSettingsPath = path.join(homeDirectory, ".claude", "settings.json");
 
-  const writeFile = (filePath: string, contents: string) =>
-    writeFileStringAtomically({ filePath, contents }).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-      Effect.mapError(
-        (cause) => new BotFolderError({ operation: "write-agents-file", path: filePath, cause }),
-      ),
-    );
-
   const ensure: BotFolders["Service"]["ensure"] = Effect.fn("BotFolders.ensure")(
     function* (folderPath) {
       for (const directory of [
@@ -175,11 +166,18 @@ const make = Effect.gen(function* () {
   const writeAgentsFile: BotFolders["Service"]["writeAgentsFile"] = (bot) =>
     fileSystem.exists(bot.folderPath).pipe(
       Effect.orElseSucceed(() => false),
-      Effect.flatMap((exists) =>
-        exists
-          ? writeFile(path.join(bot.folderPath, "AGENTS.md"), AGENTS_FILE_CONTENTS)
-          : Effect.void,
-      ),
+      Effect.flatMap((exists) => {
+        if (!exists) return Effect.void;
+        const filePath = path.join(bot.folderPath, "AGENTS.md");
+        return writeFileStringAtomically({ filePath, contents: AGENTS_FILE_CONTENTS }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.mapError(
+            (cause) =>
+              new BotFolderError({ operation: "write-agents-file", path: filePath, cause }),
+          ),
+        );
+      }),
       Effect.withSpan("BotFolders.writeAgentsFile"),
     );
 

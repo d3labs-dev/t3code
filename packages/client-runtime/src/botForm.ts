@@ -236,7 +236,7 @@ export function botSettingsForm(
   );
   const settled = draftedIds.filter((id) => savedDocuments?.[id] === drafts[id]);
   const dirtyDocuments = draftedIds.filter((id) => savedDocuments?.[id] !== drafts[id]);
-  const overBudgetDocuments = dirtyDocuments.filter(
+  const overBudgetDocument = dirtyDocuments.find(
     (id) => !botDocumentFits(id, savedDocuments?.[id] ?? "", drafts[id] ?? ""),
   );
   const saved = { ...bot, iconRules: savedIconRules };
@@ -258,10 +258,10 @@ export function botSettingsForm(
     iconRulesInvalid,
     changeCount,
     dirtyDocuments,
-    overBudgetDocuments,
+    overBudgetDocument,
     pendingDrafts: settled.length === 0 ? drafts : withoutDrafts(drafts, settled),
     saveInput:
-      changeCount === 0 || nameMissing || iconRulesInvalid || overBudgetDocuments.length > 0
+      changeCount === 0 || nameMissing || iconRulesInvalid || overBudgetDocument !== undefined
         ? null
         : updateInput(bot, changes, drafts, dirtyDocuments),
   };

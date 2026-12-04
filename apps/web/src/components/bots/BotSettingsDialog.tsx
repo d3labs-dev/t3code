@@ -125,11 +125,10 @@ function BotSettingsDialogBody(props: {
     iconRulesInvalid,
     changeCount,
     dirtyDocuments,
-    overBudgetDocuments,
+    overBudgetDocument: overBudget,
     pendingDrafts,
     saveInput,
   } = botSettingsForm(bot, patch, savedDocuments, documentDrafts, savedIconRules ?? undefined);
-  const overBudget = overBudgetDocuments[0];
   if (pendingDrafts !== documentDrafts) setDocumentDrafts(pendingDrafts);
 
   const requestClose = async () => {

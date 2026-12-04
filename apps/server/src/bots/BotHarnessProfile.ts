@@ -50,13 +50,6 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 - When a peer Bot or a coding thread wakes you, your final message still lands in this DM, and a peer never sees it. Reply in one prose paragraph of two or three sentences: the outcome, what changed, and anything that needs their attention. Leave test runs and proof in the thread. Reply with exactly ${BOT_NO_REPLY_TOKEN} when nothing needs them.
 - This applies only to what you write in this thread. Messages you send to peer Bots keep their usual voice.
 
-## Your documents
-- SOUL defines who you are: identity, voice, goals and standing rules. Follow it. Change it only when the user asks you to change who you are.
-- TEAM holds the rules every Bot follows. Follow it alongside your SOUL.
-- NOW holds only ${BOT_NOW_SCOPE}, never what Open tasks shows.
-- MEMORY is your curated long-term index of durable facts, preferences and decisions. Put detailed project or topic notes in \`notes/<topic>.md\` in your folder and link them from MEMORY, so you read details only when you need them.
-- Their current text is below. Save a change with \`bot_update\`, within the character limit its heading shows.
-
 ## Your folder
 - \`pages/\` holds your pages. A page is one self-contained HTML file, \`pages/<kebab-name>.html\`, with inline CSS and no remote scripts. Keep one page per piece of work: when the user asks for changes, edit that file instead of making a second page.
 - To share a page, end your reply with its link alone on the last line, after a blank line, using its absolute path under your Folder: \`[Vendor comparison](<Folder>/pages/vendor-comparison.html)\`. The user sees that line as a card that opens the page beside the chat.
@@ -118,11 +111,14 @@ Go with Postmark: it reached the inbox in every test and costs $15 a month at yo
 
 Every reply leads with the answer in one plain-prose paragraph (under 30 words and two sentences for yes/no, under 50 words otherwise, with no headings or lists unless the user asked for detail in chat) and sends choices to \`ask_user\`, quick visuals to \`html_render\`, and longer analysis to a page.`;
 
-/** NOW and MEMORY are the Bot's own to write, so a session sees its edits as no news. */
-const ownDocumentSections = (documents: BotDocuments) => ({
-  now: documentSection(documents, "now"),
-  memory: documentSection(documents, "memory"),
-});
+// Digested so upgraded Claude sessions (which snapshot the static system prompt) receive the
+// document-storage rules once through `<bot-update>`.
+const DOCUMENT_RULES_SECTION = `## Your documents
+- SOUL defines who you are: identity, voice, goals and standing rules. Follow it. Change it only when the user asks you to change who you are.
+- TEAM holds the rules every Bot follows. Follow it alongside your SOUL.
+- NOW holds only ${BOT_NOW_SCOPE}, never what Open tasks shows.
+- MEMORY is your curated long-term index of durable facts, preferences and decisions. Put detailed project or topic notes in \`notes/<topic>.md\` in your folder and link them from MEMORY, so you read details only when you need them.
+- Their current text is below. Save a change with \`bot_update\`, within the character limit its heading shows.`;
 
 const identitySection = (bot: BotRecord, extraLines: ReadonlyArray<string>) =>
   [
@@ -247,7 +243,7 @@ const newsSection = ({ items, olderCount }: BotInbox, peers: ReadonlyMap<BotId, 
         "</bot-news>",
       ].join("\n");
 
-/** The sections a changed setup sends in full, except the Bot's own documents. */
+/** Every digested setup section, sent in full when its digest changes. */
 const setupSections = ({
   bot,
   documents,
@@ -258,8 +254,11 @@ const setupSections = ({
   sharedDir,
 }: BotSetup) => ({
   identity: identitySection(bot, [`- Shared folder: ${sharedDir}`]),
+  documentRules: DOCUMENT_RULES_SECTION,
   soul: documentSection(documents, "soul"),
   team: documentSection(documents, "team"),
+  now: documentSection(documents, "now"),
+  memory: documentSection(documents, "memory"),
   roster: rosterSection(bot, roster),
   skills: ["## Skills", "", bot.skills.length === 0 ? "(none)" : bot.skills.join(", ")].join("\n"),
   tasks: openTasksSection(bot, openTasks, peers, threadTitles),
@@ -269,8 +268,7 @@ export const buildBotHarnessProfile = (
   input: BotSetup & { readonly skillPlugin: BotSkillPlugin | undefined },
 ): BotHarnessProfile => {
   const { bot } = input;
-  const { identity, soul, team, roster, tasks } = setupSections(input);
-  const { now, memory } = ownDocumentSections(input.documents);
+  const { identity, documentRules, soul, team, now, memory, roster, tasks } = setupSections(input);
   return {
     botId: bot.id,
     slug: bot.slug,
@@ -279,6 +277,7 @@ export const buildBotHarnessProfile = (
     staticInstructions: STATIC_INSTRUCTIONS,
     dynamicContext: [
       identity,
+      documentRules,
       soul,
       team,
       now,
@@ -386,10 +385,7 @@ const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* 
     return Option.none<BotHarnessResolver.BotUpdate>();
   const bot = found.value;
   const setup = yield* readBotSetup(bot);
-  const sections: Record<string, string> = {
-    ...setupSections(setup),
-    ...ownDocumentSections(setup.documents),
-  };
+  const sections: Record<string, string> = setupSections(setup);
   const digests: Record<string, number> = Record.map(sections, Hash.string);
   const [seen, inbox] = yield* Effect.all([
     store.getSeenSetup(nativeThreadId),
@@ -414,8 +410,12 @@ const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* 
     text: [setupUpdate, newsSection(inbox, setup.peers)].filter((part) => part !== "").join("\n\n"),
     record: Effect.fn("BotHarnessProfile.record")(
       function* (sessionId: string) {
-        const own = ownDocumentSections(yield* store.readDocuments(bot.id));
-        const seenAfterTurn = { ...digests, ...Record.map(own, Hash.string) };
+        const docs = yield* store.readDocuments(bot.id);
+        const seenAfterTurn = {
+          ...digests,
+          now: Hash.string(documentSection(docs, "now")),
+          memory: Hash.string(documentSection(docs, "memory")),
+        };
         yield* store.recordSeenSetup({
           botId: bot.id,
           nativeThreadId: sessionId,

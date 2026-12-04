@@ -152,16 +152,7 @@ function BotSettingsSheetBody(props: {
   const [tasksExpanded, setTasksExpanded] = useState(false);
 
   const savedDocuments = detail.data?.documents ?? null;
-  const {
-    shown,
-    nameMissing,
-    iconRulesInvalid,
-    changeCount,
-    dirtyDocuments,
-    overBudgetDocuments,
-    pendingDrafts,
-    saveInput,
-  } = botSettingsForm(
+  const { shown, changeCount, dirtyDocuments, pendingDrafts, saveInput } = botSettingsForm(
     bot,
     { ...patch, ...sheetPicks },
     savedDocuments,
@@ -275,12 +266,7 @@ function BotSettingsSheetBody(props: {
             ? {
                 label: gt("Save"),
                 loading: busy,
-                disabled:
-                  nameMissing ||
-                  iconRulesInvalid ||
-                  overBudgetDocuments.length > 0 ||
-                  !canUpdate ||
-                  busy,
+                disabled: saveInput === null || !canUpdate || busy,
                 onPress: () => void handleSave(),
               }
             : undefined
