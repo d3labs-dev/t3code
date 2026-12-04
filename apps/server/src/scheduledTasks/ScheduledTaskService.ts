@@ -241,6 +241,8 @@ const decodeMcpEventControl = Schema.decodeUnknownOption(
 
 const webhookFilters = (filters: ReadonlyArray<ScheduledTaskWebhookFilter> | undefined) =>
   filters?.length ? { filters } : {};
+const coalesceWindow = (coalesceWindowSeconds: number | undefined) =>
+  coalesceWindowSeconds ? { coalesceWindowSeconds } : {};
 
 const decodeTask = Schema.decodeUnknownEffect(ScheduledTask);
 const decodeTaskId = Schema.decodeUnknownOption(ScheduledTaskId);
@@ -1768,6 +1770,12 @@ export const layer = Layer.effect(
                   input.schedule.filters ??
                     (existingTask?.schedule.type === "mcp_event"
                       ? existingTask.schedule.filters
+                      : undefined),
+                ),
+                ...coalesceWindow(
+                  input.schedule.coalesceWindowSeconds ??
+                    (existingTask?.schedule.type === "mcp_event"
+                      ? existingTask.schedule.coalesceWindowSeconds
                       : undefined),
                 ),
               }

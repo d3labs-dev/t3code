@@ -248,6 +248,7 @@ const withService = <A, E>(
     /** Ends every turn the task's messages start; until then they run. */
     readonly turnsEnd: Deferred.Deferred<void>;
     readonly refresh: Effect.Effect<void>;
+    readonly dispatchDue: Effect.Effect<void>;
   }) => Effect.Effect<A, E, never>,
 ) =>
   Effect.gen(function* () {
@@ -326,6 +327,7 @@ const withService = <A, E>(
         sends,
         turnsEnd,
         refresh: Effect.suspend(() => workers.get("mcp-event-subscriptions")!),
+        dispatchDue: Effect.suspend(() => workers.get("webhook-coalescing")!),
       });
     }).pipe(
       Effect.provide(
@@ -577,6 +579,38 @@ it.effect("folds the events that arrive during a turn into the next turn, in ord
         deliveries.map((delivery) => delivery.outcome),
         ["coalesced", "coalesced", "accepted", "accepted"],
       );
+    }),
+  ),
+);
+
+it.effect("holds events for the task's coalesce window and runs them as one turn", () =>
+  withService(({ service, server, sends, dispatchDue }) =>
+    Effect.gen(function* () {
+      yield* service.upsert(
+        yield* eventTaskInput({
+          schedule: {
+            type: "mcp_event",
+            server: "events",
+            event: "chat.message.received",
+            coalesceWindowSeconds: 30,
+          },
+        }),
+      );
+      const outcomes: Array<string | false> = [];
+      for (const text of ["one", "two", "three"]) {
+        const delivered = yield* server.deliver(text);
+        outcomes.push(delivered._tag === "accepted" && delivered.outcome);
+      }
+      assert.deepEqual(outcomes, ["accepted", "coalesced", "coalesced"]);
+
+      yield* TestClock.adjust("29 seconds");
+      yield* dispatchDue;
+      assert.equal(yield* Queue.size(sends), 0);
+
+      yield* TestClock.adjust("1 second");
+      yield* dispatchDue;
+      assert.match((yield* Queue.take(sends)).text, /one[\s\S]*two[\s\S]*three/);
+      assert.equal(yield* Queue.size(sends), 0);
     }),
   ),
 );

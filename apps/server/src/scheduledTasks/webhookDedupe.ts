@@ -23,12 +23,13 @@ function key(template: string | undefined, request: WebhookRequest): string {
 }
 
 // Standard Webhooks retries repeat the `webhook-id` an MCP server signed. All of a task's events
-// share one coalesce key, so the events that wait behind a running turn fold into one delivery.
-const MCP_EVENT_DEDUPE: WebhookDedupe = {
+// share one coalesce key, so the events that wait behind a running turn or inside the task's
+// window fold into one delivery.
+const mcpEventDedupe = (seconds: number | undefined): WebhookDedupe => ({
   replayKey: "{{headers.webhook-id}}",
   coalesceKey: "events",
-  coalesceWindowSeconds: 0,
-};
+  coalesceWindowSeconds: seconds ?? 0,
+});
 const MAX_FOLDED_EVENTS = 20;
 // Frame ids are 12 hex characters, so any such id measures a prompt's real length.
 const SAMPLE_FRAME_ID = "000000000000";
@@ -41,7 +42,7 @@ export const webhookDedupe = (schedule: ScheduledTask["schedule"]): WebhookDedup
   schedule.type === "webhook"
     ? schedule.dedupe
     : schedule.type === "mcp_event"
-      ? MCP_EVENT_DEDUPE
+      ? mcpEventDedupe(schedule.coalesceWindowSeconds)
       : undefined;
 
 export const releaseWebhookReplay = Effect.fn("ScheduledTaskService.releaseWebhookReplay")(
