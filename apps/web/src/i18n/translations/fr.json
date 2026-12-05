@@ -8733,6 +8733,7 @@
   "a2e88c6000ce259f": "L’API Presse-papiers n’est pas disponible pour lire le texte.",
   "29e03bbf849d87e3": "Impossible de lire le texte depuis le presse-papiers.",
   "b7dba7405298738a": "Impossible de démarrer la connexion",
+  "f393e2ed2a5db31a": "Votre navigateur a bloqué la page de connexion. Autorisez les fenêtres pop-up pour ce site, puis réessayez.",
   "445d87468187ff0e": "Ce lien de connexion n’est pas une adresse web, il n’a donc pas été ouvert.",
   "46537f0d9f731ba8": "Impossible d’ouvrir la page de connexion.",
   "d0615e8d78797816": ["Impossible de créer le dépôt ", ["label"]],
@@ -18894,6 +18895,7 @@
       "i": 1
     }
   ],
+  "32111e0efc4c768e": "Se reconnecter",
   "f2a687289f3b3c81": "Livraisons",
   "fdf273ca647a967f": "Supprimer",
   "bb8f728be563f991": [

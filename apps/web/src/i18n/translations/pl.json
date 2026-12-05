@@ -9605,6 +9605,7 @@
   "a2e88c6000ce259f": "Clipboard API jest niedostępne podczas odczytu tekstu.",
   "29e03bbf849d87e3": "Nie udało się odczytać tekstu ze schowka.",
   "b7dba7405298738a": "Nie udało się rozpocząć logowania",
+  "f393e2ed2a5db31a": "Przeglądarka zablokowała stronę logowania. Zezwól na wyskakujące okna dla tej witryny i spróbuj ponownie.",
   "445d87468187ff0e": "Ten link logowania nie jest adresem internetowym, więc nie został otwarty.",
   "46537f0d9f731ba8": "Nie udało się otworzyć strony logowania.",
   "d0615e8d78797816": ["Nie udało się utworzyć repozytorium ", ["label"]],
@@ -20217,6 +20218,7 @@
       "i": 1
     }
   ],
+  "32111e0efc4c768e": "Zaloguj się ponownie",
   "f2a687289f3b3c81": "Dostawy",
   "fdf273ca647a967f": "Usuń",
   "bb8f728be563f991": [

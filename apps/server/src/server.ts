@@ -192,6 +192,7 @@ import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as McpEventSignInRoute from "./scheduledTasks/mcpEventSignInRoute.ts";
+import * as McpEventAuthorization from "./scheduledTasks/McpEventAuthorization.ts";
 import * as RelayDeliveryProof from "./scheduledTasks/RelayDeliveryProof.ts";
 import * as HeldHooksWaker from "./relay/HeldHooksWaker.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
@@ -699,6 +700,7 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
     BotMcpEventPublisher.layer.pipe(
       Layer.provide(layerBotStorage),
       Layer.provide(ServerSecretStore.layer),
+      Layer.provide(McpEventAuthorization.layerPublicTransport),
     ),
   ),
   // Turn starts read Bot setup changes; without this they get the resolver's no-op default.

@@ -1,10 +1,12 @@
-import type { ScheduledTaskId } from "@t3tools/contracts";
+import type { ScheduledTask, ScheduledTaskId } from "@t3tools/contracts";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -14,6 +16,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as McpWebhookTransport from "../mcp/McpWebhookTransport.ts";
 
 const REQUEST_TIMEOUT = Duration.seconds(15);
 const PENDING_SIGN_IN_TTL_MS = 10 * 60_000;
@@ -22,11 +25,27 @@ const CLIENT_NAME = "T3 Code";
 
 export class McpEventSignInError extends Schema.TaggedError<McpEventSignInError>()(
   "McpEventSignInError",
-  { message: Schema.String },
+  { message: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {}
+
+/**
+ * Reaches the addresses an MCP server names that are not its own. `check` passes public
+ * addresses only, and `client` resolves again as it connects, to an address it checks.
+ */
+export class McpEventPublicTransport extends Context.Service<
+  McpEventPublicTransport,
+  {
+    readonly check: (url: URL) => Effect.Effect<void, McpWebhookTransport.WebhookAddressRejected>;
+    readonly client: HttpClient.HttpClient;
+  }
+>()("t3/scheduledTasks/McpEventAuthorization/McpEventPublicTransport") {}
+
+/** The task a sign-in belongs to. A task recreated under an id is another task. */
+export type McpEventTask = Pick<ScheduledTask, "id" | "createdAt">;
 
 /** What the user's sign-in at an MCP server gave one event task. */
 const Grant = Schema.Struct({
+  taskCreatedAt: Schema.String,
   serverUrl: Schema.String,
   clientId: Schema.String,
   tokenEndpoint: Schema.String,
@@ -75,7 +94,7 @@ interface Challenge {
 }
 
 interface PendingSignIn {
-  readonly taskId: ScheduledTaskId;
+  readonly task: McpEventTask;
   readonly serverUrl: string;
   readonly clientId: string;
   readonly tokenEndpoint: string;
@@ -87,14 +106,21 @@ interface PendingSignIn {
 
 const parseUrl = (value: string) => (URL.canParse(value) ? new URL(value) : null);
 
-/** Tokens and sign-ins travel only over TLS, or to this machine. */
-const secureUrl = (value: string) => {
+const isLoopback = (url: URL) =>
+  (url.protocol === "https:" || url.protocol === "http:") && isLoopbackHost(url.hostname);
+
+/** A sign-in is for a server on TLS or on this machine: its tokens travel nowhere else. */
+const configuredServer = (value: string) => {
   const url = parseUrl(value);
-  return url !== null &&
-    (url.protocol === "https:" || (url.protocol === "http:" && isLoopbackHost(url.hostname)))
-    ? url
-    : null;
+  return url !== null && (url.protocol === "https:" || isLoopback(url)) ? url : null;
 };
+
+/**
+ * Whether a URL the server named sits where the user already sends that server's requests: on
+ * its origin, or on this machine when the server is. Any other URL is the server's word alone.
+ */
+const isServersOwn = (server: URL, url: URL) =>
+  url.origin === server.origin || (isLoopback(server) && isLoopback(url));
 
 const withoutTrailingSlash = (value: string) => value.replace(/\/+$/, "");
 
@@ -149,6 +175,7 @@ const base64Url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url"
  */
 export const make = Effect.fn("McpEventAuthorization.make")(function* () {
   const client = yield* HttpClient.HttpClient;
+  const publicTransport = yield* McpEventPublicTransport;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
@@ -162,8 +189,8 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
       .digestHex(Digest.sha256, new TextEncoder().encode(taskId))
       .pipe(Effect.map((hash) => `mcp-event-grant-${hash}`));
 
-  const storeFailed = () =>
-    new McpEventSignInError({ message: "Could not read or save this task's sign-in." });
+  const storeFailed = (cause: ServerSecretStore.SecretStoreError) =>
+    new McpEventSignInError({ message: "Could not read or save this task's sign-in.", cause });
 
   const removeGrant = (taskId: ScheduledTaskId) =>
     grantName(taskId).pipe(Effect.flatMap(secrets.remove), Effect.mapError(storeFailed));
@@ -174,71 +201,100 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
       Effect.mapError(storeFailed),
     );
 
-  /** The task's grant, unless it was issued for another server than the task now names. */
-  const readGrant = Effect.fnUntraced(function* (taskId: ScheduledTaskId, serverUrl: string) {
-    const stored = yield* grantName(taskId).pipe(
+  /** The grant kept under a task id, whichever task of that id it was issued to. */
+  const storedGrant = (taskId: ScheduledTaskId) =>
+    grantName(taskId).pipe(
       Effect.flatMap(secrets.get),
       Effect.mapError(storeFailed),
+      Effect.map(Option.flatMap((bytes) => decodeGrant(new TextDecoder().decode(bytes)))),
     );
-    const grant = Option.flatMap(stored, (bytes) => decodeGrant(new TextDecoder().decode(bytes)));
-    if (Option.isSome(stored) && !Option.exists(grant, (value) => value.serverUrl === serverUrl)) {
-      yield* removeGrant(taskId);
+
+  /**
+   * The task's grant for this server. One issued to another task of the same id stays where it
+   * is, since that task may still be ending its subscription with it.
+   */
+  const readGrant = Effect.fnUntraced(function* (task: McpEventTask, serverUrl: string) {
+    const grant = yield* storedGrant(task.id);
+    if (Option.isNone(grant) || grant.value.taskCreatedAt !== task.createdAt) {
+      return Option.none<Grant>();
+    }
+    if (grant.value.serverUrl !== serverUrl) {
+      yield* removeGrant(task.id);
       return Option.none<Grant>();
     }
     return grant;
   });
 
-  // None when the endpoint cannot be reached, takes too long or does not answer in JSON.
-  const exchange = (request: HttpClientRequest.HttpClientRequest) =>
-    client.execute(request).pipe(
-      Effect.flatMap((response) =>
-        Effect.map(response.text, (text) => ({ status: response.status, text })),
-      ),
-      Effect.scoped,
-      // A redirect could send a code, a token or the request itself to another host.
-      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-      Effect.timeoutOption(REQUEST_TIMEOUT),
-      Effect.catchTags({
-        HttpClientError: () => Effect.succeed(Option.none<{ status: number; text: string }>()),
+  /**
+   * The client for a URL the MCP server named, or none when the URL may not be reached. A server
+   * can name any address, so one outside its own must be https at a public address: otherwise
+   * signing in would let it aim this machine's requests at the user's private network.
+   */
+  const reach = Effect.fnUntraced(function* (server: URL, value: string) {
+    const url = parseUrl(value);
+    if (url === null) return Option.none<HttpClient.HttpClient>();
+    if (isServersOwn(server, url)) return Option.some(client);
+    if (url.protocol !== "https:") return Option.none<HttpClient.HttpClient>();
+    return yield* publicTransport.check(url).pipe(
+      Effect.match({
+        onFailure: () => Option.none<HttpClient.HttpClient>(),
+        onSuccess: () => Option.some(publicTransport.client),
       }),
-      Effect.map(
-        Option.flatMap(({ status, text }) =>
-          Option.map(decodeJson(text), (body) => ({ status, body })),
-        ),
+    );
+  });
+
+  // None when the URL may not be reached, does not answer in time or does not answer in JSON.
+  const exchange = (
+    server: URL,
+    request: HttpClientRequest.HttpClientRequest,
+  ): Effect.Effect<Option.Option<{ readonly status: number; readonly body: unknown }>> =>
+    reach(server, request.url).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.succeedNone,
+          onSome: (via) =>
+            via.execute(request).pipe(
+              Effect.flatMap((response) =>
+                Effect.map(response.text, (text) =>
+                  Option.map(decodeJson(text), (body) => ({ status: response.status, body })),
+                ),
+              ),
+              Effect.scoped,
+              // A redirect could send a code, a token or the request itself to another host.
+              Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+              Effect.catchTags({ HttpClientError: () => Effect.succeedNone }),
+            ),
+        }),
       ),
+      Effect.timeoutOption(REQUEST_TIMEOUT),
+      Effect.map(Option.flatten),
     );
 
-  const getJson = (url: string): Effect.Effect<Option.Option<unknown>> =>
-    secureUrl(url) === null
-      ? Effect.succeedNone
-      : exchange(
-          HttpClientRequest.get(url).pipe(
-            HttpClientRequest.setHeader("accept", "application/json"),
-          ),
-        ).pipe(
-          Effect.map(
-            Option.flatMap(({ status, body }) =>
-              status === 200 ? Option.some(body) : Option.none(),
-            ),
-          ),
-        );
-
   const firstDecoded = Effect.fnUntraced(function* <A>(
+    server: URL,
     urls: ReadonlyArray<string>,
     decode: (body: unknown) => Option.Option<A>,
   ) {
     for (const url of urls) {
-      const found = Option.flatMap(yield* getJson(url), decode);
+      const answer = yield* exchange(
+        server,
+        HttpClientRequest.get(url).pipe(HttpClientRequest.setHeader("accept", "application/json")),
+      );
+      const found = Option.flatMap(answer, ({ status, body }) =>
+        status === 200 ? decode(body) : Option.none(),
+      );
       if (Option.isSome(found)) return found;
     }
     return Option.none<A>();
   });
 
   const requestToken = Effect.fnUntraced(function* (
+    server: URL,
     tokenEndpoint: string,
     parameters: Record<string, string>,
   ) {
     const answer = yield* exchange(
+      server,
       HttpClientRequest.post(tokenEndpoint).pipe(
         HttpClientRequest.setHeader("accept", "application/json"),
         HttpClientRequest.bodyUrlParams(parameters),
@@ -279,21 +335,22 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
    * has to sign in again. One refresh runs per task; a caller that waited gets its result.
    */
   const refresh = Effect.fn("McpEventAuthorization.refresh")(function* (
-    taskId: ScheduledTaskId,
+    task: McpEventTask,
     serverUrl: string,
     stale: string,
   ) {
-    const lock = yield* lockFor(taskId);
+    const lock = yield* lockFor(task.id);
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
-        const grant = yield* readGrant(taskId, serverUrl);
-        if (Option.isNone(grant)) return Option.none<string>();
+        const grant = yield* readGrant(task, serverUrl);
+        const server = parseUrl(serverUrl);
+        if (Option.isNone(grant) || server === null) return Option.none<string>();
         if (grant.value.accessToken !== stale) return Option.some(grant.value.accessToken);
         if (grant.value.refreshToken === null) {
-          yield* removeGrant(taskId);
+          yield* removeGrant(task.id);
           return Option.none<string>();
         }
-        const renewed = yield* requestToken(grant.value.tokenEndpoint, {
+        const renewed = yield* requestToken(server, grant.value.tokenEndpoint, {
           grant_type: "refresh_token",
           refresh_token: grant.value.refreshToken,
           client_id: grant.value.clientId,
@@ -305,10 +362,10 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
           });
         }
         if (renewed._tag === "refused") {
-          yield* removeGrant(taskId);
+          yield* removeGrant(task.id);
           return Option.none<string>();
         }
-        yield* saveGrant(taskId, {
+        yield* saveGrant(task.id, {
           ...grant.value,
           accessToken: renewed.accessToken,
           refreshToken: renewed.refreshToken ?? grant.value.refreshToken,
@@ -321,16 +378,20 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
 
   /** The task's access token for this server, renewed first when it is about to expire. */
   const accessToken = Effect.fn("McpEventAuthorization.accessToken")(function* (
-    taskId: ScheduledTaskId,
+    task: McpEventTask,
     serverUrl: string,
   ) {
-    const grant = yield* readGrant(taskId, serverUrl);
+    const grant = yield* readGrant(task, serverUrl);
     if (Option.isNone(grant)) return Option.none<string>();
     const now = yield* Clock.currentTimeMillis;
     return grant.value.expiresAt !== null && grant.value.expiresAt - EXPIRY_SKEW_MS <= now
-      ? yield* refresh(taskId, serverUrl, grant.value.accessToken)
+      ? yield* refresh(task, serverUrl, grant.value.accessToken)
       : Option.some(grant.value.accessToken);
   });
+
+  /** Whether the task holds a sign-in for this server, working or not. */
+  const signedIn = (task: McpEventTask, serverUrl: string) =>
+    readGrant(task, serverUrl).pipe(Effect.map(Option.isSome));
 
   /** Keeps what a 401 said about where to sign in, for the sign-in that follows it. */
   const challenged = (taskId: ScheduledTaskId, wwwAuthenticate: string | null) =>
@@ -340,16 +401,18 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
 
   const randomToken = random.randomBytes(32).pipe(
     Effect.map(base64Url),
-    Effect.mapError(() => new McpEventSignInError({ message: "Could not start the sign-in." })),
+    Effect.mapError(
+      (cause) => new McpEventSignInError({ message: "Could not start the sign-in.", cause }),
+    ),
   );
 
   /** Registers T3 Code at the server's authorization server and returns the page to sign in on. */
   const start = Effect.fn("McpEventAuthorization.start")(function* (input: {
-    readonly taskId: ScheduledTaskId;
+    readonly task: McpEventTask;
     readonly serverUrl: string;
     readonly redirectUri: string;
   }) {
-    const server = secureUrl(input.serverUrl);
+    const server = configuredServer(input.serverUrl);
     if (server === null) {
       return yield* new McpEventSignInError({
         message: "T3 Code signs in only to MCP servers on https, or on this machine.",
@@ -358,8 +421,14 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
     const host = server.host;
     const unsupported = (detail: string) =>
       new McpEventSignInError({ message: `Could not sign in to ${host}: ${detail}` });
-    const challenge = (yield* Ref.get(challenges)).get(input.taskId);
+    const reachable = (urls: ReadonlyArray<string>) =>
+      Effect.forEach(urls, (url) => reach(server, url)).pipe(
+        Effect.map((routes) => routes.every(Option.isSome)),
+      );
+    const elsewhere = "is not at a public https address or the server's own.";
+    const challenge = (yield* Ref.get(challenges)).get(input.task.id);
     const protectedResource = yield* firstDecoded(
+      server,
       protectedResourceUrls(server, challenge),
       decodeProtectedResource,
     );
@@ -374,11 +443,11 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
     // Servers from before protected resource metadata are their own authorization server.
     const issuer =
       Option.getOrUndefined(protectedResource)?.authorization_servers?.[0] ?? server.origin;
-    const issuerUrl = secureUrl(issuer);
-    if (issuerUrl === null) {
-      return yield* unsupported("its authorization server is not on https.");
+    const issuerUrl = parseUrl(issuer);
+    if (issuerUrl === null || !(yield* reachable([issuer]))) {
+      return yield* unsupported(`its authorization server ${elsewhere}`);
     }
-    const metadata = yield* firstDecoded(authorizationServerUrls(issuerUrl), (body) =>
+    const metadata = yield* firstDecoded(server, authorizationServerUrls(issuerUrl), (body) =>
       Option.filter(
         decodeAuthorizationServer(body),
         (found) => withoutTrailingSlash(found.issuer) === withoutTrailingSlash(issuer),
@@ -388,14 +457,21 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
       return yield* unsupported("it does not say how to sign in.");
     }
     const { authorization_endpoint, token_endpoint, registration_endpoint } = metadata.value;
-    const authorizationUrl = secureUrl(authorization_endpoint);
-    if (authorizationUrl === null || secureUrl(token_endpoint) === null) {
-      return yield* unsupported("its sign-in addresses are not on https.");
+    const authorizationUrl = parseUrl(authorization_endpoint);
+    if (
+      authorizationUrl === null ||
+      !(yield* reachable([
+        authorization_endpoint,
+        token_endpoint,
+        ...(registration_endpoint === undefined ? [] : [registration_endpoint]),
+      ]))
+    ) {
+      return yield* unsupported(`one of its sign-in addresses ${elsewhere}`);
     }
     if (metadata.value.code_challenge_methods_supported?.includes("S256") !== true) {
       return yield* unsupported("it does not support PKCE.");
     }
-    if (registration_endpoint === undefined || secureUrl(registration_endpoint) === null) {
+    if (registration_endpoint === undefined) {
       return yield* unsupported("it does not let apps register themselves.");
     }
     const scope =
@@ -403,6 +479,7 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
       Option.getOrUndefined(protectedResource)?.scopes_supported?.join(" ") ??
       null;
     const registration = yield* exchange(
+      server,
       HttpClientRequest.post(registration_endpoint).pipe(
         HttpClientRequest.setHeader("accept", "application/json"),
         HttpClientRequest.bodyJsonUnsafe({
@@ -429,10 +506,12 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
     const now = yield* Clock.currentTimeMillis;
     yield* Ref.update(pending, (current) => {
       const next = new Map(
-        [...current].filter(([, entry]) => entry.taskId !== input.taskId && entry.expiresAt > now),
+        [...current].filter(
+          ([, entry]) => entry.task.id !== input.task.id && entry.expiresAt > now,
+        ),
       );
       return next.set(state, {
-        taskId: input.taskId,
+        task: input.task,
         serverUrl: input.serverUrl,
         clientId: registered.value.client_id,
         tokenEndpoint: token_endpoint,
@@ -453,7 +532,10 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
     return authorizationUrl.href;
   });
 
-  /** Ends the sign-in `state` names, which works once, and stores the grant its code buys. */
+  /**
+   * Ends the sign-in `state` names, which works once, and stores the grant its code buys in
+   * place of any the task held.
+   */
   const complete = Effect.fn("McpEventAuthorization.complete")(function* (input: {
     readonly state: string;
     readonly code: string | null;
@@ -472,7 +554,7 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
     if (input.code === null) {
       return yield* new McpEventSignInError({ message: "The sign-in was not approved." });
     }
-    const issued = yield* requestToken(signIn.tokenEndpoint, {
+    const issued = yield* requestToken(new URL(signIn.serverUrl), signIn.tokenEndpoint, {
       grant_type: "authorization_code",
       code: input.code,
       redirect_uri: signIn.redirectUri,
@@ -485,7 +567,8 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
         message: `${new URL(signIn.tokenEndpoint).host} did not complete the sign-in. Start it again from T3 Code.`,
       });
     }
-    yield* saveGrant(signIn.taskId, {
+    yield* saveGrant(signIn.task.id, {
+      taskCreatedAt: signIn.task.createdAt,
       serverUrl: signIn.serverUrl,
       clientId: signIn.clientId,
       tokenEndpoint: signIn.tokenEndpoint,
@@ -494,24 +577,51 @@ export const make = Effect.fn("McpEventAuthorization.make")(function* () {
       refreshToken: issued.refreshToken,
       expiresAt: issued.expiresAt,
     });
-    return signIn.taskId;
+    return signIn.task.id;
   });
 
-  /** Signs the task out: its grant, and any sign-in still under way, are gone. */
-  const forget = Effect.fn("McpEventAuthorization.forget")(function* (taskId: ScheduledTaskId) {
+  /**
+   * Signs out the task of this id created at `createdAt`, or whichever task holds the id when
+   * that is null. A task created later under the id keeps its sign-in.
+   */
+  const forget = Effect.fn("McpEventAuthorization.forget")(function* (task: {
+    readonly id: ScheduledTaskId;
+    readonly createdAt: string | null;
+  }) {
+    const { createdAt } = task;
+    const isLater = (other: string) =>
+      createdAt !== null && Date.parse(other) > Date.parse(createdAt);
+    if (Option.exists(yield* storedGrant(task.id), (grant) => isLater(grant.taskCreatedAt))) {
+      return;
+    }
     const without = <A>(current: ReadonlyMap<ScheduledTaskId, A>) => {
       const next = new Map(current);
-      next.delete(taskId);
+      next.delete(task.id);
       return next;
     };
     yield* Ref.update(challenges, without);
     yield* Ref.update(locks, without);
     yield* Ref.update(
       pending,
-      (current) => new Map([...current].filter(([, entry]) => entry.taskId !== taskId)),
+      (current) =>
+        new Map(
+          [...current].filter(
+            ([, entry]) => entry.task.id !== task.id || isLater(entry.task.createdAt),
+          ),
+        ),
     );
-    yield* removeGrant(taskId);
+    yield* removeGrant(task.id);
   });
 
-  return { accessToken, refresh, challenged, start, complete, forget };
+  return { accessToken, refresh, signedIn, challenged, start, complete, forget };
 });
+
+/** Public addresses only, with no host allowed past the check. */
+export const layerPublicTransport = Layer.effect(
+  McpEventPublicTransport,
+  Effect.gen(function* () {
+    const transport = McpWebhookTransport.make([]);
+    const context = yield* Layer.build(transport.layerClient);
+    return { check: transport.check, client: Context.get(context, HttpClient.HttpClient) };
+  }),
+);

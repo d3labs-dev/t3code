@@ -8765,6 +8765,7 @@
   "a2e88c6000ce259f": "Die Zwischenablage-API ist beim Lesen des Textes nicht verfügbar.",
   "29e03bbf849d87e3": "Der Text konnte nicht aus der Zwischenablage gelesen werden.",
   "b7dba7405298738a": "Die Anmeldung konnte nicht gestartet werden",
+  "f393e2ed2a5db31a": "Dein Browser hat die Anmeldeseite blockiert. Erlaube Pop-ups für diese Website und versuche es dann erneut.",
   "445d87468187ff0e": "Dieser Anmeldelink ist keine Webadresse und wurde daher nicht geöffnet.",
   "46537f0d9f731ba8": "Die Anmeldeseite konnte nicht geöffnet werden.",
   "d0615e8d78797816": ["Das ", ["label"], "-Repository konnte nicht erstellt werden"],
@@ -18851,6 +18852,7 @@
       "i": 1
     }
   ],
+  "32111e0efc4c768e": "Erneut anmelden",
   "f2a687289f3b3c81": "Zustellungen",
   "fdf273ca647a967f": "Löschen",
   "bb8f728be563f991": [

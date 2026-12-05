@@ -284,6 +284,9 @@ export const ScheduledTaskMcpEventSubscription = Schema.Struct({
   needsSignIn: Schema.optionalKey(Schema.Boolean).annotate({
     description: "True while the user must sign in to the MCP server; `lastError` says where.",
   }),
+  signedIn: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "True while T3 Code holds the user's sign-in to the MCP server for this task.",
+  }),
 });
 export type ScheduledTaskMcpEventSubscription = typeof ScheduledTaskMcpEventSubscription.Type;
 

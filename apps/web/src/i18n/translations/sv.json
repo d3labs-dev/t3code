@@ -8637,6 +8637,7 @@
   "a2e88c6000ce259f": "Urklipps-API:t är inte tillgängligt vid läsning av text.",
   "29e03bbf849d87e3": "Kunde inte läsa text från urklipp.",
   "b7dba7405298738a": "Kunde inte starta inloggningen",
+  "f393e2ed2a5db31a": "Webbläsaren blockerade inloggningssidan. Tillåt popup-fönster för den här webbplatsen och försök sedan igen.",
   "445d87468187ff0e": "Inloggningslänken är inte en webbadress, så den öppnades inte.",
   "46537f0d9f731ba8": "Kunde inte öppna inloggningssidan.",
   "d0615e8d78797816": ["Kunde inte skapa ", ["label"], "-repot"],
@@ -18693,6 +18694,7 @@
       "i": 1
     }
   ],
+  "32111e0efc4c768e": "Logga in igen",
   "f2a687289f3b3c81": "Leveranser",
   "fdf273ca647a967f": "Ta bort",
   "bb8f728be563f991": [

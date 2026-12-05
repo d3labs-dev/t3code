@@ -101,7 +101,8 @@ export const make = Effect.fnUntraced(function* (input: {
         previous.state.status === entry.state.status &&
         previous.state.refreshBefore === entry.state.refreshBefore &&
         previous.state.lastError === entry.state.lastError &&
-        previous.state.needsSignIn === entry.state.needsSignIn;
+        previous.state.needsSignIn === entry.state.needsSignIn &&
+        previous.state.signedIn === entry.state.signedIn;
       return [unchanged, next] as const;
     }).pipe(Effect.flatMap((unchanged) => (unchanged ? Effect.void : notifyChanged)));
 
@@ -128,17 +129,23 @@ export const make = Effect.fnUntraced(function* (input: {
           .resolve({ threadId: task.threadId, server: task.schedule.server })
           .pipe(Effect.mapError((error) => error.message));
 
-  const end = (taskId: ScheduledTaskId, entry: Entry) =>
+  const end = (id: ScheduledTaskId, entry: Entry) =>
     entry.server === null || entry.target === null
       ? Effect.void
-      : publisher.unsubscribe({ taskId, server: entry.server, target: entry.target }).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not end an MCP event subscription.", {
-              event: entry.target?.event,
-              error: error.message,
-            }),
-          ),
-        );
+      : publisher
+          .unsubscribe({
+            task: { id, createdAt: entry.createdAt },
+            server: entry.server,
+            target: entry.target,
+          })
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Could not end an MCP event subscription.", {
+                event: entry.target?.event,
+                error: error.message,
+              }),
+            ),
+          );
 
   // `ensure` and `drop` run only inside `sync`, which owns the span.
   const ensure = Effect.fnUntraced(function* (desired: McpEventDesired) {
@@ -155,6 +162,10 @@ export const make = Effect.fnUntraced(function* (input: {
       sameTarget(previous.target, target);
     if (previous !== undefined && !same) {
       yield* end(task.id, previous);
+      // A task recreated under the id is another task: the earlier one's sign-in is not its own.
+      if (previous.createdAt !== task.createdAt) {
+        yield* publisher.signOut({ id: task.id, createdAt: previous.createdAt });
+      }
       yield* setEntry(task.id, undefined);
     }
     const resolved = yield* Effect.result(resolve(task));
@@ -170,7 +181,7 @@ export const make = Effect.fnUntraced(function* (input: {
           ? failed(resolved.failure)
           : yield* publisher
               .subscribe({
-                taskId: task.id,
+                task,
                 server: resolved.success,
                 target,
                 secret: desired.secret,
@@ -186,6 +197,9 @@ export const make = Effect.fnUntraced(function* (input: {
                 ),
                 Effect.result,
               );
+    // Read after the subscribe, which drops a sign-in the server no longer honors.
+    const signedIn =
+      Result.isSuccess(resolved) && (yield* publisher.signedIn({ task, server: resolved.success }));
     const now = yield* Clock.currentTimeMillis;
     const base = {
       createdAt: task.createdAt,
@@ -201,6 +215,7 @@ export const make = Effect.fnUntraced(function* (input: {
           status: "active",
           refreshBefore: subscribed.success.refreshBefore,
           lastError: null,
+          ...(signedIn ? { signedIn } : {}),
         },
         failures: 0,
         nextAttemptAt: refreshAt(now, subscribed.success.refreshBefore),
@@ -216,6 +231,7 @@ export const make = Effect.fnUntraced(function* (input: {
         refreshBefore: same ? previous.state.refreshBefore : null,
         lastError: message,
         ...(needsSignIn ? { needsSignIn } : {}),
+        ...(signedIn ? { signedIn } : {}),
       },
       failures,
       // Only the user can end a needed sign-in, and completing one subscribes at once. Resolve
@@ -230,13 +246,20 @@ export const make = Effect.fnUntraced(function* (input: {
 
   const drop = Effect.fnUntraced(function* (id: ScheduledTaskId, idle: McpEventIdle) {
     const entry = (yield* Ref.get(entries)).get(id);
-    if (entry !== undefined) yield* setEntry(id, undefined);
-    const ended = entry === undefined ? Effect.void : end(id, entry);
+    if (entry === undefined) {
+      // Nothing to end first, so the sign-in goes while the lock still holds off a new task.
+      if (idle === "deleted") yield* publisher.signOut({ id, createdAt: null });
+      return;
+    }
+    yield* setEntry(id, undefined);
     // Outside the task's lock, so a slow or unreachable server cannot hold up a delete. The
-    // sign-in goes last: ending the subscription still needs it.
-    yield* (idle === "deleted" ? Effect.andThen(ended, publisher.signOut(id)) : ended).pipe(
-      Effect.forkIn(scope),
-    );
+    // sign-in goes last, as ending the subscription still needs it, and by then the id may
+    // belong to a new task: only this one's sign-in is removed.
+    yield* (
+      idle === "deleted"
+        ? Effect.andThen(end(id, entry), publisher.signOut({ id, createdAt: entry.createdAt }))
+        : end(id, entry)
+    ).pipe(Effect.forkIn(scope));
   });
 
   /**

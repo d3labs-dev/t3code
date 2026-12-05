@@ -8,6 +8,7 @@ import {
   Clock3Icon,
   CopyIcon,
   InboxIcon,
+  LogInIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
   PencilIcon,
@@ -957,6 +958,12 @@ function ScheduledTaskRow({
                 <MenuItem onClick={onEdit}>
                   <PencilIcon />
                   <T>Edit</T>
+                </MenuItem>
+              ) : null}
+              {task.subscription?.signedIn === true && !needsSignIn ? (
+                <MenuItem onClick={() => void signIn()}>
+                  <LogInIcon />
+                  <T>Sign in again</T>
                 </MenuItem>
               ) : null}
               {hasHook ? (

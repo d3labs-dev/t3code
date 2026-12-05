@@ -9457,6 +9457,7 @@
   "fa68c8daf15dc314": [["schedule"], " · 일시 중지됨"],
   "b93a09abf3ada88f": [["schedule"], " · ", ["subscription"]],
   "c7679da7fa17d936": [["schedule"], " · ", ["nextRun"]],
+  "efe494823426a7f9": "다시 로그인",
   "201d23b39a70d0df": "재개",
   "ee3624f690dee81b": "지금 실행",
   "fd18f42dccbb6610": "작업을 삭제할까요?",

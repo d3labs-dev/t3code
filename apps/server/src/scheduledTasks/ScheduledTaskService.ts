@@ -179,6 +179,7 @@ export class ScheduledTaskMcpEventPublisher extends Context.Reference<McpEventPu
       unsubscribe: noBots,
       startSignIn: noBots,
       completeSignIn: noBots,
+      signedIn: () => Effect.succeed(false),
       signOut: () => Effect.void,
     }),
   },
@@ -2208,7 +2209,7 @@ export const layer = Layer.effect(
         });
       }
       const failed = (error: McpEventRequestError) =>
-        taskError(error.message, { taskId: input.id });
+        taskError(error.message, { taskId: input.id, cause: error.cause });
       const server = yield* mcpEventPublisher
         .resolve({ threadId: task.threadId, server: task.schedule.server })
         .pipe(Effect.mapError(failed));
@@ -2220,7 +2221,7 @@ export const layer = Layer.effect(
       }
       const authorizationUrl = yield* mcpEventPublisher
         .startSignIn({
-          taskId: task.id,
+          task,
           server,
           redirectUri: `${origin.origin}${SCHEDULED_TASK_MCP_EVENT_SIGN_IN_CALLBACK_PATH}`,
         })
@@ -2232,7 +2233,7 @@ export const layer = Layer.effect(
       Effect.fn("ScheduledTaskService.completeMcpEventSignIn")(function* (input) {
         const taskId = yield* mcpEventPublisher
           .completeSignIn(input)
-          .pipe(Effect.mapError((error) => taskError(error.message)));
+          .pipe(Effect.mapError((error) => taskError(error.message, { cause: error.cause })));
         yield* Effect.annotateCurrentSpan({ "scheduled_task.id": taskId });
         yield* syncMcpEvents(taskId);
       });

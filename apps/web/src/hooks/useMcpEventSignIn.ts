@@ -23,14 +23,22 @@ export function useMcpEventSignIn(environmentId: EnvironmentId) {
     label: "scheduled task sign-in",
   });
   return async (task: Pick<ScheduledTask, "id">) => {
-    // Reserve the tab before the request; browsers block a tab opened after it.
-    const tab = window.desktopBridge ? null : window.open("", "_blank");
-    if (tab) tab.opener = null;
-    const failed = (description: string) => {
-      tab?.close();
+    const report = (description: string) =>
       toastManager.add(
         stackedThreadToast({ type: "error", title: gt`Could not start the sign-in`, description }),
       );
+    // Reserve the tab before the request; browsers block a tab opened after it.
+    const tab = window.desktopBridge ? null : window.open("", "_blank");
+    if (!window.desktopBridge && tab === null) {
+      report(
+        gt`Your browser blocked the sign-in page. Allow pop-ups for this site, then try again.`,
+      );
+      return;
+    }
+    if (tab) tab.opener = null;
+    const failed = (description: string) => {
+      tab?.close();
+      report(description);
     };
     const result = await start({ environmentId, input: { id: task.id } });
     if (result._tag === "Failure") {

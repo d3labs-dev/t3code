@@ -8,6 +8,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as McpEventAuthorization from "./McpEventAuthorization.ts";
+import type { McpEventTask } from "./McpEventAuthorization.ts";
 
 /** The MCP revision that carries the Events extension (SEP-3415). */
 const PROTOCOL_VERSION = "2026-07-28";
@@ -29,7 +30,7 @@ export interface McpEventTarget {
 
 export class McpEventRequestError extends Schema.TaggedError<McpEventRequestError>()(
   "McpEventRequestError",
-  { message: Schema.String },
+  { message: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {}
 
 /** The server takes only a signed-in user's requests, and the task holds no sign-in that works. */
@@ -55,7 +56,7 @@ export interface McpEventPublisher {
     readonly server: string;
   }) => Effect.Effect<McpEventServer, McpEventRequestError>;
   readonly subscribe: (input: {
-    readonly taskId: ScheduledTaskId;
+    readonly task: McpEventTask;
     readonly server: McpEventServer;
     readonly target: McpEventTarget;
     readonly secret: string;
@@ -64,22 +65,37 @@ export interface McpEventPublisher {
     McpEventRequestError | McpEventSignInRequiredError
   >;
   readonly unsubscribe: (input: {
-    readonly taskId: ScheduledTaskId;
+    readonly task: McpEventTask;
     readonly server: McpEventServer;
     readonly target: McpEventTarget;
   }) => Effect.Effect<void, McpEventRequestError | McpEventSignInRequiredError>;
   /** The page where the user signs the task in to its server, which then calls `redirectUri`. */
   readonly startSignIn: (input: {
-    readonly taskId: ScheduledTaskId;
+    readonly task: McpEventTask;
     readonly server: McpEventServer;
     readonly redirectUri: string;
   }) => Effect.Effect<string, McpEventRequestError>;
-  /** The task that the sign-in `state` names is now signed in. A null code is a refusal. */
+  /**
+   * The task that the sign-in `state` names is now signed in, in place of any sign-in it held.
+   * A null code is a refusal.
+   */
   readonly completeSignIn: (input: {
     readonly state: string;
     readonly code: string | null;
   }) => Effect.Effect<ScheduledTaskId, McpEventRequestError>;
-  readonly signOut: (taskId: ScheduledTaskId) => Effect.Effect<void>;
+  /** Whether the task holds a sign-in that its requests to this server carry. */
+  readonly signedIn: (input: {
+    readonly task: McpEventTask;
+    readonly server: McpEventServer;
+  }) => Effect.Effect<boolean>;
+  /**
+   * Removes the sign-in of the task created at `createdAt`, or of whichever task holds the id
+   * when that is null. A task created later under the id keeps its own.
+   */
+  readonly signOut: (task: {
+    readonly id: ScheduledTaskId;
+    readonly createdAt: string | null;
+  }) => Effect.Effect<void>;
 }
 
 /** A sign-in is the task's only when its server's config sends no credential of its own. */
@@ -201,15 +217,15 @@ export const make = Effect.fn("McpEventClient.make")(function* (
   );
 
   const signInFailed = (error: McpEventAuthorization.McpEventSignInError) =>
-    new McpEventRequestError({ message: error.message });
-  const signInRequired = (taskId: ScheduledTaskId, error: McpEventUnauthorizedError) =>
+    new McpEventRequestError({ message: error.message, cause: error });
+  const signInRequired = (task: McpEventTask, error: McpEventUnauthorizedError) =>
     authorization
-      .challenged(taskId, error.wwwAuthenticate)
+      .challenged(task.id, error.wwwAuthenticate)
       .pipe(Effect.andThen(Effect.fail(new McpEventSignInRequiredError())));
 
   /** Sends `request` as the task: with its sign-in, renewed once if the server refuses it. */
   const asTask = Effect.fnUntraced(function* <A>(
-    taskId: ScheduledTaskId,
+    task: McpEventTask,
     server: McpEventServer,
     request: (
       server: McpEventServer,
@@ -227,26 +243,26 @@ export const make = Effect.fn("McpEventClient.make")(function* (
         }),
       );
     }
-    const signedIn = (token: string) =>
+    const withToken = (token: string) =>
       request({ ...server, headers: { ...server.headers, authorization: `Bearer ${token}` } });
     const token = yield* authorization
-      .accessToken(taskId, server.url)
+      .accessToken(task, server.url)
       .pipe(Effect.mapError(signInFailed));
     if (Option.isNone(token)) {
       return yield* request(server).pipe(
-        Effect.catchTags({ McpEventUnauthorizedError: (error) => signInRequired(taskId, error) }),
+        Effect.catchTags({ McpEventUnauthorizedError: (error) => signInRequired(task, error) }),
       );
     }
-    return yield* signedIn(token.value).pipe(
+    return yield* withToken(token.value).pipe(
       Effect.catchTags({
         McpEventUnauthorizedError: Effect.fnUntraced(function* (error) {
           const renewed = yield* authorization
-            .refresh(taskId, server.url, token.value)
+            .refresh(task, server.url, token.value)
             .pipe(Effect.mapError(signInFailed));
-          if (Option.isNone(renewed)) return yield* signInRequired(taskId, error);
-          return yield* signedIn(renewed.value).pipe(
+          if (Option.isNone(renewed)) return yield* signInRequired(task, error);
+          return yield* withToken(renewed.value).pipe(
             Effect.catchTags({
-              McpEventUnauthorizedError: (again) => signInRequired(taskId, again),
+              McpEventUnauthorizedError: (again) => signInRequired(task, again),
             }),
           );
         }),
@@ -254,8 +270,8 @@ export const make = Effect.fn("McpEventClient.make")(function* (
     );
   });
 
-  const subscribe: McpEventPublisher["subscribe"] = ({ taskId, server, target, secret }) =>
-    asTask(taskId, server, (as) =>
+  const subscribe: McpEventPublisher["subscribe"] = ({ task, server, target, secret }) =>
+    asTask(task, server, (as) =>
       call(as, "events/subscribe", {
         name: target.event,
         arguments: target.arguments,
@@ -277,8 +293,8 @@ export const make = Effect.fn("McpEventClient.make")(function* (
     );
 
   // Identified by name, arguments and URL, as the subscription id is the server's own.
-  const unsubscribe: McpEventPublisher["unsubscribe"] = ({ taskId, server, target }) =>
-    asTask(taskId, server, (as) =>
+  const unsubscribe: McpEventPublisher["unsubscribe"] = ({ task, server, target }) =>
+    asTask(task, server, (as) =>
       call(as, "events/unsubscribe", {
         name: target.event,
         arguments: target.arguments,
@@ -290,17 +306,21 @@ export const make = Effect.fn("McpEventClient.make")(function* (
     resolve,
     subscribe,
     unsubscribe,
-    startSignIn: ({ taskId, server, redirectUri }) =>
+    startSignIn: ({ task, server, redirectUri }) =>
       authorization
-        .start({ taskId, serverUrl: server.url, redirectUri })
+        .start({ task, serverUrl: server.url, redirectUri })
         .pipe(Effect.mapError(signInFailed)),
     completeSignIn: (input) => authorization.complete(input).pipe(Effect.mapError(signInFailed)),
-    signOut: (taskId) =>
-      authorization.forget(taskId).pipe(
-        Effect.catch((error) =>
+    signedIn: ({ task, server }) =>
+      sendsAuthorization(server)
+        ? Effect.succeed(false)
+        : authorization.signedIn(task, server.url).pipe(Effect.orElseSucceed(() => false)),
+    signOut: (task) =>
+      authorization.forget(task).pipe(
+        Effect.catch((cause) =>
           Effect.logWarning("Could not remove an MCP event task's sign-in.", {
-            taskId,
-            error: error.message,
+            taskId: task.id,
+            cause,
           }),
         ),
       ),

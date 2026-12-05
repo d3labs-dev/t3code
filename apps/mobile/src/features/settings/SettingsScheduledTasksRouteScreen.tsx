@@ -1724,7 +1724,15 @@ function EnvironmentTasks({
               actions={[
                 ...(task.subscription?.needsSignIn === true
                   ? [{ id: "sign-in", title: gt`Sign in`, attributes: { disabled: !canOperate } }]
-                  : []),
+                  : task.subscription?.signedIn === true
+                    ? [
+                        {
+                          id: "sign-in",
+                          title: gt`Sign in again`,
+                          attributes: { disabled: !canOperate },
+                        },
+                      ]
+                    : []),
                 ...(isFormScheduledTask(task) ? [{ id: "edit", title: gt`Edit` }] : []),
                 ...(task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread"
                   ? [{ id: "thread", title: gt`Open thread` }]

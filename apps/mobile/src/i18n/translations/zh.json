@@ -9211,6 +9211,7 @@
   "fa68c8daf15dc314": [["schedule"], " · 已暂停"],
   "b93a09abf3ada88f": [["schedule"], " · ", ["subscription"]],
   "c7679da7fa17d936": [["schedule"], " · ", ["nextRun"]],
+  "efe494823426a7f9": "重新登录",
   "201d23b39a70d0df": "继续",
   "ee3624f690dee81b": "立即运行",
   "fd18f42dccbb6610": "删除任务？",
