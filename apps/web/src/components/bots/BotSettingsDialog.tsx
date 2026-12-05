@@ -6,6 +6,7 @@ import {
   botSettingsForm,
   extraBotTools,
 } from "@t3tools/client-runtime/bot-form";
+import type { BotVisualStyle } from "@t3tools/client-runtime/bot-avatar";
 import { type ScopedBotEntry, botKey } from "@t3tools/client-runtime/state/bots";
 import {
   BOT_DOCUMENTS,
@@ -47,6 +48,8 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
@@ -72,7 +75,8 @@ import { type BotSettingsTab, useBotsUiStore } from "./botsUiStore";
 const TABS = [
   { id: "profile", label: msg("Profile") },
   { id: "soul", label: msg("Soul & Memory") },
-  { id: "capabilities", label: msg("Capabilities") },
+  { id: "skills", label: msg("Skills") },
+  { id: "apps", label: msg("Apps") },
 ] as const satisfies ReadonlyArray<{ id: BotSettingsTab; label: string }>;
 
 const SYSTEM_PROMPT_MODES: Record<BotSystemPromptMode, string> = {
@@ -243,8 +247,17 @@ function BotSettingsDialogBody(props: {
                 setDocumentDrafts((current) => ({ ...current, [id]: value }))
               }
             />
+          ) : tab === "skills" ? (
+            <BotSkillsField
+              environmentId={environmentId}
+              botId={bot.id}
+              botName={shown.name}
+              selected={shown.skills}
+              disabled={!editable}
+              onChange={(skills) => set({ skills })}
+            />
           ) : (
-            <CapabilitiesSection entry={props.entry} shown={shown} editable={editable} set={set} />
+            <AppsSection entry={props.entry} shown={shown} editable={editable} set={set} />
           )}
         </WizardPanel>
         <WizardFooter
@@ -289,43 +302,62 @@ function ProfileSection(props: {
 }) {
   const gt = useGT();
   const { shown, editable, set } = props;
+  const resolve = useMessages();
+  const { environmentId } = props.entry;
+  const model = useBotModelChoice(environmentId, shown.modelSelection);
   const visualStyle = useBotsUiStore((state) => state.visualStyle);
   const setVisualStyle = useBotsUiStore((state) => state.setVisualStyle);
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-5 sm:flex-row sm:items-stretch">
-        <div className="flex shrink-0 items-center justify-center rounded-2xl bg-muted/30 py-6 sm:w-40">
-          <BotAvatar
-            icon={shown.icon}
-            color={shown.color}
-            owner={props.entry}
-            staticPreview
-            size="xl"
-            muted={shown.muted}
-          />
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
-          <BotField label={gt`Name`} htmlFor="bot-settings-name">
-            <Input
+    <div className="flex flex-col gap-4">
+      <div className="flex items-start gap-3">
+        <BotAvatarPickerButton
+          entry={props.entry}
+          shown={shown}
+          editable={editable}
+          visualStyle={visualStyle}
+          onVisualStyleChange={setVisualStyle}
+          set={set}
+        />
+        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
+          <InputGroup>
+            <InputGroupAddon>
+              <label htmlFor="bot-settings-name" className="text-xs text-muted-foreground">
+                {gt`Name`}
+              </label>
+            </InputGroupAddon>
+            <InputGroupInput
               id="bot-settings-name"
+              size="sm"
               disabled={!editable}
               aria-invalid={shown.name.trim() === "" || undefined}
               value={shown.name}
               onChange={(event) => set({ name: event.currentTarget.value })}
             />
-          </BotField>
-          <BotField label={gt({ context: "Bot job title" })`Role`} htmlFor="bot-settings-role">
-            <Input
+          </InputGroup>
+          <InputGroup>
+            <InputGroupAddon>
+              <label htmlFor="bot-settings-role" className="text-xs text-muted-foreground">
+                {gt({ context: "Bot job title" })`Role`}
+              </label>
+            </InputGroupAddon>
+            <InputGroupInput
               id="bot-settings-role"
+              size="sm"
               placeholder={gt`Chief of Staff, Designer, Engineering Lead`}
               disabled={!editable}
               value={shown.role}
               onChange={(event) => set({ role: event.currentTarget.value })}
             />
-          </BotField>
-          <BotField label={gt({ context: "Bot group" })`Group`} htmlFor="bot-settings-group">
-            <Input
+          </InputGroup>
+          <InputGroup className="sm:col-span-2">
+            <InputGroupAddon>
+              <label htmlFor="bot-settings-group" className="text-xs text-muted-foreground">
+                {gt({ context: "Bot group" })`Group`}
+              </label>
+            </InputGroupAddon>
+            <InputGroupInput
               id="bot-settings-group"
+              size="sm"
               placeholder={gt`Ungrouped`}
               disabled={!editable}
               value={shown.groupName ?? ""}
@@ -335,28 +367,73 @@ function ProfileSection(props: {
                 })
               }
             />
-          </BotField>
+          </InputGroup>
         </div>
       </div>
-      <BotIdentityPicker
-        icon={shown.icon}
-        color={shown.color}
-        owner={props.entry}
-        disabled={!editable}
-        onIconChange={(icon) => set({ icon })}
-        onColorChange={(color) => set({ color })}
-        visualStyle={visualStyle}
-        onVisualStyleChange={setVisualStyle}
-      />
-      <BotIconRulesSection
-        rules={props.iconRules}
-        baseIcon={shown.icon}
-        color={shown.color}
-        owner={props.entry}
-        editable={editable}
-        onChange={(iconRules) => set({ iconRules })}
-      />
       <SettingsGroup>
+        <SettingsRow
+          title={gt`Model`}
+          description={gt`Runs every turn of this Bot.`}
+          control={
+            <BotModelPicker
+              environmentId={environmentId}
+              selection={model.selection}
+              instanceEntries={model.instanceEntries}
+              modelOptionsByInstance={model.modelOptionsByInstance}
+              disabled={!editable}
+              onChange={(modelSelection) => set({ modelSelection })}
+            />
+          }
+        />
+        <SettingsRow
+          title={gt`Runtime permissions`}
+          description={gt`What the Bot may do without asking.`}
+          control={
+            <Select
+              value={shown.runtimeMode}
+              disabled={!editable}
+              onValueChange={(value) => {
+                const runtimeMode = runtimeModeOptions.find((mode) => mode === value);
+                if (runtimeMode) set({ runtimeMode });
+              }}
+            >
+              <SelectTrigger aria-label={gt`Runtime permissions`}>
+                <SelectValue>{resolve(runtimeModeConfig[shown.runtimeMode].label)}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {runtimeModeOptions.map((mode) => (
+                  <SelectItem key={mode} value={mode}>
+                    {resolve(runtimeModeConfig[mode].label)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          title={gt`System prompt`}
+          description={gt`Custom keeps turns light. The preset adds Claude Code's full instructions.`}
+          control={
+            <Select
+              value={shown.systemPromptMode}
+              disabled={!editable}
+              onValueChange={(value) => {
+                if (value === "custom" || value === "preset") set({ systemPromptMode: value });
+              }}
+            >
+              <SelectTrigger aria-label={gt`System prompt`}>
+                <SelectValue>{resolve(SYSTEM_PROMPT_MODES[shown.systemPromptMode])}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {Object.entries(SYSTEM_PROMPT_MODES).map(([mode, label]) => (
+                  <SelectItem key={mode} value={mode}>
+                    {resolve(label)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
         <SettingsRow
           title={gt`Primary Bot`}
           description={gt`Pinned to the top of the Bots sidebar.`}
@@ -382,8 +459,63 @@ function ProfileSection(props: {
           }
         />
       </SettingsGroup>
+      <BotIconRulesSection
+        rules={props.iconRules}
+        baseIcon={shown.icon}
+        color={shown.color}
+        owner={props.entry}
+        editable={editable}
+        onChange={(iconRules) => set({ iconRules })}
+      />
       <BotDangerZone entry={props.entry} />
     </div>
+  );
+}
+
+/** The avatar opens its picker in a popover, so Profile stays short. */
+function BotAvatarPickerButton(props: {
+  readonly entry: ScopedBotEntry;
+  readonly shown: BotRecord;
+  readonly editable: boolean;
+  readonly visualStyle: BotVisualStyle;
+  readonly onVisualStyleChange: (style: BotVisualStyle) => void;
+  readonly set: (patch: BotSettingsPatch) => void;
+}) {
+  const gt = useGT();
+  const { shown, set } = props;
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            aria-label={gt`Change avatar`}
+            className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none"
+          />
+        }
+      >
+        <BotAvatar
+          icon={shown.icon}
+          color={shown.color}
+          owner={props.entry}
+          staticPreview
+          size="lg"
+          muted={shown.muted}
+        />
+      </PopoverTrigger>
+      <PopoverPopup side="bottom" align="start" className="w-[min(24rem,calc(100vw-2rem))]">
+        <BotIdentityPicker
+          icon={shown.icon}
+          color={shown.color}
+          owner={props.entry}
+          disabled={!props.editable}
+          onIconChange={(icon) => set({ icon })}
+          onColorChange={(color) => set({ color })}
+          visualStyle={props.visualStyle}
+          onVisualStyleChange={props.onVisualStyleChange}
+        />
+      </PopoverPopup>
+    </Popover>
   );
 }
 
@@ -668,6 +800,7 @@ function CustomMcpServersEditor(props: {
   readonly onChange: (servers: BotRecord["customMcpServers"]) => void;
 }) {
   const gt = useGT();
+  const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [transport, setTransport] = useState<"http" | "sse">("http");
   const [url, setUrl] = useState("");
@@ -694,6 +827,11 @@ function CustomMcpServersEditor(props: {
       ...props.servers,
       [TrimmedNonEmptyString.make(trimmedName)]: config,
     });
+    cancel();
+  };
+
+  const cancel = () => {
+    setAdding(false);
     setName("");
     setUrl("");
     setAuthorization("");
@@ -783,103 +921,118 @@ function CustomMcpServersEditor(props: {
           <T>No custom MCP servers yet.</T>
         </p>
       )}
-      <div className="flex flex-col gap-2 rounded-xl border border-border/60 bg-muted/20 p-2.5">
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Input
+      {!adding ? (
+        <div>
+          <Button
             size="sm"
-            className="sm:w-40 sm:shrink-0"
-            aria-label={gt`Custom MCP server name`}
-            aria-invalid={nameIsReserved || undefined}
-            placeholder={gt`Name (e.g. whatsapp)`}
+            variant="outline"
             disabled={props.disabled}
-            value={name}
-            onChange={(event) => setName(event.currentTarget.value)}
-            onKeyDown={onInputKeyDown}
-          />
-          <Select
-            value={transport}
-            disabled={props.disabled}
-            onValueChange={(value) => {
-              if (value === "http" || value === "sse") setTransport(value);
-            }}
+            onClick={() => setAdding(true)}
           >
-            <SelectTrigger
-              size="sm"
-              className="w-full sm:w-24 sm:min-w-24 sm:shrink-0"
-              aria-label={gt`Custom MCP server transport`}
-            >
-              <SelectValue>
-                {CUSTOM_MCP_TRANSPORTS.find((option) => option.id === transport)?.label}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {CUSTOM_MCP_TRANSPORTS.map((option) => (
-                <SelectItem key={option.id} value={option.id}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-          <Input
-            size="sm"
-            font="mono"
-            className="min-w-0 flex-1"
-            aria-label={gt`Custom MCP server URL`}
-            aria-invalid={urlInvalid || undefined}
-            placeholder="https://..."
-            disabled={props.disabled}
-            value={url}
-            onChange={(event) => setUrl(event.currentTarget.value)}
-            onKeyDown={onInputKeyDown}
-          />
-        </div>
-        <div className="flex items-center gap-2">
-          <Input
-            size="sm"
-            type="password"
-            autoComplete="off"
-            className="min-w-0 flex-1"
-            aria-label={gt`Authorization header`}
-            placeholder={gt`Authorization header (optional)`}
-            disabled={props.disabled}
-            value={authorization}
-            onChange={(event) => setAuthorization(event.currentTarget.value)}
-            onKeyDown={onInputKeyDown}
-          />
-          <Button size="sm" variant="outline" disabled={!canAdd} onClick={add}>
             <PlusIcon aria-hidden />
-            {isUpdating ? gt({ context: "verb, saves an existing entry" })`Update` : gt`Add`}
+            <T>Add app</T>
           </Button>
         </div>
-        {nameIsReserved ? (
-          <p className="text-2xs text-destructive">
-            <T>
-              <Var>{RESERVED_CUSTOM_MCP_NAME}</Var> is reserved for T3 Code&apos;s built-in MCP
-              server.
-            </T>
-          </p>
-        ) : urlInvalid ? (
-          <p className="text-2xs text-destructive">
-            <T>Enter a valid http:// or https:// URL.</T>
-          </p>
-        ) : null}
-      </div>
+      ) : (
+        <div className="flex flex-col gap-2 rounded-xl border border-border/60 bg-muted/20 p-2.5">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              size="sm"
+              className="sm:w-40 sm:shrink-0"
+              aria-label={gt`Custom MCP server name`}
+              aria-invalid={nameIsReserved || undefined}
+              placeholder={gt`Name (e.g. whatsapp)`}
+              disabled={props.disabled}
+              value={name}
+              onChange={(event) => setName(event.currentTarget.value)}
+              onKeyDown={onInputKeyDown}
+            />
+            <Select
+              value={transport}
+              disabled={props.disabled}
+              onValueChange={(value) => {
+                if (value === "http" || value === "sse") setTransport(value);
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-full sm:w-24 sm:min-w-24 sm:shrink-0"
+                aria-label={gt`Custom MCP server transport`}
+              >
+                <SelectValue>
+                  {CUSTOM_MCP_TRANSPORTS.find((option) => option.id === transport)?.label}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {CUSTOM_MCP_TRANSPORTS.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            <Input
+              size="sm"
+              font="mono"
+              className="min-w-0 flex-1"
+              aria-label={gt`Custom MCP server URL`}
+              aria-invalid={urlInvalid || undefined}
+              placeholder="https://..."
+              disabled={props.disabled}
+              value={url}
+              onChange={(event) => setUrl(event.currentTarget.value)}
+              onKeyDown={onInputKeyDown}
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <Input
+              size="sm"
+              type="password"
+              autoComplete="off"
+              className="min-w-0 flex-1"
+              aria-label={gt`Authorization header`}
+              placeholder={gt`Authorization header (optional)`}
+              disabled={props.disabled}
+              value={authorization}
+              onChange={(event) => setAuthorization(event.currentTarget.value)}
+              onKeyDown={onInputKeyDown}
+            />
+            <Button size="sm" variant="ghost" onClick={cancel}>
+              <T>Cancel</T>
+            </Button>
+            <Button size="sm" variant="outline" disabled={!canAdd} onClick={add}>
+              <PlusIcon aria-hidden />
+              {isUpdating ? gt({ context: "verb, saves an existing entry" })`Update` : gt`Add`}
+            </Button>
+          </div>
+          {nameIsReserved ? (
+            <p className="text-2xs text-destructive">
+              <T>
+                <Var>{RESERVED_CUSTOM_MCP_NAME}</Var> is reserved for T3 Code&apos;s built-in MCP
+                server.
+              </T>
+            </p>
+          ) : urlInvalid ? (
+            <p className="text-2xs text-destructive">
+              <T>Enter a valid http:// or https:// URL.</T>
+            </p>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }
 
-function CapabilitiesSection(props: {
+function AppsSection(props: {
   readonly entry: ScopedBotEntry;
   readonly shown: BotRecord;
   readonly editable: boolean;
   readonly set: (patch: BotSettingsPatch) => void;
 }) {
   const gt = useGT();
-  const resolve = useMessages();
   const { shown, editable, set } = props;
   const { environmentId } = props.entry;
   const index = useBotsIndex();
-  const model = useBotModelChoice(environmentId, shown.modelSelection);
   const availableMcpServers = index.availableMcpServersByEnvironment.get(environmentId) ?? [];
   const sharedMcpServers =
     useEnvironment(environmentId)?.serverConfig?.settings.botSharedMcpServers ??
@@ -887,71 +1040,6 @@ function CapabilitiesSection(props: {
   const extraTools = extraBotTools([...new Set([...props.entry.bot.tools, ...shown.tools])]);
   return (
     <div className="flex flex-col gap-5">
-      <SettingsGroup>
-        <SettingsRow
-          title={gt`Model`}
-          description={gt`Runs every turn of this Bot.`}
-          control={
-            <BotModelPicker
-              environmentId={environmentId}
-              selection={model.selection}
-              instanceEntries={model.instanceEntries}
-              modelOptionsByInstance={model.modelOptionsByInstance}
-              disabled={!editable}
-              onChange={(modelSelection) => set({ modelSelection })}
-            />
-          }
-        />
-        <SettingsRow
-          title={gt`Runtime permissions`}
-          description={gt`What the Bot may do without asking.`}
-          control={
-            <Select
-              value={shown.runtimeMode}
-              disabled={!editable}
-              onValueChange={(value) => {
-                const runtimeMode = runtimeModeOptions.find((mode) => mode === value);
-                if (runtimeMode) set({ runtimeMode });
-              }}
-            >
-              <SelectTrigger aria-label={gt`Runtime permissions`}>
-                <SelectValue>{resolve(runtimeModeConfig[shown.runtimeMode].label)}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {runtimeModeOptions.map((mode) => (
-                  <SelectItem key={mode} value={mode}>
-                    {resolve(runtimeModeConfig[mode].label)}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          }
-        />
-        <SettingsRow
-          title={gt`System prompt`}
-          description={gt`Custom keeps turns light. The preset adds Claude Code's full instructions.`}
-          control={
-            <Select
-              value={shown.systemPromptMode}
-              disabled={!editable}
-              onValueChange={(value) => {
-                if (value === "custom" || value === "preset") set({ systemPromptMode: value });
-              }}
-            >
-              <SelectTrigger aria-label={gt`System prompt`}>
-                <SelectValue>{resolve(SYSTEM_PROMPT_MODES[shown.systemPromptMode])}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {Object.entries(SYSTEM_PROMPT_MODES).map(([mode, label]) => (
-                  <SelectItem key={mode} value={mode}>
-                    {resolve(label)}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          }
-        />
-      </SettingsGroup>
       <BotCapabilitySwitches
         tools={shown.tools}
         disabled={!editable}
@@ -998,14 +1086,6 @@ function CapabilitiesSection(props: {
           onChange={(mcpServerNames) => set({ mcpServerNames })}
         />
       </BotField>
-      <BotSkillsField
-        environmentId={environmentId}
-        botId={props.entry.bot.id}
-        botName={shown.name}
-        selected={shown.skills}
-        disabled={!editable}
-        onChange={(skills) => set({ skills })}
-      />
       <BotField
         label={gt`Custom MCP servers`}
         hint={gt`Attach scoped MCP server URLs directly to this Bot.`}

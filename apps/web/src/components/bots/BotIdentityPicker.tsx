@@ -8,7 +8,6 @@ import {
   findBotAvatarShape,
   isBotHexColor,
   isBotImageIcon,
-  isCustomBotEmoji,
 } from "@t3tools/client-runtime/bot-avatar";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { ImageUpIcon, PlusIcon, WallpaperIcon } from "lucide-react";
@@ -29,12 +28,10 @@ import { BOT_VISUAL_STYLES } from "./botAvatarPaint";
 
 const SOURCES = [
   { id: "shape", label: msg("Shape") },
-  { id: "emoji", label: msg("Emoji") },
   { id: "upload", label: msg({ context: "avatar source: an uploaded image" })`Upload` },
 ] as const;
 type AvatarSource = (typeof SOURCES)[number]["id"];
 
-const QUICK_EMOJI = ["🦊", "🐙", "🦉", "🐝", "🌱", "🍙", "🛰️", "🧠"] as const;
 const CUSTOM_COLOR_FALLBACK = "#4c8de0";
 const AVATAR_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const AVATAR_IMAGE_SIZE = 128;
@@ -44,8 +41,7 @@ const SWATCH_CLASS =
   "relative flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-foreground/70 disabled:pointer-events-none disabled:opacity-64";
 
 function sourceOf(icon: string): AvatarSource {
-  if (isBotImageIcon(icon)) return "upload";
-  return isCustomBotEmoji(icon) ? "emoji" : "shape";
+  return isBotImageIcon(icon) ? "upload" : "shape";
 }
 
 /** Center-crops to a small square so a portrait costs a few kilobytes on the wire. */
@@ -211,7 +207,7 @@ function ShapeGrid(props: {
               render={
                 <button
                   type="button"
-                  className="flex h-11 cursor-pointer items-center justify-center rounded-xl text-muted-foreground/55 outline-none transition-colors hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:bg-accent disabled:pointer-events-none disabled:opacity-64 motion-reduce:transition-none"
+                  className="flex h-9 cursor-pointer items-center justify-center rounded-xl text-muted-foreground/55 outline-none transition-colors hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:bg-accent disabled:pointer-events-none disabled:opacity-64 motion-reduce:transition-none"
                   aria-label={resolve(shape.label)}
                   aria-pressed={selected}
                   disabled={props.disabled}
@@ -234,51 +230,6 @@ function ShapeGrid(props: {
           </Tooltip>
         );
       })}
-    </div>
-  );
-}
-
-function EmojiChooser(props: {
-  readonly icon: string;
-  readonly disabled: boolean;
-  readonly onIconChange: (icon: string) => void;
-}) {
-  const gt = useGT();
-  const [draft, setDraft] = useState<string | null>(null);
-  const iconIsEmoji = isCustomBotEmoji(props.icon);
-  return (
-    <div className="flex flex-col gap-2">
-      <Input
-        disabled={props.disabled}
-        aria-label={gt`Custom emoji`}
-        placeholder={gt`Type or paste an emoji`}
-        value={draft ?? (iconIsEmoji ? props.icon : "")}
-        onChange={(event) => {
-          const value = event.currentTarget.value;
-          if (isCustomBotEmoji(value)) {
-            setDraft(null);
-            props.onIconChange(value.trim());
-            return;
-          }
-          setDraft(value);
-        }}
-        onBlur={() => setDraft(null)}
-      />
-      <div className="grid grid-cols-8 gap-1" role="group" aria-label={gt`Suggested emoji`}>
-        {QUICK_EMOJI.map((emoji) => (
-          <button
-            key={emoji}
-            type="button"
-            aria-label={emoji}
-            aria-pressed={props.icon.trim() === emoji}
-            disabled={props.disabled}
-            onClick={() => props.onIconChange(emoji)}
-            className="flex h-10 cursor-pointer items-center justify-center rounded-xl text-xl outline-none transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:bg-accent disabled:pointer-events-none disabled:opacity-64 motion-reduce:transition-none"
-          >
-            {emoji}
-          </button>
-        ))}
-      </div>
     </div>
   );
 }
@@ -350,7 +301,7 @@ function ImageUploader(props: {
           setDragging(false);
           void accept(event.dataTransfer.files[0]);
         }}
-        className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border px-4 py-3.5 text-left outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64 data-dragging:border-ring data-dragging:bg-accent/40 motion-reduce:transition-none"
+        className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border px-3 py-2 text-left outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64 data-dragging:border-ring data-dragging:bg-accent/40 motion-reduce:transition-none"
       >
         {hasImage ? (
           <BotAvatar
@@ -416,10 +367,11 @@ export function BotIdentityPicker({
   const resolve = useMessages();
   const [source, setSource] = useState<AvatarSource>(() => sourceOf(icon));
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-2">
       <ToggleGroup
         aria-label={gt`Avatar source`}
         className="w-full"
+        size="sm"
         value={[source]}
         onValueChange={(values) => {
           const next = SOURCES.find((option) => option.id === values[0]);
@@ -440,8 +392,6 @@ export function BotIdentityPicker({
           disabled={disabled}
           onIconChange={onIconChange}
         />
-      ) : source === "emoji" ? (
-        <EmojiChooser icon={icon} disabled={disabled} onIconChange={onIconChange} />
       ) : (
         <ImageUploader
           icon={icon}
@@ -462,6 +412,7 @@ export function BotIdentityPicker({
           <ToggleGroup
             aria-label={gt`Avatar finish`}
             className="w-full"
+            size="sm"
             value={visualStyle ? [visualStyle] : []}
             onValueChange={(values) => {
               const next = BOT_VISUAL_STYLES.find((style) => style.id === values[0]);
