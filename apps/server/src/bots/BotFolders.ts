@@ -61,11 +61,10 @@ export class BotFolderError extends Schema.TaggedError<BotFolderError>()("BotFol
 export class BotFolders extends Context.Service<
   BotFolders,
   {
-    /** `<baseDir>/bots`: one immutable folder per bot id, plus `_shared/`. */
+    /** `<baseDir>/bots`: one immutable folder per bot id. */
     readonly root: string;
-    readonly sharedDir: string;
     readonly folderFor: (botId: BotId) => string;
-    /** Creates `_shared/`, the bot's folder, its `notes/` and its `pages/`; returns the folder path. */
+    /** Creates the bot's folder, its `notes/` and its `pages/`; returns the folder path. */
     readonly ensure: (folderPath: string) => Effect.Effect<string, BotFolderError>;
     /** The `.html` pages in `pages/`; a missing or unreadable folder holds none. */
     readonly countPages: (folderPath: string) => Effect.Effect<number>;
@@ -134,7 +133,6 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
 
   const root = path.resolve(config.baseDir, "bots");
-  const sharedDir = path.join(root, "_shared");
   const folderFor = (botId: BotId) => path.join(root, botId);
   const claudeConfigPath = path.join(homeDirectory, ".claude.json");
   const claudeSettingsPath = path.join(homeDirectory, ".claude", "settings.json");
@@ -142,7 +140,6 @@ const make = Effect.gen(function* () {
   const ensure: BotFolders["Service"]["ensure"] = Effect.fn("BotFolders.ensure")(
     function* (folderPath) {
       for (const directory of [
-        sharedDir,
         folderPath,
         path.join(folderPath, "notes"),
         path.join(folderPath, "pages"),
@@ -347,7 +344,6 @@ const make = Effect.gen(function* () {
 
   return BotFolders.of({
     root,
-    sharedDir,
     folderFor,
     ensure,
     countPages,

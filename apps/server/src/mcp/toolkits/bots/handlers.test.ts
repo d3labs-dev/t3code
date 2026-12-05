@@ -149,10 +149,7 @@ const withBotTools = <A, E>(
     const proposed: Array<BotDesignRecord> = [];
     const launched: Array<string> = [];
     const botsRoot = (yield* Path.Path).join(baseDir, "bots");
-    const folders = fileSystem.readDirectory(botsRoot).pipe(
-      Effect.map((entries) => entries.filter((entry) => entry !== "_shared")),
-      Effect.orElseSucceed(() => []),
-    );
+    const folders = fileSystem.readDirectory(botsRoot).pipe(Effect.orElseSucceed(() => []));
     let backingProjectId: ProjectId | null = null;
     const threadModes = new Map<ThreadId, BotThreadModes>();
     const setThreadModes = (threadId: ThreadId, change: Partial<BotThreadModes>) => {

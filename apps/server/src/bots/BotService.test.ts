@@ -639,7 +639,6 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       assert.include(agentsFile, "`notes/`");
       assert.notInclude(agentsFile, "You are");
       assert.isTrue(yield* fileSystem.exists(path.join(engineerFolder, "notes")));
-      assert.isTrue(yield* fileSystem.exists(path.join(harness.baseDir, "bots", "_shared")));
       assert.deepStrictEqual((yield* fileSystem.readDirectory(engineerFolder)).toSorted(), [
         "AGENTS.md",
         "notes",
@@ -1248,9 +1247,10 @@ it.effect(
           apiKeyHelper: "/usr/local/bin/anthropic-key",
           anthropicBaseUrl: "https://gateway.example.com",
         });
-        assert.deepStrictEqual(profile.additionalDirectories, [
-          path.join(harness.baseDir, "bots", "_shared"),
-        ]);
+        assert.deepStrictEqual(profile.additionalDirectories, []);
+        for (const prompt of [profile.staticInstructions, profile.dynamicContext]) {
+          assert.notMatch(prompt, /shared folder|_shared/i);
+        }
         assert.include(profile.staticInstructions, "bot_message");
         assert.include(profile.staticInstructions, "[From Bot: ...]");
         const codingWorkLines = (
