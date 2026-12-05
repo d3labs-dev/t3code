@@ -24,7 +24,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import * as Struct from "effect/Struct";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import { SERVER_BOT_PROMPT_PREFIXES } from "@t3tools/shared/botPrompts";
 import {
   EXACT_PHRASE_GAP,
   PHRASE_WORD_ACCENTS,
@@ -449,27 +448,13 @@ const scopedThreads = (sql: SqlClient.SqlClient, threadIds: string) => sql`
   )
 `;
 
-// A Bot recalls neither its own compaction nor the server's own Bot prompts.
+// A Bot does not recall its own compaction.
 const recalledMessageCondition = (
   sql: SqlClient.SqlClient,
   tokens: Pick<typeof MessageMatchRequest.Encoded, "substrings" | "shortSpellings">,
 ) => sql`
   lower(trim(json_extract(messages.payload_json, '$.text'), char(9, 10, 11, 12, 13, 32)))
     <> '/compact'
-  AND NOT (
-    messages.role = 'user'
-    AND json_extract(messages.payload_json, '$.createdBy') IS 'agent'
-    AND json_extract(messages.payload_json, '$.creationSource') IS 'server'
-    AND ${sql.or(
-      Object.values(SERVER_BOT_PROMPT_PREFIXES).map(
-        (prefix) => sql`substr(
-          ltrim(json_extract(messages.payload_json, '$.text'), char(9, 10, 11, 12, 13, 32)),
-          1,
-          ${prefix.length}
-        ) IS ${prefix}`,
-      ),
-    )}
-  )
   AND ${shownMessageCondition(sql, tokens)}
 `;
 

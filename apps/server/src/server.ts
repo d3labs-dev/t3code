@@ -13,8 +13,7 @@ import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQ
 import * as BotFolders from "./bots/BotFolders.ts";
 import * as BotMcpEventPublisher from "./bots/BotMcpEventPublisher.ts";
 import { layerBotHarnessResolver } from "./bots/BotHarnessProfile.ts";
-import * as BotDreamingService from "./bots/BotDreamingService.ts";
-import { retireBotHeartbeat } from "./bots/BotHeartbeatRetirement.ts";
+import { retireBotFeatures } from "./bots/BotFeatureRetirement.ts";
 import * as Scheduler from "./scheduling/Scheduler.ts";
 import * as BotService from "./bots/BotService.ts";
 import * as BotStore from "./bots/BotStore.ts";
@@ -728,7 +727,7 @@ const layerThreadSettlementWorker = Layer.effectDiscard(
 
 const layerIdleCompactionWorker = Layer.effectDiscard(
   IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
-).pipe(Layer.provide(ProjectionStoreV2.layer), Layer.provide(layerBotStorage));
+).pipe(Layer.provide(ProjectionStoreV2.layer));
 
 const layerBotService = BotService.layer.pipe(
   Layer.provideMerge(layerBotStorage),
@@ -736,11 +735,7 @@ const layerBotService = BotService.layer.pipe(
   Layer.provide(ProjectionStoreV2.layer),
 );
 
-const layerBotDreamingWorker = Layer.effectDiscard(
-  BotDreamingService.make.pipe(Effect.flatMap((service) => service.start())),
-).pipe(Layer.provide(ProjectionStoreV2.layer), Layer.provide(layerBotService));
-
-const layerBotHeartbeatRetirement = Layer.effectDiscard(retireBotHeartbeat).pipe(
+const layerBotFeatureRetirement = Layer.effectDiscard(retireBotFeatures).pipe(
   Layer.provide(layerBotStorage),
 );
 
@@ -802,8 +797,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,
   layerIdleCompactionWorker,
-  layerBotDreamingWorker,
-  layerBotHeartbeatRetirement,
+  layerBotFeatureRetirement,
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),

@@ -10,7 +10,6 @@ import * as ThreadIssueService from "./ThreadIssueService.ts";
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import { PullRequestUnavailableError, SourceControlProviderKind } from "@t3tools/contracts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
-import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -1518,15 +1517,15 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
-  it.effect("compacts a Bot right after its dream, while the dream's capture is pending", () =>
+  it.effect("starts an idle compaction right after a run, while the run's capture is pending", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const outbox = yield* EffectOutbox.EffectOutboxV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const fileSystem = yield* FileSystem.FileSystem;
-      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-dream-compact-" });
-      const threadId = ThreadId.make("runtime-layer-compact-after-dream");
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-idle-compact-" });
+      const threadId = ThreadId.make("runtime-layer-compact-after-run");
       yield* orchestrator.dispatch({
         type: "thread.create",
         createdBy: "user",
@@ -1534,7 +1533,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         commandId: CommandId.make(`${threadId}:create`),
         threadId,
         projectId: ProjectId.make(`${threadId}:project`),
-        title: "Bot thread",
+        title: "Idle thread",
         modelSelection,
         runtimeMode: "full-access",
         interactionMode: "default",
@@ -1543,18 +1542,18 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       });
       yield* orchestrator.dispatch({
         type: "message.dispatch",
-        commandId: CommandId.make(`${threadId}:dream`),
-        messageId: MessageId.make(`${threadId}:dream`),
+        commandId: CommandId.make(`${threadId}:turn`),
+        messageId: MessageId.make(`${threadId}:turn`),
         threadId,
-        text: BOT_DREAMING_PROMPT,
+        text: "Plan the release",
         attachments: [],
-        createdBy: "agent",
-        creationSource: "server",
+        createdBy: "user",
+        creationSource: "web",
         dispatchMode: { type: "start_immediately" },
       });
-      const dreaming = yield* orchestrator.getThreadProjection(threadId);
-      const dream = dreaming.runs[0]!;
-      const node = dreaming.nodes.find((candidate) => candidate.id === dream.rootNodeId)!;
+      const turning = yield* orchestrator.getThreadProjection(threadId);
+      const turn = turning.runs[0]!;
+      const node = turning.nodes.find((candidate) => candidate.id === turn.rootNodeId)!;
       // The provider completion is the fixture boundary; the capture runs as a real effect.
       yield* outbox.cancelUnsettled({
         threadId,
@@ -1562,36 +1561,36 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         reason: "provider completion supplied by fixture",
       });
       const now = yield* DateTime.now;
-      const completeCommandId = CommandId.make(`${threadId}:dream-complete`);
+      const completeCommandId = CommandId.make(`${threadId}:turn-complete`);
       yield* eventSink.writeWithEffects({
         commandId: completeCommandId,
         events: [
           {
-            id: EventId.make(`${threadId}:dream-node`),
+            id: EventId.make(`${threadId}:turn-node`),
             type: "node.updated",
             threadId,
-            runId: dream.id,
+            runId: turn.id,
             nodeId: node.id,
             occurredAt: now,
             payload: { ...node, status: "completed", completedAt: now },
           },
           {
-            id: EventId.make(`${threadId}:dream-run`),
+            id: EventId.make(`${threadId}:turn-run`),
             type: "run.updated",
             threadId,
-            runId: dream.id,
+            runId: turn.id,
             occurredAt: now,
-            payload: { ...dream, status: "completed", startedAt: now, completedAt: now },
+            payload: { ...turn, status: "completed", startedAt: now, completedAt: now },
           },
         ],
         effects: [
           {
-            id: `effect:checkpoint.capture:${dream.id}`,
+            id: `effect:checkpoint.capture:${turn.id}`,
             commandId: completeCommandId,
             threadId,
             request: {
               type: "checkpoint.capture",
-              runId: dream.id,
+              runId: turn.id,
               scopeId: node.checkpointScopeId!,
             },
           },
@@ -13997,14 +13996,14 @@ it.layer(layerTest)("snooze queued runs", (it) => {
         }
       }),
   );
-  it.effect("drops a Bot memory consolidation that arrives after the user's message", () =>
+  it.effect("drops an idle compaction that arrives after the user's message", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const threadId = ThreadId.make("runtime-layer-dream-after-user");
+      const threadId = ThreadId.make("runtime-layer-idle-compaction-after-user");
       const projectId = ProjectId.make(`${threadId}:project`);
       yield* seedProject({
         projectId,
-        title: "Bot project",
+        title: "Idle project",
         workspaceRoot: process.cwd(),
         defaultModelSelection: modelSelection,
         createdAt: "2026-07-24T10:00:00.000Z",
@@ -14016,7 +14015,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
         commandId: CommandId.make(`${threadId}:create`),
         threadId,
         projectId,
-        title: "Bot thread",
+        title: "Idle thread",
         modelSelection,
         runtimeMode: "full-access",
         interactionMode: "default",
@@ -14038,13 +14037,14 @@ it.layer(layerTest)("snooze queued runs", (it) => {
       const runIds = (yield* orchestrator.getThreadProjection(threadId)).runs.map((run) => run.id);
       yield* orchestrator.dispatch({
         type: "message.dispatch",
-        commandId: CommandId.make(`${threadId}:dream`),
-        messageId: MessageId.make(`${threadId}:dream`),
+        commandId: CommandId.make(`${threadId}:compact`),
+        messageId: MessageId.make(`${threadId}:compact`),
         threadId,
-        text: BOT_DREAMING_PROMPT,
+        text: IDLE_COMPACTION_TEXT,
         attachments: [],
         createdBy: "agent",
         creationSource: "server",
+        idleCompaction: "beforeCacheExpires",
         dispatchMode: { type: "start_immediately" },
       });
       const projection = yield* orchestrator.getThreadProjection(threadId);

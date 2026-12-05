@@ -5,7 +5,6 @@ import {
   type OrchestrationV2ProviderCapabilities,
 } from "@t3tools/contracts";
 import { copySorted } from "@t3tools/shared/Array";
-import { serverBotPromptKind } from "@t3tools/shared/botPrompts";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -172,14 +171,12 @@ export function getUserQueuedThreadRuns(
 ): ReadonlyArray<Run> {
   if (!projection.runs.some((run) => run.status === "queued")) return [];
 
-  // Delegated results, notifications and a Bot's own background prompts are not the user's queue.
+  // Delegated results and notifications are not the user's queue.
   const automaticCompletionMessageIds = new Set(
     projection.messages
       .filter(
         (message) =>
-          message.delegatedCompletion !== undefined ||
-          message.notification !== undefined ||
-          serverBotPromptKind(message) !== null,
+          message.delegatedCompletion !== undefined || message.notification !== undefined,
       )
       .map((message) => message.id),
   );

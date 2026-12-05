@@ -135,7 +135,6 @@ const message = (
     readonly minute?: number;
     readonly streaming?: boolean;
     readonly createdBy?: "user" | "agent";
-    readonly creationSource?: "web" | "server";
     readonly runId?: RunId;
   } = {},
 ): OrchestrationV2DomainEvent => ({
@@ -146,7 +145,7 @@ const message = (
   occurredAt: at(options.minute ?? 1),
   payload: {
     createdBy: options.createdBy ?? (role === "user" ? "user" : "agent"),
-    creationSource: options.creationSource ?? (role === "user" ? "web" : "provider"),
+    creationSource: role === "user" ? "web" : "provider",
     id: MessageId.make(id),
     threadId,
     runId: options.runId ?? null,
@@ -2041,16 +2040,6 @@ it.effect.each([true, false])(
             "[Coding thread update: Lighthouse fix (thread:bot-coding), status: completed]\n\nDone",
             { minute: 6, createdBy: "agent" },
           ),
-          message(
-            bot,
-            "consolidation-7",
-            "user",
-            "[Bot memory consolidation]\n\nReview lighthouse notes",
-            { minute: 7, createdBy: "agent", creationSource: "server" },
-          ),
-          message(bot, "typed-consolidation", "user", "[Bot memory consolidation] by hand", {
-            minute: 12,
-          }),
           message(bot, "streaming-8", "assistant", "lighthouse still typing", {
             minute: 8,
             streaming: true,
@@ -2122,9 +2111,6 @@ it.effect.each([true, false])(
         ["[From Bot: Navani (navani), hop 1/3] Check the lighthouse logs"],
       );
       assert.deepEqual(yield* recall({ threadIds, query: "compact" }), []);
-      assert.deepEqual(yield* recall({ threadIds, query: "consolidation" }), [
-        ["typed-consolidation", bot, "user", "user"],
-      ]);
       assert.deepEqual(yield* recall({ threadIds: [], query: "lighthouse" }), []);
       assert.deepEqual(yield* recall({ threadIds, query: "  " }), []);
     }).pipe(Effect.provide(layerTest)),

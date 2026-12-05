@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
-import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
 
 import {
   canForkProjectedAssistantItem,
@@ -367,33 +366,6 @@ describe("thread workflows", () => {
     expect(state.queuedRuns.map(({ run, text }) => [run.id, text])).toEqual([
       ["visible", "Visible queued message"],
     ]);
-  });
-
-  it("keeps a Bot's memory consolidation out of the queue behind the user's message", () => {
-    const projection = {
-      runs: [
-        { id: "user", status: "queued", userMessageId: "message-user", ordinal: 2 },
-        { id: "dream", status: "queued", userMessageId: "message-dream", ordinal: 3 },
-      ],
-      messages: [
-        {
-          id: "message-user",
-          role: "user",
-          text: "Still here",
-          createdBy: "user",
-          creationSource: "web",
-        },
-        {
-          id: "message-dream",
-          role: "user",
-          text: BOT_DREAMING_PROMPT,
-          createdBy: "agent",
-          creationSource: "server",
-        },
-      ],
-    } as never;
-
-    expect(getUserQueuedThreadRuns(projection).map((run) => run.id)).toEqual(["user"]);
   });
 
   it("removes only the promoted head from the visible queue", () => {

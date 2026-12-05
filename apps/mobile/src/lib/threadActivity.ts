@@ -2808,8 +2808,7 @@ export function buildThreadFeed(
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "todo_list" || item.type === "checkpoint") continue;
-    // Bot consolidations run in the background: only errors, pending requests, link, secret and
-    // feedback cards show.
+    // A Bot's background runs show only errors, pending requests, link, secret and feedback cards.
     if (
       item.runId !== null &&
       backgroundRunIds.has(item.runId) &&

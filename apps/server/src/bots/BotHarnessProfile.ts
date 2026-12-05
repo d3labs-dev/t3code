@@ -10,7 +10,6 @@ import {
   type BotSkillPlugin,
   type ThreadId,
 } from "@t3tools/contracts";
-import { BOT_NOW_SCOPE } from "@t3tools/shared/botDreaming";
 import { BOT_NO_REPLY_TOKEN } from "@t3tools/shared/botPrompts";
 import * as Effect from "effect/Effect";
 import * as Hash from "effect/Hash";
@@ -114,9 +113,10 @@ Every reply leads with the answer in one plain-prose paragraph (under 30 words a
 const DOCUMENT_RULES_SECTION = `## Your documents
 - SOUL defines who you are: identity, voice, goals and standing rules. Follow it. Change it only when the user asks you to change who you are.
 - TEAM holds the rules every Bot follows. Follow it alongside your SOUL.
-- NOW holds only ${BOT_NOW_SCOPE}, never what Open tasks shows.
+- NOW holds only decisions waiting on the user, commitments and exact next actions, never what Open tasks shows.
 - MEMORY is your curated long-term index of durable facts, preferences and decisions. Put detailed project or topic notes in \`notes/<topic>.md\` in your folder and link them from MEMORY, so you read details only when you need them.
-- Their current text is below. Save a change with \`bot_update\`, within the character limit its heading shows.`;
+- Their current text is below. Save a change with \`bot_update\`, within the character limit its heading shows.
+- Your documents outlast compaction: the server sends them again in full afterwards, while your conversation shrinks to a summary. Save what you will need later to NOW or MEMORY in the turn you learn it, and recover details a summary dropped with \`bot_search_history\`.`;
 
 const identitySection = (bot: BotRecord) =>
   [

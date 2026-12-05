@@ -11,7 +11,6 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
-import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
 import * as Effect from "effect/Effect";
 
 import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
@@ -240,10 +239,6 @@ it.each([
 it.each([
   ["/compact", { text: "/compact" }],
   [" /LOGOUT ", { text: " /LOGOUT " }],
-  [
-    "a Bot's memory consolidation",
-    { text: BOT_DREAMING_PROMPT, role: "user", createdBy: "agent", creationSource: "server" },
-  ],
 ])("queues a steer sent while %s runs", (_, message) => {
   const projection = dispatchProjection(baseCapabilities);
   const maintenance = {
