@@ -22,7 +22,6 @@ it.layer(
         }),
         Layer.mock(BotFolders.BotFolders)({
           root: "/home/user/.t3/bots",
-          sharedDir: "/home/user/.t3/bots/_shared",
           folderFor: (botId) => `/home/user/.t3/bots/${botId}`,
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({}),

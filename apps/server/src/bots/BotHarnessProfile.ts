@@ -9,7 +9,6 @@ import {
   type BotRecord,
   type BotSkillPlugin,
   type ThreadId,
-  TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { BOT_NOW_SCOPE } from "@t3tools/shared/botDreaming";
 import { BOT_NO_REPLY_TOKEN } from "@t3tools/shared/botPrompts";
@@ -54,7 +53,6 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 - \`pages/\` holds your pages. A page is one self-contained HTML file, \`pages/<kebab-name>.html\`, with inline CSS and no remote scripts. Keep one page per piece of work: when the user asks for changes, edit that file instead of making a second page.
 - To share a page, end your reply with its link alone on the last line, after a blank line, using its absolute path under your Folder: \`[Vendor comparison](<Folder>/pages/vendor-comparison.html)\`. The user sees that line as a card that opens the page beside the chat.
 - \`bot_search_history\` searches your earlier conversation history. Use it to recover exact past quotes, peer handoffs or coding thread updates.
-- The shared folder holds handoffs between Bots. Put files a peer needs there and tell the peer the path.
 
 ## Peer Bots
 - \`bot_list\` shows the roster with each Bot's role and status.
@@ -120,7 +118,7 @@ const DOCUMENT_RULES_SECTION = `## Your documents
 - MEMORY is your curated long-term index of durable facts, preferences and decisions. Put detailed project or topic notes in \`notes/<topic>.md\` in your folder and link them from MEMORY, so you read details only when you need them.
 - Their current text is below. Save a change with \`bot_update\`, within the character limit its heading shows.`;
 
-const identitySection = (bot: BotRecord, extraLines: ReadonlyArray<string>) =>
+const identitySection = (bot: BotRecord) =>
   [
     "## Identity",
     "",
@@ -128,7 +126,6 @@ const identitySection = (bot: BotRecord, extraLines: ReadonlyArray<string>) =>
     `- Slug: ${bot.slug}`,
     `- Role: ${bot.role.trim() === "" ? "(none)" : tableCell(bot.role)}`,
     `- Folder: ${bot.folderPath}`,
-    ...extraLines,
   ].join("\n");
 
 const rosterSection = (bot: BotRecord, roster: ReadonlyArray<BotRosterLine>) =>
@@ -244,16 +241,8 @@ const newsSection = ({ items, olderCount }: BotInbox, peers: ReadonlyMap<BotId, 
       ].join("\n");
 
 /** Every digested setup section, sent in full when its digest changes. */
-const setupSections = ({
-  bot,
-  documents,
-  roster,
-  peers,
-  openTasks,
-  threadTitles,
-  sharedDir,
-}: BotSetup) => ({
-  identity: identitySection(bot, [`- Shared folder: ${sharedDir}`]),
+const setupSections = ({ bot, documents, roster, peers, openTasks, threadTitles }: BotSetup) => ({
+  identity: identitySection(bot),
   documentRules: DOCUMENT_RULES_SECTION,
   soul: documentSection(documents, "soul"),
   team: documentSection(documents, "team"),
@@ -290,7 +279,7 @@ export const buildBotHarnessProfile = (
     tools: bot.tools.filter((tool) => tool !== BOT_CODING_THREADS_TOOL),
     mcpServers: input.mcpServers,
     ...(input.skillPlugin === undefined ? {} : { skillPlugin: input.skillPlugin }),
-    additionalDirectories: [TrimmedNonEmptyString.make(input.sharedDir)],
+    additionalDirectories: [],
     ...(input.authSettings === undefined ? {} : { authSettings: input.authSettings }),
   };
 };
@@ -383,7 +372,6 @@ const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: Bo
     openTasks,
     threadTitles,
     mcpServers,
-    sharedDir: folders.sharedDir,
     authSettings,
   };
 });
