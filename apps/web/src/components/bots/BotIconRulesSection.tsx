@@ -10,9 +10,10 @@ import {
 } from "@t3tools/client-runtime/bot-form";
 import { BOT_ICON_STEPS_MAX, type BotIconRules, type BotIconStep } from "@t3tools/contracts";
 import { T, useGT, useMessages, Var, type Msg } from "gt-react";
-import { PlusIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
+import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -32,20 +33,35 @@ export function BotIconRulesSection(props: {
   readonly onChange: (rules: BotIconRules) => void;
 }) {
   const { rules } = props;
+  const [expanded, setExpanded] = useState(() =>
+    Object.values(rules ?? {}).some((steps) => steps.length > 0),
+  );
   return (
     <section className="flex flex-col gap-3" aria-labelledby="bot-icon-rules-title">
-      <div className="flex flex-col gap-0.5">
-        <h3 id="bot-icon-rules-title" className="text-sm font-medium text-foreground">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+        className="flex cursor-pointer flex-col gap-0.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <h3
+          id="bot-icon-rules-title"
+          className="flex items-center gap-1 text-sm font-medium text-foreground"
+        >
+          <ChevronRightIcon
+            aria-hidden
+            className={cn("size-3.5 transition-transform", expanded && "rotate-90")}
+          />
           <T>Avatar by state</T>
         </h3>
-        <p className="text-xs text-muted-foreground">
+        <p className="ps-4.5 text-xs text-muted-foreground">
           <T>
             Swap the avatar as time passes in each state. Muted and archived Bots keep their main
             icon.
           </T>
         </p>
-      </div>
-      {rules === null ? (
+      </button>
+      {!expanded ? null : rules === null ? (
         <p className="text-xs text-muted-foreground">
           <T>Loading avatar steps…</T>
         </p>
@@ -65,7 +81,7 @@ export function BotIconRulesSection(props: {
           ))}
         </ul>
       )}
-      {rules !== null && !canAddIconStep(rules) ? (
+      {expanded && rules !== null && !canAddIconStep(rules) ? (
         <p className="text-2xs text-muted-foreground">
           <T>
             A Bot has at most <Var>{BOT_ICON_STEPS_MAX}</Var> avatar steps.
