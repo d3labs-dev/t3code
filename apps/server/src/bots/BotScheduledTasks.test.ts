@@ -199,18 +199,25 @@ describe("Bot scheduled tasks", () => {
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
   );
 
-  it.effect("muting the Bot pauses its dream task", () =>
+  it.effect("a muted Bot keeps its dream task, and archiving pauses it", () =>
     Effect.gen(function* () {
-      const harness = yield* serverHarness();
-      const paused = yield* Effect.scoped(
+      const harness = yield* serverHarness({ ...primaryBot, muted: true });
+      const { muted, archived } = yield* Effect.scoped(
         Effect.gen(function* () {
           const server = yield* harness.start;
-          yield* SubscriptionRef.set(harness.bots, { ...primaryBot, muted: true });
-          return yield* server.tasksWhere((tasks) => tasks.every((task) => !task.enabled));
+          yield* SubscriptionRef.set(harness.bots, {
+            ...primaryBot,
+            archivedAt: "2026-07-01T00:00:00.000Z",
+          });
+          return {
+            muted: server.tasks,
+            archived: yield* server.tasksWhere((tasks) => tasks.every((task) => !task.enabled)),
+          };
         }),
       );
 
-      expect(paused.map((task) => [task.id, task.enabled])).toEqual([["bot-dream:kelsier", false]]);
+      expect(muted.map((task) => [task.id, task.enabled])).toEqual([["bot-dream:kelsier", true]]);
+      expect(archived.map((task) => task.enabled)).toEqual([false]);
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
   );
 });

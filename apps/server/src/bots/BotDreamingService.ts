@@ -135,7 +135,7 @@ export const make = Effect.gen(function* () {
 
   const syncDreamTask = Effect.fn("BotDreamingService.syncDreamTask")(
     function* (bot: BotRecord, existing: ScheduledTask | undefined) {
-      if (bot.archivedAt !== null || bot.muted) {
+      if (bot.archivedAt !== null) {
         return yield* disableBotTask(scheduledTasks, existing);
       }
       const thread = yield* projections.getThread(bot.threadId);
@@ -192,7 +192,7 @@ export const make = Effect.gen(function* () {
           Stream.tapCause((cause) => Effect.logWarning("bot dreaming list failed", { cause })),
           Stream.retry(resubscribe),
         ),
-        key: (bot) => [bot.id, bot.name, bot.threadId, bot.archivedAt, bot.muted],
+        key: (bot) => [bot.id, bot.name, bot.threadId, bot.archivedAt],
         taskId: dreamTaskId,
         sync: syncDreamTask,
       }),

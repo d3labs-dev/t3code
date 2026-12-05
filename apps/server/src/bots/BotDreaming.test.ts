@@ -13,7 +13,7 @@ import {
   serverDreamRun,
 } from "./BotDreaming.testFixtures.ts";
 
-const activeBot = { archivedAt: null, muted: false };
+const activeBot = { archivedAt: null };
 const idle = { hasUnreadBotNews: false, recentTurnItems: [] };
 const compactedIn = (
   runId: RunId,
@@ -142,7 +142,7 @@ describe("botDreamingAction", () => {
     },
   );
 
-  it("skips archived, muted, busy, and compacted Bots", () => {
+  it("skips archived, busy, and compacted Bots", () => {
     const expectSkipped = (
       records: ReturnType<typeof botRecords>,
       bot: Parameters<typeof botDreamingAction>[1] = activeBot,
@@ -150,8 +150,7 @@ describe("botDreamingAction", () => {
     ) => expect(botDreamingAction(records, bot, options)).toBeNull();
     expect(botDreamingAction(botRecords(), activeBot, idle)).not.toBeNull();
 
-    expectSkipped(botRecords(), { archivedAt: DateTime.formatIso(at()), muted: false });
-    expectSkipped(botRecords(), { archivedAt: null, muted: true });
+    expectSkipped(botRecords(), { archivedAt: DateTime.formatIso(at()) });
     expectSkipped(botRecords(), activeBot, { ...idle, hasUnreadBotNews: true });
     const archivedThread = botRecords();
     archivedThread.thread = { ...archivedThread.thread, archivedAt: at() };

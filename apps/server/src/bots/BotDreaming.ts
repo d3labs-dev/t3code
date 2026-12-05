@@ -41,7 +41,7 @@ export function botDreamingAction(
     turnItems,
     contextTransfers,
   }: BotDreamingRecords,
-  bot: Pick<BotRecord, "archivedAt" | "muted">,
+  bot: Pick<BotRecord, "archivedAt">,
   options: {
     readonly hasUnreadBotNews: boolean;
     readonly recentTurnItems: ReadonlyArray<
@@ -49,7 +49,7 @@ export function botDreamingAction(
     >;
   },
 ): BotDreamingAction | null {
-  if (bot.archivedAt !== null || bot.muted) return null;
+  if (bot.archivedAt !== null) return null;
   if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
   // A removed or steered queued message leaves a cancelled run that never started.
   const startedRuns = runs
