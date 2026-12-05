@@ -11186,7 +11186,6 @@
   "a1af3dde46a1f1f9": "Force stop the agent",
   "53fefcb6e5f1ac2f": "It has not answered Stop. Force stop ends the turn and kills the agent's processes, unless other working threads share them.",
   "3d7a303d3e2151e2": "Starting…",
-  "00a81a460be9ba18": ["Open approval from ", ["title"]],
   "dbfac68a98ec122a": ["Open question from ", ["title"]],
   "3f4ff0cbfbaa6f2b": "Resume goal",
   "3ec5fb24a1d31358": "Clear",
@@ -12941,5 +12940,11 @@
   "729aee320c60dae6": "Hide all",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Tool calls in chat",
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "c9abb1f1d73b02f5": "Command approval",
+  "477d148a74f0ac47": "File change approval",
+  "869abeccaab20e89": "File read approval",
+  "aeb4576691e3b4e5": "App permission approval",
+  "d59f43c16eeb635a": "App access approval",
+  "6bc7d41e095831d3": "Show all"
 }
