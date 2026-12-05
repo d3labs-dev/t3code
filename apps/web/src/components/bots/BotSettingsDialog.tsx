@@ -6,6 +6,7 @@ import {
   botSettingsForm,
   extraBotTools,
 } from "@t3tools/client-runtime/bot-form";
+import type { BotVisualStyle } from "@t3tools/client-runtime/bot-avatar";
 import { type ScopedBotEntry, botKey } from "@t3tools/client-runtime/state/bots";
 import {
   BOT_DOCUMENTS,
@@ -47,6 +48,8 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
@@ -304,47 +307,57 @@ function ProfileSection(props: {
   const model = useBotModelChoice(environmentId, shown.modelSelection);
   const visualStyle = useBotsUiStore((state) => state.visualStyle);
   const setVisualStyle = useBotsUiStore((state) => state.setVisualStyle);
-  const fieldClassName = "w-full sm:w-72";
   return (
     <div className="flex flex-col gap-4">
-      <SettingsGroup>
-        <SettingsRow
-          title={<label htmlFor="bot-settings-name">{gt`Name`}</label>}
-          control={
-            <Input
+      <div className="flex items-start gap-3">
+        <BotAvatarPickerButton
+          entry={props.entry}
+          shown={shown}
+          editable={editable}
+          visualStyle={visualStyle}
+          onVisualStyleChange={setVisualStyle}
+          set={set}
+        />
+        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
+          <InputGroup>
+            <InputGroupAddon>
+              <label htmlFor="bot-settings-name" className="text-xs text-muted-foreground">
+                {gt`Name`}
+              </label>
+            </InputGroupAddon>
+            <InputGroupInput
               id="bot-settings-name"
               size="sm"
-              className={fieldClassName}
               disabled={!editable}
               aria-invalid={shown.name.trim() === "" || undefined}
               value={shown.name}
               onChange={(event) => set({ name: event.currentTarget.value })}
             />
-          }
-        />
-        <SettingsRow
-          title={
-            <label htmlFor="bot-settings-role">{gt({ context: "Bot job title" })`Role`}</label>
-          }
-          control={
-            <Input
+          </InputGroup>
+          <InputGroup>
+            <InputGroupAddon>
+              <label htmlFor="bot-settings-role" className="text-xs text-muted-foreground">
+                {gt({ context: "Bot job title" })`Role`}
+              </label>
+            </InputGroupAddon>
+            <InputGroupInput
               id="bot-settings-role"
               size="sm"
-              className={fieldClassName}
               placeholder={gt`Chief of Staff, Designer, Engineering Lead`}
               disabled={!editable}
               value={shown.role}
               onChange={(event) => set({ role: event.currentTarget.value })}
             />
-          }
-        />
-        <SettingsRow
-          title={<label htmlFor="bot-settings-group">{gt({ context: "Bot group" })`Group`}</label>}
-          control={
-            <Input
+          </InputGroup>
+          <InputGroup className="sm:col-span-2">
+            <InputGroupAddon>
+              <label htmlFor="bot-settings-group" className="text-xs text-muted-foreground">
+                {gt({ context: "Bot group" })`Group`}
+              </label>
+            </InputGroupAddon>
+            <InputGroupInput
               id="bot-settings-group"
               size="sm"
-              className={fieldClassName}
               placeholder={gt`Ungrouped`}
               disabled={!editable}
               value={shown.groupName ?? ""}
@@ -354,19 +367,9 @@ function ProfileSection(props: {
                 })
               }
             />
-          }
-        />
-      </SettingsGroup>
-      <BotIdentityPicker
-        icon={shown.icon}
-        color={shown.color}
-        owner={props.entry}
-        disabled={!editable}
-        onIconChange={(icon) => set({ icon })}
-        onColorChange={(color) => set({ color })}
-        visualStyle={visualStyle}
-        onVisualStyleChange={setVisualStyle}
-      />
+          </InputGroup>
+        </div>
+      </div>
       <SettingsGroup>
         <SettingsRow
           title={gt`Model`}
@@ -431,16 +434,6 @@ function ProfileSection(props: {
             </Select>
           }
         />
-      </SettingsGroup>
-      <BotIconRulesSection
-        rules={props.iconRules}
-        baseIcon={shown.icon}
-        color={shown.color}
-        owner={props.entry}
-        editable={editable}
-        onChange={(iconRules) => set({ iconRules })}
-      />
-      <SettingsGroup>
         <SettingsRow
           title={gt`Primary Bot`}
           description={gt`Pinned to the top of the Bots sidebar.`}
@@ -466,8 +459,63 @@ function ProfileSection(props: {
           }
         />
       </SettingsGroup>
+      <BotIconRulesSection
+        rules={props.iconRules}
+        baseIcon={shown.icon}
+        color={shown.color}
+        owner={props.entry}
+        editable={editable}
+        onChange={(iconRules) => set({ iconRules })}
+      />
       <BotDangerZone entry={props.entry} />
     </div>
+  );
+}
+
+/** The avatar opens its picker in a popover, so Profile stays short. */
+function BotAvatarPickerButton(props: {
+  readonly entry: ScopedBotEntry;
+  readonly shown: BotRecord;
+  readonly editable: boolean;
+  readonly visualStyle: BotVisualStyle;
+  readonly onVisualStyleChange: (style: BotVisualStyle) => void;
+  readonly set: (patch: BotSettingsPatch) => void;
+}) {
+  const gt = useGT();
+  const { shown, set } = props;
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            aria-label={gt`Change avatar`}
+            className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none"
+          />
+        }
+      >
+        <BotAvatar
+          icon={shown.icon}
+          color={shown.color}
+          owner={props.entry}
+          staticPreview
+          size="lg"
+          muted={shown.muted}
+        />
+      </PopoverTrigger>
+      <PopoverPopup side="bottom" align="start" className="w-[min(24rem,calc(100vw-2rem))]">
+        <BotIdentityPicker
+          icon={shown.icon}
+          color={shown.color}
+          owner={props.entry}
+          disabled={!props.editable}
+          onIconChange={(icon) => set({ icon })}
+          onColorChange={(color) => set({ color })}
+          visualStyle={props.visualStyle}
+          onVisualStyleChange={props.onVisualStyleChange}
+        />
+      </PopoverPopup>
+    </Popover>
   );
 }
 
