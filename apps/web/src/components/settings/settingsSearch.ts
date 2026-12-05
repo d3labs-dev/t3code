@@ -308,6 +308,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     botsOnly: true,
   },
   {
+    id: "bots-shared-mcp-servers",
+    title: msg("MCP servers for all Bots"),
+    to: "/settings/bots",
+    searchTerms: [msg("bots shared mcp servers apps every bot common default")],
+    botsOnly: true,
+  },
+  {
     id: "storage-worktrees-location",
     title: msg("Worktree location"),
     to: "/settings/worktrees",

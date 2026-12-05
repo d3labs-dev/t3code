@@ -120,6 +120,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   worktreesDirectory: Schema.optionalKey(Schema.Boolean),
   botSkillsLibrary: Schema.optionalKey(Schema.Boolean),
   botSharedSkills: Schema.optionalKey(Schema.Boolean),
+  botSharedMcpServers: Schema.optionalKey(Schema.Boolean),
   /** Sent by macOS servers, which honor the fastWorktreeCheckout setting. */
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   threadAutoSettlementScope: Schema.optionalKey(Schema.Boolean),

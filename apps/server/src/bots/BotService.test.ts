@@ -1435,6 +1435,39 @@ it.effect(
     ),
 );
 
+it.effect(
+  "gives every Bot the shared MCP servers, under its own custom server of the same name",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* fileSystem.writeFileString(
+          path.join(harness.home, ".claude.json"),
+          JSON.stringify({
+            mcpServers: {
+              github: { command: "github-mcp" },
+              linear: { type: "http", url: "https://mcp.linear.app" },
+            },
+          }),
+        );
+        yield* settings.updateSettings({ botSharedMcpServers: ["github", "linear"] });
+        const engineer = (yield* bots.create({
+          name: "Engineer",
+          modelSelection,
+          customMcpServers: { linear: { type: "sse", url: "https://linear.internal/sse" } },
+        })).bot;
+
+        const profile = Option.getOrThrow(yield* resolveBotHarnessProfile(engineer.threadId));
+        assert.deepStrictEqual(profile.mcpServers, {
+          github: { type: "stdio", command: "github-mcp" },
+          linear: { type: "sse", url: "https://linear.internal/sse" },
+        });
+      }),
+    ),
+);
+
 it.effect("lets a default Bot ask structured questions in Claude", () =>
   withBots((_harness, bots) =>
     Effect.gen(function* () {

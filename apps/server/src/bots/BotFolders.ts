@@ -102,6 +102,8 @@ export class BotFolders extends Context.Service<
     ) => Effect.Effect<BotSkillLibraryResult, BotFolderError>;
     /** The library skills the server settings give every Bot. */
     readonly sharedSkills: Effect.Effect<BotRecord["skills"], ServerSettingsError>;
+    /** The MCP library servers the server settings give every Bot. */
+    readonly sharedMcpServers: Effect.Effect<BotRecord["mcpServerNames"], ServerSettingsError>;
     /** Links the named library skills and the Bot's own into its folder; none when it has none. */
     readonly linkSkills: (
       folderPath: string,
@@ -360,6 +362,10 @@ const make = Effect.gen(function* () {
     readAuthSettings,
     listSkillLibrary,
     sharedSkills: Effect.map(serverSettings.getSettings, ({ botSharedSkills }) => botSharedSkills),
+    sharedMcpServers: Effect.map(
+      serverSettings.getSettings,
+      ({ botSharedMcpServers }) => botSharedMcpServers,
+    ),
     linkSkills,
   });
 });
