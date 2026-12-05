@@ -1,4 +1,5 @@
 import {
+  APPROVAL_KIND_LABEL,
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
   PUSH_HOOKS_APPROVAL_LABEL,
@@ -20,23 +21,27 @@ import { WorkLogRow } from "./WorkLog";
 const APPROVAL_PRESENTATION = {
   command: {
     icon: "terminal",
-    label: msg("Command approval"),
+    label: APPROVAL_KIND_LABEL.command,
     detailLabel: msg({ context: "noun, shell command awaiting approval" })`Command`,
   },
   "file-change": {
     icon: "square-pen",
-    label: msg("File change approval"),
+    label: APPROVAL_KIND_LABEL["file-change"],
     detailLabel: msg("File change"),
   },
-  "file-read": { icon: "eye", label: msg("File read approval"), detailLabel: msg("File to read") },
+  "file-read": {
+    icon: "eye",
+    label: APPROVAL_KIND_LABEL["file-read"],
+    detailLabel: msg("File to read"),
+  },
   permission: {
     icon: "wrench",
-    label: msg("App permission approval"),
+    label: APPROVAL_KIND_LABEL.permission,
     detailLabel: msg("Permission request"),
   },
   "mcp-elicitation": {
     icon: "hammer",
-    label: msg("App access approval"),
+    label: APPROVAL_KIND_LABEL["mcp-elicitation"],
     detailLabel: msg("App access request"),
   },
 } satisfies Record<
@@ -83,7 +88,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
         )
       }
     >
-      <div className="ms-7.5 flex min-w-0 flex-col gap-1 pb-1 text-xs">
+      <div className="ms-7.5 mt-1.5 flex min-w-0 flex-col gap-1 pb-1 text-xs">
         {pushHooks ? <PushHooksApprovalDetails pushHooks={pushHooks} /> : null}
         {approval.appName ? (
           <span className="text-muted-foreground wrap-anywhere">{approval.appName}</span>

@@ -285,6 +285,63 @@ export function approvalTextParts(
   };
 }
 
+export interface ApprovalDiffLine {
+  /** The line's parts, its line feed included. */
+  readonly parts: ReadonlyArray<ApprovalTextPart>;
+  /** Set on the lines a hunk adds or removes. */
+  readonly change?: "added" | "removed";
+}
+
+const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/;
+
+/**
+ * `parts` as lines, each marked by its role in a unified diff hunk, or null when no line starts
+ * a hunk. Hunk headers are left out: their line numbers mean nothing to a reader. A hunk runs
+ * until a line that starts with none of a hunk line's markers.
+ */
+export function approvalDiffLines(
+  parts: ReadonlyArray<ApprovalTextPart>,
+): ReadonlyArray<ApprovalDiffLine> | null {
+  const lines: ApprovalTextPart[][] = [[]];
+  for (const part of parts) {
+    if (part.named) {
+      lines.at(-1)!.push(part);
+      continue;
+    }
+    for (const piece of part.text.split(/(?<=\n)/)) {
+      if (piece === "") continue;
+      lines.at(-1)!.push({ text: piece });
+      if (piece.endsWith("\n")) lines.push([]);
+    }
+  }
+  if (lines.at(-1)!.length === 0) lines.pop();
+
+  let inHunk = false;
+  let hasHunk = false;
+  const marked = lines.flatMap((line): ApprovalDiffLine[] => {
+    const first = line[0];
+    const start = first === undefined || first.named ? "" : first.text;
+    if (HUNK_HEADER.test(start)) {
+      inHunk = hasHunk = true;
+      return [];
+    }
+    if (!inHunk) return [{ parts: line }];
+    if (start.startsWith("+")) return [{ parts: line, change: "added" }];
+    if (start.startsWith("-")) return [{ parts: line, change: "removed" }];
+    inHunk = start.startsWith(" ") || start.startsWith("\\");
+    return [{ parts: line }];
+  });
+  return hasHunk ? marked : null;
+}
+
+export const APPROVAL_KIND_LABEL = {
+  command: msg("Command approval"),
+  "file-change": msg("File change approval"),
+  "file-read": msg("File read approval"),
+  permission: msg("App permission approval"),
+  "mcp-elicitation": msg("App access approval"),
+} satisfies Record<ProviderRequestKind, string>;
+
 export const PUSH_HOOKS_APPROVAL_LABEL = msg("Push hooks approval");
 export const PUSH_HOOKS_APPROVAL_QUESTION = msg("Run this repository's push hooks?");
 
