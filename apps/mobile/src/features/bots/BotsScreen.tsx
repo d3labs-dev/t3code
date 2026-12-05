@@ -466,7 +466,6 @@ function PrimaryBotHeroCard(props: {
             <Text className="shrink text-base font-t3-bold text-foreground" numberOfLines={1}>
               {bot.name}
             </Text>
-            <SymbolView name="star.fill" size={13} tintColorClassName="accent-warning-foreground" />
             {bot.muted ? (
               <SymbolView name="eye.slash" size={13} tintColorClassName="accent-foreground-muted" />
             ) : null}
