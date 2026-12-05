@@ -341,20 +341,9 @@ interface WebhookDeliveryRow {
   readonly error: string | null;
 }
 
-/** Asked before a scheduled occurrence of an owned task sends; false skips to its next occurrence. */
-export type ScheduledTaskRunGate = (task: ScheduledTask) => Effect.Effect<boolean, Error>;
-
 export class ScheduledTaskService extends Context.Service<
   ScheduledTaskService,
   {
-    /**
-     * Owns every task whose id starts with `taskIdPrefix`. Manual runs are never asked, and a gate
-     * that fails skips. Register during layer build; until then the scheduler sends owned tasks.
-     */
-    readonly registerRunGate: (
-      taskIdPrefix: string,
-      gate: ScheduledTaskRunGate,
-    ) => Effect.Effect<void>;
     readonly list: () => Effect.Effect<ScheduledTaskListResult, ScheduledTaskError>;
     readonly subscribeList: () => Stream.Stream<ScheduledTaskListResult, ScheduledTaskError>;
     readonly upsert: (
@@ -659,23 +648,6 @@ export const layer = Layer.effect(
       ReadonlyMap<ScheduledTaskId, ReadonlyArray<number>>
     >(new Map());
     const activeRuns = yield* Ref.make<ReadonlySet<ScheduledTaskId>>(new Set());
-    const runGates = yield* Ref.make<ReadonlyMap<string, ScheduledTaskRunGate>>(new Map());
-    const registerRunGate: ScheduledTaskService["Service"]["registerRunGate"] = (prefix, gate) =>
-      Ref.update(runGates, (current) => new Map(current).set(prefix, gate));
-    const ownerAllowsRun = Effect.fn("ScheduledTaskService.ownerAllowsRun")(function* (
-      task: ScheduledTask,
-    ) {
-      const gates = yield* Ref.get(runGates);
-      const gate = [...gates].find(([prefix]) => task.id.startsWith(prefix))?.[1];
-      if (gate === undefined) return true;
-      return yield* gate(task).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Scheduled task run gate failed", { taskId: task.id, cause }).pipe(
-            Effect.as(false),
-          ),
-        ),
-      );
-    });
     // Notifications re-emit the full list; slow subscribers need only the newest dirty signal.
     const changesPubSub = yield* PubSub.sliding<void>(1);
     const dueTasks = DueHint.make();
@@ -1293,10 +1265,6 @@ export const layer = Layer.effect(
             );
             return { task: active, threadId: null, dispatchFailed: false };
           }
-        }
-        if (trigger === "scheduled" && !(yield* ownerAllowsRun(active))) {
-          yield* rescheduleMissedRun(active, startedAt, "skipped by its owner");
-          return { task: active, threadId: null, dispatchFailed: false };
         }
         // Reject queued deliveries after pause, same-id recreation or trigger changes.
         if (webhook !== undefined) {
@@ -3189,7 +3157,6 @@ export const layer = Layer.effect(
     yield* scheduler.register("webhook-coalescing", dispatchPending());
 
     return ScheduledTaskService.of({
-      registerRunGate,
       list,
       subscribeList,
       upsert,

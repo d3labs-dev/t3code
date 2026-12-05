@@ -13,8 +13,6 @@ import {
   BOT_NO_REPLY_TOKEN,
   isBotMentionNotice,
   isBotNoReplyMessage,
-  SERVER_BOT_PROMPT_PREFIXES,
-  serverBotPromptKind,
 } from "@t3tools/shared/botPrompts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { makeThreadFind } from "./ThreadFind.ts";
@@ -1899,7 +1897,7 @@ export function threadShellFromProjection(
         (left, right) =>
           DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
       )[0] ?? null;
-  // T3 Code's own idle compactions and Bot memory consolidations stay out of the shell unless
+  // T3 Code's own idle compactions and quietly answered Bot mentions stay out of the shell unless
   // they fail, so thread lists, notifications and the relay keep presenting the user's last turn.
   const runs = projection.runs.filter((run) => !isSilentRunForShell(run, projection));
   const latestRun =
@@ -2071,11 +2069,7 @@ function activeProviderGoalForShell(
 }
 
 function isSilentShellPrompt(message: OrchestrationV2ThreadProjection["messages"][number]) {
-  return (
-    idleCompactionOf(message) !== undefined ||
-    serverBotPromptKind(message) !== null ||
-    isBotMentionNotice(message)
-  );
+  return idleCompactionOf(message) !== undefined || isBotMentionNotice(message);
 }
 
 /** A mention the Bot answered with a real message reaches the user like any reply. */
@@ -8860,25 +8854,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const whitespace = sql.literal(
       "char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)",
     );
-    // Mirrors serverBotPromptKind; JavaScript trimStart drops the same whitespace.
-    const isServerPrefixedMessage = (alias: string, prefix: string) => {
+    // Mirrors isBotMentionNotice; JavaScript trimStart drops the same whitespace.
+    const isMentionNoticeMessage = (alias: string) => {
       const payload = sql.literal(`${alias}.payload_json`);
       return sql`(
         ${sql.literal(`${alias}.role`)} = 'user'
         AND json_extract(${payload}, '$.createdBy') = 'agent'
         AND json_extract(${payload}, '$.creationSource') = 'server'
-        AND substr(ltrim(json_extract(${payload}, '$.text'), ${whitespace}), 1, ${prefix.length})
-          = ${prefix}
+        AND substr(
+          ltrim(json_extract(${payload}, '$.text'), ${whitespace}),
+          1,
+          ${BOT_MENTION_NOTICE_PREFIX.length}
+        ) = ${BOT_MENTION_NOTICE_PREFIX}
       )`;
     };
     // Mirrors isSilentShellPrompt.
     const isSilentShellMessage = (alias: string) => sql`(
       ${isIdleCompactionMessage(alias)}
-      OR ${sql.or(
-        [...Object.values(SERVER_BOT_PROMPT_PREFIXES), BOT_MENTION_NOTICE_PREFIX].map((prefix) =>
-          isServerPrefixedMessage(alias, prefix),
-        ),
-      )}
+      OR ${isMentionNoticeMessage(alias)}
     )`;
     // Mirrors isAnsweredRun; strips the same marks as isBotNoReplyMessage.
     const isAnsweredShellRun = (alias: string) => {
@@ -8888,7 +8881,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         AND EXISTS (
           SELECT 1 FROM orchestration_v2_projection_messages mention
           WHERE mention.message_id = json_extract(${run}.payload_json, '$.userMessageId')
-            AND ${isServerPrefixedMessage("mention", BOT_MENTION_NOTICE_PREFIX)}
+            AND ${isMentionNoticeMessage("mention")}
         )
         AND EXISTS (
           SELECT 1 FROM (

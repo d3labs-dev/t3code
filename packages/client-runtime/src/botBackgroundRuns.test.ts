@@ -1,10 +1,7 @@
 import { MessageId, RunId } from "@t3tools/contracts";
-import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
 import { describe, expect, it } from "vite-plus/test";
 
 import { botBackgroundRuns } from "./botBackgroundRuns.ts";
-
-const dreamRun = RunId.make("dream");
 
 const prompt = (id: string, runId: RunId, text: string, sender: "server" | "web" = "server") => ({
   id: MessageId.make(id),
@@ -24,22 +21,6 @@ const reply = (id: string, runId: RunId, text: string, streaming = false) => ({
 });
 
 describe("botBackgroundRuns", () => {
-  it("hides the server's consolidation runs unless someone wrote into them", () => {
-    const dream = [
-      prompt("dream", dreamRun, BOT_DREAMING_PROMPT),
-      reply("dream-reply", dreamRun, "Updated NOW.md."),
-    ];
-    const never = (_runId: RunId) => false;
-
-    expect(botBackgroundRuns(dream, never)).toEqual(new Set([dreamRun]));
-    expect(
-      botBackgroundRuns([...dream, prompt("steered", dreamRun, "Are you there?", "web")], never),
-    ).toEqual(new Set());
-    expect(
-      botBackgroundRuns([prompt("typed-dream", dreamRun, BOT_DREAMING_PROMPT, "web")], never),
-    ).toEqual(new Set());
-  });
-
   it("hides a finished mention run only when the Bot answered it quietly", () => {
     const mentionRun = RunId.make("mention");
     const notice = prompt(

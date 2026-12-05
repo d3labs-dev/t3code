@@ -285,9 +285,9 @@ it.effect(
           const oldThreadId = bot.threadId;
           const oldShell = (yield* orchestrator.getThreadShell(oldThreadId))!;
           yield* tasks.upsert({
-            id: ScheduledTaskId.make("bot-dream:kelsier"),
-            title: "Kelsier memory consolidation",
-            prompt: "Dream.",
+            id: ScheduledTaskId.make("kelsier-standup"),
+            title: "Kelsier standup",
+            prompt: "Post the standup.",
             enabled: true,
             schedule: { type: "interval", everyMs: 60 * 60_000 },
             projectId: oldShell.projectId,
@@ -297,8 +297,6 @@ it.effect(
             modelSelection,
             runtimeMode: "full-access",
             interactionMode: "default",
-            createdBy: "agent",
-            creationSource: "server",
           });
           const { bot: lead } = yield* bots.create({ name: "Lead", modelSelection });
           const receivedTask = (id: string, status: "open" | "done") =>
@@ -363,7 +361,7 @@ it.effect(
             done: yield* taskThread("task:done"),
           }).toEqual({ open: newThreadId, done: oldThreadId });
           expect((yield* tasks.list()).tasks.map((task) => [task.id, task.threadId])).toEqual([
-            ["bot-dream:kelsier", newThreadId],
+            ["kelsier-standup", newThreadId],
           ]);
           expect(yield* fileSystem.readDirectory(projectsDir)).toEqual([`${otherSessionId}.jsonl`]);
           expect(folderBefore.map(([name]) => name)).toContain("AGENTS.md");

@@ -10,7 +10,6 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
-import { serverBotPromptKind } from "@t3tools/shared/botPrompts";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Context from "effect/Context";
@@ -76,10 +75,7 @@ export function isProviderSignOutPrompt(message: {
 export function startsOnlyOnIdleThread(
   command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
 ): boolean {
-  return (
-    command.idleCompaction === "beforeCacheExpires" ||
-    serverBotPromptKind({ ...command, role: "user" }) === "dreaming"
-  );
+  return command.idleCompaction === "beforeCacheExpires";
 }
 
 export function isNativeMaintenanceCommand(message: {
@@ -139,13 +135,10 @@ export function resolveMessageDispatchIntent(
 ): MessageDispatchMode {
   const mode = resolveDeliveryIntent(projection, requestedMode, deliveryIntent);
   if (mode.type !== "steer_active") return mode;
-  // Compaction, sign-out and a Bot's silent maintenance turns cannot accept steers; queue follow-ups.
+  // Compaction and sign-out cannot accept steers; queue follow-ups.
   const target = projection.runs.find((run) => run.id === mode.targetRunId);
   const targetMessage = projection.messages.find((message) => message.id === target?.userMessageId);
-  if (
-    targetMessage !== undefined &&
-    (isNativeMaintenanceCommand(targetMessage) || serverBotPromptKind(targetMessage) !== null)
-  ) {
+  if (targetMessage !== undefined && isNativeMaintenanceCommand(targetMessage)) {
     return { type: "queue_after_active" };
   }
   // A provider that can neither steer nor restart its turn takes the message after the turn.

@@ -1,7 +1,4 @@
-import { BotId, type BotRecord, BotSlug, ProviderInstanceId } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
-
-import { at, botThreadId } from "./BotDreaming.testFixtures.ts";
+import { BotId, type BotRecord, BotSlug, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 
 export const primaryBot: BotRecord = {
   id: BotId.make("kelsier"),
@@ -24,9 +21,9 @@ export const primaryBot: BotRecord = {
   skills: [],
   systemPromptMode: "custom",
   muted: false,
-  threadId: botThreadId,
+  threadId: ThreadId.make("bot-thread"),
   folderPath: "/bots/kelsier",
   archivedAt: null,
-  createdAt: DateTime.formatIso(at()),
-  updatedAt: DateTime.formatIso(at()),
+  createdAt: "2026-10-19T12:00:00.000Z",
+  updatedAt: "2026-10-19T12:00:00.000Z",
 };

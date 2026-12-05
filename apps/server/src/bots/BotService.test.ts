@@ -1374,9 +1374,9 @@ it.effect(
 );
 
 it.effect(
-  "tells a Bot's session the TEAM or NOW someone else changed, in full, but not its own NOW edits",
+  "tells a Bot's session the TEAM or NOW someone else changed, in full, but not its own NOW edits, and both its documents again after its conversation compacts",
   () =>
-    withBots((_harness, bots) =>
+    withBots((harness, bots) =>
       Effect.gen(function* () {
         const resolver = yield* BotHarnessResolver.BotHarnessResolver;
         const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
@@ -1413,13 +1413,39 @@ it.effect(
           ],
         );
 
-        const store = yield* BotStore.BotStore;
-        yield* store.forgetSeenOwnDocuments(engineer.id);
+        yield* bots.start();
+        yield* Queue.offer(harness.events, {
+          id: EventId.make("event"),
+          threadId: engineer.threadId,
+          runId: RunId.make("compact-run"),
+          occurredAt: at,
+          type: "turn-item.updated",
+          payload: {
+            id: TurnItemId.make("item:compaction"),
+            threadId: engineer.threadId,
+            runId: RunId.make("compact-run"),
+            nodeId: NodeId.make("node:compaction"),
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            type: "compaction",
+            driver: null,
+            status: "completed",
+            title: null,
+            startedAt: at,
+            completedAt: at,
+            updatedAt: at,
+          },
+        });
+        yield* harness.flushReactor(engineer);
         const afterCompact = yield* turn(Effect.void);
         assert.include(afterCompact, "## NOW [11/2,048 chars]\n\n- Ship 2.1.");
         assert.include(afterCompact, "## MEMORY [10/4,096 chars]\n\n# Memory");
 
         // Simulate an upgraded Claude session whose snapshot predates `documentRules`.
+        const store = yield* BotStore.BotStore;
         const currentSeen = Option.getOrThrow(yield* store.getSeenSetup("session"));
         const { documentRules: _dropped, ...preUpgradeSeen } = currentSeen;
         yield* store.recordSeenSetup({

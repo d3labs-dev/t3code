@@ -233,8 +233,6 @@ export function useThreadComposerState(input: {
     message: SideChatMessage,
     settings: { readonly runtimeMode: RuntimeMode; readonly modelSelection: ModelSelection },
   ) => Promise<boolean>;
-  /** A Bot compacts through its own dream, so its chat never compacts on send. */
-  readonly botThread?: boolean;
 }) {
   const {
     selectedThread: selectedThreadShell,
@@ -466,7 +464,6 @@ export function useThreadComposerState(input: {
 
   const activeThreadBusy = threadRuntimeIsActive(selectedThreadRuntime);
   const resumeCompactionTokens = (selection: ModelSelection | null, text: string, now: string) =>
-    input.botThread !== true &&
     selectedEnvironmentRuntime?.connectionState === "connected" &&
     selectedThreadProjection !== null &&
     serverConfig != null &&

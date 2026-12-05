@@ -403,12 +403,6 @@ describe("mobile task permissions", () => {
     expect(state.enqueue).toHaveBeenLastCalledWith(
       expect.objectContaining({ compactBeforeSend: true }),
     );
-    const bot = useThreadComposerState({ ...NO_SIDE_CHATS, botThread: true });
-    expect(bot.compactBeforeSend).toBeNull();
-    await bot.onSendMessage();
-    expect(state.enqueue).toHaveBeenLastCalledWith(
-      expect.not.objectContaining({ compactBeforeSend: true }),
-    );
     // A model picked after the last render still decides the send.
     state.draft = {
       ...state.draft,

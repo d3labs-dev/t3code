@@ -18132,8 +18132,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       yield* awaitLatestRunCapture(command.sourceThreadId);
     }
-    // Until that capture commits the run reads as waiting, so idle-only housekeeping (the compact
-    // right after a dream) would be dropped as busy, and its retry would replay that receipt.
+    // Until that capture commits the run reads as waiting, so idle-only housekeeping (an idle
+    // compaction) would be dropped as busy, and its retry would replay that receipt.
     if (command.type === "message.dispatch" && startsOnlyOnIdleThread(command)) {
       yield* awaitLatestRunCapture(command.threadId);
     }

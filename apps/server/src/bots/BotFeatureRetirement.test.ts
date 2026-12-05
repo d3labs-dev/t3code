@@ -22,7 +22,7 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import { primaryBot } from "./Bot.testFixtures.ts";
-import { retireBotHeartbeat } from "./BotHeartbeatRetirement.ts";
+import { retireBotFeatures } from "./BotFeatureRetirement.ts";
 import * as BotStore from "./BotStore.ts";
 
 const intervalTask = (id: string) => ({
@@ -39,7 +39,7 @@ const intervalTask = (id: string) => ({
 });
 
 it.effect(
-  "retiring the check-in deletes its tasks and empty HEARTBEAT.md, and moves a kept one to notes",
+  "retiring the check-in and consolidation deletes their tasks and empty HEARTBEAT.md, and moves a kept one to notes",
   () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -87,7 +87,7 @@ it.effect(
         ]) {
           yield* service.upsert(intervalTask(id));
         }
-        yield* retireBotHeartbeat;
+        yield* retireBotFeatures;
         return (yield* service.list()).tasks.map((task) => task.id).toSorted();
       }).pipe(
         Effect.provide(
@@ -100,7 +100,7 @@ it.effect(
         ),
       );
 
-      expect(remaining).toEqual(["bot-dream:kept", "user:daily"]);
+      expect(remaining).toEqual(["user:daily"]);
       for (const bot of [empty!, kept!, keptAgain!, none!]) {
         expect(yield* fileSystem.exists(heartbeat(bot))).toBe(false);
       }

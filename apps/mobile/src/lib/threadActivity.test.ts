@@ -15,7 +15,7 @@ import {
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import { summarizeToolGroup } from "@t3tools/client-runtime/work-log/presentation";
-import { BOT_DREAMING_PROMPT } from "@t3tools/shared/botDreaming";
+import { BOT_MENTION_NOTICE_PREFIX } from "@t3tools/shared/botPrompts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -35,6 +35,7 @@ import {
 const threadId = ThreadId.make("thread-1");
 const sourceThreadId = ThreadId.make("thread-source");
 const runId = RunId.make("run-1");
+const MENTION_NOTICE = `${BOT_MENTION_NOTICE_PREFIX} Plan (t1). This is a notice, not a task.]\n\nFYI.`;
 
 it.each(["info", "warning", "error", undefined] as const)(
   "renders %s system notice severity",
@@ -511,34 +512,34 @@ function assistantMessage(updatedAt = "2026-06-20T00:00:03.000Z") {
 }
 
 describe("buildThreadFeed", () => {
-  it("hides Bot memory consolidation runs except their errors", () => {
-    const dreamRunId = RunId.make("dream-run");
-    const dream: ReadonlyArray<OrchestrationV2TurnItem> = [
+  it("hides a quietly answered mention run except its errors", () => {
+    const mentionRunId = RunId.make("mention-run");
+    const mention: ReadonlyArray<OrchestrationV2TurnItem> = [
       {
         ...userMessage("2026-06-20T00:00:04.000Z"),
-        id: TurnItemId.make("dream-prompt"),
-        runId: dreamRunId,
-        messageId: MessageId.make("dream-prompt"),
+        id: TurnItemId.make("mention-notice"),
+        runId: mentionRunId,
+        messageId: MessageId.make("mention-notice"),
         createdBy: "agent",
         creationSource: "server",
-        text: BOT_DREAMING_PROMPT,
+        text: MENTION_NOTICE,
       },
       {
         ...command("2026-06-20T00:00:05.000Z"),
-        id: TurnItemId.make("dream-edit"),
-        runId: dreamRunId,
+        id: TurnItemId.make("mention-read"),
+        runId: mentionRunId,
       },
       {
         ...assistantMessage("2026-06-20T00:00:06.000Z"),
-        id: TurnItemId.make("dream-reply"),
-        runId: dreamRunId,
-        messageId: MessageId.make("dream-reply"),
+        id: TurnItemId.make("mention-reply"),
+        runId: mentionRunId,
+        messageId: MessageId.make("mention-reply"),
         text: "NO_REPLY",
       },
     ];
     const failure: OrchestrationV2TurnItem = {
-      ...base("dream-failure", "2026-06-20T00:00:07.000Z", 3),
-      runId: dreamRunId,
+      ...base("mention-failure", "2026-06-20T00:00:07.000Z", 3),
+      runId: mentionRunId,
       type: "error",
       status: "failed",
       failure: { class: "provider_error", message: "Stopped.", code: null, retryable: false },
@@ -551,58 +552,53 @@ describe("buildThreadFeed", () => {
       );
     const chat = [userMessage(), assistantMessage()];
 
-    expect(feedIds([...chat, ...dream])).toEqual(["message-user", "message-assistant"]);
-    expect(feedIds([...chat, ...dream, failure])).toEqual([
+    expect(feedIds([...chat, ...mention])).toEqual(["message-user", "message-assistant"]);
+    expect(feedIds([...chat, ...mention, failure])).toEqual([
       "message-user",
       "message-assistant",
-      "dream-failure",
+      "mention-failure",
     ]);
   });
 
-  it("keeps link and secret cards raised in a Bot memory consolidation", () => {
-    const dreamRunId = RunId.make("dream-run");
-    const dreamItem = (id: string, second: number, fields: object) =>
+  it("keeps the link, secret and feedback cards a quietly answered mention run raised", () => {
+    const mentionRunId = RunId.make("mention-run");
+    const mentionItem = (id: string, second: number, fields: object) =>
       ({
         ...base(id, `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`, second),
-        runId: dreamRunId,
+        runId: mentionRunId,
         ...fields,
       }) as OrchestrationV2TurnItem;
-    const dream: ReadonlyArray<OrchestrationV2TurnItem> = [
+    const mention: ReadonlyArray<OrchestrationV2TurnItem> = [
       {
         ...userMessage("2026-06-20T00:00:04.000Z"),
-        id: TurnItemId.make("dream-prompt"),
-        runId: dreamRunId,
-        messageId: MessageId.make("dream-prompt"),
+        id: TurnItemId.make("mention-notice"),
+        runId: mentionRunId,
+        messageId: MessageId.make("mention-notice"),
         createdBy: "agent",
         creationSource: "server",
-        text: BOT_DREAMING_PROMPT,
+        text: MENTION_NOTICE,
       },
       {
         ...command("2026-06-20T00:00:05.000Z"),
-        id: TurnItemId.make("dream-edit"),
-        runId: dreamRunId,
+        id: TurnItemId.make("mention-read"),
+        runId: mentionRunId,
       },
-      dreamItem("link-pending", 6, {
-        type: "link_request",
-        reason: "VPS",
-        status: "waiting",
-      }),
-      dreamItem("link-answered", 7, { type: "link_request", reason: "VPS" }),
-      dreamItem("secret-answered", 8, { type: "secret_request", status: "completed" }),
-      dreamItem("feedback-sent", 9, {
+      mentionItem("link-answered", 7, { type: "link_request", reason: "VPS" }),
+      mentionItem("secret-answered", 8, { type: "secret_request", status: "completed" }),
+      mentionItem("feedback-sent", 9, {
         type: "feedback_request",
         preview: { subject: "Sync drops edits" },
       }),
       {
         ...assistantMessage("2026-06-20T00:00:09.000Z"),
-        id: TurnItemId.make("dream-reply"),
-        runId: dreamRunId,
-        messageId: MessageId.make("dream-reply"),
+        id: TurnItemId.make("mention-reply"),
+        runId: mentionRunId,
+        messageId: MessageId.make("mention-reply"),
         text: "NO_REPLY",
       },
     ];
     const feedIds = buildThreadFeed(
-      [userMessage(), assistantMessage(), ...dream].map((item, index) => projected(item, index)),
+      [userMessage(), assistantMessage(), ...mention].map((item, index) => projected(item, index)),
     ).flatMap((entry) =>
       entry.type === "activity-group"
         ? entry.activities.map((activity) => activity.projectedItem.item.id)
@@ -612,7 +608,6 @@ describe("buildThreadFeed", () => {
     expect(feedIds).toEqual([
       "message-user",
       "message-assistant",
-      "link-pending",
       "link-answered",
       "secret-answered",
       "feedback-sent",
@@ -1897,90 +1892,6 @@ describe("buildThreadFeed", () => {
         (row) => row.type,
       ),
     ).toEqual(["message", "run-fold", "message"]);
-  });
-  it("keeps the finished reply while a Bot memory consolidation runs after it", () => {
-    const dreamRunId = RunId.make("dream-run");
-    const feed = buildThreadFeed(
-      [
-        userMessage(),
-        assistantMessage(),
-        {
-          ...userMessage("2026-06-20T00:00:04.000Z"),
-          id: TurnItemId.make("dream-prompt"),
-          runId: dreamRunId,
-          messageId: MessageId.make("dream-prompt"),
-          createdBy: "agent" as const,
-          creationSource: "server" as const,
-          text: BOT_DREAMING_PROMPT,
-        },
-      ].map((item, index) => projected(item, index)),
-    );
-    const rows = deriveThreadFeedPresentation(
-      feed,
-      {
-        runId: dreamRunId,
-        status: "running",
-        startedAt: "2026-06-20T00:00:04.000Z",
-        completedAt: null,
-      },
-      new Set(),
-      new Set(),
-      "2026-06-20T00:00:04.000Z",
-      false,
-      undefined,
-      { toolCallVisibility: "zen", revealedMessageId: null },
-    ).map((row) => (row.type === "thinking" ? `thinking:${row.label ?? ""}` : row.id));
-
-    expect(rows).toEqual(["message-user", "message-assistant", "thinking:"]);
-  });
-  it("shows a card from a live Bot memory consolidation below the finished reply", () => {
-    const dreamRunId = RunId.make("dream-run");
-    const feed = buildThreadFeed(
-      [
-        userMessage(),
-        assistantMessage(),
-        {
-          ...userMessage("2026-06-20T00:00:04.000Z"),
-          id: TurnItemId.make("dream-prompt"),
-          runId: dreamRunId,
-          messageId: MessageId.make("dream-prompt"),
-          createdBy: "agent" as const,
-          creationSource: "server" as const,
-          text: BOT_DREAMING_PROMPT,
-        },
-        {
-          ...base("link-card", "2026-06-20T00:00:05.000Z", 5),
-          runId: dreamRunId,
-          type: "link_request",
-          reason: "VPS",
-          requestId: RuntimeRequestId.make("link-card"),
-          status: "waiting",
-        } as OrchestrationV2TurnItem,
-      ].map((item, index) => projected(item, index)),
-    );
-    const rows = deriveThreadFeedPresentation(
-      feed,
-      {
-        runId: dreamRunId,
-        status: "running",
-        startedAt: "2026-06-20T00:00:04.000Z",
-        completedAt: null,
-      },
-      new Set(),
-      new Set(),
-      "2026-06-20T00:00:04.000Z",
-      false,
-      undefined,
-      { toolCallVisibility: "zen", revealedMessageId: null },
-    ).map((row) =>
-      row.type === "thinking"
-        ? `thinking:${row.label ?? ""}`
-        : row.type === "activity-group"
-          ? row.activities.map((activity) => String(activity.projectedItem.item.id)).join("+")
-          : row.id,
-    );
-
-    expect(rows).toEqual(["message-user", "message-assistant", "link-card", "thinking:"]);
   });
   it("hides tool calls or everything but the final answer", () => {
     const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;

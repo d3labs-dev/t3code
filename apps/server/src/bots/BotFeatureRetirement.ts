@@ -6,24 +6,23 @@ import * as Path from "effect/Path";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as BotStore from "./BotStore.ts";
 
-const CHECK_IN_TASK_PREFIX = "bot-checkin:";
+const RETIRED_TASK_PREFIXES = ["bot-checkin:", "bot-dream:"];
 const HEARTBEAT_FILE = "HEARTBEAT.md";
 const RETIRED_NOTE = "heartbeat-retired";
 
 /**
- * Retires the Bot check-in, which events replaced: deletes its scheduled tasks and each Bot
- * folder's empty HEARTBEAT.md, and moves a non-empty one into `notes/` so nothing is lost.
- * Runs on every start before the scheduler's first pass, and finds nothing once it has run.
+ * Retires the Bot check-in, which events replaced, and memory consolidation, which compaction
+ * replaced: deletes their scheduled tasks and each Bot folder's empty HEARTBEAT.md, and moves a
+ * non-empty one into `notes/` so nothing is lost. Runs on every start before the scheduler's first
+ * pass, so no retired task fires, and finds nothing once it has run.
  */
-export const retireBotHeartbeat = Effect.gen(function* () {
+export const retireBotFeatures = Effect.gen(function* () {
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const store = yield* BotStore.BotStore;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
-  const freeNotePath = Effect.fn("BotHeartbeatRetirement.freeNotePath")(function* (
-    notesDir: string,
-  ) {
+  const freeNotePath = Effect.fn("BotFeatureRetirement.freeNotePath")(function* (notesDir: string) {
     for (let attempt = 1; ; attempt += 1) {
       const candidate = path.join(
         notesDir,
@@ -33,7 +32,7 @@ export const retireBotHeartbeat = Effect.gen(function* () {
     }
   });
 
-  const retireHeartbeatFile = Effect.fn("BotHeartbeatRetirement.retireHeartbeatFile")(
+  const retireHeartbeatFile = Effect.fn("BotFeatureRetirement.retireHeartbeatFile")(
     function* (folderPath: string) {
       const heartbeatPath = path.join(folderPath, HEARTBEAT_FILE);
       const contents = yield* fileSystem.readFileString(heartbeatPath).pipe(
@@ -59,13 +58,13 @@ export const retireBotHeartbeat = Effect.gen(function* () {
 
   const { tasks } = yield* scheduledTasks.list();
   yield* Effect.forEach(
-    tasks.filter((task) => task.id.startsWith(CHECK_IN_TASK_PREFIX)),
+    tasks.filter((task) => RETIRED_TASK_PREFIXES.some((prefix) => task.id.startsWith(prefix))),
     (task) => scheduledTasks.delete({ id: task.id }),
     { discard: true },
   );
   const bots = yield* store.list({ includeArchived: true });
   yield* Effect.forEach(bots, (bot) => retireHeartbeatFile(bot.folderPath), { discard: true });
 }).pipe(
-  Effect.catch((cause) => Effect.logWarning("Couldn't retire the Bot check-in.", { cause })),
-  Effect.withSpan("BotHeartbeatRetirement.retire"),
+  Effect.catch((cause) => Effect.logWarning("Couldn't retire old Bot features.", { cause })),
+  Effect.withSpan("BotFeatureRetirement.retire"),
 );

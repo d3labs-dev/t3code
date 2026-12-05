@@ -125,7 +125,7 @@ describe("ClaudeAdapterV2 bot harness profile", () => {
     });
     assert.isTrue(settings.disableBundledSkills);
     assert.deepEqual(settings.enabledPlugins, { "plugin-authoring@builtin": false });
-    assert.isFalse(settings.idleCompaction);
+    assert.notProperty(settings, "idleCompaction");
   });
 
   it("gives a bot without skills no Skill tool or plugins, and still hides bundled skills", () => {
