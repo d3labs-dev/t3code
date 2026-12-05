@@ -703,7 +703,7 @@ it("loads only child approvals and retains their destination across environments
   registry.dispose();
 });
 
-it("marks the lines of a unified diff hunk in an approval and leaves other text unmarked", () => {
+it("marks the lines of a unified diff hunk in an approval, drops its header and leaves other text unmarked", () => {
   const marked = (text: string) =>
     approvalDiffLines(approvalTextParts(text).parts)?.map(({ parts, change }) => [
       change ?? "",
@@ -716,7 +716,6 @@ it("marks the lines of a unified diff hunk in an approval and leaves other text 
   ).toEqual([
     ["", "Change the SOUL:\n"],
     ["", "\n"],
-    ["hunk", "@@ -1,2 +1,2 @@\n"],
     ["", " keep\n"],
     ["removed", "-old<\\r>\n"],
     ["added", "+new\n"],

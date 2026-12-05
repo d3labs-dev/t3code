@@ -54,7 +54,6 @@ export function ApprovalText({
 }
 
 const DIFF_LINE_CLASS: Record<NonNullable<ApprovalDiffLine["change"]>, string> = {
-  hunk: "text-muted-foreground",
   added: "bg-diff-addition/10 text-diff-addition-foreground",
   removed: "bg-diff-deletion/10 text-diff-deletion-foreground",
 };

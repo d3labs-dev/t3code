@@ -242,7 +242,6 @@ function ApprovalTextFade(props: { readonly fromEnd: boolean }) {
 }
 
 const DIFF_LINE_CLASS: Record<NonNullable<ApprovalDiffLine["change"]>, string> = {
-  hunk: "text-foreground-muted",
   added: "bg-emerald-500/10",
   removed: "bg-rose-500/10",
 };

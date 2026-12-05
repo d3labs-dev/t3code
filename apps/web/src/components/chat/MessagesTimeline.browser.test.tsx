@@ -3604,8 +3604,8 @@ it("shows an approval's characters that a screen would not draw, a diff in it, a
     .element(page.elementLocator(long!).getByRole("button", { name: "Show all" }))
     .toBeVisible();
 
-  // A diff reads as its text, with what it removes and adds set apart from the rest.
-  expect(detail(diff!).textContent).toBe("Change the SOUL:\n\n@@ -1,2 +1,2 @@\n keep\n-old\n+new");
+  // A diff reads as its text without the hunk header, with what it removes and adds set apart.
+  expect(detail(diff!).textContent).toBe("Change the SOUL:\n\n keep\n-old\n+new");
   const lineBackground = (text: string) =>
     getComputedStyle(
       [...detail(diff!).children].find((line) => line.textContent?.startsWith(text))!,
