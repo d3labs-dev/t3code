@@ -4,7 +4,7 @@ import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
-import { CalendarClockIcon, PencilIcon, PlayIcon, Settings2Icon } from "lucide-react";
+import { CalendarClockIcon, LogInIcon, PencilIcon, PlayIcon, Settings2Icon } from "lucide-react";
 import { useState } from "react";
 import {
   AuthOrchestrationOperateScope,
@@ -19,6 +19,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
+import { useMcpEventSignIn } from "../../hooks/useMcpEventSignIn";
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { ScheduledRelativeLabel } from "../settings/ScheduledTasksSettings";
@@ -96,6 +97,7 @@ export function ThreadAutomationsPanel(props: {
   const runTaskNow = useAtomCommand(serverEnvironment.runScheduledTaskNow, {
     label: "thread automation run now",
   });
+  const startSignIn = useMcpEventSignIn(props.environmentId);
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const navigate = useNavigate();
   const gt = useGT();
@@ -150,6 +152,17 @@ export function ThreadAutomationsPanel(props: {
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       reportFailure(gt`Could not run automation`, squashAtomCommandFailure(result));
     }
+  };
+
+  const signIn = async (task: ScheduledTask) => {
+    if (
+      busyTaskId !== null ||
+      !readEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope)
+    )
+      return;
+    setBusyTaskId(task.id);
+    await startSignIn(task);
+    setBusyTaskId(null);
   };
 
   return (
@@ -242,6 +255,27 @@ export function ThreadAutomationsPanel(props: {
                 label={
                   <>
                     <T>Edit automation</T>
+                  </>
+                }
+              />
+            ) : null}
+            {task.subscription?.needsSignIn === true ? (
+              <SharedTooltipTrigger
+                render={
+                  <ThreadDetailsControl
+                    size="icon-xs"
+                    variant="ghost"
+                    part="icon"
+                    aria-label={gt`Sign in for ${{ title: task.title }}`}
+                    disabled={!canOperate || busyTaskId !== null}
+                    onClick={() => void signIn(task)}
+                  >
+                    <LogInIcon className="size-3.5" />
+                  </ThreadDetailsControl>
+                }
+                label={
+                  <>
+                    <T>Sign in</T>
                   </>
                 }
               />

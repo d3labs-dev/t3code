@@ -280,6 +280,13 @@ export const ScheduledTaskMcpEventSubscription = Schema.Struct({
   status: Schema.Literals(["pending", "active", "failed"]),
   refreshBefore: Schema.NullOr(IsoDateTime),
   lastError: Schema.NullOr(Schema.String),
+  // A key, not a status: clients before it decode `status` strictly and would drop the task.
+  needsSignIn: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "True while the user must sign in to the MCP server; `lastError` says where.",
+  }),
+  signedIn: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "True while T3 Code holds the user's sign-in to the MCP server for this task.",
+  }),
 });
 export type ScheduledTaskMcpEventSubscription = typeof ScheduledTaskMcpEventSubscription.Type;
 
@@ -383,6 +390,22 @@ export const ScheduledTaskRotateWebhookTokenInput = Schema.Struct({
   id: ScheduledTaskId,
 });
 export type ScheduledTaskRotateWebhookTokenInput = typeof ScheduledTaskRotateWebhookTokenInput.Type;
+
+/** Where an MCP server's authorization page sends the browser after a sign-in. */
+export const SCHEDULED_TASK_MCP_EVENT_SIGN_IN_CALLBACK_PATH = "/api/mcp-events/oauth/callback";
+
+export const ScheduledTaskStartMcpEventSignInInput = Schema.Struct({
+  id: ScheduledTaskId,
+});
+export type ScheduledTaskStartMcpEventSignInInput =
+  typeof ScheduledTaskStartMcpEventSignInInput.Type;
+
+export const ScheduledTaskStartMcpEventSignInResult = Schema.Struct({
+  /** The MCP server's sign-in page, to open in the user's browser. */
+  authorizationUrl: Schema.String,
+});
+export type ScheduledTaskStartMcpEventSignInResult =
+  typeof ScheduledTaskStartMcpEventSignInResult.Type;
 
 export const ScheduledTaskWebhookDeliveryId = TrimmedNonEmptyString.pipe(
   Schema.brand("ScheduledTaskWebhookDeliveryId"),

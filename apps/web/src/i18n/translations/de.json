@@ -514,6 +514,7 @@
   "171d2bd28d10fcc1": "Eine Ansicht mit diesem Namen existiert bereits.",
   "022d9260b1392e3c": ["Bei ", ["event"], " von ", ["server"]],
   "459ff627953ebdf5": ["Bei ", ["event"], " (", ["filters"], ") von ", ["server"]],
+  "cb81967c0bc36f12": "Anmeldung erforderlich",
   "565ea9e3a8ee8461": "Abonniert",
   "0cb595c9af7daaaa": "Wird abonniert…",
   "5aa20c68a0588ae4": "Abonnement fehlgeschlagen",
@@ -8763,6 +8764,10 @@
   "609cb65aa4b24ee9": "Der Text konnte nicht in die Zwischenablage kopiert werden.",
   "a2e88c6000ce259f": "Die Zwischenablage-API ist beim Lesen des Textes nicht verfügbar.",
   "29e03bbf849d87e3": "Der Text konnte nicht aus der Zwischenablage gelesen werden.",
+  "b7dba7405298738a": "Die Anmeldung konnte nicht gestartet werden",
+  "f393e2ed2a5db31a": "Dein Browser hat die Anmeldeseite blockiert. Erlaube Pop-ups für diese Website und versuche es dann erneut.",
+  "445d87468187ff0e": "Dieser Anmeldelink ist keine Webadresse und wurde daher nicht geöffnet.",
+  "46537f0d9f731ba8": "Die Anmeldeseite konnte nicht geöffnet werden.",
   "d0615e8d78797816": ["Das ", ["label"], "-Repository konnte nicht erstellt werden"],
   "5c159f439485e134": [
     ["error"],
@@ -10675,6 +10680,7 @@
   "78807d2cfb173b59": "Automatisierungen",
   "3077560fdab78024": "Geplante Aufgaben verwalten",
   "381a989d1c911bf6": [["title"], " bearbeiten"],
+  "e8e8dce93d7db16e": ["Für ", ["title"], " anmelden"],
   "c45431083208136c": [["title"], " jetzt ausführen"],
   "f5c63577e3b049cb": [["title"], " pausieren"],
   "12dba92e457057bd": [["title"], " fortsetzen"],
@@ -18109,7 +18115,6 @@
   "381447d7c9182f7e": ["Verbinde dich mit ", ["environment"], ", um Modelle zu laden."],
   "3447b7e316cd3161": ["Melde dich auf ", ["environment"], " an."],
   "2ff57f87e8109ebd": "Anmeldung beim Anbieter fehlgeschlagen. Versuch es erneut.",
-  "445d87468187ff0e": "Dieser Anmeldelink ist keine Webadresse und wurde daher nicht geöffnet.",
   "8301f8ff80b05204": "Die Anmeldeseite konnte nicht geöffnet werden. Kopiere den Link und öffne ihn in deinem Browser.",
   "fc4d22d805be5987": "Konto",
   "50528e41401a698f": "Anmeldemethode",
@@ -18847,6 +18852,7 @@
       "i": 1
     }
   ],
+  "32111e0efc4c768e": "Erneut anmelden",
   "f2a687289f3b3c81": "Zustellungen",
   "fdf273ca647a967f": "Löschen",
   "bb8f728be563f991": [

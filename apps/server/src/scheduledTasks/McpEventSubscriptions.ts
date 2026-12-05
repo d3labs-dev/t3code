@@ -31,6 +31,9 @@ export interface McpEventDesired {
   readonly secret: string;
 }
 
+/** Why a task holds no subscription: it is off for now and keeps its sign-in, or it is gone. */
+export type McpEventIdle = "paused" | "deleted";
+
 interface Entry {
   readonly createdAt: string;
   readonly serverName: string;
@@ -97,7 +100,9 @@ export const make = Effect.fnUntraced(function* (input: {
         previous.createdAt === entry.createdAt &&
         previous.state.status === entry.state.status &&
         previous.state.refreshBefore === entry.state.refreshBefore &&
-        previous.state.lastError === entry.state.lastError;
+        previous.state.lastError === entry.state.lastError &&
+        previous.state.needsSignIn === entry.state.needsSignIn &&
+        previous.state.signedIn === entry.state.signedIn;
       return [unchanged, next] as const;
     }).pipe(Effect.flatMap((unchanged) => (unchanged ? Effect.void : notifyChanged)));
 
@@ -124,17 +129,23 @@ export const make = Effect.fnUntraced(function* (input: {
           .resolve({ threadId: task.threadId, server: task.schedule.server })
           .pipe(Effect.mapError((error) => error.message));
 
-  const end = (entry: Entry) =>
+  const end = (id: ScheduledTaskId, entry: Entry) =>
     entry.server === null || entry.target === null
       ? Effect.void
-      : publisher.unsubscribe({ server: entry.server, target: entry.target }).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not end an MCP event subscription.", {
-              event: entry.target?.event,
-              error: error.message,
-            }),
-          ),
-        );
+      : publisher
+          .unsubscribe({
+            task: { id, createdAt: entry.createdAt },
+            server: entry.server,
+            target: entry.target,
+          })
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Could not end an MCP event subscription.", {
+                event: entry.target?.event,
+                error: error.message,
+              }),
+            ),
+          );
 
   // `ensure` and `drop` run only inside `sync`, which owns the span.
   const ensure = Effect.fnUntraced(function* (desired: McpEventDesired) {
@@ -150,25 +161,45 @@ export const make = Effect.fnUntraced(function* (input: {
       previous.serverName === task.schedule.server &&
       sameTarget(previous.target, target);
     if (previous !== undefined && !same) {
-      yield* end(previous);
+      yield* end(task.id, previous);
+      // A task recreated under the id is another task: the earlier one's sign-in is not its own.
+      if (previous.createdAt !== task.createdAt) {
+        yield* publisher.signOut({ id: task.id, createdAt: previous.createdAt });
+      }
       yield* setEntry(task.id, undefined);
     }
     const resolved = yield* Effect.result(resolve(task));
-    if (Result.isFailure(resolved) && same) yield* end(previous);
+    if (Result.isFailure(resolved) && same) yield* end(task.id, previous);
+    const failed = (message: string) => Result.fail({ message, needsSignIn: false });
     const subscribed: Result.Result<
       { readonly id: string; readonly refreshBefore: string | null },
-      string
+      { readonly message: string; readonly needsSignIn: boolean }
     > =
       target === null
-        ? Result.fail("This server has no address for event deliveries yet.")
+        ? failed("This server has no address for event deliveries yet.")
         : Result.isFailure(resolved)
-          ? Result.fail(resolved.failure)
+          ? failed(resolved.failure)
           : yield* publisher
-              .subscribe({ server: resolved.success, target, secret: desired.secret })
+              .subscribe({
+                task,
+                server: resolved.success,
+                target,
+                secret: desired.secret,
+              })
               .pipe(
-                Effect.mapError((error) => error.message),
+                Effect.mapError((error) =>
+                  error._tag === "McpEventSignInRequiredError"
+                    ? {
+                        message: `Sign in to ${task.schedule.server} so this task can receive its events (Settings → Scheduled tasks).`,
+                        needsSignIn: true,
+                      }
+                    : { message: error.message, needsSignIn: false },
+                ),
                 Effect.result,
               );
+    // Read after the subscribe, which drops a sign-in the server no longer honors.
+    const signedIn =
+      Result.isSuccess(resolved) && (yield* publisher.signedIn({ task, server: resolved.success }));
     const now = yield* Clock.currentTimeMillis;
     const base = {
       createdAt: task.createdAt,
@@ -184,32 +215,51 @@ export const make = Effect.fnUntraced(function* (input: {
           status: "active",
           refreshBefore: subscribed.success.refreshBefore,
           lastError: null,
+          ...(signedIn ? { signedIn } : {}),
         },
         failures: 0,
         nextAttemptAt: refreshAt(now, subscribed.success.refreshBefore),
       });
     }
     const failures = (same ? previous.failures : 0) + 1;
+    const { message, needsSignIn } = subscribed.failure;
     yield* setEntry(task.id, {
       ...base,
       subscriptionId: same && Result.isSuccess(resolved) ? previous.subscriptionId : null,
       state: {
         status: "failed",
         refreshBefore: same ? previous.state.refreshBefore : null,
-        lastError: subscribed.failure,
+        lastError: message,
+        ...(needsSignIn ? { needsSignIn } : {}),
+        ...(signedIn ? { signedIn } : {}),
       },
       failures,
-      // Resolve never reaches the MCP server, so it rechecks without backing off.
-      nextAttemptAt: Result.isFailure(resolved) ? now + MIN_REFRESH_MS : retryAt(now, failures),
+      // Only the user can end a needed sign-in, and completing one subscribes at once. Resolve
+      // never reaches the MCP server, so it rechecks without backing off.
+      nextAttemptAt: needsSignIn
+        ? now + MAX_REFRESH_MS
+        : Result.isFailure(resolved)
+          ? now + MIN_REFRESH_MS
+          : retryAt(now, failures),
     });
   });
 
-  const drop = Effect.fnUntraced(function* (id: ScheduledTaskId) {
+  const drop = Effect.fnUntraced(function* (id: ScheduledTaskId, idle: McpEventIdle) {
     const entry = (yield* Ref.get(entries)).get(id);
-    if (entry === undefined) return;
+    if (entry === undefined) {
+      // Nothing to end first, so the sign-in goes while the lock still holds off a new task.
+      if (idle === "deleted") yield* publisher.signOut({ id, createdAt: null });
+      return;
+    }
     yield* setEntry(id, undefined);
-    // Outside the task's lock, so a slow or unreachable server cannot hold up a delete.
-    yield* end(entry).pipe(Effect.forkIn(scope));
+    // Outside the task's lock, so a slow or unreachable server cannot hold up a delete. The
+    // sign-in goes last, as ending the subscription still needs it, and by then the id may
+    // belong to a new task: only this one's sign-in is removed.
+    yield* (
+      idle === "deleted"
+        ? Effect.andThen(end(id, entry), publisher.signOut({ id, createdAt: entry.createdAt }))
+        : end(id, entry)
+    ).pipe(Effect.forkIn(scope));
   });
 
   /**
@@ -218,11 +268,13 @@ export const make = Effect.fnUntraced(function* (input: {
    */
   const sync = Effect.fn("McpEventSubscriptions.sync")(function* <E>(
     id: ScheduledTaskId,
-    load: Effect.Effect<McpEventDesired | null, E>,
+    load: Effect.Effect<McpEventDesired | McpEventIdle, E>,
   ) {
     yield* exclusive(
       id,
-      Effect.flatMap(load, (desired) => (desired === null ? drop(id) : ensure(desired))),
+      Effect.flatMap(load, (desired) =>
+        typeof desired === "string" ? drop(id, desired) : ensure(desired),
+      ),
     );
   });
 

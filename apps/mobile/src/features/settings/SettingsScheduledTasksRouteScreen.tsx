@@ -68,6 +68,7 @@ import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { usePreparedConnection } from "../../state/session";
 import { buildModelOptions } from "../../lib/modelOptions";
 import { withImplicitFastModeSelection } from "../../lib/providerOptions";
@@ -1607,10 +1608,25 @@ function EnvironmentTasks({
     label: "scheduled task delete",
     reportFailure: false,
   });
+  const startSignIn = useAtomCommand(serverEnvironment.startScheduledTaskMcpEventSignIn, {
+    label: "scheduled task sign-in",
+    reportFailure: false,
+  });
   const selectDetail = useSelectWorkspaceDetail();
   const failure = (title: string, result: AtomCommandResult<unknown, unknown>) => {
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       Dialog.alert(title, String(squashAtomCommandFailure(result)));
+    }
+  };
+
+  /** The server finishes the sign-in when the browser returns to it; the list then follows. */
+  const signIn = async (task: ScheduledTask) => {
+    if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
+    const result = await startSignIn({ environmentId, input: { id: task.id } });
+    if (result._tag === "Failure") {
+      failure(gt`Could not start the sign-in`, result);
+    } else if (!(await tryOpenWebLink(result.value.authorizationUrl, "provider-auth"))) {
+      Dialog.alert(gt`Could not start the sign-in`, gt`Could not open the sign-in page.`);
     }
   };
 
@@ -1706,6 +1722,17 @@ function EnvironmentTasks({
             </Pressable>
             <Menu
               actions={[
+                ...(task.subscription?.needsSignIn === true
+                  ? [{ id: "sign-in", title: gt`Sign in`, attributes: { disabled: !canOperate } }]
+                  : task.subscription?.signedIn === true
+                    ? [
+                        {
+                          id: "sign-in",
+                          title: gt`Sign in again`,
+                          attributes: { disabled: !canOperate },
+                        },
+                      ]
+                    : []),
                 ...(isFormScheduledTask(task) ? [{ id: "edit", title: gt`Edit` }] : []),
                 ...(task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread"
                   ? [{ id: "thread", title: gt`Open thread` }]
@@ -1747,6 +1774,8 @@ function EnvironmentTasks({
                   ]);
                 } else if (action === "toggle" || action === "run") {
                   void act(task, action);
+                } else if (action === "sign-in") {
+                  void signIn(task);
                 }
               }}
             >

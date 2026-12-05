@@ -27,6 +27,7 @@ export function mcpEventSubscriptionLabel(
   subscription: NonNullable<ScheduledTask["subscription"]>,
   resolve: M = mFallback,
 ): string {
+  if (subscription.needsSignIn === true) return resolve(msg("Sign-in needed"));
   switch (subscription.status) {
     case "active":
       return resolve(msg("Subscribed"));

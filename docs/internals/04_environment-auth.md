@@ -132,6 +132,25 @@ model.
   than an MCP tool. The same route mints a code that links another environment at a chosen access
   level, and the linking side's RPC requires the caller to hold that level's scopes.
 
+- **MCP event sign-ins are the server's own OAuth grants.** An event task subscribes from the
+  server, not from the agent, so a provider's MCP sign-in never covers it.
+  [`McpEventAuthorization`](../../apps/server/src/scheduledTasks/McpEventAuthorization.ts) holds
+  one grant per task in the secret store, bound to the task's creation time and to the MCP server
+  URL it was issued for, and removed with the task. Tokens never reach a client, a log, or an
+  agent; clients see only whether a sign-in is needed or held. The callback route takes no
+  session, because the browser that lands on it (the system browser of a desktop or phone) has
+  none: the single-use `state` an `orchestration:operate` RPC minted is its only credential, and
+  PKCE keeps a code useless without the verifier the server kept.
+- **An MCP server's word does not choose where the sign-in sends requests.** The 401 and the
+  metadata behind it name every address the flow uses, so a hostile server could aim them at the
+  user's machine or network. Each named URL (resource metadata, authorization server, and its
+  authorization, registration and token endpoints) must be one of: on the configured server's own
+  origin; on this machine, when the configured server is on this machine too; or https at an
+  address that resolves only to globally routable addresses, reached through the DNS-pinned
+  client of [`McpWebhookTransport`](../../apps/server/src/mcp/McpWebhookTransport.ts). A server
+  on a tailnet or LAN therefore signs in through its own origin and nowhere else private. The
+  rule runs again at every token request, and no request follows a redirect.
+
 ### Reusable dev credential
 
 Web development servers can accept a fixed `T3CODE_DEV_AUTH_TOKEN` across worktrees and ports on one

@@ -514,6 +514,7 @@
   "171d2bd28d10fcc1": "Une vue portant ce nom existe déjà.",
   "022d9260b1392e3c": ["Lors de ", ["event"], " depuis ", ["server"]],
   "459ff627953ebdf5": ["Lors de ", ["event"], " (", ["filters"], ") depuis ", ["server"]],
+  "cb81967c0bc36f12": "Connexion requise",
   "565ea9e3a8ee8461": "Abonné",
   "0cb595c9af7daaaa": "Abonnement en cours…",
   "5aa20c68a0588ae4": "Échec de l’abonnement",
@@ -10181,6 +10182,7 @@
   "5711fad64864f5bd": "L’URL actuelle cesse immédiatement de fonctionner.",
   "0e518931a3263996": "Renouveler",
   "5bc4fd28bc869955": "Impossible de renouveler l’URL",
+  "b7dba7405298738a": "Impossible de démarrer la connexion",
   "0e7073cce8b153c8": "Impossible d’exécuter la tâche",
   "a38658ac69f74ec8": "Impossible de mettre à jour la tâche",
   "6ae5ca29f022cd56": "Impossible de supprimer la tâche",
@@ -10190,6 +10192,7 @@
   "fa68c8daf15dc314": [["schedule"], " · En pause"],
   "b93a09abf3ada88f": [["schedule"], " · ", ["subscription"]],
   "c7679da7fa17d936": [["schedule"], " · ", ["nextRun"]],
+  "efe494823426a7f9": "Se reconnecter",
   "201d23b39a70d0df": "Reprendre",
   "ee3624f690dee81b": "Exécuter maintenant",
   "fd18f42dccbb6610": "Supprimer la tâche ?",
@@ -12945,7 +12948,6 @@
     ["app"],
     ". Il est copié. Le serveur termine la connexion même si vous quittez l’app."
   ],
-  "b7dba7405298738a": "Impossible de démarrer la connexion",
   "7eb1224f0e21c438": "La connexion n’a pas abouti",
   "cfd279766f78330b": [
     "Connecté. Les requêtes vers ",

@@ -2079,6 +2079,11 @@ export function createServerEnvironmentAtoms<R, E>(
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
+    // Off the config lane like run-now: the server reaches the MCP server's sign-in service.
+    startScheduledTaskMcpEventSignIn: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:scheduled-task:start-mcp-event-sign-in",
+      tag: WS_METHODS.scheduledTasksStartMcpEventSignIn,
+    }),
     answerWorkflowQuestion: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:workflows:answer",
       tag: WS_METHODS.workflowsAnswer,

@@ -531,6 +531,7 @@
   "171d2bd28d10fcc1": "Widok o tej nazwie już istnieje.",
   "022d9260b1392e3c": ["Przy ", ["event"], " z ", ["server"]],
   "459ff627953ebdf5": ["Przy ", ["event"], " (", ["filters"], ") z ", ["server"]],
+  "cb81967c0bc36f12": "Wymagane logowanie",
   "565ea9e3a8ee8461": "Subskrybowano",
   "0cb595c9af7daaaa": "Subskrybowanie…",
   "5aa20c68a0588ae4": "Subskrypcja nie powiodła się",
@@ -11101,6 +11102,7 @@
   "5711fad64864f5bd": "Bieżący adres URL przestaje działać natychmiast.",
   "0e518931a3263996": "Zmień",
   "5bc4fd28bc869955": "Nie udało się zmienić adresu URL",
+  "b7dba7405298738a": "Nie udało się rozpocząć logowania",
   "0e7073cce8b153c8": "Nie udało się uruchomić zadania",
   "a38658ac69f74ec8": "Nie udało się zaktualizować zadania",
   "6ae5ca29f022cd56": "Nie udało się usunąć zadania",
@@ -11110,6 +11112,7 @@
   "fa68c8daf15dc314": [["schedule"], " · Wstrzymane"],
   "b93a09abf3ada88f": [["schedule"], " · ", ["subscription"]],
   "c7679da7fa17d936": [["schedule"], " · ", ["nextRun"]],
+  "efe494823426a7f9": "Zaloguj się ponownie",
   "201d23b39a70d0df": "Wznów",
   "ee3624f690dee81b": "Uruchom teraz",
   "fd18f42dccbb6610": "Usunąć zadanie?",
@@ -13935,7 +13938,6 @@
     ["app"],
     ". Jest skopiowany. Serwer dokończy logowanie, nawet jeśli wyjdziesz z aplikacji."
   ],
-  "b7dba7405298738a": "Nie udało się rozpocząć logowania",
   "7eb1224f0e21c438": "Logowanie nie zostało ukończone",
   "cfd279766f78330b": [
     "Zalogowano. Żądania do ",

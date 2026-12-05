@@ -528,6 +528,7 @@
   "171d2bd28d10fcc1": "Widok o tej nazwie już istnieje.",
   "022d9260b1392e3c": ["Przy ", ["event"], " z ", ["server"]],
   "459ff627953ebdf5": ["Przy ", ["event"], " (", ["filters"], ") z ", ["server"]],
+  "cb81967c0bc36f12": "Wymagane logowanie",
   "565ea9e3a8ee8461": "Subskrybowano",
   "0cb595c9af7daaaa": "Subskrybowanie…",
   "5aa20c68a0588ae4": "Subskrypcja nie powiodła się",
@@ -9603,6 +9604,10 @@
   "609cb65aa4b24ee9": "Nie udało się skopiować tekstu do schowka.",
   "a2e88c6000ce259f": "Clipboard API jest niedostępne podczas odczytu tekstu.",
   "29e03bbf849d87e3": "Nie udało się odczytać tekstu ze schowka.",
+  "b7dba7405298738a": "Nie udało się rozpocząć logowania",
+  "f393e2ed2a5db31a": "Przeglądarka zablokowała stronę logowania. Zezwól na wyskakujące okna dla tej witryny i spróbuj ponownie.",
+  "445d87468187ff0e": "Ten link logowania nie jest adresem internetowym, więc nie został otwarty.",
+  "46537f0d9f731ba8": "Nie udało się otworzyć strony logowania.",
   "d0615e8d78797816": ["Nie udało się utworzyć repozytorium ", ["label"]],
   "5c159f439485e134": [["error"], " Użyj opcji Opublikuj repozytorium w menu Git, aby ponowić."],
   "2b0b172fde910204": ["Opublikowano na ", ["label"]],
@@ -11545,6 +11550,7 @@
   "78807d2cfb173b59": "Automatyzacje",
   "3077560fdab78024": "Zarządzaj zaplanowanymi zadaniami",
   "381a989d1c911bf6": ["Edytuj ", ["title"]],
+  "e8e8dce93d7db16e": ["Zaloguj się dla ", ["title"]],
   "c45431083208136c": ["Uruchom ", ["title"], " teraz"],
   "f5c63577e3b049cb": ["Wstrzymaj ", ["title"]],
   "12dba92e457057bd": ["Wznów ", ["title"]],
@@ -19443,7 +19449,6 @@
   "381447d7c9182f7e": ["Połącz się na ", ["environment"], ", aby załadować modele."],
   "3447b7e316cd3161": ["Zaloguj się na ", ["environment"], "."],
   "2ff57f87e8109ebd": "Logowanie u dostawcy nie powiodło się. Spróbuj ponownie.",
-  "445d87468187ff0e": "Ten link logowania nie jest adresem internetowym, więc nie został otwarty.",
   "8301f8ff80b05204": "Nie udało się otworzyć strony logowania. Skopiuj link i otwórz go w przeglądarce.",
   "fc4d22d805be5987": "Konto",
   "50528e41401a698f": "Metoda logowania",
@@ -20213,6 +20218,7 @@
       "i": 1
     }
   ],
+  "32111e0efc4c768e": "Zaloguj się ponownie",
   "f2a687289f3b3c81": "Dostawy",
   "fdf273ca647a967f": "Usuń",
   "bb8f728be563f991": [

@@ -504,6 +504,7 @@
   "171d2bd28d10fcc1": "Det finns redan en vy med det här namnet.",
   "022d9260b1392e3c": ["Vid ", ["event"], " från ", ["server"]],
   "459ff627953ebdf5": ["Vid ", ["event"], " (", ["filters"], ") från ", ["server"]],
+  "cb81967c0bc36f12": "Inloggning krävs",
   "565ea9e3a8ee8461": "Prenumeration aktiv",
   "0cb595c9af7daaaa": "Startar prenumeration…",
   "5aa20c68a0588ae4": "Prenumerationen misslyckades",
@@ -10051,6 +10052,7 @@
   "5711fad64864f5bd": "Den nuvarande URL:en slutar fungera omedelbart.",
   "0e518931a3263996": "Rotera",
   "5bc4fd28bc869955": "Kunde inte rotera URL:en",
+  "b7dba7405298738a": "Kunde inte starta inloggningen",
   "0e7073cce8b153c8": "Kunde inte köra uppgiften",
   "a38658ac69f74ec8": "Kunde inte uppdatera uppgiften",
   "6ae5ca29f022cd56": "Kunde inte ta bort uppgiften",
@@ -10060,6 +10062,7 @@
   "fa68c8daf15dc314": [["schedule"], " · Pausad"],
   "b93a09abf3ada88f": [["schedule"], " · ", ["subscription"]],
   "c7679da7fa17d936": [["schedule"], " · ", ["nextRun"]],
+  "efe494823426a7f9": "Logga in igen",
   "201d23b39a70d0df": "Återuppta",
   "ee3624f690dee81b": "Kör nu",
   "fd18f42dccbb6610": "Ta bort uppgiften?",
@@ -12766,7 +12769,6 @@
     ["app"],
     ". Den är kopierad. Servern slutför inloggningen även om du lämnar appen."
   ],
-  "b7dba7405298738a": "Kunde inte starta inloggningen",
   "7eb1224f0e21c438": "Inloggningen slutfördes inte",
   "cfd279766f78330b": [
     "Inloggad. Begäranden till ",

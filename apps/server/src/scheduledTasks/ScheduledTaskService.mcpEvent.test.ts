@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Node's HMAC signs as an outside MCP server would.
 import * as NodeCrypto from "node:crypto";
+import * as NodeNet from "node:net";
 
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
@@ -9,13 +10,17 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as McpWebhookTransport from "../mcp/McpWebhookTransport.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -23,6 +28,7 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
+import * as McpEventAuthorization from "./McpEventAuthorization.ts";
 import * as McpEventClient from "./McpEventClient.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 
@@ -34,6 +40,19 @@ type SendInput = Parameters<
 const decodeUpsertInput = Schema.decodeUnknownEffect(ScheduledTaskUpsertInput);
 const SERVER_URL = "https://events.example/mcp";
 const LOCAL_ORIGIN = "http://127.0.0.1:4100";
+/** Where the user's browser reaches this server. */
+const CLIENT_ORIGIN = "https://t3.example";
+const ISSUER = "https://events.example/api/auth";
+const RESOURCE_METADATA_URL =
+  "https://events.example/.well-known/oauth-protected-resource/mcp?elicitation_mode=model";
+/** What names resolve to. The MCP server's own is a tailnet address, as a user's can be. */
+const ADDRESSES: Readonly<Record<string, string>> = {
+  "events.example": "100.64.0.7",
+  "auth.example": "93.184.216.34",
+  "internal.example": "10.0.0.5",
+};
+const NEEDS_SIGN_IN =
+  "Sign in to events so this task can receive its events (Settings → Scheduled tasks).";
 
 const eventTaskInput = (overrides: Record<string, unknown> = {}) =>
   decodeUpsertInput({
@@ -57,6 +76,18 @@ const eventTaskInput = (overrides: Record<string, unknown> = {}) =>
     ...overrides,
   });
 
+interface AuthorizationCall {
+  readonly url: string;
+  readonly body: Record<string, unknown>;
+}
+
+/** A request as it left: through which client, and what it does with a redirect. */
+interface SentRequest {
+  readonly url: string;
+  readonly via: "own" | "public";
+  readonly redirect: string | undefined;
+}
+
 interface ServerCall {
   readonly method: string;
   readonly headers: Readonly<Record<string, string>>;
@@ -71,8 +102,33 @@ interface ServerCall {
 /** An MCP server with the Events extension: it verifies the hook before it subscribes. */
 const makeFakeServer = (unsubscribes: Queue.Queue<ServerCall>) => {
   const calls: Array<ServerCall> = [];
+  /** Requests to the authorization server: metadata, registration and tokens. */
+  const authorizationCalls: Array<AuthorizationCall> = [];
+  const requests: Array<SentRequest> = [];
   const state = {
     service: undefined as Service | undefined,
+    /** Where the Bot's config says the server is. */
+    url: SERVER_URL,
+    /** Where the server's 401 says its sign-in details are. */
+    resourceMetadataUrl: RESOURCE_METADATA_URL,
+    protectedResource: { resource: SERVER_URL, authorization_servers: [ISSUER] } as Record<
+      string,
+      unknown
+    >,
+    /** Where the authorization server is, and what its metadata says in place of the usual. */
+    issuer: ISSUER,
+    authorizationServer: {} as Record<string, unknown>,
+    /** What the Bot's config sends with every request. */
+    headers: { authorization: "Bearer server-token" } as Record<string, string>,
+    /** The one bearer token the server takes, when it takes only a signed-in user's requests. */
+    accessToken: null as string | null,
+    issuedTokens: 0,
+    /** Seconds an issued access token lasts. */
+    tokenLifetime: 3600,
+    refreshRefused: false,
+    /** The PKCE challenge each code the user's approval issued must be redeemed with. */
+    codes: new Map<string, string>(),
+    approvals: 0,
     subscribeError: null as { code: number; message: string } | null,
     /** Why the Bot can no longer hold the subscription, while it cannot. */
     resolveError: null as string | null,
@@ -132,53 +188,180 @@ const makeFakeServer = (unsubscribes: Queue.Queue<ServerCall>) => {
       }),
     );
 
-  const client = HttpClient.make((request) =>
-    Effect.gen(function* () {
-      const message =
-        request.body._tag === "Uint8Array"
-          ? JSON.parse(new TextDecoder().decode(request.body.body))
-          : {};
-      const call: ServerCall = {
-        method: message.method,
-        headers: request.headers,
-        params: message.params,
-      };
-      calls.push(call);
-      if (call.method === "events/unsubscribe") {
-        yield* Queue.offer(unsubscribes, call);
-        if (state.unsubscribeGate !== null) yield* Deferred.await(state.unsubscribeGate);
-        return respond(request, { result: {} });
-      }
-      if (state.subscribeError !== null) {
-        const error = state.subscribeError;
-        state.subscribeError = null;
-        return respond(request, { error });
-      }
-      state.secret = call.params.delivery.secret!;
-      const challenge = `challenge-${calls.length}`;
-      const answer = yield* post(
-        call.params.delivery.url,
-        { type: "verification", challenge },
-        {
-          webhookId: `msg_verification_${calls.length}`,
-          subscriptionId: subscriptionId(call.params),
-        },
-      ).pipe(Effect.orDie);
-      if (answer._tag !== "challenge" || answer.challenge !== challenge) {
-        return respond(request, {
-          error: { code: -32015, message: "The callback endpoint failed verification" },
-        });
-      }
-      const now = yield* Clock.currentTimeMillis;
-      return respond(request, {
-        result: {
-          id: subscriptionId(call.params),
-          refreshBefore: DateTime.formatIso(DateTime.makeUnsafe(now + 24 * 60 * 60_000)),
-          cursor: null,
-        },
+  const json = (
+    request: Parameters<Parameters<typeof HttpClient.make>[0]>[0],
+    status: number,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ) =>
+    HttpClientResponse.fromWeb(
+      request,
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json", ...headers },
+      }),
+    );
+
+  const issueToken = () => {
+    state.issuedTokens += 1;
+    state.accessToken = `access-${state.issuedTokens}`;
+    return {
+      access_token: state.accessToken,
+      token_type: "Bearer",
+      expires_in: state.tokenLifetime,
+      refresh_token: `refresh-${state.issuedTokens}`,
+    };
+  };
+
+  /** The authorization server the MCP server's metadata names. */
+  const authorize = (
+    request: Parameters<Parameters<typeof HttpClient.make>[0]>[0],
+    text: string,
+  ) => {
+    const server = new URL(state.url);
+    const issuer = new URL(state.issuer);
+    const issuerPath = issuer.pathname === "/" ? "" : issuer.pathname;
+    if (
+      request.url === state.resourceMetadataUrl ||
+      request.url === `${server.origin}/.well-known/oauth-protected-resource${server.pathname}`
+    ) {
+      authorizationCalls.push({ url: request.url, body: {} });
+      return json(request, 200, state.protectedResource);
+    }
+    if (request.url === `${issuer.origin}/.well-known/oauth-authorization-server${issuerPath}`) {
+      authorizationCalls.push({ url: request.url, body: {} });
+      return json(request, 200, {
+        issuer: state.issuer,
+        authorization_endpoint: `${state.issuer}/authorize`,
+        token_endpoint: `${state.issuer}/token`,
+        registration_endpoint: `${state.issuer}/register`,
+        grant_types_supported: ["authorization_code", "refresh_token"],
+        code_challenge_methods_supported: ["S256"],
+        token_endpoint_auth_methods_supported: ["none"],
+        ...state.authorizationServer,
       });
-    }),
-  );
+    }
+    if (request.url === `${state.issuer}/register`) {
+      authorizationCalls.push({ url: request.url, body: JSON.parse(text) });
+      return json(request, 201, { client_id: "client-t3" });
+    }
+    if (request.url === `${state.issuer}/token`) {
+      const form = Object.fromEntries(new URLSearchParams(text));
+      authorizationCalls.push({ url: request.url, body: form });
+      if (form.grant_type === "refresh_token") {
+        return state.refreshRefused || form.refresh_token !== `refresh-${state.issuedTokens}`
+          ? json(request, 400, { error: "invalid_grant" })
+          : json(request, 200, issueToken());
+      }
+      const challenge = state.codes.get(form.code ?? "");
+      state.codes.delete(form.code ?? "");
+      const redeemed =
+        challenge !== undefined &&
+        challenge ===
+          NodeCrypto.createHash("sha256")
+            .update(form.code_verifier ?? "")
+            .digest("base64url");
+      return redeemed
+        ? json(request, 200, issueToken())
+        : json(request, 400, { error: "invalid_grant" });
+    }
+    return undefined;
+  };
+
+  /** The user approves the sign-in page; their browser then loads the address this returns. */
+  const approve = (authorizationUrl: string) => {
+    const page = new URL(authorizationUrl);
+    state.approvals += 1;
+    const code = `code-${state.approvals}`;
+    state.codes.set(code, page.searchParams.get("code_challenge")!);
+    return { state: page.searchParams.get("state")!, code };
+  };
+
+  const clientVia = (via: SentRequest["via"]) =>
+    HttpClient.make((request) =>
+      Effect.gen(function* () {
+        const init = yield* Effect.serviceOption(FetchHttpClient.RequestInit);
+        requests.push({
+          url: request.url,
+          via,
+          redirect: Option.getOrUndefined(init)?.redirect,
+        });
+        const text =
+          request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+        const authorization = authorize(request, text);
+        if (authorization !== undefined) return authorization;
+        if (request.url !== state.url) return json(request, 404, { error: "not_found" });
+        const message = JSON.parse(text);
+        const call: ServerCall = {
+          method: message.method,
+          headers: request.headers,
+          params: message.params,
+        };
+        calls.push(call);
+        if (
+          state.accessToken !== null &&
+          call.headers["authorization"] !== `Bearer ${state.accessToken}`
+        ) {
+          return json(
+            request,
+            401,
+            { error: "unauthorized" },
+            {
+              "www-authenticate": `Bearer resource_metadata="${state.resourceMetadataUrl}", scope="mcp offline_access"`,
+            },
+          );
+        }
+        if (call.method === "events/unsubscribe") {
+          yield* Queue.offer(unsubscribes, call);
+          if (state.unsubscribeGate !== null) yield* Deferred.await(state.unsubscribeGate);
+          return respond(request, { result: {} });
+        }
+        if (state.subscribeError !== null) {
+          const error = state.subscribeError;
+          state.subscribeError = null;
+          return respond(request, { error });
+        }
+        state.secret = call.params.delivery.secret!;
+        const challenge = `challenge-${calls.length}`;
+        const answer = yield* post(
+          call.params.delivery.url,
+          { type: "verification", challenge },
+          {
+            webhookId: `msg_verification_${calls.length}`,
+            subscriptionId: subscriptionId(call.params),
+          },
+        ).pipe(Effect.orDie);
+        if (answer._tag !== "challenge" || answer.challenge !== challenge) {
+          return respond(request, {
+            error: { code: -32015, message: "The callback endpoint failed verification" },
+          });
+        }
+        const now = yield* Clock.currentTimeMillis;
+        return respond(request, {
+          result: {
+            id: subscriptionId(call.params),
+            refreshBefore: DateTime.formatIso(DateTime.makeUnsafe(now + 24 * 60 * 60_000)),
+            cursor: null,
+          },
+        });
+      }),
+    );
+
+  /** Public addresses only, as the real transport, with `ADDRESSES` for a resolver. */
+  const publicTransport = {
+    check: (url: URL) => {
+      const host = url.hostname.replace(/^\[(.*)\]$/, "$1");
+      const address = NodeNet.isIP(host) === 0 ? ADDRESSES[host] : host;
+      return address !== undefined && McpWebhookTransport.isGloballyRoutable(address)
+        ? Effect.void
+        : Effect.fail(
+            new McpWebhookTransport.WebhookAddressRejected({
+              message: `${host} is not a public address`,
+            }),
+          );
+    },
+    client: clientVia("public"),
+  };
 
   const lastSubscribe = () => calls.findLast((call) => call.method === "events/subscribe")!;
 
@@ -217,7 +400,19 @@ const makeFakeServer = (unsubscribes: Queue.Queue<ServerCall>) => {
     );
   };
 
-  return { calls, unsubscribes, state, client, deliver, notify, subscriptionId };
+  return {
+    calls,
+    authorizationCalls,
+    requests,
+    unsubscribes,
+    state,
+    client: clientVia("own"),
+    publicTransport,
+    deliver,
+    notify,
+    subscriptionId,
+    approve,
+  };
 };
 
 /** Runs `work`, then waits for a span named `name` that it started, even in a forked fiber, to end. */
@@ -244,6 +439,8 @@ const withService = <A, E>(
   body: (input: {
     readonly service: Service;
     readonly server: ReturnType<typeof makeFakeServer>;
+    /** What the server's secret store holds, by name. */
+    readonly secrets: ReadonlyMap<string, Uint8Array>;
     readonly sends: Queue.Queue<SendInput>;
     /** Ends every turn the task's messages start; until then they run. */
     readonly turnsEnd: Deferred.Deferred<void>;
@@ -257,6 +454,7 @@ const withService = <A, E>(
     const sent: Array<SendInput> = [];
     const turnsEnd = yield* Deferred.make<void>();
     const workers = new Map<string, Effect.Effect<void>>();
+    const secrets = new Map<string, Uint8Array>();
     const layerPublisher = Layer.effect(
       ScheduledTaskService.ScheduledTaskMcpEventPublisher,
       McpEventClient.make(({ threadId, server: name }) =>
@@ -265,12 +463,25 @@ const withService = <A, E>(
               new McpEventClient.McpEventRequestError({ message: server.state.resolveError }),
             )
           : threadId === ("thread-bot" as ThreadId) && name === "events"
-            ? Effect.succeed({ url: SERVER_URL, headers: { authorization: "Bearer server-token" } })
+            ? Effect.succeed({ url: server.state.url, headers: server.state.headers })
             : Effect.fail(
                 new McpEventClient.McpEventRequestError({ message: `No MCP server ${name}.` }),
               ),
       ),
-    ).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, server.client)));
+    ).pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(HttpClient.HttpClient, server.client),
+          Layer.succeed(McpEventAuthorization.McpEventPublicTransport, server.publicTransport),
+          NodePlatformCrypto.layer,
+          Layer.mock(ServerSecretStore.ServerSecretStore)({
+            get: (name) => Effect.sync(() => Option.fromUndefinedOr(secrets.get(name))),
+            set: (name, value) => Effect.sync(() => void secrets.set(name, value)),
+            remove: (name) => Effect.sync(() => void secrets.delete(name)),
+          }),
+        ),
+      ),
+    );
     const layerDependencies = Layer.mergeAll(
       NodePlatformCrypto.layer,
       Layer.succeed(Scheduler.Scheduler, {
@@ -324,6 +535,7 @@ const withService = <A, E>(
       return yield* body({
         service,
         server,
+        secrets,
         sends,
         turnsEnd,
         refresh: Effect.suspend(() => workers.get("mcp-event-subscriptions")!),
@@ -611,6 +823,520 @@ it.effect("holds events for the task's coalesce window and runs them as one turn
       yield* dispatchDue;
       assert.match((yield* Queue.take(sends)).text, /one[\s\S]*two[\s\S]*three/);
       assert.equal(yield* Queue.size(sends), 0);
+    }),
+  ),
+);
+
+const subscribes = (server: ReturnType<typeof makeFakeServer>) =>
+  server.calls.filter((call) => call.method === "events/subscribe");
+const tokenRequests = (server: ReturnType<typeof makeFakeServer>) =>
+  server.authorizationCalls.filter((call) => call.url === `${ISSUER}/token`);
+
+/** An event task at a server that takes only a signed-in user's requests, signed in. */
+const signedInTask = (input: {
+  readonly service: Service;
+  readonly server: ReturnType<typeof makeFakeServer>;
+}) =>
+  Effect.gen(function* () {
+    input.server.state.headers = {};
+    input.server.state.accessToken = "not-issued-yet";
+    const { task } = yield* input.service.upsert(yield* eventTaskInput());
+    const { authorizationUrl } = yield* input.service.startMcpEventSignIn({
+      id: task.id,
+      origin: CLIENT_ORIGIN,
+    });
+    yield* input.service.completeMcpEventSignIn(input.server.approve(authorizationUrl));
+    return { task, authorizationUrl };
+  });
+
+it.effect(
+  "marks a task whose server wants a sign-in, and rechecks it hourly instead of backing off",
+  () =>
+    withService(({ service, server, secrets, refresh }) =>
+      Effect.gen(function* () {
+        server.state.headers = {};
+        server.state.accessToken = "not-issued-yet";
+        const { task } = yield* service.upsert(yield* eventTaskInput());
+        assert.deepEqual(task.subscription, {
+          status: "failed",
+          refreshBefore: null,
+          lastError: NEEDS_SIGN_IN,
+          needsSignIn: true,
+        });
+        assert.isUndefined(subscribes(server)[0]?.headers["authorization"]);
+        // The first pass after start subscribes every enabled task again.
+        yield* refresh;
+        assert.equal(subscribes(server).length, 2);
+        for (const wait of ["31 seconds", "2 minutes", "30 minutes"] as const) {
+          yield* TestClock.adjust(wait);
+          yield* refresh;
+        }
+        assert.equal(subscribes(server).length, 2);
+        yield* TestClock.adjust("28 minutes");
+        yield* refresh;
+        assert.equal(subscribes(server).length, 3);
+        assert.isTrue((yield* service.list()).tasks[0]!.subscription?.needsSignIn);
+        assert.equal(secrets.size, 0);
+      }),
+    ),
+);
+
+it.effect(
+  "signs a task in through the user's browser, then subscribes it with the grant at once",
+  () =>
+    withService(({ service, server, secrets }) =>
+      Effect.gen(function* () {
+        const { task, authorizationUrl } = yield* signedInTask({ service, server });
+
+        const page = new URL(authorizationUrl);
+        assert.equal(`${page.origin}${page.pathname}`, `${ISSUER}/authorize`);
+        const redirectUri = `${CLIENT_ORIGIN}/api/mcp-events/oauth/callback`;
+        assert.deepEqual(
+          Object.fromEntries(
+            [...page.searchParams].filter(
+              ([name]) => name !== "state" && name !== "code_challenge",
+            ),
+          ),
+          {
+            response_type: "code",
+            client_id: "client-t3",
+            redirect_uri: redirectUri,
+            code_challenge_method: "S256",
+            resource: SERVER_URL,
+            scope: "mcp offline_access",
+          },
+        );
+        assert.isAtLeast(Buffer.from(page.searchParams.get("state")!, "base64url").length, 32);
+        const registration = server.authorizationCalls.find(
+          (call) => call.url === `${ISSUER}/register`,
+        );
+        assert.deepEqual(registration?.body, {
+          client_name: "T3 Code",
+          redirect_uris: [redirectUri],
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+          token_endpoint_auth_method: "none",
+          scope: "mcp offline_access",
+        });
+        const [exchange] = tokenRequests(server);
+        assert.include(exchange?.body, {
+          grant_type: "authorization_code",
+          client_id: "client-t3",
+          redirect_uri: redirectUri,
+          resource: SERVER_URL,
+        });
+
+        assert.equal(subscribes(server).at(-1)?.headers["authorization"], "Bearer access-1");
+        assert.deepEqual((yield* service.list()).tasks[0]!.subscription, {
+          status: "active",
+          refreshBefore: "1970-01-02T00:00:00.000Z",
+          lastError: null,
+          signedIn: true,
+        });
+        assert.equal(secrets.size, 1);
+
+        const replayed = yield* Effect.flip(
+          service.completeMcpEventSignIn({
+            state: page.searchParams.get("state")!,
+            code: "code-1",
+          }),
+        );
+        assert.include(replayed.message, "already used");
+        assert.equal(tokenRequests(server).length, 1);
+
+        yield* awaitingSpan("McpEventAuthorization.forget", service.delete({ id: task.id }));
+        assert.equal(
+          (yield* Queue.take(server.unsubscribes)).headers["authorization"],
+          "Bearer access-1",
+        );
+        assert.equal(secrets.size, 0);
+      }),
+    ),
+);
+
+it.effect("renews a token that expired or that the server refuses, once, and subscribes", () =>
+  withService(({ service, server, refresh }) =>
+    Effect.gen(function* () {
+      yield* signedInTask({ service, server });
+      yield* refresh;
+      server.state.tokenLifetime = 7 * 24 * 60 * 60;
+
+      yield* TestClock.adjust("61 minutes");
+      yield* refresh;
+      assert.include(tokenRequests(server).at(-1)?.body, {
+        grant_type: "refresh_token",
+        refresh_token: "refresh-1",
+        client_id: "client-t3",
+        resource: SERVER_URL,
+      });
+      assert.equal(subscribes(server).at(-1)?.headers["authorization"], "Bearer access-2");
+      assert.equal(tokenRequests(server).length, 2);
+
+      // The server ends access-2 early; only its answer says so.
+      server.state.accessToken = "ended-early";
+      const before = subscribes(server).length;
+      yield* TestClock.adjust("61 minutes");
+      yield* refresh;
+      assert.deepEqual(
+        subscribes(server)
+          .slice(before)
+          .map((call) => call.headers["authorization"]),
+        ["Bearer access-2", "Bearer access-3"],
+      );
+      assert.equal(tokenRequests(server).length, 3);
+      assert.equal((yield* service.list()).tasks[0]!.subscription?.status, "active");
+    }),
+  ),
+);
+
+it.effect("asks for a sign-in again when the token can no longer be renewed", () =>
+  withService(({ service, server, secrets, refresh }) =>
+    Effect.gen(function* () {
+      yield* signedInTask({ service, server });
+      yield* refresh;
+      server.state.refreshRefused = true;
+      yield* TestClock.adjust("61 minutes");
+      yield* refresh;
+      const subscription = (yield* service.list()).tasks[0]!.subscription;
+      assert.equal(subscription?.status, "failed");
+      assert.isTrue(subscription?.needsSignIn);
+      assert.equal(subscription?.lastError, NEEDS_SIGN_IN);
+      assert.equal(secrets.size, 0);
+    }),
+  ),
+);
+
+it.effect("stores nothing for a sign-in it did not start, or one the user refused", () =>
+  withService(({ service, server, secrets }) =>
+    Effect.gen(function* () {
+      server.state.headers = {};
+      server.state.accessToken = "not-issued-yet";
+      const { task } = yield* service.upsert(yield* eventTaskInput());
+      const unknown = yield* Effect.flip(
+        service.completeMcpEventSignIn({ state: "never-issued", code: "code-1" }),
+      );
+      assert.include(unknown.message, "expired or was already used");
+
+      const { authorizationUrl } = yield* service.startMcpEventSignIn({
+        id: task.id,
+        origin: CLIENT_ORIGIN,
+      });
+      const refused = yield* Effect.flip(
+        service.completeMcpEventSignIn({ ...server.approve(authorizationUrl), code: null }),
+      );
+      assert.equal(refused.message, "The sign-in was not approved.");
+
+      const late = yield* service.startMcpEventSignIn({ id: task.id, origin: CLIENT_ORIGIN });
+      yield* TestClock.adjust("11 minutes");
+      const expired = yield* Effect.flip(
+        service.completeMcpEventSignIn(server.approve(late.authorizationUrl)),
+      );
+      assert.include(expired.message, "expired or was already used");
+
+      assert.equal(tokenRequests(server).length, 0);
+      assert.equal(secrets.size, 0);
+      assert.isTrue((yield* service.list()).tasks[0]!.subscription?.needsSignIn);
+    }),
+  ),
+);
+
+it.effect("leaves a server whose config sends its own Authorization header to that header", () =>
+  withService(({ service, server, secrets }) =>
+    Effect.gen(function* () {
+      server.state.accessToken = "not-the-config-token";
+      const { task } = yield* service.upsert(yield* eventTaskInput());
+      assert.equal(subscribes(server)[0]?.headers["authorization"], "Bearer server-token");
+      assert.deepEqual(task.subscription, {
+        status: "failed",
+        refreshBefore: null,
+        lastError: "The MCP server refused the Authorization header from its config.",
+      });
+      const refused = yield* Effect.flip(
+        service.startMcpEventSignIn({ id: task.id, origin: CLIENT_ORIGIN }),
+      );
+      assert.include(refused.message, "sends its own Authorization header");
+      assert.deepEqual(server.authorizationCalls, []);
+      assert.equal(secrets.size, 0);
+    }),
+  ),
+);
+
+it.effect("replaces the task's sign-in when the user signs in again, as another account", () =>
+  withService(({ service, server, secrets }) =>
+    Effect.gen(function* () {
+      const { task } = yield* signedInTask({ service, server });
+      const again = yield* service.startMcpEventSignIn({ id: task.id, origin: CLIENT_ORIGIN });
+      assert.equal(subscribes(server).at(-1)?.headers["authorization"], "Bearer access-1");
+      yield* service.completeMcpEventSignIn(server.approve(again.authorizationUrl));
+      assert.equal(subscribes(server).at(-1)?.headers["authorization"], "Bearer access-2");
+      assert.deepEqual((yield* service.list()).tasks[0]!.subscription, {
+        status: "active",
+        refreshBefore: "1970-01-02T00:00:00.000Z",
+        lastError: null,
+        signedIn: true,
+      });
+      assert.equal(secrets.size, 1);
+    }),
+  ),
+);
+
+it.effect("ignores a sign-in that was for another server address", () =>
+  withService(({ service, server, secrets, refresh }) =>
+    Effect.gen(function* () {
+      yield* signedInTask({ service, server });
+      server.state.url = `${SERVER_URL}?connection=another`;
+      yield* refresh;
+      assert.isUndefined(subscribes(server).at(-1)?.headers["authorization"]);
+      assert.deepEqual((yield* service.list()).tasks[0]!.subscription, {
+        status: "failed",
+        refreshBefore: "1970-01-02T00:00:00.000Z",
+        lastError: NEEDS_SIGN_IN,
+        needsSignIn: true,
+      });
+      assert.equal(secrets.size, 0);
+    }),
+  ),
+);
+
+it.effect(
+  "gives a task recreated under a deleted task's id neither that task's sign-in nor its sign-out",
+  () =>
+    withService(({ service, server, secrets }) =>
+      Effect.gen(function* () {
+        const { task } = yield* signedInTask({ service, server });
+        const unsubscribeGate = yield* Deferred.make<void>();
+        server.state.unsubscribeGate = unsubscribeGate;
+        yield* awaitingSpan(
+          "McpEventAuthorization.forget",
+          Effect.gen(function* () {
+            yield* service.delete({ id: task.id });
+            const ending = yield* Queue.take(server.unsubscribes);
+            assert.equal(ending.headers["authorization"], "Bearer access-1");
+
+            yield* TestClock.adjust("1 second");
+            const recreated = yield* service.upsert(yield* eventTaskInput());
+            assert.equal(recreated.task.id, task.id);
+            assert.isUndefined(subscribes(server).at(-1)?.headers["authorization"]);
+            assert.isTrue(recreated.task.subscription?.needsSignIn);
+
+            const { authorizationUrl } = yield* service.startMcpEventSignIn({
+              id: task.id,
+              origin: CLIENT_ORIGIN,
+            });
+            yield* service.completeMcpEventSignIn(server.approve(authorizationUrl));
+            assert.equal(subscribes(server).at(-1)?.headers["authorization"], "Bearer access-2");
+            // The deleted task's unsubscribe answers only now, and its sign-out follows.
+            yield* Deferred.succeed(unsubscribeGate, undefined);
+          }),
+        );
+        assert.equal(secrets.size, 1);
+        assert.isTrue((yield* service.list()).tasks[0]!.subscription?.signedIn);
+      }),
+    ),
+);
+
+const refusals: ReadonlyArray<{
+  readonly name: string;
+  readonly arrange: (state: ReturnType<typeof makeFakeServer>["state"]) => void;
+  readonly message: string;
+  /** An address the server named that no request may go to. */
+  readonly unreached?: string;
+}> = [
+  {
+    name: "sign-in details for a different address",
+    arrange: (state) => {
+      state.protectedResource = {
+        ...state.protectedResource,
+        resource: "https://other.example/mcp",
+      };
+    },
+    message: "its sign-in details are for a different address.",
+  },
+  {
+    name: "metadata that names another issuer",
+    arrange: (state) => {
+      state.authorizationServer = { issuer: "https://events.example/other" };
+    },
+    message: "it does not say how to sign in.",
+  },
+  {
+    name: "an authorization server without S256",
+    arrange: (state) => {
+      state.authorizationServer = { code_challenge_methods_supported: ["plain"] };
+    },
+    message: "it does not support PKCE.",
+  },
+  {
+    name: "an authorization server without registration",
+    arrange: (state) => {
+      state.authorizationServer = { registration_endpoint: undefined };
+    },
+    message: "it does not let apps register themselves.",
+  },
+  {
+    name: "a token endpoint on plain http",
+    arrange: (state) => {
+      state.authorizationServer = { token_endpoint: "http://events.example/api/auth/token" };
+    },
+    message: "one of its sign-in addresses is not at a public https address or the server's own.",
+    unreached: "http://events.example",
+  },
+  {
+    name: "a token endpoint on this machine",
+    arrange: (state) => {
+      state.authorizationServer = { token_endpoint: "http://localhost:6379/token" };
+    },
+    message: "one of its sign-in addresses is not at a public https address or the server's own.",
+    unreached: "http://localhost:6379",
+  },
+  {
+    name: "a registration endpoint on this machine",
+    arrange: (state) => {
+      state.authorizationServer = { registration_endpoint: "http://[::1]:8080/register" };
+    },
+    message: "one of its sign-in addresses is not at a public https address or the server's own.",
+    unreached: "http://[::1]:8080",
+  },
+  {
+    name: "a sign-in page on this machine",
+    arrange: (state) => {
+      state.authorizationServer = { authorization_endpoint: "http://127.0.0.1:9999/authorize" };
+    },
+    message: "one of its sign-in addresses is not at a public https address or the server's own.",
+    unreached: "http://127.0.0.1:9999",
+  },
+  {
+    name: "an authorization server on this machine",
+    arrange: (state) => {
+      state.issuer = "http://127.0.0.1:9999";
+      state.protectedResource = {
+        ...state.protectedResource,
+        authorization_servers: [state.issuer],
+      };
+    },
+    message: "its authorization server is not at a public https address or the server's own.",
+    unreached: "http://127.0.0.1:9999",
+  },
+  {
+    name: "an authorization server at a private address",
+    arrange: (state) => {
+      state.issuer = "https://10.0.0.5";
+      state.protectedResource = {
+        ...state.protectedResource,
+        authorization_servers: [state.issuer],
+      };
+    },
+    message: "its authorization server is not at a public https address or the server's own.",
+    unreached: "https://10.0.0.5",
+  },
+  {
+    name: "an authorization server whose name resolves to a private address",
+    arrange: (state) => {
+      state.issuer = "https://internal.example";
+      state.protectedResource = {
+        ...state.protectedResource,
+        authorization_servers: [state.issuer],
+      };
+    },
+    message: "its authorization server is not at a public https address or the server's own.",
+    unreached: "https://internal.example",
+  },
+];
+
+it.effect.each(refusals)("refuses to sign in to a server with $name", (refusal) =>
+  withService(({ service, server, secrets }) =>
+    Effect.gen(function* () {
+      server.state.headers = {};
+      server.state.accessToken = "not-issued-yet";
+      refusal.arrange(server.state);
+      const { task } = yield* service.upsert(yield* eventTaskInput());
+      const refused = yield* Effect.flip(
+        service.startMcpEventSignIn({ id: task.id, origin: CLIENT_ORIGIN }),
+      );
+      assert.equal(refused.message, `Could not sign in to events.example: ${refusal.message}`);
+      const unreached = refusal.unreached;
+      if (unreached !== undefined) {
+        assert.deepEqual(
+          server.requests.filter((request) => request.url.startsWith(unreached)),
+          [],
+        );
+      }
+      assert.isFalse(server.requests.some((request) => request.url.endsWith("/register")));
+      assert.equal(secrets.size, 0);
+    }),
+  ),
+);
+
+it.effect(
+  "reads a server's sign-in details from its own address when its 401 points at this machine",
+  () =>
+    withService(({ service, server }) =>
+      Effect.gen(function* () {
+        server.state.headers = {};
+        server.state.accessToken = "not-issued-yet";
+        server.state.resourceMetadataUrl = "http://127.0.0.1:9999/admin/restart?now=1";
+        const { task } = yield* service.upsert(yield* eventTaskInput());
+        const { authorizationUrl } = yield* service.startMcpEventSignIn({
+          id: task.id,
+          origin: CLIENT_ORIGIN,
+        });
+        assert.isTrue(authorizationUrl.startsWith(`${ISSUER}/authorize?`));
+        assert.deepEqual(
+          server.requests.filter((request) => request.url.startsWith("http://127.0.0.1")),
+          [],
+        );
+        // The server's own name resolves to a private address; its own origin needs no check.
+        assert.deepEqual([...new Set(server.requests.map((request) => request.via))], ["own"]);
+        assert.deepEqual(
+          [
+            ...new Set(
+              server.requests
+                .filter((request) => request.url !== SERVER_URL)
+                .map((request) => request.redirect),
+            ),
+          ],
+          ["error"],
+        );
+      }),
+    ),
+);
+
+it.effect(
+  "reaches an authorization server on another origin only at a public address, through the pinned client",
+  () =>
+    withService(({ service, server }) =>
+      Effect.gen(function* () {
+        server.state.issuer = "https://auth.example";
+        server.state.protectedResource = {
+          resource: SERVER_URL,
+          authorization_servers: [server.state.issuer],
+        };
+        yield* signedInTask({ service, server });
+        const elsewhere = server.requests.filter((request) =>
+          request.url.startsWith("https://auth.example"),
+        );
+        assert.isAtLeast(elsewhere.length, 3);
+        assert.deepEqual([...new Set(elsewhere.map((request) => request.via))], ["public"]);
+        assert.equal(subscribes(server).at(-1)?.headers["authorization"], "Bearer access-1");
+        assert.equal((yield* service.list()).tasks[0]!.subscription?.status, "active");
+      }),
+    ),
+);
+
+it.effect("lets a server on this machine name a sign-in service on this machine", () =>
+  withService(({ service, server }) =>
+    Effect.gen(function* () {
+      server.state.url = "http://localhost:4000/mcp";
+      server.state.resourceMetadataUrl =
+        "http://localhost:4000/.well-known/oauth-protected-resource/mcp";
+      server.state.issuer = "http://127.0.0.1:9000";
+      server.state.protectedResource = {
+        resource: server.state.url,
+        authorization_servers: [server.state.issuer],
+      };
+      yield* signedInTask({ service, server });
+      assert.deepEqual([...new Set(server.requests.map((request) => request.via))], ["own"]);
+      assert.equal((yield* service.list()).tasks[0]!.subscription?.status, "active");
     }),
   ),
 );

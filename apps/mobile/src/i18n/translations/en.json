@@ -483,6 +483,7 @@
   "171d2bd28d10fcc1": "A view with this name already exists.",
   "022d9260b1392e3c": ["On ", ["event"], " from ", ["server"]],
   "459ff627953ebdf5": ["On ", ["event"], " (", ["filters"], ") from ", ["server"]],
+  "cb81967c0bc36f12": "Sign-in needed",
   "565ea9e3a8ee8461": "Subscribed",
   "0cb595c9af7daaaa": "Subscribing…",
   "5aa20c68a0588ae4": "Subscription failed",
@@ -9959,6 +9960,7 @@
   "5711fad64864f5bd": "The current URL stops working immediately.",
   "0e518931a3263996": "Rotate",
   "5bc4fd28bc869955": "Could not rotate URL",
+  "b7dba7405298738a": "Could not start the sign-in",
   "0e7073cce8b153c8": "Could not run task",
   "a38658ac69f74ec8": "Could not update task",
   "6ae5ca29f022cd56": "Could not delete task",
@@ -9968,6 +9970,7 @@
   "fa68c8daf15dc314": [["schedule"], " · Paused"],
   "b93a09abf3ada88f": [["schedule"], " · ", ["subscription"]],
   "c7679da7fa17d936": [["schedule"], " · ", ["nextRun"]],
+  "efe494823426a7f9": "Sign in again",
   "201d23b39a70d0df": "Resume",
   "ee3624f690dee81b": "Run now",
   "fd18f42dccbb6610": "Delete task?",
@@ -12693,7 +12696,6 @@
     ["app"],
     ". It is copied. The server finishes signing in even if you leave the app."
   ],
-  "b7dba7405298738a": "Could not start the sign-in",
   "7eb1224f0e21c438": "Sign-in did not finish",
   "cfd279766f78330b": [
     "Signed in. ",

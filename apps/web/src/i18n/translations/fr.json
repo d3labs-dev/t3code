@@ -514,6 +514,7 @@
   "171d2bd28d10fcc1": "Une vue portant ce nom existe déjà.",
   "022d9260b1392e3c": ["Sur ", ["event"], " depuis ", ["server"]],
   "459ff627953ebdf5": ["Sur ", ["event"], " (", ["filters"], ") depuis ", ["server"]],
+  "cb81967c0bc36f12": "Connexion requise",
   "565ea9e3a8ee8461": "Abonné",
   "0cb595c9af7daaaa": "Abonnement…",
   "5aa20c68a0588ae4": "Échec de l’abonnement",
@@ -8731,6 +8732,10 @@
   "609cb65aa4b24ee9": "Impossible de copier le texte dans le presse-papiers.",
   "a2e88c6000ce259f": "L’API Presse-papiers n’est pas disponible pour lire le texte.",
   "29e03bbf849d87e3": "Impossible de lire le texte depuis le presse-papiers.",
+  "b7dba7405298738a": "Impossible de démarrer la connexion",
+  "f393e2ed2a5db31a": "Votre navigateur a bloqué la page de connexion. Autorisez les fenêtres pop-up pour ce site, puis réessayez.",
+  "445d87468187ff0e": "Ce lien de connexion n’est pas une adresse web, il n’a donc pas été ouvert.",
+  "46537f0d9f731ba8": "Impossible d’ouvrir la page de connexion.",
   "d0615e8d78797816": ["Impossible de créer le dépôt ", ["label"]],
   "5c159f439485e134": [["error"], " Utilisez Publier le dépôt dans le menu Git pour réessayer."],
   "2b0b172fde910204": ["Publié sur ", ["label"]],
@@ -10643,6 +10648,7 @@
   "78807d2cfb173b59": "Automatisations",
   "3077560fdab78024": "Gérer les tâches planifiées",
   "381a989d1c911bf6": ["Modifier ", ["title"]],
+  "e8e8dce93d7db16e": ["Se connecter pour ", ["title"]],
   "c45431083208136c": ["Exécuter ", ["title"], " maintenant"],
   "f5c63577e3b049cb": ["Mettre ", ["title"], " en pause"],
   "12dba92e457057bd": ["Reprendre ", ["title"]],
@@ -18121,7 +18127,6 @@
   "381447d7c9182f7e": ["Connectez-vous sur ", ["environment"], " pour charger les modèles."],
   "3447b7e316cd3161": ["Connectez-vous sur ", ["environment"], "."],
   "2ff57f87e8109ebd": "La connexion au fournisseur a échoué. Réessayez.",
-  "445d87468187ff0e": "Ce lien de connexion n’est pas une adresse web, il n’a donc pas été ouvert.",
   "8301f8ff80b05204": "Impossible d’ouvrir la page de connexion. Copiez le lien et ouvrez-le dans votre navigateur.",
   "fc4d22d805be5987": "Compte",
   "50528e41401a698f": "Méthode de connexion",
@@ -18890,6 +18895,7 @@
       "i": 1
     }
   ],
+  "32111e0efc4c768e": "Se reconnecter",
   "f2a687289f3b3c81": "Livraisons",
   "fdf273ca647a967f": "Supprimer",
   "bb8f728be563f991": [
