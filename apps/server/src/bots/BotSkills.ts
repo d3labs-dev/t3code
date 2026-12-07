@@ -92,10 +92,7 @@ const decodeSkillLock = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ skills: Schema.Record(Schema.String, Schema.Unknown) })),
 );
 const decodeSkillLockRecord = Schema.decodeUnknownOption(
-  Schema.Struct({
-    source: TrimmedNonEmptyString,
-    pluginName: Schema.optionalKey(TrimmedNonEmptyString),
-  }),
+  Schema.Struct({ source: TrimmedNonEmptyString }),
 );
 
 /**
@@ -118,16 +115,7 @@ export const listBotSkillLibrary = Effect.fn("BotSkills.listLibrary")(function* 
     Object.entries(Option.getOrUndefined(lock)?.skills ?? {}).flatMap(([name, raw]) =>
       Option.match(decodeSkillLockRecord(raw), {
         onNone: () => [],
-        onSome: (record) => [
-          [
-            name,
-            TrimmedNonEmptyString.make(
-              record.pluginName === undefined
-                ? record.source
-                : `${record.source} › ${record.pluginName}`,
-            ),
-          ] as const,
-        ],
+        onSome: (record) => [[name, record.source] as const],
       }),
     ),
   );
