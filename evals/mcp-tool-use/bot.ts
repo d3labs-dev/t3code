@@ -85,7 +85,6 @@ export const botProfile = () =>
     openTasks: { tasks: [], olderCount: 0 },
     threadTitles: {},
     mcpServers: {},
-    sharedDir: `${BOTS_ROOT}/_shared`,
     authSettings: undefined,
     skillPlugin: undefined,
   });
