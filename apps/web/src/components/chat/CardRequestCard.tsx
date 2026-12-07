@@ -48,7 +48,11 @@ export function CardRequestCard(props: {
 
   const body =
     item.body === undefined ? null : (
-      <ChatMarkdown text={item.body} cwd={undefined} environmentId={environmentId} />
+      <ChatMarkdown
+        text={item.body}
+        cwd={undefined}
+        threadRef={{ environmentId, threadId: item.threadId }}
+      />
     );
   const open = request?.status === "pending" && props.visibility === "local";
   if (!open) {
