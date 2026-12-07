@@ -429,7 +429,7 @@ export function BotIdentityPicker({
                   visualStyle={style.id}
                   staticPreview
                 />
-                {resolve(style.label)}
+                <span className="max-sm:sr-only">{resolve(style.label)}</span>
               </Toggle>
             ))}
           </ToggleGroup>
