@@ -25,6 +25,7 @@ import {
 } from "../../test-fixtures";
 import type { TurnDiffSummary } from "../../types";
 import { describe, expect, it } from "vite-plus/test";
+import { firstWaitingCard } from "@t3tools/client-runtime/state/thread-requests";
 import { MessageId, RunId } from "@t3tools/contracts";
 import {
   computeStableMessagesTimelineRows,
@@ -402,30 +403,9 @@ describe("deriveMessagesTimelineRows", () => {
       expect(rows.some((row) => row.kind === "event")).toBe(false);
       expect(workRows[0]).not.toMatchObject({ expanded: true });
       expect(workRows[0]).not.toMatchObject({ isExpandedToolGroup: true });
-      const pendingRows = deriveMessagesTimelineRows({
-        timelineEntries: entries,
-        pendingApprovalRequestIds: new Set([RuntimeRequestId.make("approval-request")]),
-        isWorking: status === "waiting",
-        runningRunId: fixture.runId,
-        activeTurnStartedAt: fixture.time(0),
-        turnDiffSummaries: [],
-        supportsConversationRollback: false,
-      });
-      expect(pendingRows.filter((row) => row.kind === "work")).toContainEqual(
-        expect.objectContaining({
-          groupedEntries: [expect.objectContaining({ itemType: "approval_request" })],
-          isExpandedToolGroup: false,
-        }),
-      );
-      expect(
-        pendingRows
-          .filter((row) => row.kind === "work-live")
-          .flatMap((row) => row.groupedEntries)
-          .some((entry) => entry.itemType === "approval_request"),
-      ).toBe(false);
       const approvalOnlyRows = deriveMessagesTimelineRows({
         timelineEntries: entries.slice(1, 2),
-        pendingApprovalRequestIds: new Set([RuntimeRequestId.make("approval-request")]),
+        awaitingApproval: true,
         isWorking: status === "waiting",
         runningRunId: fixture.runId,
         activeTurnStartedAt: fixture.time(0),
@@ -3484,7 +3464,6 @@ describe("v2 run and attempt history", () => {
       RunId.make("stopped"),
     ];
     const source = makeStreamingTimelineFixture().visibleTurnItems[0]!;
-    const approval = RuntimeRequestId.make("approval");
     const item = (id: string, runId: RunId, second: number, fields: object) => {
       const at = DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, 0, second));
       const ids = { id: TurnItemId.make(id), messageId: MessageId.make(id), runId };
@@ -3511,7 +3490,6 @@ describe("v2 run and attempt history", () => {
           input: { to: "navani", message: "Merged.\nDetails in the PR." },
         }),
         item("link", peerRun, 13, { type: "link_request", reason: "VPS" }),
-        item("approval", peerRun, 14, { type: "approval_request", requestId: approval }),
         say("peer-reply", peerRun, 15, "Triage is done; the merge is your call."),
         say("quiet-wake", quietRun, 20, "[From Bot: Navani (navani), hop 2/6.]\n\nThanks."),
         read("quiet-read", quietRun, 21),
@@ -3534,7 +3512,6 @@ describe("v2 run and attempt history", () => {
       deriveMessagesTimelineRows({
         timelineEntries,
         expandedRunIds: new Set(expanded),
-        pendingApprovalRequestIds: new Set([approval]),
         isWorking: false,
         turnDiffSummaries: [],
         supportsConversationRollback: false,
@@ -3552,10 +3529,10 @@ describe("v2 run and attempt history", () => {
         .join(" | ");
 
     expect(shown()).toBe(
-      "ask | Worked for 2s | answer | peer-wake | Worked for 5s | sent to navani | link | approval | peer-reply | quiet-wake | Worked for 1s | stopped-wake | stopped-read | stop",
+      "ask | Worked for 2s | answer | peer-wake | Worked for 5s | sent to navani | link | peer-reply | quiet-wake | Worked for 1s | stopped-wake | stopped-read | stop",
     );
     expect(shown([peerRun, quietRun])).toContain(
-      "peer-wake | Worked for 5s | now-write | sent to navani | link | approval | peer-reply | quiet-wake | Worked for 1s | quiet-read | stopped-wake",
+      "peer-wake | Worked for 5s | now-write | sent to navani | link | peer-reply | quiet-wake | Worked for 1s | quiet-read | stopped-wake",
     );
     expect(shown([peerRun, quietRun, stoppedRun])).not.toMatch(/quiet-reply|stopped-reply/);
   });
@@ -4296,7 +4273,6 @@ describe("streaming v2 row projection", () => {
     const previous = deriveMessagesTimelineRowsWithState({
       ...initial.input,
       availableRevertTurnCounts: new Set([0]),
-      pendingApprovalRequestIds: new Set<RuntimeRequestId>(),
     });
     Object.freeze(previous.rows);
     for (const row of previous.rows) Object.freeze(row);
@@ -4314,7 +4290,6 @@ describe("streaming v2 row projection", () => {
       latestRun: { ...initial.input.latestRun },
       turnDiffSummaries: initial.input.turnDiffSummaries.map((summary) => ({ ...summary })),
       availableRevertTurnCounts: new Set([0]),
-      pendingApprovalRequestIds: new Set<RuntimeRequestId>(),
     };
     const next = deriveMessagesTimelineRowsWithState(input, previous);
     expect(next.rows).toEqual(
@@ -4778,6 +4753,46 @@ describe("linked timeline resources", () => {
       "e",
     ]);
     expect(rows[1]).toMatchObject({ subagents: [{ item: { id: "a" } }, { item: { id: "b" } }] });
+  });
+
+  it("shows a waiting card above the composer, then back in the timeline where it was asked", () => {
+    const at = "2026-09-08T10:00:03Z";
+    const requestId = RuntimeRequestId.make("ask");
+    const card: Extract<TimelineEntry, { kind: "event" }> = {
+      ...event("card", "thread_created"),
+      projectedItem: {
+        item: { id: "card", type: "card_request", runId, requestId },
+        visibility: "local",
+      } as OrchestrationV2ProjectedTurnItem,
+    };
+    const later = (id: string): TimelineEntry => ({
+      kind: "message",
+      id,
+      createdAt: at,
+      message: {
+        id: MessageId.make(id),
+        role: "user",
+        runId: null,
+        text: id,
+        streaming: false,
+        createdAt: at,
+        updatedAt: at,
+      },
+    });
+    const place = (pendingRequestIds: ReadonlySet<RuntimeRequestId>) => ({
+      composer: firstWaitingCard([card.projectedItem], pendingRequestIds)?.item.id ?? null,
+      timeline: deriveMessagesTimelineRows({
+        ...common,
+        timelineEntries: [card, later("first"), later("second")],
+        pendingRequestIds,
+      }).map((row) => row.id),
+    });
+
+    expect(place(new Set([requestId]))).toEqual({
+      composer: "card",
+      timeline: ["first", "second"],
+    });
+    expect(place(new Set())).toEqual({ composer: null, timeline: ["card", "first", "second"] });
   });
 
   it.each([
