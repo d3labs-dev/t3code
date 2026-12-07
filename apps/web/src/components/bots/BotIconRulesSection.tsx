@@ -13,7 +13,6 @@ import { T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
-import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -33,35 +32,25 @@ export function BotIconRulesSection(props: {
   readonly onChange: (rules: BotIconRules) => void;
 }) {
   const { rules } = props;
-  const [expanded, setExpanded] = useState(() =>
-    Object.values(rules ?? {}).some((steps) => steps.length > 0),
-  );
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="bot-icon-rules-title">
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-        className="flex cursor-pointer flex-col gap-0.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-      >
-        <h3
-          id="bot-icon-rules-title"
-          className="flex items-center gap-1 text-sm font-medium text-foreground"
-        >
-          <ChevronRightIcon
-            aria-hidden
-            className={cn("size-3.5 transition-transform", expanded && "rotate-90")}
-          />
+    <details
+      className="group"
+      aria-labelledby="bot-icon-rules-title"
+      open={Object.values(rules ?? {}).some((steps) => steps.length > 0)}
+    >
+      <summary className="mb-3 flex cursor-pointer list-none flex-col gap-0.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+        <h3 id="bot-icon-rules-title" className="flex items-center gap-1 text-sm font-medium">
+          <ChevronRightIcon aria-hidden className="size-3.5 group-open:rotate-90" />
           <T>Avatar by state</T>
         </h3>
-        <p className="ps-4.5 text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           <T>
             Swap the avatar as time passes in each state. Muted and archived Bots keep their main
             icon.
           </T>
         </p>
-      </button>
-      {!expanded ? null : rules === null ? (
+      </summary>
+      {rules === null ? (
         <p className="text-xs text-muted-foreground">
           <T>Loading avatar steps…</T>
         </p>
@@ -81,14 +70,14 @@ export function BotIconRulesSection(props: {
           ))}
         </ul>
       )}
-      {expanded && rules !== null && !canAddIconStep(rules) ? (
-        <p className="text-2xs text-muted-foreground">
+      {rules !== null && !canAddIconStep(rules) ? (
+        <p className="mt-3 text-2xs text-muted-foreground">
           <T>
             A Bot has at most <Var>{BOT_ICON_STEPS_MAX}</Var> avatar steps.
           </T>
         </p>
       ) : null}
-    </section>
+    </details>
   );
 }
 
