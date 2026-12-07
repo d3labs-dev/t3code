@@ -72,6 +72,7 @@
   "0d918ee2a738131c": "prompt do sistema",
   "4e6d5d6cc559db54": "SOUL",
   "374085e9f23e4b35": ["Alterado: ", ["fields"]],
+  "7ba87639fe6555e2": "Regras que todo Bot segue",
   "7929f030d5ef0bef": "Ocultado",
   "d6ec935f2fb66523": "Fechado",
   "8cf9d2d71824ac63": ["Você escolheu ", ["action"]],
@@ -10766,6 +10767,7 @@
   "fd519610d7264524": "Não foi possível enviar sua resposta.",
   "81fa7db74d67e256": "Ocultar",
   "1188e6b3a2c05f58": "Criar",
+  "92c2bd8b839ab9ac": "Recusar",
   "fe5d2ae7fa3700c3": "Criado",
   "baa7f4c5029d2c34": "Ocultado",
   "c27770fe5bdce180": "Substitui seu Bot principal.",
@@ -11164,7 +11166,6 @@
   "d99c1065f27bc4be": "Tente outro nome de projeto ou caminho de workspace.",
   "47e42d183b693f86": "Permitir uma vez",
   "24f078c46b1fd531": "Permitir na sessão",
-  "92c2bd8b839ab9ac": "Recusar",
   "f1a84eb2e1519fa6": [
     [
       "count",

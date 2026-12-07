@@ -1,4 +1,4 @@
-import type { ProviderApprovalPushHooks } from "@t3tools/contracts";
+import type { ProviderApprovalBotChange, ProviderApprovalPushHooks } from "@t3tools/contracts";
 import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -101,6 +101,7 @@ export const askApproval = Effect.fn("McpClientInput.askApproval")(function* (in
   readonly state: string;
   readonly message: string;
   readonly pushHooks?: ProviderApprovalPushHooks;
+  readonly botChange?: ProviderApprovalBotChange;
 }): Effect.fn.Return<Approval> {
   const context = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpRequestContext));
   const elicitation = context?.clientCapabilities.elicitation;
@@ -124,6 +125,7 @@ export const askApproval = Effect.fn("McpClientInput.askApproval")(function* (in
       : requests.sessions.recordApprovalRequest(requests.thread.threadId, {
           message: input.message,
           pushHooks: input.pushHooks,
+          botChange: input.botChange,
           state: input.state,
         });
 

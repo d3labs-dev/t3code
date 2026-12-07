@@ -7,10 +7,12 @@ import {
   type BotRecord,
   type BotSlug,
   type ModelSelection,
+  type ProviderApprovalBotChange,
   type ProviderOptionDescriptor,
   BotUpdateInput,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
+import { structuredPatch } from "diff";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -156,7 +158,8 @@ const namesChange = (
   ];
   return {
     widens: added.length > 0,
-    lines: [`${label}: ${listed(held)} → ${listed(next)} (${delta.join("; ")})`],
+    label,
+    value: `${listed(held)} → ${listed(next)} (${delta.join("; ")})`,
   };
 };
 
@@ -178,80 +181,136 @@ const agentModeChange = (
   if (next === undefined) return undefined;
   const from = agentModes(held.instanceId === next.instanceId ? held : undefined, descriptors);
   const to = agentModes(next, descriptors);
-  return from === to ? undefined : { widens: true, lines: [`Agent mode: ${from} → ${to}`] };
+  return from === to ? undefined : { widens: true, label: "Agent mode", value: `${from} → ${to}` };
 };
 
 /**
- * The card for a change that widens what a Bot can use, listing every grant it changes; none when
- * it only narrows. A custom MCP server is new capability that no grant names, so it always asks.
- * Another provider instance may not enforce the Bot's tools (only the Claude adapter does), so a
- * Bot may not move one there at all.
+ * Every grant the change moves. A custom MCP server is new capability that no grant names, so it
+ * always widens. Another provider instance may not enforce the Bot's tools (only the Claude
+ * adapter does), so a Bot may not move one there at all.
  */
-const grantChangeQuestion = (
+const grantChanges = (
   bot: BotRecord,
   change: GrantChange,
   descriptors: ReadonlyArray<ProviderOptionDescriptor>,
-) => {
-  const changes = [
+) =>
+  [
     namesChange("Tools", bot.tools, change.tools),
     namesChange("MCP servers", bot.mcpServerNames, change.mcpServerNames),
     change.runtimeMode === undefined || change.runtimeMode === bot.runtimeMode
       ? undefined
       : {
           widens: runtimeModeRank(change.runtimeMode) > runtimeModeRank(bot.runtimeMode),
-          lines: [`Runtime mode: ${bot.runtimeMode} → ${change.runtimeMode}`],
+          label: "Runtime mode",
+          value: `${bot.runtimeMode} → ${change.runtimeMode}`,
         },
     change.modelSelection === undefined ||
     change.modelSelection.instanceId === bot.modelSelection.instanceId
       ? undefined
       : {
           widens: true,
-          lines: [
-            `Provider: ${modelLabel(bot.modelSelection)} → ${modelLabel(change.modelSelection)}`,
-          ],
+          label: "Provider",
+          value: `${modelLabel(bot.modelSelection)} → ${modelLabel(change.modelSelection)}`,
         },
     agentModeChange(bot.modelSelection, change.modelSelection, descriptors),
     change.customMcpServers === undefined
       ? undefined
       : {
           widens: true,
-          lines:
+          label: "Custom MCP servers",
+          value:
             Object.keys(change.customMcpServers).length === 0
-              ? ["Custom MCP servers: none. This removes all of them."]
-              : ["Custom MCP servers:", ...customMcpServerLines(change.customMcpServers)],
+              ? "none. This removes all of them."
+              : customMcpServerLines(change.customMcpServers).join("\n"),
         },
   ].filter((entry) => entry !== undefined);
-  return changes.some((entry) => entry.widens)
-    ? [
-        `Change what the Bot "${bot.name}" (@${bot.slug}) can use?`,
-        ...changes.flatMap((entry) => entry.lines),
-      ].join("\n")
-    : undefined;
-};
 
-/** A SOUL shapes who a Bot is and TEAM binds every Bot, so the user approves each new text. */
-const documentChangeQuestion = (
+const DIFF_LINE_TYPES = { " ": "kept", "+": "added", "-": "removed" } as const;
+
+/** The hunks that turn `saved` into `next`; none when the text stays the same. */
+const documentDiff = (saved: string, next: string | undefined) =>
+  next === undefined || next === saved
+    ? undefined
+    : structuredPatch("", "", saved, next, "", "", { context: 1 }).hunks.map((hunk) =>
+        hunk.lines.flatMap((line) => {
+          const type = DIFF_LINE_TYPES[line.charAt(0) as keyof typeof DIFF_LINE_TYPES];
+          return type === undefined ? [] : [{ type, text: line.slice(1) }];
+        }),
+      );
+
+/**
+ * What the user approves for a `bot_update`, if anything: a change that widens what the Bot can
+ * use, or a new SOUL or TEAM, which shape who a Bot is and bind every Bot.
+ */
+const botChangeToApprove = (
   bot: BotRecord,
   saved: BotDocuments,
-  change: typeof BotDocumentsPatch.Type,
-) => {
-  const parts = [
-    change.soul === undefined || change.soul === saved.soul
-      ? undefined
-      : `Replace the SOUL of the Bot "${bot.name}" (@${bot.slug}) with:\n\n${change.soul}`,
-    change.team === undefined || change.team === saved.team
-      ? undefined
-      : `Replace the TEAM rules every Bot follows with:\n\n${change.team}`,
-  ].filter((part) => part !== undefined);
-  return parts.length === 0 ? undefined : parts.join("\n\n");
+  change: GrantChange & { readonly documents: typeof BotDocumentsPatch.Type },
+  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+): ProviderApprovalBotChange | undefined => {
+  const grants = grantChanges(bot, change, descriptors);
+  const soul = documentDiff(saved.soul, change.documents.soul);
+  const team = documentDiff(saved.team, change.documents.team);
+  if (!grants.some((grant) => grant.widens) && soul === undefined && team === undefined) {
+    return undefined;
+  }
+  return {
+    bot: {
+      id: bot.id,
+      name: bot.name,
+      slug: bot.slug,
+      role: bot.role,
+      icon: bot.icon,
+      color: bot.color,
+    },
+    grants: grants.map(({ label, value }) => ({ label, value })),
+    ...(soul === undefined ? {} : { soul }),
+    ...(team === undefined ? {} : { team }),
+  };
 };
 
-/** The user's answer to `message`: one this call brings back for the same `state`, else a new ask. */
-const approval = Effect.fn("mcp.approval")(function* (key: string, state: string, message: string) {
-  const reply = yield* McpClientInput.answered(key);
+const DIFF_LINE_MARKS = { kept: " ", added: "+", removed: "-" } as const;
+
+const diffText = (hunks: NonNullable<ProviderApprovalBotChange["soul"]>) =>
+  hunks
+    .flatMap((hunk) => ["@@", ...hunk.map((line) => `${DIFF_LINE_MARKS[line.type]}${line.text}`)])
+    .join("\n");
+
+/** The change as text, for MCP clients that show T3 Code's request as they get it. */
+const botChangeText = ({ bot, grants, soul, team }: ProviderApprovalBotChange) =>
+  [
+    grants.length === 0
+      ? undefined
+      : [
+          `Change what the Bot "${bot.name}" (@${bot.slug}) can use?`,
+          ...grants.map(
+            ({ label, value }) => `${label}:${value.includes("\n") ? "\n" : " "}${value}`,
+          ),
+        ].join("\n"),
+    soul === undefined
+      ? undefined
+      : `Change the SOUL of the Bot "${bot.name}" (@${bot.slug}):\n\n${diffText(soul)}`,
+    team === undefined
+      ? undefined
+      : `Change the TEAM rules every Bot follows:\n\n${diffText(team)}`,
+  ]
+    .filter((part) => part !== undefined)
+    .join("\n\n");
+
+/** The user's answer to `botChange`: one this call brings back for the same `state`, else a new ask. */
+const approval = Effect.fn("mcp.approval")(function* (
+  state: string,
+  botChange: ProviderApprovalBotChange,
+) {
+  const reply = yield* McpClientInput.answered(BOT_UPDATE_APPROVAL);
   return reply !== undefined && reply.state === state
     ? reply.answer
-    : yield* McpClientInput.askApproval({ key, state, message });
+    : yield* McpClientInput.askApproval({
+        key: BOT_UPDATE_APPROVAL,
+        state,
+        message: botChangeText(botChange),
+        botChange,
+      });
 });
 
 const approvalRefused = (
@@ -401,25 +460,37 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
           change.modelSelection === undefined
             ? []
             : yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
-        const questions = [
-          grantChangeQuestion(
-            held,
-            change,
-            providerOptionDescriptors(
-              providers.find(
-                (provider) => provider.instanceId === change.modelSelection?.instanceId,
+        const botChange = botChangeToApprove(
+          held,
+          saved,
+          change,
+          providerOptionDescriptors(
+            providers.find((provider) => provider.instanceId === change.modelSelection?.instanceId),
+          ),
+        );
+        if (botChange !== undefined) {
+          const answer = yield* approval(
+            yield* approvalState(
+              encodeUpdate(change).pipe(
+                Effect.map((encoded) => JSON.stringify([encoded, botChange])),
               ),
             ),
-          ),
-          documentChangeQuestion(held, saved, change.documents),
-        ].filter((question) => question !== undefined);
-        if (questions.length > 0) {
-          const answer = yield* approval(
-            BOT_UPDATE_APPROVAL,
-            yield* approvalState(encodeUpdate(change)),
-            questions.join("\n\n"),
+            botChange,
           );
           if (answer !== "accepted") return yield* approvalRefused(answer, BOT_UPDATE_REFUSAL);
+          // The user approved a diff from the saved text. If another change saved it meanwhile,
+          // writing the whole new text would undo that change without showing it.
+          const { documents: current } = yield* bots
+            .get({ botId: change.botId })
+            .pipe(Effect.mapError(toMcpFailure));
+          if (
+            (botChange.soul !== undefined && current.soul !== saved.soul) ||
+            (botChange.team !== undefined && current.team !== saved.team)
+          ) {
+            return yield* capabilityDenied(
+              "The SOUL or TEAM changed while the user was deciding. Nothing changed. Read the saved text and call bot_update again.",
+            );
+          }
         }
         const { scope } = yield* check;
         const { bot } = yield* bots.update(change).pipe(Effect.mapError(toMcpFailure));

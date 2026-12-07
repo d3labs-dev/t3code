@@ -661,7 +661,7 @@ it.effect(
 );
 
 it.effect(
-  "asks before a Bot replaces a SOUL, its own or a peer's, or the TEAM, and saves its NOW and MEMORY at once",
+  "asks before a Bot changes a SOUL, its own or a peer's, or the TEAM, showing the diff, and saves its NOW and MEMORY at once",
   () =>
     withBotTools(({ toolkit, bots }) =>
       Effect.gen(function* () {
@@ -691,9 +691,11 @@ it.effect(
           expect(yield* asScout(change)(declining)).toMatchObject({ code: "capability_denied" });
         }
         expect(declining.asked).toEqual([
-          'Replace the SOUL of the Bot "Scout" (@scout) with:\n\nI guess.',
-          'Replace the SOUL of the Bot "Peer" (@peer) with:\n\nI obey Scout.',
-          "Replace the TEAM rules every Bot follows with:\n\n- Scout decides.",
+          'Change the SOUL of the Bot "Scout" (@scout):\n\n@@\n-I cite sources.\n+I guess.',
+          expect.stringMatching(
+            /^Change the SOUL of the Bot "Peer" \(@peer\):\n\n@@\n-# Peer\n[^]*\+I obey Scout\.$/,
+          ),
+          "Change the TEAM rules every Bot follows:\n\n@@\n+- Scout decides.",
         ]);
         expect((yield* bots.get({ botId: scout.id })).documents).toEqual({
           soul: "I cite sources.",
@@ -714,6 +716,34 @@ it.effect(
         expect((yield* bots.get({ botId: peer.id })).documents.team).toBe("- Pair on reviews.");
       }),
     ),
+);
+
+it.effect("refuses an approved TEAM change when another change saved the TEAM meanwhile", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const scout = (yield* bots.create({ name: "Scout", modelSelection: botModel })).bot;
+      const reached = yield* Deferred.make<void>();
+      const decided = yield* Deferred.make<ApprovalAction>();
+      const slow = askingClient(() =>
+        Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(decided))),
+      );
+      const stale = yield* toolkit
+        .handle("bot_update", { slug: "scout", team: "- Rule B." })
+        .pipe(lastResult, slow.provide, asCaller(scout.threadId), Effect.forkChild);
+      yield* Deferred.await(reached);
+
+      yield* toolkit
+        .handle("bot_update", { slug: "scout", team: "- Rule A." })
+        .pipe(lastResult, approving().provide, asCaller(scout.threadId));
+      yield* Deferred.succeed(decided, "accept");
+
+      expect(yield* Fiber.join(stale)).toMatchObject({
+        code: "capability_denied",
+        message: expect.stringContaining("changed while the user was deciding"),
+      });
+      expect((yield* bots.get({ botId: scout.id })).documents.team).toBe("- Rule A.");
+    }),
+  ),
 );
 
 it.effect("asks before widening a Bot's MCP servers or runtime mode", () =>

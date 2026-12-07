@@ -1,4 +1,5 @@
 import {
+  botChangeCard,
   botProposalCard,
   botProposalChanges,
   botProposalState,
@@ -6,6 +7,7 @@ import {
   type BotProposalRow,
 } from "@t3tools/client-runtime/bot-proposal";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import type { ApprovalTextPart } from "@t3tools/client-runtime/state/thread-requests";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -14,17 +16,19 @@ import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2RuntimeRequest,
+  ProviderApprovalBotChange,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { BOT_DEFAULT_COLOR } from "@t3tools/contracts";
 import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { useEnvironmentProviders } from "../../state/environments";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import ChatMarkdown from "../ChatMarkdown";
+import { BotAvatar } from "../bots/BotAvatar";
 import { resolveBotAccentColor } from "../bots/botAvatarPaint";
 import { Button } from "../ui/button";
 import { useRuntimeRequest } from "./RequestCard";
@@ -129,8 +133,6 @@ function WaitingBotProposal(props: {
   const { environmentId, item, request } = props;
   const m = useMessages();
   const gt = useGT();
-  const nameId = useId();
-  const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
   // The ack can arrive before the record update, so Create stays busy until the record changes.
   const [createdFrom, setCreatedFrom] = useState<{
@@ -168,78 +170,35 @@ function WaitingBotProposal(props: {
   };
 
   return (
-    <section
-      role="group"
-      aria-labelledby={nameId}
-      className={cn(
-        "flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4",
-        open && "col-span-full",
-      )}
-    >
-      <div className="flex min-w-0 items-start gap-3">
-        <span className="size-9 shrink-0 text-sm">
-          <BotInitial color={design.color} initial={card.initial} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p id={nameId} className="truncate text-sm font-semibold text-foreground">
-            {design.name}
+    <BotCard
+      avatar={<BotInitial color={design.color} initial={card.initial} />}
+      name={design.name}
+      role={card.role}
+      lead={card.job}
+      error={error}
+      facts={card.facts}
+      changes={changes}
+      busy={busy}
+      dismiss={
+        props.actionable
+          ? {
+              label: gt({ context: "verb, hides a card the agent asked" })`Hide`,
+              onClick: () => void send("hide"),
+            }
+          : undefined
+      }
+      primary={
+        props.actionable ? { label: <T>Create</T>, onClick: () => void send("create") } : undefined
+      }
+      note={
+        card.replacesPrimary ? (
+          <p className="text-xs text-foreground">
+            <T>Replaces your primary Bot.</T>
           </p>
-          <p className="truncate text-sm text-muted-foreground">{card.role}</p>
-        </div>
-        {props.actionable ? (
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost-muted"
-            aria-label={gt({ context: "verb, hides a card the agent asked" })`Hide`}
-            disabled={busy}
-            onClick={() => void send("hide")}
-          >
-            <XIcon aria-hidden />
-          </Button>
-        ) : null}
-      </div>
-      <p className={cn("text-sm text-foreground/85", !open && "line-clamp-3")}>{card.job}</p>
-      {error !== null ? (
-        <p role="alert" className="text-xs wrap-anywhere text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
-        {card.facts.map((fact) => (
-          <div key={fact.label} className="contents">
-            <dt className="text-muted-foreground">{fact.label}</dt>
-            <dd className="wrap-anywhere text-foreground">{fact.value}</dd>
-          </div>
-        ))}
-      </dl>
-      {card.replacesPrimary ? (
-        <p className="text-xs text-foreground">
-          <T>Replaces your primary Bot.</T>
-        </p>
-      ) : null}
-      {changes !== null ? <p className="text-xs text-primary">{changes}</p> : null}
-      <div className="mt-auto flex min-w-0 items-center justify-between gap-2">
-        <button
-          type="button"
-          aria-expanded={open}
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-          onClick={() => setOpen((value) => !value)}
-        >
-          <T>Details</T>
-          <ChevronDownIcon
-            aria-hidden
-            className={cn("size-3.5 transition-transform", open && "rotate-180")}
-          />
-        </button>
-        {props.actionable ? (
-          <Button type="button" size="sm" disabled={busy} onClick={() => void send("create")}>
-            <T>Create</T>
-          </Button>
-        ) : null}
-      </div>
-      {open ? (
-        <div className="flex min-w-0 flex-col gap-2 border-t border-border/60 pt-3 select-text">
+        ) : null
+      }
+      details={
+        <>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs">
             <dt className="text-muted-foreground">{card.tools.label}</dt>
             <dd className="wrap-anywhere text-foreground">{card.tools.value}</dd>
@@ -253,8 +212,211 @@ function WaitingBotProposal(props: {
               />
             </div>
           ) : null}
+        </>
+      }
+    />
+  );
+}
+
+/** A Bot's card: who it is, what it does, and the one answer it waits on. */
+function BotCard(props: {
+  readonly avatar: ReactNode;
+  readonly name: string;
+  readonly role: string;
+  readonly lead?: string;
+  readonly error: ReactNode;
+  readonly facts: ReadonlyArray<{ readonly label: string; readonly value: ReactNode }>;
+  readonly changes: string | null;
+  readonly note?: ReactNode;
+  readonly busy: boolean;
+  readonly dismiss: { readonly label: string; readonly onClick: () => void } | undefined;
+  readonly primary: { readonly label: ReactNode; readonly onClick: () => void } | undefined;
+  readonly details: ReactNode;
+  /** Details start open when the answer rests on them. */
+  readonly detailsOpen?: boolean;
+}) {
+  const nameId = useId();
+  const [open, setOpen] = useState(props.detailsOpen === true);
+  return (
+    <section
+      role="group"
+      aria-labelledby={nameId}
+      className={cn(
+        "flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4",
+        open && "col-span-full",
+      )}
+    >
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="size-9 shrink-0 text-sm">{props.avatar}</span>
+        <div className="min-w-0 flex-1">
+          <p id={nameId} className="truncate text-sm font-semibold text-foreground">
+            {props.name}
+          </p>
+          <p className="truncate text-sm text-muted-foreground">{props.role}</p>
+        </div>
+        {props.dismiss ? (
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={props.dismiss.label}
+            disabled={props.busy}
+            onClick={props.dismiss.onClick}
+          >
+            <XIcon aria-hidden />
+          </Button>
+        ) : null}
+      </div>
+      {props.lead === undefined ? null : (
+        <p className={cn("text-sm text-foreground/85", !open && "line-clamp-3")}>{props.lead}</p>
+      )}
+      {props.error ? (
+        <p role="alert" className="text-xs wrap-anywhere text-destructive">
+          {props.error}
+        </p>
+      ) : null}
+      {props.facts.length === 0 ? null : (
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+          {props.facts.map((fact) => (
+            <div key={fact.label} className="contents">
+              <dt className="text-muted-foreground">{fact.label}</dt>
+              <dd className="wrap-anywhere whitespace-pre-wrap text-foreground">{fact.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {props.note}
+      {props.changes !== null ? <p className="text-xs text-primary">{props.changes}</p> : null}
+      <div className="mt-auto flex min-w-0 items-center justify-between gap-2">
+        <button
+          type="button"
+          aria-expanded={open}
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          onClick={() => setOpen((value) => !value)}
+        >
+          <T>Details</T>
+          <ChevronDownIcon
+            aria-hidden
+            className={cn("size-3.5 transition-transform", open && "rotate-180")}
+          />
+        </button>
+        {props.primary ? (
+          <Button type="button" size="sm" disabled={props.busy} onClick={props.primary.onClick}>
+            {props.primary.label}
+          </Button>
+        ) : null}
+      </div>
+      {open ? (
+        <div className="flex min-w-0 flex-col gap-2 border-t border-border/60 pt-3 select-text">
+          {props.details}
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** A `bot_update` waiting on the user, drawn as the card of the Bot it changes. */
+export function BotChangeApprovalCard(props: {
+  readonly environmentId: EnvironmentId;
+  readonly change: ProviderApprovalBotChange;
+  readonly busy: boolean;
+  /** Absent when this client cannot answer. */
+  readonly onRespond: ((decision: "accept" | "decline") => void) | undefined;
+  readonly error: ReactNode;
+}) {
+  const m = useMessages();
+  const gt = useGT();
+  const card = botChangeCard(props.change, m);
+  const { onRespond } = props;
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-2">
+      <BotCard
+        avatar={
+          card.avatar === null ? (
+            <BotInitial color={undefined} initial={card.name.charAt(0)} />
+          ) : (
+            <BotAvatar
+              icon={card.avatar.icon}
+              color={card.avatar.color}
+              owner={{ environmentId: props.environmentId, bot: { id: card.avatar.id } }}
+              size="lg"
+            />
+          )
+        }
+        name={card.name}
+        role={card.role}
+        error={props.error}
+        facts={card.facts.map((fact) => ({
+          label: fact.label,
+          value: <ShownParts parts={fact.parts} />,
+        }))}
+        changes={card.changes}
+        busy={props.busy}
+        detailsOpen={card.documents.length > 0}
+        dismiss={
+          onRespond
+            ? {
+                label: gt({ context: "verb, rejects the approval request" })`Decline`,
+                onClick: () => onRespond("decline"),
+              }
+            : undefined
+        }
+        primary={
+          onRespond ? { label: <T>Approve</T>, onClick: () => onRespond("accept") } : undefined
+        }
+        details={card.documents.map((document) => (
+          <div key={document.label} className="flex min-w-0 flex-col gap-1">
+            <p className="text-xs text-muted-foreground">{document.label}</p>
+            <BotDocumentDiff hunks={document.hunks} />
+          </div>
+        ))}
+      />
+    </div>
+  );
+}
+
+const DIFF_LINE_CLASS = {
+  kept: "text-muted-foreground",
+  added: "bg-diff-addition/15 text-diff-addition-foreground",
+  removed: "bg-diff-deletion/15 text-diff-deletion-foreground",
+} as const;
+
+function BotDocumentDiff(props: {
+  readonly hunks: ReturnType<typeof botChangeCard>["documents"][number]["hunks"];
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2 font-mono text-xs leading-5">
+      {props.hunks.map((hunk, hunkIndex) => (
+        // oxlint-disable-next-line react/no-array-index-key -- hunks never reorder
+        <div key={hunkIndex} className="min-w-0 rounded-md border border-border/60 py-1">
+          {hunk.map((line, lineIndex) => (
+            <p
+              // oxlint-disable-next-line react/no-array-index-key -- lines never reorder and two may read alike
+              key={lineIndex}
+              data-diff-line={line.type}
+              className={cn("px-2 whitespace-pre-wrap wrap-anywhere", DIFF_LINE_CLASS[line.type])}
+            >
+              <span aria-hidden className="select-none">
+                {line.type === "added" ? "+ " : line.type === "removed" ? "- " : "  "}
+              </span>
+              <ShownParts parts={line.parts} />
+            </p>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ShownParts(props: { readonly parts: ReadonlyArray<ApprovalTextPart> }) {
+  return props.parts.map((part, index) =>
+    part.named ? (
+      // oxlint-disable-next-line react/no-array-index-key -- parts never reorder and two may read alike
+      <span key={index} className="rounded-xs bg-warning-surface text-warning-foreground">
+        {part.text}
+      </span>
+    ) : (
+      part.text
+    ),
   );
 }

@@ -4,6 +4,7 @@ import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItem,
+  ProviderApprovalBotChange,
   RunId,
   RuntimeMode,
   ServerProvider,
@@ -13,6 +14,7 @@ import { mFallback, msg } from "gt-i18n";
 import type { M, Msg } from "gt-i18n";
 
 import { BOT_CAPABILITIES, extraBotTools, hasBotCapability } from "./botForm.ts";
+import { type ApprovalTextPart, approvalTextParts } from "./state/threadRequests.ts";
 import { formatModelSelectionEffort, readSelectedEffortValue } from "./state/threadExecution.ts";
 
 const RUNTIME_MODE_LABELS = {
@@ -145,8 +147,60 @@ export function botProposalChanges(
   resolve: M = mFallback,
 ): string | null {
   if (fields === undefined || fields.length === 0) return null;
-  const labels = [...new Set(fields.map((field) => resolve(BOT_DESIGN_FIELD_LABELS[field])))];
-  return resolve(msg`Changed: ${{ fields: labels.join(", ") }}`);
+  return changedLine(
+    fields.map((field) => resolve(BOT_DESIGN_FIELD_LABELS[field])),
+    resolve,
+  );
+}
+
+function changedLine(labels: ReadonlyArray<string>, resolve: M) {
+  return resolve(msg`Changed: ${{ fields: [...new Set(labels)].join(", ") }}`);
+}
+
+/**
+ * What the card for a `bot_update` approval says. A change to the TEAM alone is about every Bot,
+ * so the TEAM is its subject.
+ */
+export function botChangeCard(change: ProviderApprovalBotChange, resolve: M = mFallback) {
+  const teamOnly =
+    change.team !== undefined && change.soul === undefined && change.grants.length === 0;
+  const { id, icon, color } = change.bot;
+  return {
+    name: teamOnly ? "TEAM" : change.bot.name,
+    /** The TEAM has no avatar of its own; its card shows the TEAM's initial. */
+    avatar: teamOnly ? null : { id, icon, color },
+    role: teamOnly
+      ? resolve(msg("Rules every Bot follows"))
+      : change.bot.role.trim() || `@${change.bot.slug}`,
+    changes: changedLine(
+      [
+        ...(change.soul === undefined ? [] : ["SOUL"]),
+        ...(change.team === undefined ? [] : ["TEAM"]),
+        ...change.grants.map((grant) => grant.label),
+      ],
+      resolve,
+    ),
+    facts: change.grants.map((grant) => ({ label: grant.label, parts: shownParts(grant.value) })),
+    documents: [
+      ...(change.soul === undefined ? [] : [{ label: "SOUL", hunks: shownHunks(change.soul) }]),
+      ...(change.team === undefined ? [] : [{ label: "TEAM", hunks: shownHunks(change.team) }]),
+    ],
+  };
+}
+
+/**
+ * What the user approves, as it will run: characters a screen would not draw, such as a bidi
+ * override in a command, are named, as in any approval text.
+ */
+function shownParts(text: string): ReadonlyArray<ApprovalTextPart> {
+  const { parts, tail, hiddenLength } = approvalTextParts(text);
+  return hiddenLength === 0 ? parts : [...parts, { text: "…", named: true }, ...tail];
+}
+
+function shownHunks(hunks: NonNullable<ProviderApprovalBotChange["soul"]>) {
+  return hunks.map((hunk) =>
+    hunk.map((line) => ({ type: line.type, parts: shownParts(line.text) })),
+  );
 }
 
 /** What an entry is to the ordering of proposal cards; null for anything else. */
