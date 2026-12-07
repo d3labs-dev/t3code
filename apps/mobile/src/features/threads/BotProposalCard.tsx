@@ -130,8 +130,6 @@ function AnsweredBotProposal(props: {
   );
 }
 
-const SOUL_CLAMP_CHARACTERS = 400;
-
 function WaitingBotProposal(props: {
   readonly environmentId: EnvironmentId;
   readonly item: BotProposalItem;
@@ -146,7 +144,6 @@ function WaitingBotProposal(props: {
   const gt = useGT();
   const markdownStyles = useMarkdownPreviewStyles();
   const [open, setOpen] = useState(false);
-  const [fullSoul, setFullSoul] = useState(false);
   const [sending, setSending] = useState(false);
   // The ack can arrive before the record update, so Create stays busy until the record changes.
   const [createdFrom, setCreatedFrom] = useState<{
@@ -162,7 +159,6 @@ function WaitingBotProposal(props: {
   const creating = createdFrom !== null && createdFrom.outcome === request.botDesign;
   const busy = sending || creating;
   const error = sendError ?? (creating ? null : props.recordError);
-  const soulClamped = !fullSoul && card.soul.length > SOUL_CLAMP_CHARACTERS;
   const input = { threadId: item.threadId, requestId: item.requestId };
 
   const send = async (action: "create" | "hide") => {
@@ -273,19 +269,10 @@ function WaitingBotProposal(props: {
             </Text>
           </View>
           {card.soul !== "" ? (
-            <View className={cn(soulClamped && "max-h-40 overflow-hidden")}>
-              <SelectableMarkdownText
-                markdown={card.soul}
-                textStyle={markdownStyles.nativeTextStyle}
-              />
-            </View>
-          ) : null}
-          {card.soul !== "" && soulClamped ? (
-            <Pressable accessibilityRole="button" onPress={() => setFullSoul(true)}>
-              <Text className="font-sans text-sm text-primary">
-                <T>Show full SOUL</T>
-              </Text>
-            </Pressable>
+            <SelectableMarkdownText
+              markdown={card.soul}
+              textStyle={markdownStyles.nativeTextStyle}
+            />
           ) : null}
         </View>
       ) : null}
