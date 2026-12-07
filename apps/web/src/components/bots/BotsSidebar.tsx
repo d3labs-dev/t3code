@@ -16,7 +16,6 @@ import {
   ChevronRightIcon,
   PlusIcon,
   Settings2Icon,
-  StarIcon,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -320,12 +319,6 @@ function BotEntry(props: { readonly entry: ScopedBotEntry; readonly featured: bo
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-1">
             <span className="truncate text-sm font-medium text-sidebar-foreground">{bot.name}</span>
-            {bot.isPrimary ? (
-              <StarIcon
-                className="size-3 shrink-0 fill-current text-warning"
-                aria-label={gt`Primary Bot`}
-              />
-            ) : null}
             {bot.muted ? (
               <BellOffIcon
                 className="size-3 shrink-0 text-sidebar-muted-foreground"
