@@ -118,8 +118,6 @@ function AnsweredBotProposal(props: {
   );
 }
 
-const SOUL_CLAMP_CHARACTERS = 700;
-
 function WaitingBotProposal(props: {
   readonly environmentId: EnvironmentId;
   readonly item: BotProposalItem;
@@ -133,7 +131,6 @@ function WaitingBotProposal(props: {
   const gt = useGT();
   const nameId = useId();
   const [open, setOpen] = useState(false);
-  const [fullSoul, setFullSoul] = useState(false);
   const [sending, setSending] = useState(false);
   // The ack can arrive before the record update, so Create stays busy until the record changes.
   const [createdFrom, setCreatedFrom] = useState<{
@@ -149,7 +146,6 @@ function WaitingBotProposal(props: {
   const creating = createdFrom !== null && createdFrom.outcome === request.botDesign;
   const busy = sending || creating;
   const error = sendError ?? (creating ? null : props.recordError);
-  const soulClamped = !fullSoul && card.soul.length > SOUL_CLAMP_CHARACTERS;
   const input = { threadId: item.threadId, requestId: item.requestId };
 
   const send = async (action: "create" | "hide") => {
@@ -249,29 +245,13 @@ function WaitingBotProposal(props: {
             <dd className="wrap-anywhere text-foreground">{card.tools.value}</dd>
           </dl>
           {card.soul !== "" ? (
-            <>
-              <div
-                className={cn(
-                  "min-w-0 text-sm",
-                  soulClamped && "max-h-60 overflow-hidden mask-b-from-70%",
-                )}
-              >
-                <ChatMarkdown
-                  text={card.soul}
-                  cwd={undefined}
-                  threadRef={{ environmentId, threadId: item.threadId }}
-                />
-              </div>
-              {soulClamped ? (
-                <button
-                  type="button"
-                  className="self-start text-xs text-primary hover:underline"
-                  onClick={() => setFullSoul(true)}
-                >
-                  <T>Show full SOUL</T>
-                </button>
-              ) : null}
-            </>
+            <div className="min-w-0 text-sm">
+              <ChatMarkdown
+                text={card.soul}
+                cwd={undefined}
+                threadRef={{ environmentId, threadId: item.threadId }}
+              />
+            </div>
           ) : null}
         </div>
       ) : null}

@@ -3953,6 +3953,7 @@ it("opens adjacent subagent previews without repeating the hover delay", async (
 describe("MessagesTimeline Bot proposals", () => {
   it("draws a waiting proposal under the reply that made it, and nothing for one a user message withdrew", async () => {
     setup();
+    const soul = `Keeps the crew honest.\n\n${"Reviews every change before it ships. ".repeat(80)}Ends here.`;
     const proposal = (name: string, role: string) =>
       v2Item("bot_design_request", {
         id: `proposal-${name}`,
@@ -3966,6 +3967,7 @@ describe("MessagesTimeline Bot proposals", () => {
           runtimeMode: "approval-required",
           tools: ["Read"],
           mcpServerNames: [],
+          documents: { soul },
         },
         updatedAt: DateTime.makeUnsafe(CREATED_AT),
       });
@@ -4011,5 +4013,11 @@ describe("MessagesTimeline Bot proposals", () => {
       expect(top("Warden")).toBeLessThan(top("Make the Warden stricter."));
       expect(top("Scout")).toBeGreaterThan(top("Make the Warden stricter."));
     });
+    await screen.getByRole("button", { name: "Details" }).first().click();
+    const box = (locator: { element: () => Element }) => locator.element().getBoundingClientRect();
+    const soulEnd = box(screen.getByText(/Ends here\./).first());
+    expect(soulEnd.bottom).toBeLessThanOrEqual(
+      box(screen.getByRole("group", { name: "Warden" })).bottom,
+    );
   });
 });
