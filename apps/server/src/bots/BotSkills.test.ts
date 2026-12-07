@@ -159,9 +159,10 @@ it.layer(NodeServices.layer)("materializeBotSkills", (it) => {
         yield* writeSkill(storeRoot, "poteto-mode", "disable-model-invocation: true\n");
         yield* writeSkill(storeRoot, "codebase-design");
         yield* writeSkill(storeRoot, "design-md");
+        yield* writeSkill(storeRoot, "tdd");
         assert.deepEqual(
           (yield* listBotSkillLibrary(storeRoot)).map((skill) => skill.pack),
-          [undefined, undefined, undefined],
+          [undefined, undefined, undefined, undefined],
         );
 
         yield* fileSystem.writeFileString(
@@ -172,6 +173,7 @@ it.layer(NodeServices.layer)("materializeBotSkills", (it) => {
               "poteto-mode": { source: "cursor/plugins", skillPath: "pstack/skills/poteto-mode" },
               "codebase-design": { source: "mattpocock/skills", pluginName: "mattpocock-skills" },
               "design-md": { skillPath: "skills/design-md/SKILL.md" },
+              tdd: { source: "mattpocock/skills" },
             },
           }),
         );
@@ -179,7 +181,7 @@ it.layer(NodeServices.layer)("materializeBotSkills", (it) => {
           {
             name: "codebase-design",
             description: "codebase-design things",
-            pack: "mattpocock/skills › mattpocock-skills",
+            pack: "mattpocock/skills",
           },
           { name: "design-md", description: "design-md things" },
           {
@@ -188,6 +190,7 @@ it.layer(NodeServices.layer)("materializeBotSkills", (it) => {
             userInvocationOnly: true,
             pack: "cursor/plugins",
           },
+          { name: "tdd", description: "tdd things", pack: "mattpocock/skills" },
         ]);
       }),
   );
