@@ -10,7 +10,7 @@ import {
 } from "@t3tools/client-runtime/bot-form";
 import { BOT_ICON_STEPS_MAX, type BotIconRules, type BotIconStep } from "@t3tools/contracts";
 import { T, useGT, useMessages, Var, type Msg } from "gt-react";
-import { PlusIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../ui/button";
@@ -33,9 +33,14 @@ export function BotIconRulesSection(props: {
 }) {
   const { rules } = props;
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="bot-icon-rules-title">
-      <div className="flex flex-col gap-0.5">
-        <h3 id="bot-icon-rules-title" className="text-sm font-medium text-foreground">
+    <details
+      className="group"
+      aria-labelledby="bot-icon-rules-title"
+      open={Object.values(rules ?? {}).some((steps) => steps.length > 0)}
+    >
+      <summary className="mb-3 flex cursor-pointer list-none flex-col gap-0.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+        <h3 id="bot-icon-rules-title" className="flex items-center gap-1 text-sm font-medium">
+          <ChevronRightIcon aria-hidden className="size-3.5 group-open:rotate-90" />
           <T>Avatar by state</T>
         </h3>
         <p className="text-xs text-muted-foreground">
@@ -44,7 +49,7 @@ export function BotIconRulesSection(props: {
             icon.
           </T>
         </p>
-      </div>
+      </summary>
       {rules === null ? (
         <p className="text-xs text-muted-foreground">
           <T>Loading avatar steps…</T>
@@ -66,13 +71,13 @@ export function BotIconRulesSection(props: {
         </ul>
       )}
       {rules !== null && !canAddIconStep(rules) ? (
-        <p className="text-2xs text-muted-foreground">
+        <p className="mt-3 text-2xs text-muted-foreground">
           <T>
             A Bot has at most <Var>{BOT_ICON_STEPS_MAX}</Var> avatar steps.
           </T>
         </p>
       ) : null}
-    </section>
+    </details>
   );
 }
 
