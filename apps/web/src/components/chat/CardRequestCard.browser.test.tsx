@@ -46,7 +46,7 @@ async function renderThread(thread: FakeThread) {
   return render(<AppRoot router={router} />, { router: false });
 }
 
-it("shows each option's description and sends the answer typed in Other", async () => {
+it("offers Other on every choice and sends the answer typed there", async () => {
   const thread = threadWithCard("card-other", {
     title: "Which plan fits?",
     fields: [
@@ -58,7 +58,6 @@ it("shows each option's description and sends the answer typed in Other", async 
           { label: "Basic", description: "One seat, community support" },
           { label: "Pro", description: "Five seats and priority support" },
         ],
-        other: true,
       },
     ],
     actions: [{ id: "send", label: "Send", primary: true }],

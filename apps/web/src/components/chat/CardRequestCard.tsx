@@ -134,22 +134,20 @@ export function CardRequestCard(props: {
                     onSelect={() => pick(field, option.label)}
                   />
                 ))}
-                {field.other === true ? (
-                  <label className="flex w-full items-center gap-2.5 py-1 ps-2 sm:ps-1.5">
-                    <ChoiceIndicator multiple={multiple} checked={other.trim() !== ""} />
-                    <Input
-                      size="sm"
-                      aria-label={otherLabel}
-                      placeholder={otherLabel}
-                      value={other}
-                      disabled={sending}
-                      onChange={(event) => {
-                        const text = event.currentTarget.value;
-                        setDraft((current) => setCardOther(current, field, text));
-                      }}
-                    />
-                  </label>
-                ) : null}
+                <label className="flex w-full items-center gap-2.5 py-1 ps-2 sm:ps-1.5">
+                  <ChoiceIndicator multiple={multiple} checked={other.trim() !== ""} />
+                  <Input
+                    size="sm"
+                    aria-label={otherLabel}
+                    placeholder={otherLabel}
+                    value={other}
+                    disabled={sending}
+                    onChange={(event) => {
+                      const text = event.currentTarget.value;
+                      setDraft((current) => setCardOther(current, field, text));
+                    }}
+                  />
+                </label>
               </div>
             </div>
           );
