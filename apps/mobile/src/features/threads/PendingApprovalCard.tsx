@@ -6,6 +6,7 @@ import type {
   RuntimeRequestId,
 } from "@t3tools/contracts";
 import {
+  APPROVAL_KIND_LABEL,
   type ApprovalTextPart,
   approvalTextParts,
   FULL_ACCESS_OVERRIDE_QUESTION,
@@ -13,17 +14,22 @@ import {
   PUSH_HOOKS_APPROVAL_QUESTION,
   pushHooksApprovalRows,
 } from "@t3tools/client-runtime/state/thread-requests";
-import { T, useGT, useMessages, plural, part as gtPart } from "gt-react-native";
-import { type ComponentRef, useRef, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { T, useGT, useMessages, plural, part as gtPart, Var } from "gt-react-native";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { Pressable, View, type ViewInstance } from "react-native";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { cn } from "../../lib/cn";
 import type { PendingApproval } from "../../lib/threadActivity";
 import { BotChangeApprovalCard } from "./BotProposalCard";
+import { useUniwindTheme } from "../../lib/useUniwindTheme";
 
 export interface PendingApprovalCardProps {
   readonly environmentId: EnvironmentId;
   readonly canOperateThread: boolean;
+  /** The subagent thread that asks, when it is not the open thread. */
+  readonly sourceTitle?: string;
   readonly approval: PendingApproval;
   readonly respondingApprovalId: RuntimeRequestId | null;
   readonly onRespond: (
@@ -38,6 +44,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const canRespond = approval.responseCapability === "live";
   return (
     <BotChangeApprovalCard
+      eyebrow={<ApprovalSource title={props.sourceTitle} />}
       environmentId={props.environmentId}
       change={approval.botChange}
       busy={props.respondingApprovalId === approval.requestId}
@@ -55,6 +62,17 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
         )
       }
     />
+  );
+}
+
+function ApprovalSource(props: { readonly title: string | undefined }) {
+  if (props.title === undefined) return null;
+  return (
+    <Text className="font-t3-medium text-xs text-foreground-muted">
+      <T>
+        Approval from <Var>{props.title}</Var>
+      </T>
+    </Text>
   );
 }
 
@@ -79,10 +97,11 @@ function ApprovalOptionsCard(props: PendingApprovalCardProps) {
     !pushHooks && props.approval.detail ? approvalTextParts(props.approval.detail) : null;
   return (
     <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
+      <ApprovalSource title={props.sourceTitle} />
       <Text className="font-t3-bold text-lg text-foreground">
         {pushHooks
           ? m(PUSH_HOOKS_APPROVAL_QUESTION)
-          : (props.approval.appName ?? props.approval.requestKind)}
+          : (props.approval.appName ?? m(APPROVAL_KIND_LABEL[props.approval.requestKind]))}
       </Text>
       {pushHooks ? (
         <View className="gap-1.5">
@@ -101,7 +120,7 @@ function ApprovalOptionsCard(props: PendingApprovalCardProps) {
         <>
           {detail.hiddenLength > 0 ? (
             <>
-              <ApprovalTextScroll parts={detail.parts} />
+              <ApprovalTextBox parts={detail.parts} />
               <Text className="font-sans text-xs leading-normal text-warning-foreground">
                 {gt`${plural(
                   { count: detail.hiddenLength },
@@ -111,10 +130,10 @@ function ApprovalOptionsCard(props: PendingApprovalCardProps) {
                   },
                 )} The text ends with:`}
               </Text>
-              <ApprovalTextScroll parts={detail.tail} fromEnd />
+              <ApprovalTextBox parts={detail.tail} fromEnd />
             </>
           ) : (
-            <ApprovalTextParts parts={detail.parts} />
+            <ApprovalTextBox parts={detail.parts} />
           )}
         </>
       ) : null}
@@ -150,7 +169,7 @@ function ApprovalOptionsCard(props: PendingApprovalCardProps) {
       {warning ? (
         <Text className="font-sans text-xs leading-normal text-warning-foreground">{warning}</Text>
       ) : null}
-      <View className="gap-2">
+      <View className="flex-row flex-wrap justify-end gap-2">
         {options.map((option) => (
           <Button
             key={option.decision}
@@ -164,7 +183,7 @@ function ApprovalOptionsCard(props: PendingApprovalCardProps) {
             }
             disabled={disabled || !props.canOperateThread}
             onPress={() => void props.onRespond(props.approval.requestId, option.decision)}
-            fullWidth
+            size="compact"
           />
         ))}
       </View>
@@ -177,26 +196,90 @@ function ApprovalOptionsCard(props: PendingApprovalCardProps) {
   );
 }
 
+const COLLAPSED_TEXT_HEIGHT = 160;
+
+const isTallerThanCollapsed = (height: number) => height > COLLAPSED_TEXT_HEIGHT + 1;
+
 /**
- * One end of text too long to show in full, in a box that scrolls on its own, so the note, the
- * other end and the buttons stay within reach. The end opens on its last line.
+ * Text taller than eight lines shows its first ones, or its last ones `fromEnd`, faded into the
+ * card, so the buttons stay in reach; Show all opens it in place.
  */
-function ApprovalTextScroll(props: {
+function ApprovalTextBox(props: {
   readonly parts: ReadonlyArray<ApprovalTextPart>;
   readonly fromEnd?: boolean;
 }) {
-  const box = useRef<ComponentRef<typeof ScrollView>>(null);
+  const textRef = useRef<ViewInstance>(null);
+  const [tall, setTall] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the fold depends on the rendered height; measuring before paint avoids one unfolded frame
+  useLayoutEffect(() => {
+    const height = textRef.current?.getBoundingClientRect().height;
+    if (height !== undefined) setTall(isTallerThanCollapsed(height));
+  }, []);
+  const collapsed = tall && !expanded;
+  const fromEnd = props.fromEnd === true;
   return (
-    <ScrollView
-      ref={box}
-      className="max-h-40"
-      nestedScrollEnabled
-      onContentSizeChange={
-        props.fromEnd ? () => box.current?.scrollToEnd({ animated: false }) : undefined
-      }
+    <View className={expanded ? "pb-7" : undefined}>
+      <View
+        className={cn(collapsed && "overflow-hidden", collapsed && fromEnd && "justify-end")}
+        style={collapsed ? { maxHeight: COLLAPSED_TEXT_HEIGHT } : undefined}
+      >
+        <View
+          ref={textRef}
+          className="shrink-0"
+          onLayout={(event) => {
+            // Folded, Yoga reports the clipped height, which would read as short and unfold it.
+            if (!collapsed) setTall(isTallerThanCollapsed(event.nativeEvent.layout.height));
+          }}
+        >
+          <ApprovalTextParts parts={props.parts} />
+        </View>
+      </View>
+      {collapsed ? <ApprovalTextFade fromEnd={fromEnd} /> : null}
+      {tall ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          hitSlop={8}
+          onPress={() => setExpanded(!expanded)}
+          className={cn(
+            "absolute end-0 rounded-full bg-card-alt px-2 py-1 active:opacity-70",
+            collapsed && fromEnd ? "top-0" : "bottom-0",
+          )}
+        >
+          <Text className="font-t3-medium text-xs text-foreground-secondary">
+            {expanded ? <T>Show less</T> : <T>Show all</T>}
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+function ApprovalTextFade(props: { readonly fromEnd: boolean }) {
+  const cardColor = String(useUniwindTheme()["--color-card-alt"]);
+  const gradientId = `approval-text-fade-${useId().replaceAll(":", "")}`;
+  return (
+    <View
+      pointerEvents="none"
+      className={cn("absolute inset-x-0 h-12", props.fromEnd ? "top-0" : "bottom-0")}
     >
-      <ApprovalTextParts parts={props.parts} />
-    </ScrollView>
+      <Svg width="100%" height="100%">
+        <Defs>
+          <LinearGradient
+            id={gradientId}
+            x1="0%"
+            x2="0%"
+            y1={props.fromEnd ? "100%" : "0%"}
+            y2={props.fromEnd ? "0%" : "100%"}
+          >
+            <Stop offset={0} stopColor={cardColor} stopOpacity={0} />
+            <Stop offset={1} stopColor={cardColor} stopOpacity={1} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
+      </Svg>
+    </View>
   );
 }
 

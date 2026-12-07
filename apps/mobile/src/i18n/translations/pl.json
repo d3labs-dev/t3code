@@ -4254,6 +4254,11 @@
       }
     ]
   ],
+  "c9abb1f1d73b02f5": "Zatwierdzenie polecenia",
+  "477d148a74f0ac47": "Zatwierdzenie zmiany pliku",
+  "869abeccaab20e89": "Zatwierdzenie odczytu pliku",
+  "aeb4576691e3b4e5": "Zatwierdzenie uprawnienia aplikacji",
+  "d59f43c16eeb635a": "Zatwierdzenie dostępu aplikacji",
   "a413c99814db28ad": "Zatwierdzanie hooków push",
   "a27e1df3756e7612": "Uruchomić hooki push tego repozytorium?",
   "cd0fd292769f4198": "Plik hooka",
@@ -11768,13 +11773,6 @@
   "5c0eb4217bb673bd": "Korzystanie z planu ChatGPT",
   "6df4c22a9ae17336": "Zarządzaj użyciem",
   "a78c8455ab1af621": "Nie udało się przesłać decyzji zatwierdzenia.",
-  "9230d94c079eb365": [
-    "Zatwierdzenie od ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "43c5fbd02c6f330a": "Pokaż mniej",
   "918cd5477d0c0e9b": "Pokaż pełną wiadomość",
   "9291d0f6e8eeb956": "Biblioteka zdjęć",
@@ -12166,8 +12164,16 @@
     ],
     " Tekst kończy się na:"
   ],
+  "9230d94c079eb365": [
+    "Zatwierdzenie od ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "a5060e6a344b5097": "Proces dostawcy dla tego żądania nie jest już dostępny. Przerwij lub uruchom ponownie, aby kontynuować.",
   "72eea7fa7943b0d7": "To połączenie nie może odpowiadać na zatwierdzenia.",
+  "6bc7d41e095831d3": "Pokaż wszystkie",
   "87b0fa38f9b4a6f9": "Zatrzymaj",
   "6f4adb92c63e4dd7": [
     [
@@ -12380,7 +12386,6 @@
   "a1af3dde46a1f1f9": "Wymuś zatrzymanie agenta",
   "53fefcb6e5f1ac2f": "Nie odpowiedział na Zatrzymaj. Wymuszone zatrzymanie kończy wymianę i ubija procesy agenta, chyba że współdzielą je inne działające wątki.",
   "3d7a303d3e2151e2": "Uruchamianie…",
-  "00a81a460be9ba18": ["Otwórz zatwierdzenie od ", ["title"]],
   "dbfac68a98ec122a": ["Otwórz pytanie od ", ["title"]],
   "3f4ff0cbfbaa6f2b": "Wznów cel",
   "3ec5fb24a1d31358": "Wyczyść",

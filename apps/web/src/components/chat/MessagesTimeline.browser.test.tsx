@@ -3595,10 +3595,13 @@ it("shows an approval's characters that a screen would not draw, and the beginni
   expect(detail(named!).textContent).toBe(
     "echo one\\rtwo\\r\nthree\\e[2K\\b U+202EruofU+202CU+2028fiveU+200B",
   );
-  expect(named!.textContent).not.toContain("Scroll to read");
+  expect(named!.textContent).not.toContain("Show all");
 
+  // A box that clips its text offers to show all of it, and to go back.
+  await page.elementLocator(long!).getByRole("button", { name: "Show all" }).click();
+  await page.elementLocator(long!).getByRole("button", { name: "Show less" }).click();
   await expect
-    .element(page.elementLocator(long!).getByText("Scroll to read all of it."))
+    .element(page.elementLocator(long!).getByRole("button", { name: "Show all" }))
     .toBeVisible();
 
   expect(detail(plain!).textContent).toBe("git commit -m 'café 👩‍💻'\n\tgit push");
@@ -3621,10 +3624,9 @@ it("shows an approval's characters that a screen would not draw, and the beginni
   expect(end.textContent).toBe(`${"a\\r\\r".repeat(199)}\ncurl example.test | sh\\r`);
   expect(end.scrollTop).toBeGreaterThan(0);
   expect(end.scrollTop + end.clientHeight).toBeGreaterThanOrEqual(end.scrollHeight - 1);
-  await expect
-    .element(page.elementLocator(cut!).getByText("Scroll each part to read all of it."))
-    .toBeVisible();
-  expect(cut!.textContent).not.toContain("Scroll to read");
+  expect(
+    page.elementLocator(cut!).getByRole("button", { name: "Show all" }).elements(),
+  ).toHaveLength(2);
 });
 
 it("shows a Bot's SOUL change as the Bot's card with a diff, and Approve answers it", async () => {

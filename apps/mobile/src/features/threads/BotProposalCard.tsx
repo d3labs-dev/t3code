@@ -236,6 +236,7 @@ function WaitingBotProposal(props: {
 
 /** A Bot's card: who it is, what it does, and the one answer it waits on. */
 function BotCard(props: {
+  readonly eyebrow?: ReactNode;
   readonly avatar: ReactNode;
   readonly name: string;
   readonly role: string;
@@ -254,6 +255,7 @@ function BotCard(props: {
   const [open, setOpen] = useState(props.detailsOpen === true);
   return (
     <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
+      {props.eyebrow}
       <View className="flex-row items-start gap-3">
         {props.avatar}
         <View className="flex-1">
@@ -346,6 +348,7 @@ function BotCard(props: {
 
 /** A `bot_update` waiting on the user, drawn as the card of the Bot it changes. */
 export function BotChangeApprovalCard(props: {
+  readonly eyebrow?: ReactNode;
   readonly environmentId: EnvironmentId;
   readonly change: ProviderApprovalBotChange;
   readonly busy: boolean;
@@ -359,6 +362,7 @@ export function BotChangeApprovalCard(props: {
   const { onRespond } = props;
   return (
     <BotCard
+      eyebrow={props.eyebrow}
       avatar={
         card.avatar === null ? (
           <BotInitial color={undefined} initial={card.name.charAt(0)} />

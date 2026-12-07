@@ -905,14 +905,14 @@ function ThreadDetailBody(
     if (props.creationState?.kind === "failed") {
       return null;
     }
-    const childInput = childThreadInputs[0];
+    // Approvals are answered in the panel above the composer; the pill leads to the questions.
+    const childQuestions = childThreadInputs.filter((child) => !child.hasPendingApprovals);
+    const childInput = childQuestions[0];
     if (childInput && contentPresentationKind === "ready") {
       return {
         kind: "child-input",
-        label: childThreadInputsTitle(childThreadInputs, messages),
-        accessibilityLabel: childInput.hasPendingApprovals
-          ? gt`Open approval from ${{ title: childInput.title }}`
-          : gt`Open question from ${{ title: childInput.title }}`,
+        label: childThreadInputsTitle(childQuestions, messages),
+        accessibilityLabel: gt`Open question from ${{ title: childInput.title }}`,
         onPress: () => {
           Keyboard.dismiss();
           openLinkedThread({ environmentId: childInput.environmentId, threadId: childInput.id });
@@ -1796,7 +1796,7 @@ function ThreadDetailBody(
                     />
                     <ChildThreadApprovals
                       threadRef={props.selectedThreadDetailRef}
-                      maxHeight={pendingUserInputMaxHeight}
+                      heightStyle={approvalHeightStyle}
                     />
                     <ThreadGuestShareBar
                       threadRef={props.selectedThreadDetailRef}
