@@ -256,7 +256,11 @@ function WaitingBotProposal(props: {
                   soulClamped && "max-h-60 overflow-hidden mask-b-from-70%",
                 )}
               >
-                <ChatMarkdown text={card.soul} cwd={undefined} environmentId={environmentId} />
+                <ChatMarkdown
+                  text={card.soul}
+                  cwd={undefined}
+                  threadRef={{ environmentId, threadId: item.threadId }}
+                />
               </div>
               {soulClamped ? (
                 <button

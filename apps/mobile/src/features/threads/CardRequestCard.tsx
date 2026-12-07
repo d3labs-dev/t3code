@@ -134,21 +134,17 @@ export function CardRequestCard(props: {
                     onPress={() => pick(field, option.label)}
                   />
                 ))}
-                {field.other === true ? (
-                  <TextInput
-                    accessibilityLabel={otherLabel}
-                    className={cn(
-                      "min-h-12 font-sans text-sm",
-                      other.trim() === "" ? "border-border" : "border-primary bg-primary/10",
-                    )}
-                    placeholder={otherLabel}
-                    editable={!sending}
-                    value={other}
-                    onChangeText={(text) =>
-                      setDraft((current) => setCardOther(current, field, text))
-                    }
-                  />
-                ) : null}
+                <TextInput
+                  accessibilityLabel={otherLabel}
+                  className={cn(
+                    "min-h-12 font-sans text-sm",
+                    other.trim() === "" ? "border-border" : "border-primary bg-primary/10",
+                  )}
+                  placeholder={otherLabel}
+                  editable={!sending}
+                  value={other}
+                  onChangeText={(text) => setDraft((current) => setCardOther(current, field, text))}
+                />
               </View>
             </View>
           );

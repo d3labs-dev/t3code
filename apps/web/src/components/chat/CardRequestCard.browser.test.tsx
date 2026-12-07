@@ -46,7 +46,7 @@ async function renderThread(thread: FakeThread) {
   return render(<AppRoot router={router} />, { router: false });
 }
 
-it("shows each option's description and sends the answer typed in Other", async () => {
+it("offers Other on every choice and sends the answer typed there", async () => {
   const thread = threadWithCard("card-other", {
     title: "Which plan fits?",
     fields: [
@@ -58,7 +58,6 @@ it("shows each option's description and sends the answer typed in Other", async 
           { label: "Basic", description: "One seat, community support" },
           { label: "Pro", description: "Five seats and priority support" },
         ],
-        other: true,
       },
     ],
     actions: [{ id: "send", label: "Send", primary: true }],
@@ -87,7 +86,7 @@ it("shows each option's description and sends the answer typed in Other", async 
   );
 });
 
-it("asks a card's fields one at a time and sends them together", async () => {
+it("asks a card's fields one at a time, and typed Other answers a required page", async () => {
   const thread = threadWithCard("card-steps", {
     title: "Set up the project",
     fields: [
@@ -99,33 +98,51 @@ it("asks a card's fields one at a time and sends them together", async () => {
         required: true,
       },
       { type: "text", name: "team", label: "Team name" },
+      {
+        type: "choice",
+        name: "region",
+        label: "Region",
+        options: [{ label: "EU" }, { label: "US" }],
+        required: true,
+      },
     ],
     actions: [{ id: "send", label: "Send", primary: true }],
   });
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await renderThread(thread);
 
-  await expect.element(page.getByText("1/2")).toBeVisible();
+  await expect.element(page.getByText("1/3")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Next" })).toBeDisabled();
   await expect.element(page.getByRole("button", { name: "Send" })).not.toBeInTheDocument();
   await userEvent.click(page.getByRole("button", { name: /^Pro/ }));
 
-  await expect.element(page.getByText("2/2")).toBeVisible();
-  await expect.element(page.getByRole("textbox", { name: "Team name" })).toBeVisible();
+  await expect.element(page.getByText("2/3")).toBeVisible();
   await userEvent.click(page.getByRole("button", { name: "Previous" }));
-
   await expect
     .element(page.getByRole("button", { name: /^Pro/ }))
     .toHaveAttribute("aria-pressed", "true");
+  await userEvent.fill(page.getByRole("textbox", { name: "Other" }), "Team of twelve");
+  await expect
+    .element(page.getByRole("button", { name: /^Pro/ }))
+    .toHaveAttribute("aria-pressed", "false");
   await userEvent.click(page.getByRole("button", { name: "Next" }));
+
   await userEvent.fill(page.getByRole("textbox", { name: "Team name" }), "Platform");
+  await userEvent.click(page.getByRole("button", { name: "Next" }));
+
+  await expect.element(page.getByText("3/3")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Send" })).toBeDisabled();
+  await userEvent.fill(page.getByRole("textbox", { name: "Other" }), "APAC");
   await userEvent.click(page.getByRole("button", { name: "Send" }));
 
   await vi.waitFor(() =>
     expect(dispatchedCommands()).toContainEqual(
       expect.objectContaining({
         type: "runtime-request.respond",
-        card: { actionId: "send", values: { plan: "Pro", team: "Platform" } },
+        card: {
+          actionId: "send",
+          values: { plan: "Team of twelve", team: "Platform", region: "APAC" },
+        },
       }),
     ),
   );

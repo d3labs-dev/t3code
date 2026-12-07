@@ -81,8 +81,7 @@ export function isCardOptionPicked(draft: CardDraft, field: CardField, option: s
 /** What a field answers with: its picked options, plus any text typed in its Other row. */
 function cardFieldChoices(field: CardField, draft: CardDraft): ReadonlyArray<string> {
   const picked = cardChoices(draft.values[field.name]);
-  const other = field.type === "choice" && field.other === true ? draft.other[field.name] : "";
-  return [...picked, ...cardChoices(other)];
+  return [...picked, ...cardChoices(draft.other[field.name])];
 }
 
 /** The answer to send, or null while the server would refuse it, such as a required field empty. */
