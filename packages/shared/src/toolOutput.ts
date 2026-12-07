@@ -1,9 +1,12 @@
 import {
+  BotSharedPage,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   type OrchestrationV2TurnItemStatus,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 
 import {
   HTML_RENDER_TOOL_NAME,
@@ -19,6 +22,7 @@ import {
 import { resolveT3McpToolId, t3McpToolNameAmong } from "./t3McpToolPresentation.ts";
 
 export const SEND_TO_USER_TOOL_NAME = "send_to_user";
+export const SHARE_PAGE_TOOL_NAME = "share_page";
 // 4,000 UTF-16 units stay inside MAX_PARSED_BYTES even as 3-byte characters.
 export const SEND_TO_USER_MAX_LENGTH = 4_000;
 
@@ -334,6 +338,21 @@ export function messageSentByToolItem(item: {
   }
   const text = item.status === "completed" ? sentMessageFromToolItem(item) : undefined;
   return text === undefined ? undefined : { text, toBotSlug: null };
+}
+
+const decodeSharedPage = Schema.decodeUnknownOption(BotSharedPage);
+const SHARE_PAGE_TOOL_NAMES: ReadonlySet<string> = new Set([SHARE_PAGE_TOOL_NAME]);
+
+/** The page a Bot's successful `share_page` call shows as a card. */
+export function pageSharedByToolItem(item: {
+  readonly toolName: string | null | undefined;
+  readonly status: OrchestrationV2TurnItemStatus;
+  readonly input?: unknown;
+  readonly output?: unknown;
+}): BotSharedPage | undefined {
+  if (t3McpToolNameAmong(item.toolName, SHARE_PAGE_TOOL_NAMES) === null) return undefined;
+  if (item.status !== "completed" || endedWithoutSuccess(item)) return undefined;
+  return Option.getOrUndefined(decodeSharedPage(item.input));
 }
 
 /** Tools whose successful call shows a card as its own turn item, and which calls show one. */

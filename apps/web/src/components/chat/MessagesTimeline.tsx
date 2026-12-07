@@ -137,6 +137,7 @@ import {
   ProposedPlanTimelineRow,
   HtmlRenderTimelineRow,
   SentMessageTimelineRow,
+  SharedPageTimelineRow,
   McpAppTimelineRow,
 } from "./TimelineAssistantRows";
 import { V2EventTimelineRow } from "./TimelineV2EventRow";
@@ -1075,7 +1076,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     resolvedTheme,
     workspaceRoot,
     skills,
-    botThread,
     runs,
     activeThreadEnvironmentId,
     onRevertToTurnCount,
@@ -1663,6 +1663,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                   row.kind === "attempt-fold" ||
                   row.kind === "html-render" ||
                   row.kind === "sent-message" ||
+                  row.kind === "shared-page" ||
                   row.kind === "mcp-app" ||
                   row.kind === "viewed-images"
                 ? "pb-2"
@@ -1723,6 +1724,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
           />
         )
       ) : null}
+      {row.kind === "shared-page" ? <SharedPageTimelineRow row={row} /> : null}
       {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
       {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}

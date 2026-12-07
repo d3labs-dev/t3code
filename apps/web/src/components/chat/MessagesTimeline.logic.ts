@@ -63,6 +63,7 @@ import {
   idleCompactionOf,
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
+  type BotSharedPage,
   type MessageId,
   type OrchestrationV2IdleCompaction,
   type WorktreeSetupSnapshot,
@@ -99,7 +100,12 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "proposed-plan") {
     return entry.proposedPlan.runId;
   }
-  if (entry.kind === "html-render" || entry.kind === "mcp-app" || entry.kind === "sent-message") {
+  if (
+    entry.kind === "html-render" ||
+    entry.kind === "mcp-app" ||
+    entry.kind === "sent-message" ||
+    entry.kind === "shared-page"
+  ) {
     return entry.runId;
   }
   return entry.kind === "work" ? (entry.entry.runId ?? null) : null;
@@ -719,6 +725,12 @@ type MessagesTimelineRowContent =
       toBotSlug: string | null;
     }
   | {
+      kind: "shared-page";
+      id: string;
+      createdAt: string;
+      page: BotSharedPage;
+    }
+  | {
       kind: "mcp-app";
       id: string;
       createdAt: string;
@@ -902,6 +914,7 @@ function deriveSupersededAttemptFolds(
       entry.kind === "html-render" ||
       entry.kind === "mcp-app" ||
       entry.kind === "sent-message" ||
+      entry.kind === "shared-page" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
       (entry.kind === "work" && entry.entry.itemType === "system_notice")
@@ -2481,6 +2494,17 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    if (timelineEntry.kind === "shared-page") {
+      nextRows.push({
+        kind: "shared-page",
+        id: timelineEntry.id,
+        historyEndOrdinal: timelineEntry.historyOrdinal,
+        createdAt: timelineEntry.createdAt,
+        page: timelineEntry.page,
+      });
+      continue;
+    }
+
     if (timelineEntry.kind === "mcp-app") {
       nextRows.push({
         kind: "mcp-app",
@@ -3140,6 +3164,15 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "sent-message": {
       const bs = b as typeof a;
       return a.createdAt === bs.createdAt && a.text === bs.text && a.toBotSlug === bs.toBotSlug;
+    }
+
+    case "shared-page": {
+      const bp = b as typeof a;
+      return (
+        a.createdAt === bp.createdAt &&
+        a.page.path === bp.page.path &&
+        a.page.title === bp.page.title
+      );
     }
 
     case "mcp-app": {

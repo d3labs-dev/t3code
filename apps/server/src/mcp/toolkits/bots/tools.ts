@@ -7,6 +7,7 @@ import {
   BotListInput,
   BotMessageInput,
   BotRecord,
+  BotSharedPage,
   BotSlug,
   BotStatus,
   BotTask,
@@ -25,9 +26,12 @@ import {
   TrimmedNonEmptyString,
   BotTaskStatus,
 } from "@t3tools/contracts";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
+import { SHARE_PAGE_TOOL_NAME } from "@t3tools/shared/toolOutput";
 
 import { MAX_WAKE_DEPTH } from "../../../bots/BotHandoff.ts";
 import * as BotService from "../../../bots/BotService.ts";
@@ -224,6 +228,19 @@ const BotSearchHistoryTool = Tool.make("bot_search_history", {
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const SharePageTool = Tool.make(SHARE_PAGE_TOOL_NAME, {
+  ...shared,
+  dependencies: [...shared.dependencies, FileSystem.FileSystem, Path.Path],
+  description:
+    "Send the user a page from your `pages/` folder as a card that opens it beside the chat. Share a report, research result or plan this way.",
+  parameters: BotSharedPage,
+  success: Schema.Struct({ shared: Schema.Literal(true) }),
+})
+  .annotate(Tool.Title, "Share a page")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideBots);
+
 export const BotsToolkit = Toolkit.make(
   BotListTool,
   BotTaskTool,
@@ -232,4 +249,5 @@ export const BotsToolkit = Toolkit.make(
   BotCreateTool,
   BotUpdateTool,
   BotSearchHistoryTool,
+  SharePageTool,
 );

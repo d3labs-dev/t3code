@@ -63,7 +63,6 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { botPageFileName } from "@t3tools/client-runtime/bot-pages";
 import type {
   CodexArtifactTemplate,
   CodexArtifactTemplateKind,
@@ -268,8 +267,6 @@ interface ChatMarkdownProps {
   lineBreaks?: boolean;
   parseRawHtml?: boolean;
   onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
-  /** Shows a paragraph that only links a Bot page as a card that opens it in the right panel. */
-  pageCards?: boolean | undefined;
   onRunShellCommand?: ((command: string) => void) | undefined;
   imageBaseDir?: string | undefined;
   workspaceMutationId?: string | null | undefined;
@@ -428,42 +425,6 @@ function normalizeMarkdownLinkHrefKey(href: string): string {
   return WINDOWS_DRIVE_PATH_REGEX.test(rewrittenHref)
     ? rewrittenHref.replaceAll("\\", "/")
     : rewrittenHref;
-}
-
-function isMarkdownMediaFile(meta: MarkdownFileLinkMeta): boolean {
-  return mediaMimeTypeFromExtension(meta.basename.slice(meta.basename.lastIndexOf("."))) !== null;
-}
-
-function markdownFilePanelPath(meta: MarkdownFileLinkMeta): string | null {
-  return (
-    meta.workspaceRelativePath ??
-    (!isMarkdownMediaFile(meta) && isHostPath(meta.filePath) ? meta.filePath : null)
-  );
-}
-
-interface BotPageLink {
-  readonly href: string;
-  readonly title: string;
-  readonly fileName: string;
-  readonly start: number;
-  readonly end: number;
-}
-
-function botPageLink(paragraph: HastElement): BotPageLink | null {
-  let link: HastElement | undefined;
-  for (const child of paragraph.children) {
-    if (child.type === "text" && child.value.trim() === "") continue;
-    if (link || child.type !== "element" || child.tagName !== "a") return null;
-    link = child;
-  }
-  const href = link?.properties.href;
-  // Autolinked paths and raw HTML links have no source position.
-  const start = link?.position?.start.offset;
-  const end = link?.position?.end.offset;
-  if (start === undefined || end === undefined || typeof href !== "string") return null;
-  const fileName = botPageFileName(href);
-  const title = hastPlainTextDeep(link).trim();
-  return fileName && title ? { href, title, fileName, start, end } : null;
 }
 
 /** A component per element, with the hast node it renders, as react-markdown typed them. */
@@ -638,7 +599,6 @@ function useChatMarkdownState(
     previewMarkdownFences = false,
     skills = EMPTY_MARKDOWN_SKILLS,
     onUseArtifactTemplate,
-    pageCards = false,
     onRunShellCommand,
     imageBaseDir,
     workspaceMutationId,
@@ -1069,8 +1029,13 @@ function useChatMarkdownState(
       canOperateHost &&
       availableEditors.includes("file-manager");
     const mediaPath = mediaSource ?? fileLinkMeta.filePath;
-    const canPreviewMedia = isMarkdownMediaFile(fileLinkMeta);
-    const panelPath = markdownFilePanelPath(fileLinkMeta);
+    const canPreviewMedia =
+      mediaMimeTypeFromExtension(
+        fileLinkMeta.basename.slice(fileLinkMeta.basename.lastIndexOf(".")),
+      ) !== null;
+    const panelPath =
+      fileLinkMeta.workspaceRelativePath ??
+      (!canPreviewMedia && isHostPath(fileLinkMeta.filePath) ? fileLinkMeta.filePath : null);
 
     return (
       <MarkdownFileLink
@@ -1151,14 +1116,6 @@ function useChatMarkdownState(
       />
     );
   };
-  const pageOpener = (href: string) => {
-    const key = normalizeMarkdownLinkHrefKey(href);
-    const fileLinkMeta =
-      markdownFileLinkMetaByHref.get(key) ??
-      resolveMarkdownFileLinkMeta(key, cwd, imageBaseDir ?? cwd);
-    const panelPath = fileLinkMeta && markdownFilePanelPath(fileLinkMeta);
-    return fileLinkMeta && panelPath ? () => openFileInPanel(fileLinkMeta, panelPath) : null;
-  };
 
   const componentState = {
     agentDirectories,
@@ -1184,8 +1141,6 @@ function useChatMarkdownState(
     markdownFileLinkMetaByHref,
     onTaskListChange,
     onUseArtifactTemplate,
-    pageCards: pageCards && threadRef !== undefined,
-    pageOpener,
     onRunShellCommand,
     openChangeRequestLink,
     startDeferredLinkOpen,
@@ -1221,47 +1176,6 @@ const ChatMarkdownRendererContext = React.createContext<
 
 // Isolate streamed source text from the renderer context; only offset-based renderers need it.
 const ChatMarkdownTextContext = React.createContext("");
-
-function BotPageCard(props: { readonly page: BotPageLink; readonly onOpen: () => void }) {
-  const gt = useGT();
-  const text = use(ChatMarkdownTextContext);
-  const { title } = props.page;
-  return (
-    <div
-      role="group"
-      aria-label={title}
-      dir={textDirection(title)}
-      data-markdown-copy={`${text.slice(props.page.start, props.page.end)}\n\n`}
-      className="surface-glass my-[0.65rem] flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-foreground shadow-xs"
-      onClick={props.onOpen}
-    >
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex min-w-0 flex-1 items-baseline gap-2">
-            <div className="min-w-0 truncate text-sm font-medium text-foreground">{title}</div>
-            <div className="shrink-0 text-xs text-muted-foreground">
-              <T context="web page">Page</T>
-            </div>
-          </div>
-          {/* Its click reaches the card's handler. */}
-          <Button
-            data-thread-find-ignore
-            type="button"
-            size="sm"
-            variant="outline"
-            className="shrink-0"
-            aria-label={gt`Open ${{ title }}`}
-          >
-            <T context="verb, opens a page">Open</T>
-          </Button>
-        </div>
-        <div dir="ltr" className="truncate font-mono text-xs text-muted-foreground">
-          {props.page.fileName}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 // A quote card is a block. These say nothing else shares its paragraph or list item on that side.
 const LIST_MARKER = String.raw`(?:[-*+]|\d+[.)])[ \t]+`;
@@ -1305,13 +1219,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
     return <div {...props}>{children}</div>;
   },
-  p: function MarkdownParagraph({ node, children, ...props }) {
-    const { skills, threadRef, environmentId, pageCards, pageOpener } = use(
-      ChatMarkdownRendererContext,
-    );
-    const page = pageCards && node ? botPageLink(node) : null;
-    const openPage = page && pageOpener(page.href);
-    if (page && openPage) return <BotPageCard page={page} onOpen={openPage} />;
+  p: function MarkdownParagraph({ node: _node, children, ...props }) {
+    const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
     return (
       <p {...props}>
         {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId)}
@@ -2193,7 +2102,6 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
     imageBaseDir,
     inlineCodeFileLinkMetaByText,
     onTaskListChange,
-    pageCards,
     skills,
   } = state;
   const options: MarkdownIslandOptions = {
@@ -2222,7 +2130,7 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
           );
         }
         case "p":
-          return hastTextHasChip(node, skills) || (pageCards && botPageLink(node) !== null);
+          return hastTextHasChip(node, skills);
         case "li":
           return hastTextHasChip(node, skills);
         default:
