@@ -18,9 +18,9 @@ import {
   AuthAccessWriteScope,
   type AuthMcpClientAccess,
   type EnvironmentId,
-  type OrchestrationV2ProjectedTurnItem,
   type ProjectId,
 } from "@t3tools/contracts";
+import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import * as Result from "effect/Result";
 import { T, msg, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
@@ -48,7 +48,7 @@ const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
 /** An agent's ask to move its thread: the user picks the machine and moves it, or declines. */
 export function HandoffRequestCard(props: {
   readonly environmentId: EnvironmentId;
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly projectedItem: Pick<ThreadStructureVisibleTurnItem, "item" | "visibility">;
   readonly iconColor: ColorValue;
 }) {
   const m = useMessages();

@@ -45,13 +45,11 @@ import {
 } from "./thread-handoff-row";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
 import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
-import { LinkRequestCard } from "./LinkRequestCard";
-import { FeedbackRequestCard } from "./FeedbackRequestCard";
-import { HandoffRequestCard } from "./HandoffRequestCard";
-import { SecretRequestCard } from "./SecretRequestCard";
-import { BotProposalCard } from "./BotProposalCard";
-import { placeBotProposalsUnderReply } from "@t3tools/client-runtime/bot-proposal";
-import { CardRequestCard } from "./CardRequestCard";
+import { threadRequestCard } from "./threadRequestCard";
+import {
+  pendingRuntimeRequestIds,
+  turnItemAwaitsAnswer,
+} from "@t3tools/client-runtime/state/thread-requests";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import {
   WorktreePreparingHeader,
@@ -263,7 +261,6 @@ import {
 } from "../../lib/markdownLinks";
 import {
   createThreadFeedCache,
-  feedBotProposalOrderRole,
   feedEntryHistoryEndOrdinal,
   threadFeedCompactionLabels,
   failedFeedRunIds,
@@ -327,6 +324,7 @@ import {
 } from "../../state/entities";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { useThreadSelection } from "../../state/use-thread-selection";
+import { useQuietThreadStructure } from "../../state/use-thread-detail";
 import { useEnvironmentQuery } from "../../state/query";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { serverEnvironment } from "../../state/server";
@@ -2575,35 +2573,10 @@ function renderFeedEntry(
   }
 
   const single = entry.type === "activity-group" && entry.activities.length === 1;
-  const requestItem = single ? entry.activities[0]!.projectedItem : undefined;
-  if (requestItem !== undefined) {
-    const card = {
-      environmentId: props.environmentId,
-      visibility: requestItem.visibility,
-      iconColor: iconSubtleColor,
-    };
-    const { item } = requestItem;
-    switch (item.type) {
-      case "secret_request":
-        return <SecretRequestCard {...card} item={item} />;
-      case "feedback_request":
-        return <FeedbackRequestCard {...card} item={item} />;
-      case "card_request":
-        return <CardRequestCard {...card} item={item} />;
-      case "bot_design_request":
-        return <BotProposalCard {...card} item={item} />;
-      case "handoff_request":
-        return (
-          <HandoffRequestCard
-            environmentId={props.environmentId}
-            projectedItem={requestItem}
-            iconColor={iconSubtleColor}
-          />
-        );
-      case "link_request":
-        return <LinkRequestCard {...card} item={item} />;
-    }
-  }
+  const requestCard = single
+    ? threadRequestCard(props.environmentId, entry.activities[0]!.projectedItem, iconSubtleColor)
+    : null;
+  if (requestCard !== null) return requestCard;
 
   if (entry.type === "activity-group" && isContextCompactionActivityGroup(entry)) {
     const label = entry.activities[0]!.summary;
@@ -3390,12 +3363,25 @@ function useThreadFeedPresentation(
   revealedMessageId: MessageId | null,
   botThread: boolean,
 ) {
+  const runtimeRequests = useQuietThreadStructure(props.detailRef)?.projection.runtimeRequests;
   const [feedCache] = useState(createThreadFeedCache);
   const messages = useMessages();
   const locale = useLocale();
+  const pendingRequestIds = pendingRuntimeRequestIds(runtimeRequests ?? []);
+  // A card waiting on the user shows above the composer instead.
+  const feed = props.feed.filter(
+    (entry) =>
+      !(
+        entry.type === "activity-group" &&
+        entry.activities.every(
+          (activity) =>
+            activity.prominent && turnItemAwaitsAnswer(activity.projectedItem, pendingRequestIds),
+        )
+      ),
+  );
   return appendPendingThreadMessages(
     deriveThreadFeedPresentation(
-      placeBotProposalsUnderReply(props.feed, feedBotProposalOrderRole),
+      feed,
       props.latestRun,
       expandedTurnIds,
       new Set(
