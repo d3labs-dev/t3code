@@ -22,6 +22,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { assert, beforeAll, describe, it } from "@effect/vitest";
 import {
+  BotId,
+  type BotHarnessProfile,
+  BotSlug,
   CheckpointId,
   EnvironmentId,
   MessageId,
@@ -36,6 +39,7 @@ import {
   type OrchestrationV2UserInputQuestion,
   type ProviderUserInputAnswers,
 } from "@t3tools/contracts";
+import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as DateTime from "effect/DateTime";
@@ -652,6 +656,7 @@ const pollProtocolMethods = (events: Queue.Queue<EffectAcpProtocol.AcpProtocolLo
 const makeInstructionCompactionHarness = Effect.fnUntraced(function* (
   environment: Readonly<Record<string, string>>,
   prepareAttachments = false,
+  sessionAppendsSystemPrompt = false,
 ) {
   const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const selfInvocation = yield* resolveSelfInvocation();
@@ -690,6 +695,7 @@ const makeInstructionCompactionHarness = Effect.fnUntraced(function* (
       driver: ACP_TEST_DRIVER,
       capabilities: AcpProviderCapabilitiesV2,
       supportsCompaction: true,
+      ...(sessionAppendsSystemPrompt ? { sessionAppendsSystemPrompt: () => true } : {}),
       rewriteUserText: (text) =>
         prepareAttachments ? Effect.succeed(text) : prepare.pipe(Effect.as(text)),
       ...(prepareAttachments
@@ -10251,5 +10257,59 @@ describe("AcpAdapterV2", () => {
         );
         assert.notInclude(prompts.at(-1) ?? "", "external_mcp_app_item-1");
       }).pipe(Effect.provide(layerTest)),
+  );
+
+  // Fork-only tests stay below so upstream syncs merge cleanly.
+  const ACP_BOT_PROFILE: BotHarnessProfile = {
+    botId: BotId.make("bot-scout"),
+    slug: BotSlug.make("scout"),
+    name: "Scout",
+    systemPromptMode: "custom",
+    staticInstructions: "You are Scout.",
+    dynamicContext: "Roster: scout, builder.",
+    tools: [],
+    mcpServers: {},
+    additionalDirectories: [],
+  };
+
+  it.live("resends a Bot's profile after compaction and on no other later turn", () =>
+    Effect.gen(function* () {
+      const { runTurn } = yield* makeInstructionCompactionHarness({});
+      yield* runTurn("Start work.");
+      assert.deepEqual(yield* runTurn("Keep going."), [{ type: "text", text: "Keep going." }]);
+      yield* runTurn("/compact");
+      const afterCompaction = yield* runTurn("Continue work.");
+      assert.deepEqual(afterCompaction.at(-1), {
+        type: "text",
+        text: "You are Scout.\n\nRoster: scout, builder.",
+      });
+    }).pipe(
+      Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+        resolve: ({ threadId }) =>
+          Effect.succeed(
+            threadId === ThreadId.make("thread-acp-instruction-compaction")
+              ? Option.some(ACP_BOT_PROFILE)
+              : Option.none(),
+          ),
+        pendingUpdate: () => Effect.succeedNone,
+      }),
+      Effect.provide(layerTest),
+    ),
+  );
+
+  it.live("leaves the Bot profile to a session whose system prompt carries it", () =>
+    Effect.gen(function* () {
+      const { runTurn } = yield* makeInstructionCompactionHarness({}, false, true);
+      const first = yield* runTurn("Start work.");
+      assert.lengthOf(first, 2);
+      assert.notInclude(first[1]?.text ?? "", "You are Scout.");
+      assert.notInclude(first[1]?.text ?? "", "<pull_request_linking>");
+    }).pipe(
+      Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+        resolve: () => Effect.succeedSome(ACP_BOT_PROFILE),
+        pendingUpdate: () => Effect.succeedNone,
+      }),
+      Effect.provide(layerTest),
+    ),
   );
 });

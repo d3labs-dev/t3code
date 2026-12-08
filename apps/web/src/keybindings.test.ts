@@ -340,6 +340,35 @@ describe("chat/editor shortcuts", () => {
       }),
     );
   });
+
+  // Fork-only tests stay below so upstream syncs merge cleanly.
+  it("matches backgroundEditor.toggle on macOS and Windows", () => {
+    const bindings = [
+      ...DEFAULT_BINDINGS,
+      ...compile([
+        {
+          shortcut: modShortcut("b", { altKey: true, shiftKey: true }),
+          command: "backgroundEditor.toggle",
+        },
+      ]),
+    ];
+    assert.strictEqual(
+      resolveShortcutCommand(
+        event({ key: "b", metaKey: true, altKey: true, shiftKey: true }),
+        bindings,
+        { platform: "MacIntel" },
+      ),
+      "backgroundEditor.toggle",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(
+        event({ key: "b", ctrlKey: true, altKey: true, shiftKey: true }),
+        bindings,
+        { platform: "Win32" },
+      ),
+      "backgroundEditor.toggle",
+    );
+  });
 });
 
 describe("cross-command precedence", () => {

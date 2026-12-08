@@ -13,6 +13,7 @@ import {
   type ProjectScript,
   type RuntimeMode,
   type OrchestrationV2ThreadShell,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -35,6 +36,7 @@ import * as Project from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
+import * as LinkedRunFollower from "../../../peer/LinkedRunFollower.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../../vcs/VcsProcess.ts";
@@ -1076,5 +1078,51 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
       code: "invalid_request",
       message: expect.stringMatching(/scratch|no project/i),
     });
+  }),
+);
+
+// Fork-only tests stay below so upstream syncs merge cleanly.
+it.effect("a thread's launch in a linked environment is supervised as its own launch here", () =>
+  Effect.gen(function* () {
+    const mac = EnvironmentId.make("environment:mac");
+    const forwarded: Array<
+      Parameters<LinkedRunFollower.LinkedRunFollower["Service"]["forwarded"]>
+    > = [];
+    const harness = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched: [],
+      callerThread: McpToolAccessTestkit.liveThreadShell(ThreadId.make("thread:bot")),
+    });
+    const linked = Layer.mergeAll(
+      harness.dependencies,
+      Layer.mock(PeerForwarding.PeerForwarding)({
+        call: () =>
+          Effect.succeed({
+            threadId: ThreadId.make("thread:on-mac"),
+            projectId: ProjectId.make("project:on-mac"),
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: "claude-haiku",
+            },
+            runId: RunId.make("run:on-mac"),
+            status: "running",
+          } as never),
+      }),
+      Layer.mock(LinkedRunFollower.LinkedRunFollower)({
+        forwarded: (...args) => Effect.sync(() => void forwarded.push(args)),
+      }),
+    );
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(linked)),
+      ),
+    );
+    yield* toolkit
+      .handle("t3_thread_launch", { environmentId: mac, title: "Fix login", message: "Fix it" })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(linked));
+
+    expect(
+      forwarded.map(([environmentId, { threadId, runId }]) => [environmentId, threadId, runId]),
+    ).toEqual([[mac, ThreadId.make("thread:on-mac"), RunId.make("run:on-mac")]]);
   }),
 );

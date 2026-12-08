@@ -1,4 +1,7 @@
+import { DEFAULT_CLIENT_SETTINGS, defaultCustomBackgroundFilter } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { createEmptyBackground } from "./customBackground/records";
 
 function createLocalStorageStub(): Storage {
   const store = new Map<string, string>();
@@ -52,6 +55,34 @@ describe("clientPersistenceStorage", () => {
         }),
       );
       expect(testWindow.localStorage.getItem("t3code:client-settings:v1")).toBe(value);
+    },
+  );
+
+  // Fork-only tests stay below so upstream syncs merge cleanly.
+  it.each([{ enabled: false }, { enabled: true }])(
+    "keeps background visibility after reload: %j",
+    async ({ enabled }) => {
+      getTestWindow();
+      const { writeBrowserClientSettings } = await import("./clientPersistenceStorage");
+      const record = createEmptyBackground({
+        id: "saved-background",
+        name: "Mesh",
+        filter: defaultCustomBackgroundFilter("image-dithering"),
+        createdAt: "2026-09-08T00:00:00.000Z",
+      });
+      const settings = {
+        ...DEFAULT_CLIENT_SETTINGS,
+        customBackgrounds: [record],
+        activeCustomBackgroundId: record.id,
+        customBackgroundEnabled: enabled,
+      };
+      writeBrowserClientSettings(settings);
+
+      // Reload modules while keeping the browser's persisted storage.
+      vi.resetModules();
+      const { readBrowserClientSettings } = await import("./clientPersistenceStorage");
+      const reloaded = readBrowserClientSettings();
+      expect(reloaded).toEqual(settings);
     },
   );
 });

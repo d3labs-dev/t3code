@@ -81,6 +81,7 @@ const makeHarness = Effect.fn("test.makePreviewBrowser")(function* (
     readonly body?: Stream.Stream<Uint8Array>;
     readonly wait?: Duration.Input;
     readonly unsupported?: boolean;
+    readonly build?: PreviewBrowser.ChromeBuild;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -93,7 +94,7 @@ const makeHarness = Effect.fn("test.makePreviewBrowser")(function* (
   const requests: Array<string> = [];
   const browser = yield* PreviewBrowser.makePreviewBrowser({
     baseDir,
-    build: PreviewBrowser.HEADLESS_SHELL,
+    build: options.build ?? PreviewBrowser.HEADLESS_SHELL,
     release: options.unsupported
       ? null
       : {
@@ -120,7 +121,12 @@ const makeHarness = Effect.fn("test.makePreviewBrowser")(function* (
       ),
     ),
   );
-  const installRoot = path.join(baseDir, "tools", "chrome-headless-shell", "fixture");
+  const installRoot = path.join(
+    baseDir,
+    "tools",
+    (options.build ?? PreviewBrowser.HEADLESS_SHELL).name,
+    "fixture",
+  );
   return { browser, fs, path, baseDir, installRoot, requests };
 });
 
@@ -197,5 +203,56 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PreviewBrowser",
         false,
       );
     }),
+  );
+
+  // Fork-only tests stay below so upstream syncs merge cleanly.
+  const BUNDLE_BUILD: PreviewBrowser.ChromeBuild = {
+    name: "bundle",
+    version: PreviewBrowser.FULL_CHROME.version,
+    archives: PreviewBrowser.FULL_CHROME.archives,
+    executable: () => "App.app/Contents/MacOS/App",
+  };
+  const BUNDLE_ROOT = "bundle-fixture/";
+  const FRAMEWORK = `${BUNDLE_ROOT}App.app/Contents/Frameworks/F.framework/`;
+  const bundleArchive = (linkTarget: string) =>
+    makeZip([
+      { name: `${FRAMEWORK}Versions/1/Resources/strings.pak`, data: "strings", mode: 0o100644 },
+      { name: `${FRAMEWORK}Versions/Current`, data: linkTarget, mode: 0o120755 },
+      { name: `${BUNDLE_ROOT}App.app/Contents/MacOS/App`, data: "#!/bin/sh\n", mode: 0o100755 },
+    ]);
+
+  it.effect("installs an app bundle whose framework links to its current version", () =>
+    Effect.gen(function* () {
+      if (hostPlatform === "win32") return;
+      const { browser, fs, path, installRoot } = yield* makeHarness({
+        archive: bundleArchive("1"),
+        build: BUNDLE_BUILD,
+      });
+
+      const executable = yield* browser.executable;
+
+      const framework = path.join(installRoot, "1.2.3", "App.app/Contents/Frameworks/F.framework");
+      expect(executable).toBe(path.join(installRoot, "1.2.3", "App.app/Contents/MacOS/App"));
+      expect(yield* fs.readLink(path.join(framework, "Versions", "Current"))).toBe("1");
+      expect(
+        yield* fs.readFileString(path.join(framework, "Versions/Current/Resources/strings.pak")),
+      ).toBe("strings");
+    }),
+  );
+
+  it.effect.each(["../../../../../../escape", "/etc"])(
+    "rejects an archive with a link to %s outside the install",
+    (linkTarget) =>
+      Effect.gen(function* () {
+        const { browser, fs, installRoot } = yield* makeHarness({
+          archive: bundleArchive(linkTarget),
+          build: BUNDLE_BUILD,
+        });
+
+        const error = yield* browser.executable.pipe(Effect.flip);
+
+        expect(error._tag).toBe("PreviewBrowserInstallError");
+        expect(yield* fs.readDirectory(installRoot)).toEqual([]);
+      }),
   );
 });
