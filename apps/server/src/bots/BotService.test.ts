@@ -1090,11 +1090,11 @@ it.effect(
             expected: { status: "idle", since: seconds(10), unread: false },
           },
           {
-            name: "card asked since the last visit",
-            status: "completed",
-            shell: { ...replied, pendingRequests: [card(9)] },
+            name: "rolled back a reply after the last visit",
+            status: "rolled_back",
+            shell: replied,
             shownReplyRunCompletedAt: minute(3),
-            expected: { status: "idle", since: seconds(10), unread: true },
+            expected: { status: "idle", since: seconds(10), unread: false },
           },
           {
             name: "interrupted after a reply",

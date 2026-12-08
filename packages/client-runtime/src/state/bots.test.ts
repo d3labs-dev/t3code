@@ -473,20 +473,6 @@ describe("botAttention", () => {
       pendingRequests: pendingRequestSummaries(overrides.pendingRequests ?? []),
     },
   });
-  const attentionByName = (
-    roster: BotListResult["bots"],
-    codingThreads: ReadonlyArray<BotCodingThreadLink>,
-    shells: Readonly<Record<string, ReturnType<typeof shell>>>,
-  ) => {
-    const attention = botAttentionByKey(
-      indexBotsAcrossEnvironments([[local, listResult({ bots: roster, codingThreads })]]),
-      ({ threadId }) => shells[threadId] ?? null,
-    );
-    return Object.fromEntries(
-      roster.map(({ bot: record }) => [record.slug, attention[botKey(local, record.id)]]),
-    );
-  };
-
   it("counts a pending card, approval and secret, and drops them once answered or hidden", () => {
     const live = { type: "live", providerSessionId: ProviderSessionId.make("session") } as const;
     const own = [record("card"), record("secret")];
@@ -509,39 +495,32 @@ describe("botAttention", () => {
     expect(attentionFor(answered(own), answered(coding))).toEqual({ kind: "none" });
   });
 
-  it("shows no dot for a card the user already saw, in the Bot's chat or a coding thread", () => {
+  it("shows the dot only when the roster says the Bot's chat has something new", () => {
     const working = bot("working");
-    const idle = bot("idle");
-    expect(
-      attentionByName(
-        [
-          { bot: working, status: "working", since: 0 },
-          { bot: idle, status: "idle", since: 0, unread: true },
-        ],
-        [link(working, "coding", "open", 1)],
-        {
-          [working.threadId]: shell({ status: "running", pendingRequests: [offer] }),
-          coding: shell({ pendingRequests: [offer] }),
-          [idle.threadId]: shell({ pendingRequests: [offer] }),
-        },
-      ),
-    ).toEqual({ working: { kind: "none" }, idle: { kind: "unread" } });
-  });
-
-  it("shows no dot for a run that finished after the last visit unless the roster says unread", () => {
     const quiet = bot("quiet");
-    const replied = bot("replied");
-    const finishedLater = { latestRunCompletedAt: at(30) };
-    expect(
-      attentionByName(
-        [
-          { bot: quiet, status: "idle", since: 0 },
-          { bot: replied, status: "idle", since: 0, unread: true },
-        ],
-        [],
-        { [quiet.threadId]: shell(finishedLater), [replied.threadId]: shell(finishedLater) },
-      ),
-    ).toEqual({ quiet: { kind: "none" }, replied: { kind: "unread" } });
+    const flagged = bot("flagged");
+    const roster: BotListResult["bots"] = [
+      { bot: working, status: "working", since: 0 },
+      { bot: quiet, status: "idle", since: 0 },
+      { bot: flagged, status: "idle", since: 0, unread: true },
+    ];
+    const shells: Readonly<Record<string, ReturnType<typeof shell>>> = {
+      [working.threadId]: shell({ status: "running", pendingRequests: [offer] }),
+      coding: shell({ pendingRequests: [offer] }),
+      [quiet.threadId]: shell({ latestRunCompletedAt: at(30) }),
+      [flagged.threadId]: shell(),
+    };
+    const attention = botAttentionByKey(
+      indexBotsAcrossEnvironments([
+        [local, listResult({ bots: roster, codingThreads: [link(working, "coding", "open", 1)] })],
+      ]),
+      ({ threadId }) => shells[threadId] ?? null,
+    );
+    expect(roster.map(({ bot: record }) => attention[botKey(local, record.id)])).toEqual([
+      { kind: "none" },
+      { kind: "none" },
+      { kind: "unread" },
+    ]);
   });
 });
 
