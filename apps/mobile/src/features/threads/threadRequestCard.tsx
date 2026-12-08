@@ -9,12 +9,14 @@ import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
+import type { MarkdownLinkHandlers } from "./ThreadFeed";
 
 /** A request item's card, in the feed or above the composer; null for any other item. */
 export function threadRequestCard(
   environmentId: EnvironmentId,
   projectedItem: Pick<ThreadStructureVisibleTurnItem, "item" | "visibility">,
   iconColor: ColorValue,
+  linkHandlers: MarkdownLinkHandlers | undefined,
 ) {
   const { item, visibility } = projectedItem;
   const card = { environmentId, visibility, iconColor };
@@ -24,9 +26,9 @@ export function threadRequestCard(
     case "feedback_request":
       return <FeedbackRequestCard {...card} item={item} />;
     case "card_request":
-      return <CardRequestCard {...card} item={item} />;
+      return <CardRequestCard {...card} item={item} linkHandlers={linkHandlers} />;
     case "bot_design_request":
-      return <BotProposalCard {...card} item={item} />;
+      return <BotProposalCard {...card} item={item} linkHandlers={linkHandlers} />;
     case "handoff_request":
       return (
         <HandoffRequestCard
@@ -48,5 +50,5 @@ export function WaitingRequestCard(props: {
   readonly projectedItem: Pick<ThreadStructureVisibleTurnItem, "item" | "visibility">;
 }) {
   const iconColor = useUniwindTheme()["--color-icon-subtle"];
-  return threadRequestCard(props.environmentId, props.projectedItem, iconColor);
+  return threadRequestCard(props.environmentId, props.projectedItem, iconColor, undefined);
 }

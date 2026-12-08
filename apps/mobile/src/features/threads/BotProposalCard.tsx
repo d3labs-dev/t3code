@@ -28,6 +28,7 @@ import { Button } from "../../components/ui/Button";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { cn } from "../../lib/cn";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
+import type { MarkdownLinkHandlers } from "./ThreadFeed";
 import { useServerConfigs } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { BotAvatar } from "../bots/BotAvatar";
@@ -42,6 +43,7 @@ export function BotProposalCard(props: {
   readonly item: BotProposalItem;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
   readonly iconColor: ColorValue;
+  readonly linkHandlers: MarkdownLinkHandlers | undefined;
 }) {
   const { environmentId, item } = props;
   const request = useRuntimeRequest(environmentId, item.threadId, item.requestId);
@@ -66,6 +68,7 @@ export function BotProposalCard(props: {
       recordError={state.error}
       actionable={props.visibility === "local"}
       onAnswered={() => setAnswered(true)}
+      linkHandlers={props.linkHandlers}
     />
   );
 }
@@ -140,6 +143,7 @@ function WaitingBotProposal(props: {
   readonly recordError: string | null;
   readonly actionable: boolean;
   readonly onAnswered: () => void;
+  readonly linkHandlers: MarkdownLinkHandlers | undefined;
 }) {
   const { environmentId, item, request } = props;
   const m = useMessages();
@@ -226,6 +230,7 @@ function WaitingBotProposal(props: {
             <SelectableMarkdownText
               markdown={card.soul}
               textStyle={markdownStyles.nativeTextStyle}
+              {...props.linkHandlers}
             />
           ) : null}
         </>

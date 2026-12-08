@@ -36,6 +36,7 @@ import { useRuntimeRequest } from "./RequestCard";
 /** The Bots one reply proposed, in a grid that wraps: two per row in a 728 px chat. */
 export function BotProposalCards(props: {
   readonly environmentId: EnvironmentId;
+  readonly cwd: string | undefined;
   readonly proposals: ReadonlyArray<Pick<BotProposalRow, "item" | "visibility">>;
 }) {
   return (
@@ -44,6 +45,7 @@ export function BotProposalCards(props: {
         <BotProposalCard
           key={item.id}
           environmentId={props.environmentId}
+          cwd={props.cwd}
           item={item}
           visibility={visibility}
         />
@@ -66,6 +68,7 @@ function BotInitial(props: { readonly color: string | undefined; readonly initia
 
 function BotProposalCard(props: {
   readonly environmentId: EnvironmentId;
+  readonly cwd: string | undefined;
   readonly item: BotProposalItem;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
 }) {
@@ -80,6 +83,7 @@ function BotProposalCard(props: {
   return (
     <WaitingBotProposal
       environmentId={environmentId}
+      cwd={props.cwd}
       item={item}
       request={request}
       recordError={state.error}
@@ -124,6 +128,7 @@ function AnsweredBotProposal(props: {
 
 function WaitingBotProposal(props: {
   readonly environmentId: EnvironmentId;
+  readonly cwd: string | undefined;
   readonly item: BotProposalItem;
   readonly request: OrchestrationV2RuntimeRequest;
   readonly recordError: string | null;
@@ -207,7 +212,7 @@ function WaitingBotProposal(props: {
             <div className="min-w-0 text-sm">
               <ChatMarkdown
                 text={card.soul}
-                cwd={undefined}
+                cwd={props.cwd}
                 threadRef={{ environmentId, threadId: item.threadId }}
               />
             </div>

@@ -31,6 +31,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   }
   const requestCard = turnRequestCard(
     ctx.activeThreadEnvironmentId,
+    ctx.markdownCwd,
     row.projectedItem,
     row.botProposals,
   );
