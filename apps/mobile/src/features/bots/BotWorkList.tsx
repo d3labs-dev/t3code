@@ -1,7 +1,5 @@
-import { botHandoffPreviewLine } from "@t3tools/client-runtime/bot-handoff-message";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
-  BOT_TASK_STATUS_LABEL,
   type BotWorkItem,
   type ScopedBotEntry,
   botKey,
@@ -10,8 +8,9 @@ import {
   isActiveWork,
   peerTaskWork,
   splitBotWork,
+  workExceptionLabel,
 } from "@t3tools/client-runtime/state/bots";
-import type { BotId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { Fragment } from "react";
 import { Pressable, View } from "react-native";
@@ -49,7 +48,7 @@ function OwnWork({
   const tasks = useBotTasks(environmentId, bot.id);
   const work = splitBotWork([
     ...codingThreadWork(index.codingThreadsByBotKey.get(botKey(environmentId, bot.id)) ?? []),
-    ...peerTaskWork(environmentId, tasks.data?.tasks ?? []),
+    ...peerTaskWork(index.bots, entry, tasks.data?.tasks ?? []),
   ]);
   if (work.active.length + work.finished.length === 0) {
     return <Text className="px-4 text-sm text-foreground-muted">{gt`No work yet.`}</Text>;
@@ -62,7 +61,7 @@ function OwnWork({
       ].map(({ label, items }) =>
         items.length === 0 ? null : (
           <ListSection key={label} title={`${label} · ${items.length}`}>
-            <WorkRows items={items} ownerId={bot.id} onOpen={onOpen} />
+            <WorkRows items={items} onOpen={onOpen} />
           </ListSection>
         ),
       )}
@@ -116,7 +115,7 @@ function EveryBotWork({
               tintColorClassName="accent-foreground-muted"
             />
           </Pressable>
-          <WorkRows items={active} ownerId={worker.bot.id} onOpen={onOpen} />
+          <WorkRows items={active} onOpen={onOpen} />
         </Fragment>
       ))}
     </ListSection>
@@ -125,57 +124,35 @@ function EveryBotWork({
 
 function WorkRows(props: {
   readonly items: ReadonlyArray<BotWorkItem>;
-  readonly ownerId: BotId;
   readonly onOpen: OpenThread;
 }) {
-  return props.items.map((item) => (
-    <WorkRow key={item.key} item={item} ownerId={props.ownerId} onOpen={props.onOpen} />
-  ));
+  return props.items.map((item) => <WorkRow key={item.key} item={item} onOpen={props.onOpen} />);
 }
 
-function WorkRow(props: {
-  readonly item: BotWorkItem;
-  readonly ownerId: BotId;
-  readonly onOpen: OpenThread;
-}) {
+function WorkRow({ item, onOpen }: { readonly item: BotWorkItem; readonly onOpen: OpenThread }) {
   const gt = useGT();
   const m = useMessages();
-  const index = useBotsIndex();
-  const { item } = props;
+  const { threadId } = item;
   const shell = useQuietThreadShell(
-    item.kind === "thread" ? scopeThreadRef(item.environmentId, item.threadId) : null,
+    item.kind === "thread" && threadId !== null
+      ? scopeThreadRef(item.environmentId, threadId)
+      : null,
   );
-  const peerId =
-    item.kind !== "peer"
-      ? null
-      : item.task.requesterBotId === props.ownerId
-        ? item.task.targetBotId
-        : item.task.requesterBotId;
-  const peer = index.bots.find(
-    (candidate) => candidate.environmentId === item.environmentId && candidate.bot.id === peerId,
-  )?.bot;
-  const [label, threadId] =
-    item.kind === "peer"
-      ? [
-          `${peer?.name ?? gt`Another Bot`} · ${botHandoffPreviewLine(item.task.brief)}`,
-          peerId === item.task.targetBotId ? item.task.targetThreadId : (peer?.threadId ?? null),
-        ]
-      : item.kind === "thread"
-        ? [shell?.title ?? gt`Thread not loaded`, item.threadId]
-        : [item.subagent.title ?? item.subagent.prompt, item.threadId];
+  const lead = item.lead ?? (item.kind === "peer" ? gt`Another Bot` : null);
+  const label =
+    item.kind === "thread"
+      ? (shell?.title ?? gt`Thread not loaded`)
+      : [lead, item.title].filter(Boolean).join(" · ");
   const active = isActiveWork(item);
   const merged =
     !active &&
     (shell?.pullRequests.some((pullRequest) => pullRequest.snapshot?.state === "merged") ?? false);
-  const exception =
-    item.status === "blocked" || item.status === "cancelled"
-      ? m(BOT_TASK_STATUS_LABEL[item.kind === "peer" ? "bot" : "thread"][item.status])
-      : null;
+  const exception = workExceptionLabel(item);
   return (
     <Pressable
       accessibilityRole="button"
       disabled={threadId === null}
-      onPress={() => threadId !== null && props.onOpen(item.environmentId, threadId)}
+      onPress={() => threadId !== null && onOpen(item.environmentId, threadId)}
       className="h-11 flex-row items-center gap-2.5 px-4 active:opacity-75"
     >
       {merged ? (
@@ -198,7 +175,7 @@ function WorkRow(props: {
         {label}
       </Text>
       {exception === null ? null : (
-        <Text className="text-xs text-warning-foreground">{exception}</Text>
+        <Text className="text-xs text-warning-foreground">{m(exception)}</Text>
       )}
       <Text className="text-xs text-foreground-muted">
         <RelativeTime timestamp={item.at} />

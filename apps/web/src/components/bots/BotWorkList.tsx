@@ -1,7 +1,5 @@
-import { botHandoffPreviewLine } from "@t3tools/client-runtime/bot-handoff-message";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
-  BOT_TASK_STATUS_LABEL,
   type BotWorkItem,
   type ScopedBotEntry,
   botKey,
@@ -11,9 +9,9 @@ import {
   peerTaskWork,
   splitBotWork,
   subagentWork,
+  workExceptionLabel,
 } from "@t3tools/client-runtime/state/bots";
-import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import { isLiveSubagentShell, type ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, ListChecksIcon } from "lucide-react";
@@ -68,7 +66,7 @@ function OwnWork({ entry }: { readonly entry: ScopedBotEntry }) {
     [];
   const work = splitBotWork([
     ...codingThreadWork(index.codingThreadsByBotKey.get(botKey(environmentId, bot.id)) ?? []),
-    ...peerTaskWork(environmentId, tasks.data?.tasks ?? []),
+    ...peerTaskWork(index.bots, entry, tasks.data?.tasks ?? []),
     ...subagentWork(environmentId, subagents),
   ]);
   const count = work.active.length + work.finished.length;
@@ -84,7 +82,7 @@ function OwnWork({ entry }: { readonly entry: ScopedBotEntry }) {
             <h4 className="px-2 pt-2.5 pb-1 text-2xs font-normal tracking-wide text-muted-foreground uppercase">
               {label} · {items.length}
             </h4>
-            <WorkRows items={items} ownerId={bot.id} />
+            <WorkRows items={items} />
           </section>
         ),
       )}
@@ -129,25 +127,22 @@ function EveryBotWork({ entry }: { readonly entry: ScopedBotEntry }) {
               aria-hidden
             />
           </button>
-          <WorkRows items={active} ownerId={worker.bot.id} />
+          <WorkRows items={active} />
         </section>
       ))}
     </WorkDisclosure>
   );
 }
 
-function WorkRows(props: {
-  readonly items: ReadonlyArray<BotWorkItem>;
-  readonly ownerId: ScopedBotEntry["bot"]["id"];
-}) {
+function WorkRows({ items }: { readonly items: ReadonlyArray<BotWorkItem> }) {
   return (
     <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-      {props.items.map((item) => (
+      {items.map((item) => (
         <li key={item.key}>
-          {item.kind === "thread" ? (
-            <ThreadWorkRow item={item} />
+          {item.kind === "thread" && item.threadId !== null ? (
+            <ThreadWorkRow item={item} threadId={item.threadId} />
           ) : (
-            <LeafWorkRow item={item} ownerId={props.ownerId} />
+            <WorkButton item={item} />
           )}
         </li>
       ))}
@@ -155,7 +150,11 @@ function WorkRows(props: {
   );
 }
 
-function StatusMark(props: { readonly running: boolean; readonly merged?: boolean }) {
+function StatusMark(props: {
+  readonly running: boolean;
+  readonly merged?: boolean;
+  readonly small?: boolean;
+}) {
   if (props.merged === true) {
     const { Icon, toneClassName } = PULL_REQUEST_STATE_PRESENTATION.merged;
     return <Icon className={cn("size-3.5 shrink-0", toneClassName)} aria-hidden />;
@@ -164,140 +163,113 @@ function StatusMark(props: { readonly running: boolean; readonly merged?: boolea
     <span className="grid size-3.5 shrink-0 place-items-center" aria-hidden>
       <span
         className={cn(
-          "size-2 rounded-full",
-          props.running ? "bg-info ring-3 ring-info/16" : "bg-muted-foreground/40",
+          "rounded-full",
+          props.small === true ? "size-1.5" : "size-2",
+          props.running ? "bg-info" : "bg-muted-foreground/40",
+          props.running && props.small !== true && "ring-3 ring-info/16",
         )}
       />
     </span>
   );
 }
 
-function WorkTail(props: { readonly item: BotWorkItem }) {
-  const m = useMessages();
-  const { item } = props;
-  const age = useRelativeTimeState(item.at);
-  const exception =
-    item.status === "blocked" || item.status === "cancelled"
-      ? m(BOT_TASK_STATUS_LABEL[item.kind === "peer" ? "bot" : "thread"][item.status])
-      : null;
+function Age({ at }: { readonly at: string }) {
+  const age = useRelativeTimeState(at);
   return (
-    <>
-      {exception === null ? null : (
-        <span className="shrink-0 text-xs text-warning-foreground">{exception}</span>
-      )}
-      <span className="min-w-6 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
-        {age.status === "relative" ? age.value : null}
-      </span>
-    </>
+    <span className="min-w-6 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+      {age.status === "relative" ? age.value : null}
+    </span>
   );
 }
 
-function LeafWorkRow(props: {
-  readonly item: Exclude<BotWorkItem, { readonly kind: "thread" }>;
-  readonly ownerId: ScopedBotEntry["bot"]["id"];
+function WorkTitle(props: { readonly active: boolean; readonly children: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        "min-w-0 flex-1 truncate",
+        props.active ? "text-foreground" : "text-foreground/75",
+      )}
+    >
+      {props.children}
+    </span>
+  );
+}
+
+/** A row that opens its own thread: a peer task, a subagent, or a thread with nothing to unfold. */
+function WorkButton(props: {
+  readonly item: BotWorkItem;
+  readonly title?: string;
+  readonly merged?: boolean;
 }) {
   const gt = useGT();
-  const index = useBotsIndex();
+  const m = useMessages();
   const openThread = useOpenThreadInMode();
   const { item } = props;
-  const peerId =
-    item.kind === "peer"
-      ? item.task.requesterBotId === props.ownerId
-        ? item.task.targetBotId
-        : item.task.requesterBotId
-      : null;
-  const peer = index.bots.find(
-    (candidate) => candidate.environmentId === item.environmentId && candidate.bot.id === peerId,
-  )?.bot;
-  const [label, threadId] =
-    item.kind === "peer"
-      ? [
-          `${peer?.name ?? gt`Another Bot`} · ${botHandoffPreviewLine(item.task.brief)}`,
-          peerId === item.task.targetBotId ? item.task.targetThreadId : (peer?.threadId ?? null),
-        ]
-      : [
-          [
-            item.subagent.model,
-            formatSubagentDisplayTitle(item.subagent.title ?? item.subagent.prompt),
-          ]
-            .filter((part) => part !== null && part !== "")
-            .join(" · "),
-          item.threadId,
-        ];
+  const { threadId } = item;
+  const active = isActiveWork(item);
+  const exception = workExceptionLabel(item);
+  const lead = item.lead ?? (item.kind === "peer" ? gt`Another Bot` : null);
   return (
     <button
       type="button"
       className={ROW_CLASS}
       disabled={threadId === null}
-      onClick={() => threadId !== null && openThread("bots", item.environmentId, threadId)}
+      onClick={() =>
+        threadId !== null &&
+        openThread(item.kind === "thread" ? "threads" : "bots", item.environmentId, threadId)
+      }
     >
-      <StatusMark running={isActiveWork(item)} />
-      <span
-        className={cn(
-          "min-w-0 flex-1 truncate",
-          isActiveWork(item) ? "text-foreground" : "text-foreground/75",
-        )}
-      >
-        {label}
-      </span>
-      <WorkTail item={item} />
+      <StatusMark running={active} merged={props.merged ?? false} />
+      <WorkTitle active={active}>
+        {props.title ?? [lead, item.title].filter(Boolean).join(" · ")}
+      </WorkTitle>
+      {exception === null ? null : (
+        <span className="shrink-0 text-xs text-warning-foreground">{m(exception)}</span>
+      )}
+      <Age at={item.at} />
     </button>
   );
 }
 
-const isRunningShell = (thread: OrchestrationV2ThreadShell) => thread.activityRunStatus != null;
-
 /** Unfolds into the subagent threads it started that are still in the shell. */
-function ThreadWorkRow(props: {
-  readonly item: Extract<BotWorkItem, { readonly kind: "thread" }>;
+function ThreadWorkRow({
+  item,
+  threadId,
+}: {
+  readonly item: BotWorkItem;
+  readonly threadId: ThreadId;
 }) {
   const gt = useGT();
   const openThread = useOpenThreadInMode();
-  const { item } = props;
-  const ref = scopeThreadRef(item.environmentId, item.threadId);
+  const [open, setOpen] = useState(false);
+  const ref = scopeThreadRef(item.environmentId, threadId);
   const shell = useQuietThreadShell(ref);
   const children = useThreadRelationshipShells(ref).filter(
     ({ lineage }) =>
-      lineage.parentThreadId === item.threadId && lineage.relationshipToParent === "subagent",
+      lineage.parentThreadId === threadId && lineage.relationshipToParent === "subagent",
   );
-  const [open, setOpen] = useState(false);
-  const running = children.filter(isRunningShell).length;
+  const active = isActiveWork(item);
   const merged =
-    !isActiveWork(item) &&
+    !active &&
     (shell?.pullRequests.some((pullRequest) => pullRequest.snapshot?.state === "merged") ?? false);
-  const title = (
-    <span
-      className={cn(
-        "min-w-0 flex-1 truncate",
-        isActiveWork(item) ? "text-foreground" : "text-foreground/75",
-      )}
-    >
-      {shell?.title ?? gt`Thread not loaded`}
-    </span>
-  );
-  const openSelf = () => openThread("threads", item.environmentId, item.threadId);
-  if (children.length === 0) {
-    return (
-      <button type="button" className={ROW_CLASS} onClick={openSelf}>
-        <StatusMark running={isActiveWork(item)} merged={merged} />
-        {title}
-        <WorkTail item={item} />
-      </button>
-    );
-  }
+  const title = shell?.title ?? gt`Thread not loaded`;
+  if (children.length === 0) return <WorkButton item={item} title={title} merged={merged} />;
+  const running = children.filter(isLiveSubagentShell).length;
   return (
     <div className={cn("rounded-lg", open && "bg-black/[0.025] dark:bg-white/[0.035]")}>
       <div className={ROW_CLASS}>
         <button
           type="button"
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-          onClick={openSelf}
+          onClick={() => openThread("threads", item.environmentId, threadId)}
         >
-          <StatusMark running={isActiveWork(item)} merged={merged} />
-          {title}
+          <StatusMark running={active} merged={merged} />
+          <WorkTitle active={active}>{title}</WorkTitle>
         </button>
         {running > 0 ? (
-          <span className="shrink-0 text-xs text-info-foreground">{gt`${{ count: running }} running`}</span>
+          <span className="shrink-0 text-xs text-info-foreground">
+            {gt`${{ count: running }} running`}
+          </span>
         ) : null}
         <button
           type="button"
@@ -314,7 +286,7 @@ function ThreadWorkRow(props: {
             aria-hidden
           />
         </button>
-        <WorkTail item={item} />
+        <Age at={item.at} />
       </div>
       {open ? (
         <ul className="m-0 flex list-none flex-col gap-0.5 px-1.5 pb-1.5">
@@ -325,32 +297,16 @@ function ThreadWorkRow(props: {
                 className={cn(ROW_CLASS, "h-7.5 gap-2.5 pl-2.5")}
                 onClick={() => openThread("threads", item.environmentId, child.id)}
               >
-                <span className="grid size-3.5 shrink-0 place-items-center" aria-hidden>
-                  <span
-                    className={cn(
-                      "size-1.5 rounded-full",
-                      isRunningShell(child) ? "bg-info" : "bg-muted-foreground/40",
-                    )}
-                  />
-                </span>
+                <StatusMark running={isLiveSubagentShell(child)} small />
                 <span className="min-w-0 flex-1 truncate text-xs text-foreground/80">
                   {child.title}
                 </span>
-                <ChildAge at={DateTime.formatIso(child.createdAt)} />
+                <Age at={DateTime.formatIso(child.createdAt)} />
               </button>
             </li>
           ))}
         </ul>
       ) : null}
     </div>
-  );
-}
-
-function ChildAge(props: { readonly at: string }) {
-  const age = useRelativeTimeState(props.at);
-  return (
-    <span className="min-w-6 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
-      {age.status === "relative" ? age.value : null}
-    </span>
   );
 }

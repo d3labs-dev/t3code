@@ -237,7 +237,7 @@ describe("indexBotsAcrossEnvironments", () => {
 });
 
 describe("botWorkToday", () => {
-  it("shows each Bot with work today, its open work, and what it finished today", () => {
+  it("groups each Bot's open work, peer tasks it requested included, with what it finished today", () => {
     const navani = bot("navani");
     const sigzil = bot("sigzil");
     const rushu = bot("rushu");
@@ -258,7 +258,7 @@ describe("botWorkToday", () => {
         }),
       ],
     ]);
-    const askedOfSigzil = {
+    const navaniAsksSigzil = {
       kind: "bot" as const,
       id: BotTaskId.make("task"),
       requesterBotId: navani.id,
@@ -275,7 +275,7 @@ describe("botWorkToday", () => {
     const today = botWorkToday(
       index,
       local,
-      [askedOfSigzil],
+      [navaniAsksSigzil],
       Date.parse("2026-11-26T01:30:00.000Z"),
     );
 
@@ -285,10 +285,7 @@ describe("botWorkToday", () => {
         active.map((item) => item.key),
         doneToday,
       ]),
-    ).toEqual([
-      ["navani", [`thread:${local}:sync`], 1],
-      ["sigzil", [`peer:${local}:task`], 0],
-    ]);
+    ).toEqual([["navani", ["peer:task", "thread:sync"], 1]]);
   });
 });
 
