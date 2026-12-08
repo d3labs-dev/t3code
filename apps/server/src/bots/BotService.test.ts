@@ -1331,6 +1331,35 @@ it.effect(
     ),
 );
 
+it.effect("gives only a custom-prompt Bot the Claude Code lines its prompt drops", () =>
+  withBots((_harness, bots) =>
+    Effect.gen(function* () {
+      const claudeCodeLines = [
+        "You are an agent working with the user toward their goals, using your own judgment along the way.",
+        "For actions that are hard to reverse or outward-facing, confirm first unless durably authorized or explicitly told to proceed without asking; approval in one context doesn't extend to the next. Sending content to an external service publishes it; it may be cached or indexed even if later deleted. Before deleting or overwriting, look at the target. Report outcomes faithfully: if tests fail, say so with the output; if a step was skipped, say that; when something is done and verified, state it plainly without hedging.",
+        "You must treat information you learn about the user and their project as private. Never include the user's name, project, email address or other personal details in requests to outside services, such as in a header, URL, or payload, unless the user explicitly asks you to do so. If an external service asks automated clients for contact details, such as an email in the User-Agent, use a generic client name or ask the user.",
+        "When the conversation grows long, some or all of the current context is summarized; the summary, along with any remaining unsummarized context, is provided in the next context window so work can continue — you don't need to wrap up early or hand off mid-task.",
+        "When you have enough information to act, act. Do not re-derive facts already established in the conversation, re-litigate a decision the user has already made, or narrate options you will not pursue. If you are weighing a choice, give a recommendation, not an exhaustive survey.",
+      ];
+      const promptOf = (systemPromptMode: "custom" | "preset") =>
+        bots.create({ name: `Bot ${systemPromptMode}`, modelSelection, systemPromptMode }).pipe(
+          Effect.flatMap(({ bot }) => resolveBotHarnessProfile(bot.threadId)),
+          Effect.map(Option.getOrThrow),
+        );
+      const custom = yield* promptOf("custom");
+      const preset = yield* promptOf("preset");
+      for (const line of claudeCodeLines) {
+        assert.strictEqual(custom.staticInstructions.split(line).length, 2, line);
+        assert.notInclude(custom.dynamicContext, line);
+        assert.notInclude(`${preset.staticInstructions}\n${preset.dynamicContext}`, line);
+      }
+      for (const profile of [custom, preset]) {
+        assert.notInclude(profile.dynamicContext, "your conversation shrinks to a summary");
+      }
+    }),
+  ),
+);
+
 it.effect(
   "refuses a NOW, MEMORY or TEAM past its limit with the saved text, but takes a cut to one imported long",
   () =>

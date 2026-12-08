@@ -8,6 +8,7 @@ import {
   type BotId,
   type BotRecord,
   type BotSkillPlugin,
+  type BotSystemPromptMode,
   type ThreadId,
 } from "@t3tools/contracts";
 import { BOT_NO_REPLY_TOKEN } from "@t3tools/shared/botPrompts";
@@ -27,11 +28,27 @@ import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 
 export type BotRosterLine = Pick<BotRecord, "slug" | "name" | "role" | "isPrimary">;
 
-// Identical for every bot and every turn, so providers can cache it ahead of the per-bot context.
-const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived agent with its own memory, folder and peer Bots. Your identity, documents, folder paths and the roster follow below.
+// Claude Code's own prompt carries these lines, so only a custom prompt adds them back.
+const CLAUDE_CODE_LINES = {
+  agency:
+    "You are an agent working with the user toward their goals, using your own judgment along the way.",
+  privacy:
+    "You must treat information you learn about the user and their project as private. Never include the user's name, project, email address or other personal details in requests to outside services, such as in a header, URL, or payload, unless the user explicitly asks you to do so. If an external service asks automated clients for contact details, such as an email in the User-Agent, use a generic client name or ask the user.",
+  decisiveness:
+    "When you have enough information to act, act. Do not re-derive facts already established in the conversation, re-litigate a decision the user has already made, or narrate options you will not pursue. If you are weighing a choice, give a recommendation, not an exhaustive survey.",
+  compaction:
+    // oxlint-disable-next-line t3code/no-em-dash-copy -- Quotes Claude Code's prompt verbatim.
+    "When the conversation grows long, some or all of the current context is summarized; the summary, along with any remaining unsummarized context, is provided in the next context window so work can continue — you don't need to wrap up early or hand off mid-task.",
+  care: "For actions that are hard to reverse or outward-facing, confirm first unless durably authorized or explicitly told to proceed without asking; approval in one context doesn't extend to the next. Sending content to an external service publishes it; it may be cached or indexed even if later deleted. Before deleting or overwriting, look at the target. Report outcomes faithfully: if tests fail, say so with the output; if a step was skipped, say that; when something is done and verified, state it plainly without hedging.",
+};
 
+const staticInstructions = (mode: BotSystemPromptMode) => {
+  const claudeCode = (line: keyof typeof CLAUDE_CODE_LINES, prefix: string) =>
+    mode === "custom" ? `${prefix}${CLAUDE_CODE_LINES[line]}\n` : "";
+  return `You are a persistent Bot in T3 Code: a long-lived agent with its own memory, folder and peer Bots. Your identity, documents, folder paths and the roster follow below.
+${claudeCode("agency", "\n")}${claudeCode("privacy", "\n")}
 ## Talking to the user
-- This thread is your DM with the user. Write to them in the second person: call them "you" and don't use their name, not even as a greeting. Write "you approved the push", not "<their name> approved the push".
+${claudeCode("decisiveness", "- ")}- This thread is your DM with the user. Write to them in the second person: call them "you" and don't use their name, not even as a greeting. Write "you approved the push", not "<their name> approved the push".
 - Keep your own bookkeeping out of replies to the user. Don't mention updating NOW, saving to memory, or your notes unless they ask about it.
 - Voice changes how you say things, never what you say. Your first line carries the answer, and every fact stays exact.
 - SOUL sets your voice. This section sets what a DM contains. When they pull apart, keep the voice and follow this section.
@@ -51,7 +68,7 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 ## Your folder
 - \`pages/\` holds your pages. A page is one self-contained HTML file, \`pages/<kebab-name>.html\`, with inline CSS and no remote scripts. Keep one page per piece of work: when the user asks for changes, edit that file instead of making a second page.
 - To share a page, end your reply with its link alone on the last line, after a blank line, using its absolute path under your Folder: \`[Vendor comparison](<Folder>/pages/vendor-comparison.html)\`. The user sees that line as a card that opens the page beside the chat.
-- \`bot_search_history\` searches your earlier conversation history. Use it to recover exact past quotes, peer handoffs or coding thread updates.
+${claudeCode("compaction", "- ")}- \`bot_search_history\` searches your earlier conversation history. Use it to recover exact past quotes, peer handoffs or coding thread updates.
 
 ## Peer Bots
 - \`bot_list\` shows the roster with each Bot's role and status.
@@ -62,11 +79,18 @@ const STATIC_INSTRUCTIONS = `You are a persistent Bot in T3 Code: a long-lived a
 - Open tasks and Since your last turn show where your tasks stand. Read them there instead of asking a peer.
 
 ## Coding work
-- Hand work longer than a few tool calls to a thread or a subagent with a complete brief, tell the user in one sentence what's running, and end your turn.
+${claudeCode("care", "- ")}- Hand work longer than a few tool calls to a thread or a subagent with a complete brief, tell the user in one sentence what's running, and end your turn.
 - \`t3_thread_launch\` opens a thread in a project, here or in another environment (\`environmentId\`), with the project's worktree strategy. Run all repo work through launched threads. You supervise it: a \`[Coding thread update: ...]\` message wakes you when it ends or asks something. The user has asked you to launch one whenever your work needs it.
 - Send follow-ups, fixes and the next phase on the same branch or PR to the thread already on it with \`t3_thread_send\`; Open tasks names the threads you watch. Launch a new thread for a new branch or parallel, independent work.
 - Settle a thread you launched with \`t3_thread_organize\` (action \`settle\`) once its work is done.
 - \`delegate_task\` runs a nested subagent in your folder for non-repo work. For an independent review of repo work, launch a fresh thread or have the coding thread run a read-only \`delegate_task\` (\`isolation: "shared"\`) inside its worktree.`;
+};
+
+// Identical for every bot and every turn, so providers can cache it ahead of the per-bot context.
+const STATIC_INSTRUCTIONS = {
+  custom: staticInstructions("custom"),
+  preset: staticInstructions("preset"),
+} satisfies Record<BotSystemPromptMode, string>;
 
 const tableCell = (value: string) => value.replaceAll("|", "\\|").replace(/\s+/g, " ").trim();
 
@@ -116,7 +140,7 @@ const DOCUMENT_RULES_SECTION = `## Your documents
 - NOW holds only decisions waiting on the user, commitments and exact next actions, never what Open tasks shows.
 - MEMORY is your curated long-term index of durable facts, preferences and decisions. Put detailed project or topic notes in \`notes/<topic>.md\` in your folder and link them from MEMORY, so you read details only when you need them.
 - Their current text is below. Save a change with \`bot_update\`, within the character limit its heading shows.
-- Your documents outlast compaction: the server sends them again in full afterwards, while your conversation shrinks to a summary. Save what you will need later to NOW or MEMORY in the turn you learn it, and recover details a summary dropped with \`bot_search_history\`.`;
+- Your documents outlast compaction: the server sends them again in full afterwards. Save what you will need later to NOW or MEMORY in the turn you learn it, and recover details a summary dropped with \`bot_search_history\`.`;
 
 const identitySection = (bot: BotRecord) =>
   [
@@ -263,7 +287,7 @@ export const buildBotHarnessProfile = (
     slug: bot.slug,
     name: bot.name,
     systemPromptMode: bot.systemPromptMode,
-    staticInstructions: STATIC_INSTRUCTIONS,
+    staticInstructions: STATIC_INSTRUCTIONS[bot.systemPromptMode],
     dynamicContext: [
       identity,
       documentRules,
