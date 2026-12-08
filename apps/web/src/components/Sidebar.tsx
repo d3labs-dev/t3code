@@ -101,7 +101,6 @@ import {
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type ComponentProps,
   type ReactNode,
 } from "react";
 import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
@@ -342,8 +341,7 @@ declare module "@tanstack/react-router" {
   }
 }
 
-let fileDropNavigationCount = 0;
-const nextFileDropNavigationId = () => `sidebar-file-drop-${(fileDropNavigationCount += 1)}`;
+let nextFileDropNavigationId = 0;
 
 function sameSidebarProviderEntries(
   left: ReadonlyMap<string, SidebarProviderEntry>,
@@ -1725,7 +1723,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // Hand files to the composer only once this drop's own history entry commits. Wait on that
     // entry, not navigate: TanStack leaves navigate pending when a blocker declines the push,
     // and settles it early when a later navigation starts.
-    const navigationId = nextFileDropNavigationId();
+    const navigationId = `sidebar-file-drop-${(nextFileDropNavigationId += 1)}`;
     const settled = Promise.withResolvers<void>();
     let queuedId: string | null = null;
     const unsubscribeCommit = router.history.subscribe(({ location }) => {
@@ -4055,101 +4053,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : isCard
                                 ? "card"
                                 : "slim";
-                      const rowProps: ComponentProps<typeof LiveThreadRow> = {
-                        thread,
-                        supervisorBot:
-                          section === "bots"
-                            ? null
-                            : (botsIndex.supervisorByCodingThreadKey.get(threadKey) ?? null),
-                        variant: rowVariant,
-                        showsModelName: outline?.differences.model,
-                        lastInGroup: outline?.members.at(-1) === thread,
-                        followsGroupDrag: outline !== undefined && outline === draggedOutline,
-                        dragInGroup:
-                          dragState?.activeKey === threadKey && !isContextDrag
-                            ? dragState.targetSection !== "settled" &&
-                              dragState.targetGroup !== null
-                            : null,
-                        activeGroup: outline?.active,
-                        layout: outline?.differences.layout ?? rowLayout,
-                        navigationParent:
-                          outline?.id ??
-                          parentRow ??
-                          (section === "working" || section === "snoozed" || section === "settled"
-                            ? `shelf:${section}`
-                            : undefined),
-                        variantAction:
-                          section === "snoozed"
-                            ? "unsnooze"
-                            : section === "settled"
-                              ? "unsettle"
-                              : "settle",
-                        settlementSupported: serverConfigs.has(thread.environmentId),
-                        snoozeSupported: serverConfigs.has(thread.environmentId),
-                        pinningSupported: serverConfigs.has(thread.environmentId),
-                        multiplePullRequestsSupported: serverConfigs.has(thread.environmentId),
-                        isPinned: thread.pinnedAt != null,
-                        dropVerb:
-                          dragState?.activeKey === threadKey
-                            ? resolveSidebarDropVerb(dragState.activeSection, dragTargetSection)
-                            : null,
-                        dragOverPinned:
-                          dragState?.activeKey === threadKey && dragTargetSection === "pinned",
-                        sweepAction: actionSweep?.keys.has(threadKey) ? actionSweep.action : null,
-                        snoozeWakeLabelText:
-                          section === "snoozed" &&
-                          !outline?.sharedWakeAt &&
-                          thread.snoozedUntil != null
-                            ? snoozeWakeLabel(
-                                thread.snoozedUntil,
-                                { now: new Date().toISOString() },
-                                messages,
-                              )
-                            : null,
-                        wokeAt: threadWokeAt(thread, { now: snoozeNow }),
-                        isActive: routeRowThreadKey === threadKey,
-                        revealRef: routeRowThreadKey === threadKey ? revealActiveRow : undefined,
-                        isRouteThread: routeThreadKey === threadKey,
-                        readOpensPullRequestsInRightPanel,
-                        jumpLabel: showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null,
-                        environmentLabel: environmentLabelById.get(thread.environmentId) ?? null,
-                        environmentMachine:
-                          environmentMachineById.get(thread.environmentId) ?? "server",
-                        project:
-                          projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null,
-                        projectIconFallbacks: projectIconFallbacksByKey.get(
-                          `${thread.environmentId}:${thread.projectId}`,
-                        ),
-                        projectDisplayName:
-                          projectDisplayNameByKey.get(
-                            `${thread.environmentId}:${thread.projectId}`,
-                          ) ?? null,
-                        providerEntryByInstanceId:
-                          providerEntriesByEnvironment.get(thread.environmentId) ??
-                          EMPTY_PROVIDER_ENTRIES,
-                        timestampFormat,
-                        onThreadClick: handleThreadClickStable,
-                        onThreadActivate: navigateToThread,
-                        onStartRename: startThreadRename,
-                        onRenameTitleChange: setRenamingTitle,
-                        onCommitRename: commitThreadRename,
-                        onCancelRename: cancelThreadRename,
-                        isRenaming: renamingThreadKey === threadKey,
-                        renamingTitle: renamingThreadKey === threadKey ? renamingTitle : "",
-                        onContextMenu: handleThreadContextMenu,
-                        onSettle: attemptSettleStable,
-                        onActionSweepStart: startActionSweep,
-                        onUnsettle: attemptUnsettle,
-                        onSnooze: attemptSnooze,
-                        onUnsnooze: attemptUnsnooze,
-                        onUnpin: attemptUnpin,
-                        onAcknowledgeWoke: acknowledgeWoke,
-                        onFileDropThreads: handleThreadFileDrop,
-                      };
-                      return section === "bots" ? (
-                        <LiveThreadRow key={threadKey} {...rowProps} />
-                      ) : (
-                        <SortableThreadRow
+                      const ThreadRow = section === "bots" ? LiveThreadRow : SortableThreadRow;
+                      return (
+                        <ThreadRow
                           key={threadKey}
                           sortableId={threadKey}
                           contextDrag={isContextDrag}
@@ -4158,7 +4064,106 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             !draggableThreadKeys.has(threadKey) ||
                             optimisticDrop !== null
                           }
-                          {...rowProps}
+                          thread={thread}
+                          supervisorBot={
+                            section === "bots"
+                              ? null
+                              : (botsIndex.supervisorByCodingThreadKey.get(threadKey) ?? null)
+                          }
+                          variant={rowVariant}
+                          showsModelName={outline?.differences.model}
+                          lastInGroup={outline?.members.at(-1) === thread}
+                          followsGroupDrag={outline !== undefined && outline === draggedOutline}
+                          dragInGroup={
+                            dragState?.activeKey === threadKey && !isContextDrag
+                              ? dragState.targetSection !== "settled" &&
+                                dragState.targetGroup !== null
+                              : null
+                          }
+                          activeGroup={outline?.active}
+                          layout={outline?.differences.layout ?? rowLayout}
+                          navigationParent={
+                            outline?.id ??
+                            parentRow ??
+                            (section === "working" || section === "snoozed" || section === "settled"
+                              ? `shelf:${section}`
+                              : undefined)
+                          }
+                          variantAction={
+                            section === "snoozed"
+                              ? "unsnooze"
+                              : section === "settled"
+                                ? "unsettle"
+                                : "settle"
+                          }
+                          settlementSupported={serverConfigs.has(thread.environmentId)}
+                          snoozeSupported={serverConfigs.has(thread.environmentId)}
+                          pinningSupported={serverConfigs.has(thread.environmentId)}
+                          multiplePullRequestsSupported={serverConfigs.has(thread.environmentId)}
+                          isPinned={thread.pinnedAt != null}
+                          dropVerb={
+                            dragState?.activeKey === threadKey
+                              ? resolveSidebarDropVerb(dragState.activeSection, dragTargetSection)
+                              : null
+                          }
+                          dragOverPinned={
+                            dragState?.activeKey === threadKey && dragTargetSection === "pinned"
+                          }
+                          sweepAction={actionSweep?.keys.has(threadKey) ? actionSweep.action : null}
+                          snoozeWakeLabelText={
+                            section === "snoozed" &&
+                            !outline?.sharedWakeAt &&
+                            thread.snoozedUntil != null
+                              ? snoozeWakeLabel(
+                                  thread.snoozedUntil,
+                                  { now: new Date().toISOString() },
+                                  messages,
+                                )
+                              : null
+                          }
+                          wokeAt={threadWokeAt(thread, { now: snoozeNow })}
+                          isActive={routeRowThreadKey === threadKey}
+                          revealRef={routeRowThreadKey === threadKey ? revealActiveRow : undefined}
+                          isRouteThread={routeThreadKey === threadKey}
+                          readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}
+                          jumpLabel={showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null}
+                          environmentLabel={environmentLabelById.get(thread.environmentId) ?? null}
+                          environmentMachine={
+                            environmentMachineById.get(thread.environmentId) ?? "server"
+                          }
+                          project={
+                            projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null
+                          }
+                          projectIconFallbacks={projectIconFallbacksByKey.get(
+                            `${thread.environmentId}:${thread.projectId}`,
+                          )}
+                          projectDisplayName={
+                            projectDisplayNameByKey.get(
+                              `${thread.environmentId}:${thread.projectId}`,
+                            ) ?? null
+                          }
+                          providerEntryByInstanceId={
+                            providerEntriesByEnvironment.get(thread.environmentId) ??
+                            EMPTY_PROVIDER_ENTRIES
+                          }
+                          timestampFormat={timestampFormat}
+                          onThreadClick={handleThreadClickStable}
+                          onThreadActivate={navigateToThread}
+                          onStartRename={startThreadRename}
+                          onRenameTitleChange={setRenamingTitle}
+                          onCommitRename={commitThreadRename}
+                          onCancelRename={cancelThreadRename}
+                          isRenaming={renamingThreadKey === threadKey}
+                          renamingTitle={renamingThreadKey === threadKey ? renamingTitle : ""}
+                          onContextMenu={handleThreadContextMenu}
+                          onSettle={attemptSettleStable}
+                          onActionSweepStart={startActionSweep}
+                          onUnsettle={attemptUnsettle}
+                          onSnooze={attemptSnooze}
+                          onUnsnooze={attemptUnsnooze}
+                          onUnpin={attemptUnpin}
+                          onAcknowledgeWoke={acknowledgeWoke}
+                          onFileDropThreads={handleThreadFileDrop}
                         />
                       );
                     };

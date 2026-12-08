@@ -72,6 +72,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -627,14 +628,23 @@ function liveArrangedThread(
   return arranged.runtime !== null ? asLaunchingThread(live) : live;
 }
 
-/** A row outside the sortable list, as live as the sortable rows. */
-export function LiveThreadRow(props: Omit<SidebarThreadRowProps, "sortable">) {
-  const liveThread = useThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id));
+/** A row outside the sortable list, as live as the sortable rows. Takes a sortable row's props so
+ * the sidebar renders either one from the same element. */
+export function LiveThreadRow(props: ComponentProps<typeof SortableThreadRow>) {
+  const {
+    sortableId: _sortableId,
+    sortableDisabled: _sortableDisabled,
+    contextDrag: _contextDrag,
+    ...rowProps
+  } = props;
+  const liveThread = useThreadShell(
+    scopeThreadRef(rowProps.thread.environmentId, rowProps.thread.id),
+  );
   return (
     <SidebarThreadRow
-      key={props.variant}
-      {...props}
-      thread={liveArrangedThread(props.thread, liveThread)}
+      key={rowProps.variant}
+      {...rowProps}
+      thread={liveArrangedThread(rowProps.thread, liveThread)}
     />
   );
 }
