@@ -27,8 +27,23 @@ describe("parseBotHandoffMessage", () => {
       kind: "coding_thread_update",
       title: "git status",
       threadId: "mcp:abc-123",
+      environmentId: null,
       status: "completed",
       body: "Working tree is clean.\n\nBranch is main.",
+    });
+
+    expect(
+      parseBotHandoffMessage({
+        createdBy: "agent",
+        text: "[Coding thread update: Prado: review UI wording (PR A) (mcp:launch:1b6c in environment efe74989-224a), status: completed]\n\nOpened PR #12.",
+      }),
+    ).toEqual({
+      kind: "coding_thread_update",
+      title: "Prado: review UI wording (PR A)",
+      threadId: "mcp:launch:1b6c",
+      environmentId: "efe74989-224a",
+      status: "completed",
+      body: "Opened PR #12.",
     });
 
     expect(
@@ -92,6 +107,7 @@ describe("parseBotHandoffMessage", () => {
       kind: "coding_thread_update",
       title: "git status",
       threadId: ThreadId.make("thread-1"),
+      environmentId: null,
       body: "",
     } as const;
     expect(botHandoffStatusLabel({ ...reply, status: "done" })).toBeNull();

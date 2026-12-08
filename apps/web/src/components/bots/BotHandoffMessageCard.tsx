@@ -89,6 +89,10 @@ export function BotHandoffCard({
     handoff.kind === "coding_thread_update" || handoff.kind === "mention"
       ? handoff.threadId
       : (peerBot?.bot.threadId ?? senderThreadId ?? null);
+  const targetEnvironmentId =
+    handoff.kind === "coding_thread_update"
+      ? (handoff.environmentId ?? environmentId)
+      : environmentId;
 
   const peerName =
     handoff.kind === "coding_thread_update" || handoff.kind === "mention"
@@ -198,7 +202,7 @@ export function BotHandoffCard({
                   size="icon-xs"
                   variant="ghost-muted"
                   aria-label={openLabel}
-                  onClick={() => openThreadInMode(targetMode, environmentId, targetThreadId)}
+                  onClick={() => openThreadInMode(targetMode, targetEnvironmentId, targetThreadId)}
                 />
               }
             >

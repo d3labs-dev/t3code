@@ -2178,7 +2178,11 @@ function BotHandoffMessageRow(props: {
               hitSlop={6}
               onPress={() =>
                 openLinkedThread({
-                  environmentId: String(environmentId),
+                  environmentId: String(
+                    handoff.kind === "coding_thread_update"
+                      ? (handoff.environmentId ?? environmentId)
+                      : environmentId,
+                  ),
                   threadId: String(targetThreadId),
                 })
               }
