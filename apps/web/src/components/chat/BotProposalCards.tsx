@@ -36,7 +36,7 @@ import { useRuntimeRequest } from "./RequestCard";
 /** The Bots one reply proposed, in a grid that wraps: two per row in a 728 px chat. */
 export function BotProposalCards(props: {
   readonly environmentId: EnvironmentId;
-  readonly proposals: ReadonlyArray<BotProposalRow>;
+  readonly proposals: ReadonlyArray<Pick<BotProposalRow, "item" | "visibility">>;
 }) {
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-2 has-[>*]:pb-2">

@@ -1,4 +1,3 @@
-import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
 import {
   getQuestionAnswerPreview,
@@ -410,9 +409,6 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     return observeResize(label, measure);
   }, [labelOnly, expanded, previewText]);
   const wrapLabel = expanded && labelOnly;
-  const pendingApproval =
-    item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined;
-  if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;
   if (item?.type === "error" && item.status === "failed") {
     const warning = item.failure.class === "usage_limit";
     const resetAt = item.failure.resetAt;

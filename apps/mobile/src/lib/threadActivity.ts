@@ -3,7 +3,6 @@ import type {
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
-import type { BotProposalOrderRole } from "@t3tools/client-runtime/bot-proposal";
 import { isBotNoReplyAnswer } from "@t3tools/shared/botPrompts";
 import { linkRequestTargetName } from "@t3tools/client-runtime/link-request";
 import {
@@ -228,17 +227,6 @@ export type ThreadFeedEntry = ThreadFeedEntryContent & {
   readonly continuesWorkLog?: boolean;
   readonly historyEndOrdinal?: number | undefined;
 };
-
-export function feedBotProposalOrderRole(entry: ThreadFeedEntry): BotProposalOrderRole {
-  if (entry.type === "message") {
-    if (entry.message.role === "user") return { role: "user" };
-    return entry.message.runId ? { role: "reply", runId: entry.message.runId } : null;
-  }
-  const item = entry.type === "activity-group" ? entry.activities[0]?.projectedItem.item : null;
-  return item?.type === "bot_design_request" && item.runId !== null
-    ? { role: "proposal", runId: item.runId }
-    : null;
-}
 
 export function feedEntryHistoryEndOrdinal(entry: ThreadFeedEntry): number | undefined {
   if (entry.type === "message") return entry.message.projectedItem?.item.ordinal;
@@ -2808,7 +2796,7 @@ export function buildThreadFeed(
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "todo_list" || item.type === "checkpoint") continue;
-    // A Bot's background runs show only errors, pending requests, link, secret and feedback cards.
+    // A Bot's background runs show only errors and request cards.
     if (
       item.runId !== null &&
       backgroundRunIds.has(item.runId) &&
@@ -2817,11 +2805,7 @@ export function buildThreadFeed(
       item.type !== "secret_request" &&
       item.type !== "feedback_request" &&
       item.type !== "card_request" &&
-      item.type !== "bot_design_request" &&
-      !(
-        (item.type === "approval_request" || item.type === "user_input_request") &&
-        (item.status === "pending" || item.status === "waiting")
-      )
+      item.type !== "bot_design_request"
     )
       continue;
     if (turnItemIsWithdrawnReply(item)) continue;

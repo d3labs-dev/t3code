@@ -7,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-requests";
 import { msg, T, useMessages, type Msg } from "gt-react";
 import { ShieldIcon } from "lucide-react";
-import { memo, use } from "react";
+import { memo } from "react";
 import { type PendingApproval } from "../../session-logic";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -16,7 +16,7 @@ import { BotChangeApprovalCard } from "./BotProposalCards";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 import { ToolActivityIconView, type WorkEntryIconName } from "./TimelineToolActivityIcon";
-import { TimelineRowCtx } from "./timelineRowContext";
+import type { EnvironmentId, ProviderApprovalDecision, RuntimeRequestId } from "@t3tools/contracts";
 import { WorkLogRow } from "./WorkLog";
 
 const APPROVAL_PRESENTATION = {
@@ -52,18 +52,26 @@ const APPROVAL_PRESENTATION = {
 
 export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalRow({
   approval,
+  environmentId,
+  respondingRequestIds,
+  canOperateThread,
+  onRespondToApproval,
 }: {
   approval: PendingApproval;
+  environmentId: EnvironmentId;
+  respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
+  canOperateThread: boolean;
+  onRespondToApproval:
+    | ((requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => Promise<unknown>)
+    | undefined;
 }) {
-  const { respondingRequestIds, canOperateThread, onRespondToApproval, activeThreadEnvironmentId } =
-    use(TimelineRowCtx);
   const m = useMessages();
   const canRespond = approval.responseCapability === "live";
   if (approval.botChange) {
     return (
       <div className="pb-2">
         <BotChangeApprovalCard
-          environmentId={activeThreadEnvironmentId}
+          environmentId={environmentId}
           change={approval.botChange}
           busy={respondingRequestIds.includes(approval.requestId)}
           onRespond={
