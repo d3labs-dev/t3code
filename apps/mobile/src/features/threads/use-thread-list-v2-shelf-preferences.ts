@@ -28,6 +28,14 @@ export function useThreadListV2ShelfPreferences() {
     () => new Set(collapsedBotKeysId.length === 0 ? [] : collapsedBotKeysId.split("\n")),
     [collapsedBotKeysId],
   );
+  const boringSidebarEnabled = loaded && preferencesResult.value.boringSidebarEnabled === true;
+  const collapsedFolders = loaded
+    ? preferencesResult.value.threadListCollapsedProjectFolders
+    : null;
+  const collapsedProjectFolderKeys = useMemo(
+    () => new Set(collapsedFolders ?? []),
+    [collapsedFolders],
+  );
 
   // Transforms read optimistic state so same-frame presses toggle twice.
   const toggleSnoozedShelf = () => {
@@ -77,6 +85,17 @@ export function useThreadListV2ShelfPreferences() {
     });
   };
 
+  const toggleProjectFolder = (folderKey: string) => {
+    if (!loaded) return;
+    void savePreferences({
+      transform: (current) => {
+        const next = new Set(current.threadListCollapsedProjectFolders ?? []);
+        if (!next.delete(folderKey)) next.add(folderKey);
+        return { threadListCollapsedProjectFolders: [...next] };
+      },
+    });
+  };
+
   return {
     loaded,
     botsShelfExpanded,
@@ -86,9 +105,12 @@ export function useThreadListV2ShelfPreferences() {
     snoozedShelfExpanded,
     workingShelfEnabled,
     workingShelfExpanded,
+    boringSidebarEnabled,
+    collapsedProjectFolderKeys,
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
     toggleBotsShelf,
+    toggleProjectFolder,
   } as const;
 }

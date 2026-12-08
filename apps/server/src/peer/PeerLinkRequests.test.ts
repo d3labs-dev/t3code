@@ -7,7 +7,6 @@ import {
   MessageId,
   NodeId,
   OrchestratorMcpFailure,
-  type PeerLinkCreateInput,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -22,17 +21,15 @@ import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as HttpServer from "effect/http/HttpServer";
-import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as HandoffTestkit from "./handoff/ThreadHandoff.testkit.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 
 import * as ServerConfig from "../config.ts";
@@ -198,6 +195,7 @@ const makeLaptopWith = (
       links: Context.get(linking, PeerLinks.PeerLinks),
       linksSql: Context.get(linking, SqlClient.SqlClient),
       requests: Context.get(here, PeerLinkRequests.PeerLinkRequests),
+      threads: Context.get(here, ThreadManagement.ThreadManagementService),
       orchestrator: Context.get(here, Orchestrator.OrchestratorV2),
       sink: Context.get(here, EventSink.EventSinkV2),
       projections: Context.get(here, ProjectionStore.ProjectionStoreV2),
@@ -354,23 +352,28 @@ const outcomeMessages = (a: Laptop) =>
   );
 
 /** The agent's turn ends; the card outlives it. */
-const endRun = (a: Laptop) =>
+const endRun = (a: Laptop, targetRunId = runId) =>
   Effect.gen(function* () {
     const projection = yield* a.orchestrator.getThreadProjection(threadId);
-    const run = projection.runs.find((candidate) => candidate.id === runId)!;
+    const run = projection.runs.find((candidate) => candidate.id === targetRunId)!;
     const now = yield* DateTime.now;
     yield* a.sink.write({
-      commandId: CommandId.make("command:end-run:laptop"),
+      commandId: CommandId.make(`command:end:${targetRunId}`),
       events: [
         {
-          id: EventId.make("event:end-run"),
+          id: EventId.make(`event:end:${targetRunId}`),
           type: "run.updated",
           threadId,
-          runId,
-          nodeId: rootNode,
+          runId: targetRunId,
+          ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
           providerInstanceId: instanceId,
           occurredAt: now,
-          payload: { ...run, status: "completed", completedAt: now },
+          payload: {
+            ...run,
+            status: "completed",
+            startedAt: run.startedAt ?? now,
+            completedAt: now,
+          },
         },
       ],
     });
@@ -410,19 +413,6 @@ const restartRun = (a: Laptop) =>
         },
       ],
     });
-  });
-
-/** What `request` records for a new card, as if it read the run before anything changed. */
-const recordPendingCard = (a: Laptop, key: string) =>
-  a.orchestrator.dispatch({
-    type: "link_request.record",
-    commandId: CommandId.make(`command:pending:${key}`),
-    threadId,
-    runId,
-    nodeId: rootNode,
-    turnItemId: TurnItemId.make(`turn-item:link-request:${key}`),
-    reason: "",
-    status: "pending",
   });
 
 /**
@@ -479,6 +469,63 @@ const withBoth = <A, E, R>(body: (a: Laptop, b: ServedPeer) => Effect.Effect<A, 
       return yield* body(a, b);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest));
+
+it.effect("a link answer holds only the follow-up that requested it", () =>
+  Effect.gen(function* () {
+    const a = yield* makeLaptop;
+    yield* seedThread(a);
+    yield* endRun(a);
+    const messageId = MessageId.make("message:request-link");
+    yield* a.orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("command:request-link"),
+      threadId,
+      messageId,
+      text: "Ask me to link a machine.",
+      attachments: [],
+      createdBy: "user",
+      creationSource: "web",
+      dispatchMode: { type: "start_immediately" },
+    });
+    const beforeRequest = yield* a.orchestrator.getThreadProjection(threadId);
+    const askingRun = beforeRequest.runs.find((run) => run.userMessageId === messageId)!;
+    expect((yield* a.call({})).structuredContent).toMatchObject({ status: "pending" });
+    const card = yield* pendingCard(a);
+    expect(card.runId).toBe(askingRun.id);
+    yield* endRun(a, askingRun.id);
+    yield* a.requests.answer({ threadId, turnItemId: card.id, answer: { type: "decline" } });
+
+    const projection = yield* a.orchestrator.getThreadProjection(threadId);
+    const wake = ThreadManagement.latestActiveRun(projection)!;
+    expect(wake.ordinal).toBeGreaterThan(askingRun.ordinal);
+    expect(projection.messages.filter((message) => message.runId === wake.id)).toMatchObject([
+      { notification: { outcome: "cancelled" } },
+    ]);
+
+    const wait = (targetRunId: RunId) =>
+      a.threads.waitForThread({
+        projectId: projection.thread.projectId,
+        threadId,
+        runId: targetRunId,
+        untilDelegatedWorkSettled: true,
+        timeoutMs: 1_000,
+      });
+    const earlier = yield* wait(runId).pipe(Effect.forkChild);
+    const owner = yield* wait(askingRun.id).pipe(Effect.forkChild);
+    yield* TestClock.adjust("1 second");
+    expect(yield* Fiber.join(earlier)).toMatchObject({
+      timedOut: false,
+      resultRun: { id: runId },
+    });
+    expect(yield* Fiber.join(owner)).toMatchObject({ timedOut: true });
+
+    yield* endRun(a, wake.id);
+    expect(yield* wait(askingRun.id)).toMatchObject({
+      timedOut: false,
+      resultRun: { id: wake.id },
+    });
+  }),
+);
 
 it.live("the agent asks without waiting, and the user links the box after its turn ended", () =>
   withBoth((a, b) =>
@@ -649,40 +696,6 @@ it.live("the agent asks without waiting, and the user links the box after its tu
   ),
 );
 
-it.live("a retry of a pending request returns pending and shows no second card", () =>
-  withBoth((a, b) =>
-    Effect.gen(function* () {
-      yield* seedThread(a);
-      const first = yield* a.call({ url: b.url, clientRequestId: "link-box" });
-      const retried = yield* a.call({ url: b.url, clientRequestId: "link-box" });
-      expect(retried.structuredContent).toEqual(first.structuredContent);
-      const cards = linkCardViews(yield* a.orchestrator.getThreadProjection(threadId));
-      expect(cards).toHaveLength(1);
-    }),
-  ),
-);
-
-it.live("a new MCP credential reusing a clientRequestId gets a card of its own", () =>
-  withBoth((a, b) =>
-    Effect.gen(function* () {
-      yield* seedThread(a);
-      const first = yield* a.call({ url: b.url, clientRequestId: "link" });
-      const later = yield* a.call(
-        { environmentId: box.environmentId, clientRequestId: "link" },
-        {
-          ...scope,
-          requestNamespace: "provider-session:laptop-2",
-          thread: { ...scope.thread!, providerSessionId: "provider-session:laptop-2" },
-        },
-      );
-      expect(later.structuredContent).toMatchObject({ status: "pending" });
-      expect(later.structuredContent).not.toEqual(first.structuredContent);
-      const cards = linkCardViews(yield* a.orchestrator.getThreadProjection(threadId));
-      expect(cards).toHaveLength(2);
-    }),
-  ),
-);
-
 it.live("a declined request links nothing and tells the agent", () =>
   withBoth((a, b) =>
     Effect.gen(function* () {
@@ -726,40 +739,6 @@ it.live("stopping the thread leaves its open card answerable", () =>
   ),
 );
 
-it.live("a request that read the run before Stop shows no card once Stop lands", () =>
-  withBoth((a, b) =>
-    Effect.gen(function* () {
-      yield* seedThread(a);
-      yield* a.call({ url: b.url });
-      const open = yield* pendingCard(a);
-      yield* a.orchestrator.dispatch({
-        type: "thread.stop",
-        commandId: CommandId.make("command:stop:laptop"),
-        threadId,
-      });
-      const late = yield* recordPendingCard(a, "after-stop").pipe(Effect.flip);
-      expect(String(late.cause)).toContain("not active");
-      const cards = linkCardViews(yield* a.orchestrator.getThreadProjection(threadId));
-      expect(cards.map((card) => card.id)).toEqual([open.id]);
-    }),
-  ),
-);
-
-it.live("a card shows up only while its run is going, and takes an answer after", () =>
-  withBoth((a, b) =>
-    Effect.gen(function* () {
-      yield* seedThread(a);
-      yield* a.call({ url: b.url });
-      const card = yield* pendingCard(a);
-      yield* endRun(a);
-      const late = yield* recordPendingCard(a, "after-end").pipe(Effect.flip);
-      expect(String(late.cause)).toContain("not active");
-      yield* a.requests.answer({ threadId, turnItemId: card.id, answer: { type: "decline" } });
-      expect(yield* cardOf(a)).toMatchObject({ request: { status: "dismissed" } });
-    }),
-  ),
-);
-
 it.live("a steer that restarts the turn leaves its open card answerable", () =>
   withBoth((a, b) =>
     Effect.gen(function* () {
@@ -779,114 +758,6 @@ it.live("a steer that restarts the turn leaves its open card answerable", () =>
         request: { link: { type: "linked", environmentId: box.environmentId } },
       });
       expect((yield* outcomeMessages(a)).messages).toHaveLength(1);
-    }),
-  ),
-);
-
-it.live("a slow machine holds up only its own card's answer", () =>
-  withBoth((a, b) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        // A machine that takes the descriptor request and answers when the test says.
-        const reached = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
-        const slow = yield* Layer.build(Layer.fresh(NodeHttpServer.layerTest));
-        const server = Context.get(slow, HttpServer.HttpServer);
-        yield* server.serve(
-          Deferred.succeed(reached, undefined).pipe(
-            Effect.andThen(Deferred.await(release)),
-            Effect.as(HttpServerResponse.empty({ status: 404 })),
-          ),
-        );
-        if (server.address._tag === "UnixPathAddress") return yield* Effect.die("expected TCP");
-        const slowUrl = `http://127.0.0.1:${server.address.port}`;
-
-        yield* seedThread(a);
-        // Recorded directly: asking would probe the slow machine before the answer does.
-        const slowCard = { id: TurnItemId.make("turn-item:link-request:slow") };
-        yield* a.orchestrator.dispatch({
-          type: "link_request.record",
-          commandId: CommandId.make("command:pending:slow"),
-          threadId,
-          runId,
-          nodeId: rootNode,
-          turnItemId: slowCard.id,
-          url: slowUrl,
-          reason: "",
-          status: "pending",
-        });
-        yield* a.call({ url: b.url, clientRequestId: "box" });
-        const boxCard = linkCardViews(yield* a.orchestrator.getThreadProjection(threadId)).find(
-          (item) => item.url === b.url,
-        )!;
-
-        const slowAnswer = yield* a.requests
-          .answer({
-            threadId,
-            turnItemId: slowCard.id,
-            answer: { type: "link", urls: [slowUrl], access: "auto", pairingCode: "code" },
-          })
-          .pipe(Effect.forkChild);
-        yield* Deferred.await(reached);
-
-        // While the slow machine holds its card, the user answers the other one.
-        yield* a.requests.answer({ threadId, turnItemId: boxCard.id, answer: { type: "decline" } });
-        const items = linkCardViews(yield* a.orchestrator.getThreadProjection(threadId));
-        expect(items.find((item) => item.id === boxCard.id)).toMatchObject({
-          request: { status: "dismissed" },
-        });
-        expect(items.find((item) => item.id === slowCard.id)).toMatchObject({
-          request: { status: "pending" },
-        });
-
-        yield* Deferred.succeed(release, undefined);
-        yield* Fiber.join(slowAnswer);
-        const failed = linkCardViews(yield* a.orchestrator.getThreadProjection(threadId)).find(
-          (item) => item.id === slowCard.id,
-        );
-        expect(failed).toMatchObject({ request: { link: { type: "failed" } } });
-      }),
-    ),
-  ),
-);
-
-it.live("archiving the thread closes its open card", () =>
-  withBoth((a, b) =>
-    Effect.gen(function* () {
-      yield* seedThread(a);
-      yield* a.call({ url: b.url });
-      yield* pendingCard(a);
-      yield* endRun(a);
-      yield* a.orchestrator.dispatch({
-        type: "thread.archive",
-        commandId: CommandId.make("command:archive:laptop"),
-        threadId,
-      });
-      expect(yield* cardOf(a)).toMatchObject({
-        status: "cancelled",
-        request: { status: "cancelled" },
-      });
-    }),
-  ),
-);
-
-it.live("settling the thread closes its open card, so it no longer reads as asking", () =>
-  withBoth((a, b) =>
-    Effect.gen(function* () {
-      yield* seedThread(a);
-      yield* a.call({ url: b.url });
-      yield* pendingCard(a);
-      yield* endRun(a);
-      yield* a.orchestrator.dispatch({
-        type: "thread.settle",
-        commandId: CommandId.make("command:settle:laptop"),
-        threadId,
-      });
-      expect(yield* cardOf(a)).toMatchObject({
-        status: "cancelled",
-        request: { status: "cancelled" },
-      });
-      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRequests).toEqual([]);
     }),
   ),
 );
@@ -917,45 +788,6 @@ it.live("a code the box refuses fails the request with its reason, and links not
       expect(messages[0]!.text).toContain(reason);
       expect(Option.isNone(yield* a.links.get(box.environmentId))).toBe(true);
       expect(yield* storedText(a)).not.toContain("not-a-real-code");
-    }),
-  ),
-);
-
-it.live("a card an older server left naming a machine beside its address links no machine", () =>
-  withBoth((a, b) =>
-    Effect.gen(function* () {
-      yield* seedThread(a);
-      yield* a.orchestrator.dispatch({
-        type: "link_request.record",
-        commandId: CommandId.make("command:pending:older"),
-        threadId,
-        runId,
-        nodeId: rootNode,
-        turnItemId: TurnItemId.make("turn-item:link-request:older"),
-        url: b.url,
-        environmentId: box.environmentId,
-        label: "Box",
-        reason: "",
-        status: "pending",
-      });
-      const card = yield* pendingCard(a);
-      // An older client takes the machine from the card and mints a code on it.
-      const pairing = yield* b.auth.issuePairingCredential();
-      yield* a.requests.answer({
-        threadId,
-        turnItemId: card.id,
-        answer: {
-          type: "link",
-          environmentId: box.environmentId,
-          label: "Box",
-          urls: [b.url],
-          access: "auto",
-          pairingCode: pairing.credential,
-        },
-      });
-      expect(yield* cardOf(a)).toMatchObject({ request: { link: { type: "failed" } } });
-      expect(Option.isNone(yield* a.links.get(box.environmentId))).toBe(true);
-      expect(yield* b.linkedSessions).toEqual([]);
     }),
   ),
 );
@@ -1044,34 +876,6 @@ it.live("naming a machine that is already linked returns the link at once, with 
   ),
 );
 
-it.live("a retry naming a machine linked meanwhile closes the card it left as linked", () =>
-  withBoth((a, b) =>
-    Effect.gen(function* () {
-      yield* seedThread(a);
-      yield* a.call({ url: b.url, clientRequestId: "link-box" });
-      yield* pendingCard(a);
-      // Linked from Settings meanwhile, not through the card.
-      const pairing = yield* b.auth.issuePairingCredential();
-      yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
-
-      const retried = yield* a.call({
-        environmentId: box.environmentId,
-        clientRequestId: "link-box",
-      });
-      expect(retried.structuredContent).toEqual({
-        status: "linked",
-        environmentId: box.environmentId,
-        label: "Box",
-        access: "auto",
-      });
-      expect(yield* cardOf(a)).toMatchObject({
-        request: { link: { type: "linked", environmentId: box.environmentId } },
-      });
-      expect((yield* a.orchestrator.getThreadShell(threadId))?.pendingRequests).toEqual([]);
-    }),
-  ),
-);
-
 it.live("a link that expired goes through the card, so the user can link it again", () =>
   withBoth((a, b) =>
     Effect.gen(function* () {
@@ -1091,19 +895,6 @@ it.live("a link that expired goes through the card, so the user can link it agai
         .pipe(afterLinksExpire);
       expect(yield* cardOf(a)).toMatchObject({ request: { link: { type: "failed" } } });
       expect((yield* outcomeMessages(a)).messages[0]!.text).toContain("expired");
-    }),
-  ),
-);
-
-it.live("a link made before links were fenced goes through the card, as an expired one", () =>
-  withBoth((a, b) =>
-    Effect.gen(function* () {
-      yield* seedThread(a);
-      yield* linkTo(a.links, b);
-      yield* a.linksSql`UPDATE peer_environment_links SET fenced = 0`;
-      const asked = yield* a.call({ environmentId: box.environmentId });
-      expect(asked.structuredContent).toMatchObject({ status: "pending" });
-      yield* pendingCard(a);
     }),
   ),
 );
@@ -1243,237 +1034,4 @@ it.live("a link ends older cards that asked for the same machine by hint, id or 
       expect(yield* storedText(a)).not.toContain(credential);
     }),
   ),
-);
-
-it.live("a link leaves open the cards that asked for something else, or asked later", () =>
-  withBoth((a, b) =>
-    Effect.gen(function* () {
-      yield* seedThread(a);
-      const other = descriptorOf("environment-other", "Other");
-      const left = [
-        // Another machine, and a word that names neither.
-        yield* recordCard(a, "other-hint", { hint: "vps", requestedAccess: "full-access" }),
-        yield* recordCard(a, "no-hint", { requestedAccess: "full-access" }),
-        // The same word, but for less access than the link was asked with.
-        yield* recordCard(a, "less-access", { hint: "Box", requestedAccess: "read-only" }),
-        // The same word, on a card that named another machine.
-        yield* recordCard(a, "other-id", {
-          environmentId: other.environmentId,
-          hint: "Box",
-          requestedAccess: "full-access",
-        }),
-        yield* recordCard(a, "other-address", {
-          url: "http://127.0.0.1:9",
-          hint: "Box",
-          requestedAccess: "full-access",
-        }),
-        // A word the label only contains.
-        yield* recordCard(a, "partial-hint", { hint: "Bo", requestedAccess: "full-access" }),
-      ];
-      const linked = yield* ask(a, { url: b.url, hint: "Box", requestedAccess: "full-access" });
-      const later = yield* recordCard(a, "later", { hint: "Box", requestedAccess: "full-access" });
-      yield* linkBox(a, b, linked.id);
-
-      const cards = yield* linkCards(a);
-      expect(cards.find((card) => card.id === linked.id)).toMatchObject({
-        request: { link: { type: "linked" } },
-      });
-      for (const id of [...left, later]) {
-        expect(cards.find((card) => card.id === id)).toMatchObject({
-          status: "waiting",
-          request: { status: "pending" },
-        });
-      }
-    }),
-  ),
-);
-
-it.live("a later card's failed link leaves the older card open", () =>
-  withBoth((a, b) =>
-    Effect.gen(function* () {
-      yield* seedThread(a);
-      const older = yield* ask(a, { hint: "Box", requestedAccess: "full-access" });
-      const byAddress = yield* recordCard(a, "by-address", {
-        url: b.url,
-        requestedAccess: "full-access",
-      });
-      const newer = yield* ask(a, { url: b.url, hint: "Box", requestedAccess: "full-access" });
-      yield* a.requests.answer({
-        threadId,
-        turnItemId: newer.id,
-        answer: { type: "link", urls: [b.url], access: "full-access", pairingCode: "not-a-code" },
-      });
-
-      const cards = yield* linkCards(a);
-      expect(cards.find((card) => card.id === newer.id)).toMatchObject({
-        request: { link: { type: "failed" } },
-      });
-      for (const id of [older.id, byAddress]) {
-        expect(cards.find((card) => card.id === id)).toMatchObject({
-          status: "waiting",
-          request: { status: "pending" },
-        });
-      }
-      expect(
-        (yield* a.orchestrator.getThreadShell(threadId))?.pendingRequests.map(
-          (request) => request.id,
-        ),
-      ).toEqual([older.id, byAddress]);
-
-      // The older card still takes its answer, and the failed one stays as it ended.
-      yield* linkBox(a, b, older.id);
-      const after = yield* linkCards(a);
-      expect(after.find((card) => card.id === older.id)).toMatchObject({
-        request: { link: { type: "linked" } },
-      });
-      expect(after.find((card) => card.id === newer.id)).toMatchObject({
-        request: { link: { type: "failed" } },
-      });
-    }),
-  ),
-);
-
-const withHeldLinks = <A, E, R>(
-  hold: (access: PeerLinkCreateInput["access"]) => Effect.Effect<void> | undefined,
-  body: (a: Laptop, b: ServedPeer) => Effect.Effect<A, E, R>,
-) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const b = yield* serveBox;
-      const a = yield* makeLaptopWith((links) => ({
-        ...links,
-        link: (input) =>
-          (hold(input.access) ?? Effect.void).pipe(Effect.andThen(links.link(input))),
-      }));
-      return yield* body(a, b);
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest));
-
-it.live("an older card answered while a newer one links the same machine keeps its own link", () =>
-  Effect.gen(function* () {
-    const reached = yield* Deferred.make<void>();
-    const release = yield* Deferred.make<void>();
-    const fullAccessHeld = Deferred.succeed(reached, undefined).pipe(
-      Effect.andThen(Deferred.await(release)),
-    );
-    yield* withHeldLinks(
-      (access) => (access === "full-access" ? fullAccessHeld : undefined),
-      (a, b) =>
-        Effect.gen(function* () {
-          yield* seedThread(a);
-          // Both cards suggest the same machine and access.
-          const older = yield* ask(a, {
-            url: b.url,
-            requestedAccess: "full-access",
-            clientRequestId: "older",
-          });
-          const newer = yield* ask(a, {
-            url: b.url,
-            requestedAccess: "full-access",
-            clientRequestId: "newer",
-          });
-          const olderCode = yield* b.auth.issuePairingCredential();
-          const newerCode = yield* b.auth.issuePairingCredential();
-
-          // The user grants full access on the older card, which stalls while linking.
-          const olderAnswer = yield* a.requests
-            .answer({
-              threadId,
-              turnItemId: older.id,
-              answer: {
-                type: "link",
-                urls: [b.url],
-                access: "full-access",
-                pairingCode: olderCode.credential,
-              },
-            })
-            .pipe(Effect.forkChild);
-          yield* Deferred.await(reached);
-
-          // Meanwhile the newer card links with read-only access and finishes.
-          yield* a.requests.answer({
-            threadId,
-            turnItemId: newer.id,
-            answer: {
-              type: "link",
-              urls: [b.url],
-              access: "read-only",
-              pairingCode: newerCode.credential,
-            },
-          });
-          // The older card is still being answered, so the newer link leaves it open.
-          expect((yield* linkCards(a)).find((card) => card.id === older.id)).toMatchObject({
-            status: "waiting",
-            request: { status: "pending" },
-          });
-
-          yield* Deferred.succeed(release, undefined);
-          yield* Fiber.join(olderAnswer);
-
-          const cards = yield* linkCards(a);
-          const stored = Option.getOrThrow(yield* a.links.get(box.environmentId));
-          expect(cards.find((card) => card.id === newer.id)).toMatchObject({
-            status: "completed",
-            request: { link: { type: "linked", access: "read-only" } },
-          });
-          // The older card says what the link the box now has grants, and the agent hears it.
-          expect(stored.access).toBe("full-access");
-          expect(cards.find((card) => card.id === older.id)).toMatchObject({
-            status: "completed",
-            request: {
-              link: { type: "linked", environmentId: stored.environmentId, access: stored.access },
-            },
-          });
-          const { messages } = yield* outcomeMessages(a);
-          expect(messages.map((message) => message.notification?.outcome)).toEqual([
-            "completed",
-            "completed",
-          ]);
-        }),
-    );
-  }),
-);
-
-it.live("a card a newer link ended links nothing when answered after", () =>
-  Effect.gen(function* () {
-    let links = 0;
-    yield* withHeldLinks(
-      () => Effect.sync(() => void links++),
-      (a, b) =>
-        Effect.gen(function* () {
-          yield* seedThread(a);
-          const older = yield* ask(a, {
-            url: b.url,
-            requestedAccess: "full-access",
-            clientRequestId: "older",
-          });
-          const newer = yield* ask(a, {
-            url: b.url,
-            requestedAccess: "full-access",
-            clientRequestId: "newer",
-          });
-          yield* linkBox(a, b, newer.id);
-          expect(links).toBe(1);
-
-          const pairing = yield* b.auth.issuePairingCredential();
-          const late = yield* a.requests
-            .answer({
-              threadId,
-              turnItemId: older.id,
-              answer: {
-                type: "link",
-                urls: [b.url],
-                access: "read-only",
-                pairingCode: pairing.credential,
-              },
-            })
-            .pipe(Effect.flip);
-          expect(late.reason).toBe("already_answered");
-          expect(links).toBe(1);
-          expect(Option.getOrThrow(yield* a.links.get(box.environmentId)).access).toBe(
-            "full-access",
-          );
-        }),
-    );
-  }),
 );

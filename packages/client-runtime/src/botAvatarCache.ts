@@ -23,7 +23,7 @@ export type BotAvatarEntry = typeof Entry.Type;
 /** Avatars load through the project icon loader, so they share its thumbnail format and limits. */
 export function createBotAvatarCache(input: {
   readonly storage: ImageCacheStorage<BotAvatarEntry>;
-  readonly load: (url: string, signal: AbortSignal) => Promise<string>;
+  readonly load: (url: string, signal: AbortSignal) => Promise<string | null>;
 }) {
   return createImageCache({
     ...input,

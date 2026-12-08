@@ -16,7 +16,8 @@ export function createImageCache<
   Entry extends Target & { readonly dataUrl: string },
 >(input: {
   readonly storage: ImageCacheStorage<Entry>;
-  readonly load: (url: string, signal: AbortSignal) => Promise<string>;
+  /** Resolves null when the image is too large to cache; the cache then serves `url` itself. */
+  readonly load: (url: string, signal: AbortSignal) => Promise<string | null>;
   readonly decodeEntry: (record: unknown) => Option.Option<Entry>;
   readonly keyFor: (target: Target) => string;
   readonly entryFor: (target: Target, url: string, dataUrl: string) => Entry;
@@ -104,13 +105,16 @@ export function createImageCache<
       ) {
         return peek(target);
       }
-      const entry = input.decodeEntry(input.entryFor(target, url, dataUrl));
+      const entry =
+        dataUrl === null ? Option.none() : input.decodeEntry(input.entryFor(target, url, dataUrl));
       if (Option.isSome(entry)) {
         entries.set(key, entry.value);
         persist(() => input.storage.put(key, entry.value));
         trim();
-        return dataUrl;
+        return entry.value.dataUrl;
       }
+      if (cached && entries.get(key) === cached) remove(key);
+      return url;
     } catch {}
     return peek(target) ?? url;
   };

@@ -5,8 +5,8 @@ import { createContext, use, useMemo, useState, type Dispatch, type ReactNode } 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import {
-  hiddenFromNavigationBar,
   isSharedSlotTab,
+  effectiveHiddenNavigationTabs,
   resolveSelectedNavigationTab,
 } from "./navigation-tab-order";
 import {
@@ -65,7 +65,7 @@ function resolveWorkspaceTabsSelection(
 ): WorkspaceTabsState {
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
   const order = resolveWorkspaceTabOrder(saved?.navigationTabOrder);
-  const hidden = hiddenFromNavigationBar(
+  const hidden = effectiveHiddenNavigationTabs(
     saved?.hiddenNavigationTabs,
     state.selectedTab,
     saved?.sharedSlotTab,

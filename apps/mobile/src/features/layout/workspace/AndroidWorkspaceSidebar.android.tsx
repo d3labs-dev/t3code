@@ -47,58 +47,63 @@ export function AndroidWorkspaceSidebar() {
   const context = { ...controls, bottomClearance };
   if (enabled.length === 0) return <WorkspaceNoTabs />;
   return (
-    <WorkspaceAppBarScope>
-      <WorkspaceTabPanes
-        tabs={NAVIGATION_TAB_ORDER}
-        selected={selectedTab}
-        renderTab={(tab) =>
-          tab === "bots" ? (
-            <WorkspaceTabsContext value={context}>
-              <BotsScreen sidebar />
-            </WorkspaceTabsContext>
-          ) : tab === "threads" ? (
-            <AndroidHomeFabLayout sidebar disabled={coveredByPage} onStartNewTask={startNewTask}>
+    // Bots shows its own New Bot button where New thread would sit.
+    <AndroidHomeFabLayout
+      sidebar
+      disabled={coveredByPage || selectedTab === "bots"}
+      onStartNewTask={startNewTask}
+    >
+      <WorkspaceAppBarScope>
+        <WorkspaceTabPanes
+          tabs={NAVIGATION_TAB_ORDER}
+          selected={selectedTab}
+          renderTab={(tab) =>
+            tab === "bots" ? (
+              <WorkspaceTabsContext value={context}>
+                <BotsScreen sidebar />
+              </WorkspaceTabsContext>
+            ) : tab === "threads" ? (
               <WorkspaceThreadSidebar />
-            </AndroidHomeFabLayout>
-          ) : tab === "usage" || tab === "workflows" ? (
-            <View className="flex-1 bg-screen" />
-          ) : tab === "issues" ? (
-            <WorkspaceTabsContext value={context}>
-              <IssuesScreen
-                sidebar
-                selectedIssueKey={selectedIssue}
-                renderFrame={(filters, list) => (
-                  <View className="flex-1 bg-header">
-                    <ListSearchToolbar
-                      tab="issues"
-                      filters={filters}
-                      onRequestVisibility={revealPrimarySidebar}
-                    />
-                    <ScreenContent insetHorizontal>{list}</ScreenContent>
-                  </View>
-                )}
-              />
-            </WorkspaceTabsContext>
-          ) : (
-            <WorkspaceTabsContext value={context}>
-              <PullRequestsScreen
-                sidebar
-                selectedPullRequestKey={selectedPullRequest}
-                renderFrame={(filters, list) => (
-                  <View className="flex-1 bg-header">
-                    <ListSearchToolbar
-                      tab="pullRequests"
-                      filters={filters}
-                      onRequestVisibility={revealPrimarySidebar}
-                    />
-                    <ScreenContent insetHorizontal>{list}</ScreenContent>
-                  </View>
-                )}
-              />
-            </WorkspaceTabsContext>
-          )
-        }
-      />
-    </WorkspaceAppBarScope>
+            ) : tab === "usage" || tab === "workflows" ? (
+              <View className="flex-1 bg-screen" />
+            ) : tab === "issues" ? (
+              <WorkspaceTabsContext value={context}>
+                <IssuesScreen
+                  sidebar
+                  selectedIssueKey={selectedIssue}
+                  renderFrame={(filters, list) => (
+                    <View className="flex-1 bg-header">
+                      <ListSearchToolbar
+                        tab="issues"
+                        filters={filters}
+                        onRequestVisibility={revealPrimarySidebar}
+                      />
+                      <ScreenContent insetHorizontal>{list}</ScreenContent>
+                    </View>
+                  )}
+                />
+              </WorkspaceTabsContext>
+            ) : (
+              <WorkspaceTabsContext value={context}>
+                <PullRequestsScreen
+                  sidebar
+                  selectedPullRequestKey={selectedPullRequest}
+                  renderFrame={(filters, list) => (
+                    <View className="flex-1 bg-header">
+                      <ListSearchToolbar
+                        tab="pullRequests"
+                        filters={filters}
+                        onRequestVisibility={revealPrimarySidebar}
+                      />
+                      <ScreenContent insetHorizontal>{list}</ScreenContent>
+                    </View>
+                  )}
+                />
+              </WorkspaceTabsContext>
+            )
+          }
+        />
+      </WorkspaceAppBarScope>
+    </AndroidHomeFabLayout>
   );
 }

@@ -19,32 +19,26 @@ export function isSharedSlotTab(value: unknown): value is SharedSlotTab {
 export function sharedSlotAbsentee(
   selected: NavigationTab,
   last: unknown,
-  hidden: readonly NavigationTab[] = [],
+  hidden: readonly unknown[] = [],
 ): SharedSlotTab {
-  const holder = isSharedSlotTab(selected) ? selected : last === "issues" ? last : "pullRequests";
-  const other = holder === "issues" ? "pullRequests" : "issues";
-  return hidden.includes(holder) ? holder : other;
+  let holder = isSharedSlotTab(selected) ? selected : last === "issues" ? last : "pullRequests";
+  if (hidden.includes(holder)) holder = holder === "issues" ? "pullRequests" : "issues";
+  return holder === "issues" ? "pullRequests" : "issues";
+}
+
+export function effectiveHiddenNavigationTabs(
+  saved: readonly unknown[] | undefined,
+  selected: NavigationTab,
+  last: unknown,
+) {
+  const hidden = resolveHiddenNavigationTabs(saved);
+  return [...hidden, sharedSlotAbsentee(selected, last, hidden)];
 }
 
 export function navigationCustomizationAvailable(
   registeredSections: number = NAVIGATION_TAB_ORDER.length - 1,
 ) {
   return registeredSections > 3;
-}
-
-/** The sections the user hid, which apply once customization is available. */
-export function userHiddenNavigationTabs(saved?: readonly unknown[]) {
-  return navigationCustomizationAvailable() ? resolveHiddenNavigationTabs(saved) : [];
-}
-
-/** The sections the bar leaves out: the user's hidden ones and the shared slot's absentee. */
-export function hiddenFromNavigationBar(
-  saved: readonly unknown[] | undefined,
-  selected: NavigationTab,
-  sharedSlotTab: unknown,
-): readonly NavigationTab[] {
-  const hidden = userHiddenNavigationTabs(saved);
-  return [...hidden, sharedSlotAbsentee(selected, sharedSlotTab, hidden)];
 }
 
 /** Hidden pull requests open from a button in the Threads header, so Threads stands in for them. */

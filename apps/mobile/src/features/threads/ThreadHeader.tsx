@@ -31,6 +31,7 @@ import {
 export function ThreadHeader(props: {
   readonly title: string;
   readonly subtitle: string;
+  readonly subtitleAccent?: boolean;
   readonly botEntry?: ScopedBotEntry | null;
   readonly onOpenBotSettings?: () => void;
   readonly gitControls: ThreadGitControlsProps;
@@ -135,6 +136,7 @@ export function ThreadHeader(props: {
       title={displayTitle}
       titleContent={botTitleContent}
       subtitle={displaySubtitle}
+      subtitleAccent={props.subtitleAccent}
       onBackToList={goBack}
       onCompose={props.draft ? undefined : startNewTask}
       backInSplitView={
