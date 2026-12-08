@@ -718,34 +718,6 @@ it.effect(
     ),
 );
 
-it.effect("refuses an approved TEAM change when another change saved the TEAM meanwhile", () =>
-  withBotTools(({ toolkit, bots }) =>
-    Effect.gen(function* () {
-      const scout = (yield* bots.create({ name: "Scout", modelSelection: botModel })).bot;
-      const reached = yield* Deferred.make<void>();
-      const decided = yield* Deferred.make<ApprovalAction>();
-      const slow = askingClient(() =>
-        Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(decided))),
-      );
-      const stale = yield* toolkit
-        .handle("bot_update", { slug: "scout", team: "- Rule B." })
-        .pipe(lastResult, slow.provide, asCaller(scout.threadId), Effect.forkChild);
-      yield* Deferred.await(reached);
-
-      yield* toolkit
-        .handle("bot_update", { slug: "scout", team: "- Rule A." })
-        .pipe(lastResult, approving().provide, asCaller(scout.threadId));
-      yield* Deferred.succeed(decided, "accept");
-
-      expect(yield* Fiber.join(stale)).toMatchObject({
-        code: "capability_denied",
-        message: expect.stringContaining("changed while the user was deciding"),
-      });
-      expect((yield* bots.get({ botId: scout.id })).documents.team).toBe("- Rule A.");
-    }),
-  ),
-);
-
 it.effect("asks before widening a Bot's MCP servers or runtime mode", () =>
   withBotTools(({ toolkit, bots }) =>
     Effect.gen(function* () {

@@ -469,28 +469,8 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
           ),
         );
         if (botChange !== undefined) {
-          const answer = yield* approval(
-            yield* approvalState(
-              encodeUpdate(change).pipe(
-                Effect.map((encoded) => JSON.stringify([encoded, botChange])),
-              ),
-            ),
-            botChange,
-          );
+          const answer = yield* approval(yield* approvalState(encodeUpdate(change)), botChange);
           if (answer !== "accepted") return yield* approvalRefused(answer, BOT_UPDATE_REFUSAL);
-          // The user approved a diff from the saved text. If another change saved it meanwhile,
-          // writing the whole new text would undo that change without showing it.
-          const { documents: current } = yield* bots
-            .get({ botId: change.botId })
-            .pipe(Effect.mapError(toMcpFailure));
-          if (
-            (botChange.soul !== undefined && current.soul !== saved.soul) ||
-            (botChange.team !== undefined && current.team !== saved.team)
-          ) {
-            return yield* capabilityDenied(
-              "The SOUL or TEAM changed while the user was deciding. Nothing changed. Read the saved text and call bot_update again.",
-            );
-          }
         }
         const { scope } = yield* check;
         const { bot } = yield* bots.update(change).pipe(Effect.mapError(toMcpFailure));
