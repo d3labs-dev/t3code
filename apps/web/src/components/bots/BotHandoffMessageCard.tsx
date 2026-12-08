@@ -5,7 +5,8 @@ import {
   botHandoffStatusLabel,
 } from "@t3tools/client-runtime/bot-handoff-message";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { T, useGT } from "gt-react";
 import { ArrowUpRightIcon, AtSignIcon, ChevronDownIcon, CodeXmlIcon } from "lucide-react";
 import { use, useState } from "react";
@@ -31,23 +32,45 @@ const STATUS_BADGE_VARIANT: Readonly<
   failed: "error",
 };
 
-export function BotHandoffMessageCard({
-  handoff,
-  createdAt,
-  senderThreadId,
-}: {
+type BotHandoffMessageCardProps = {
   readonly handoff: BotPeerMessage;
   readonly createdAt: string;
   readonly senderThreadId?: ThreadId | undefined;
+};
+
+export function BotHandoffMessageCard(props: BotHandoffMessageCardProps) {
+  const ctx = use(TimelineRowCtx);
+  return (
+    <BotHandoffCard
+      {...props}
+      environmentId={ctx.activeThreadEnvironmentId}
+      timestampFormat={ctx.timestampFormat}
+      markdownCwd={ctx.markdownCwd}
+    />
+  );
+}
+
+/** Outside the timeline: the caller supplies what the timeline row context would. */
+export function BotHandoffCard({
+  handoff,
+  createdAt,
+  senderThreadId,
+  environmentId,
+  timestampFormat,
+  markdownCwd,
+  queued = false,
+}: BotHandoffMessageCardProps & {
+  readonly environmentId: EnvironmentId;
+  readonly timestampFormat: TimestampFormat;
+  readonly markdownCwd: string | undefined;
+  readonly queued?: boolean;
 }) {
   const gt = useGT();
-  const ctx = use(TimelineRowCtx);
   const index = useBotsIndex();
   const openThreadInMode = useOpenThreadInMode();
   const [expanded, setExpanded] = useState(false);
   const revealRef = findRevealRef(() => setExpanded(true));
 
-  const environmentId = ctx.activeThreadEnvironmentId;
   const peerBot =
     handoff.kind === "coding_thread_update" || handoff.kind === "mention"
       ? null
@@ -66,6 +89,10 @@ export function BotHandoffMessageCard({
     handoff.kind === "coding_thread_update" || handoff.kind === "mention"
       ? handoff.threadId
       : (peerBot?.bot.threadId ?? senderThreadId ?? null);
+  const targetEnvironmentId =
+    handoff.kind === "coding_thread_update"
+      ? (handoff.environmentId ?? environmentId)
+      : environmentId;
 
   const peerName =
     handoff.kind === "coding_thread_update" || handoff.kind === "mention"
@@ -94,14 +121,17 @@ export function BotHandoffMessageCard({
 
   const preview = botHandoffPreviewLine(handoff.body);
   const hasMultipleLines = handoff.body.includes("\n") || handoff.body.length > 110;
-  const timestamp = formatDayAwareTimestamp(createdAt, ctx.timestampFormat);
-  const timestampTooltip = formatChatTimestampTooltip(createdAt, ctx.timestampFormat);
+  const timestamp = formatDayAwareTimestamp(createdAt, timestampFormat);
+  const timestampTooltip = formatChatTimestampTooltip(createdAt, timestampFormat);
 
   return (
     <div
       ref={revealRef}
       data-bot-handoff-card={handoff.kind}
-      className="min-w-0 max-w-full rounded-xl border border-border/60 bg-card/55 transition-colors hover:border-border/80"
+      className={cn(
+        "min-w-0 max-w-full rounded-xl border border-border/60 bg-card/55 transition-colors hover:border-border/80",
+        queued && "border-dashed",
+      )}
     >
       <div className="flex min-w-0 items-center gap-2 px-3 py-2">
         <button
@@ -172,7 +202,7 @@ export function BotHandoffMessageCard({
                   size="icon-xs"
                   variant="ghost-muted"
                   aria-label={openLabel}
-                  onClick={() => openThreadInMode(targetMode, environmentId, targetThreadId)}
+                  onClick={() => openThreadInMode(targetMode, targetEnvironmentId, targetThreadId)}
                 />
               }
             >
@@ -188,7 +218,7 @@ export function BotHandoffMessageCard({
         <div className="border-t border-border/50 px-3 py-2.5 text-sm">
           <ChatMarkdown
             text={handoff.body}
-            cwd={ctx.markdownCwd}
+            cwd={markdownCwd}
             environmentId={environmentId}
             isStreaming={false}
           />

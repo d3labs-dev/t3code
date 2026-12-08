@@ -1,4 +1,4 @@
-import { ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
 export type BotHandoffMessage =
   | {
@@ -18,6 +18,8 @@ export type BotHandoffMessage =
       readonly kind: "coding_thread_update";
       readonly title: string;
       readonly threadId: ThreadId;
+      /** Where the coding thread runs; null when it runs in the Bot's own environment. */
+      readonly environmentId: EnvironmentId | null;
       readonly status: string;
       readonly body: string;
     }
@@ -46,6 +48,7 @@ const TASK_UPDATE_HEADER =
   /^\[Task update from Bot: (?<name>.+) \((?<slug>[a-z0-9-]+)\), task [^\]]+?, status: (?<status>[^\]]+)\]\r?\n\r?\n(?<body>[\s\S]*)$/;
 const CODING_THREAD_HEADER =
   /^\[Coding thread update: (.+) \(([^()]+)\), status: ([^\]]+)\]\r?\n\r?\n([\s\S]*)$/;
+const LINKED_THREAD_REF = /^(?<threadId>.+?) in environment (?<environmentId>.+)$/;
 const MENTION_HEADER =
   /^\[Mention from the user in thread: (.+) \(([^()]+)\)\.[^\]]*\]\r?\n\r?\n([\s\S]*)$/;
 
@@ -82,12 +85,16 @@ export function parseBotHandoffMessage(message: {
 
   const codingUpdate = CODING_THREAD_HEADER.exec(text);
   if (codingUpdate !== null) {
-    const rawThreadId = codingUpdate[2]!.trim();
+    const rawRef = codingUpdate[2]!.trim();
+    const linked = LINKED_THREAD_REF.exec(rawRef)?.groups;
+    const rawThreadId = (linked?.threadId ?? rawRef).trim();
+    const rawEnvironmentId = linked?.environmentId?.trim() ?? "";
     if (rawThreadId === "") return null;
     return {
       kind: "coding_thread_update",
       title: codingUpdate[1]!.trim(),
       threadId: ThreadId.make(rawThreadId),
+      environmentId: rawEnvironmentId === "" ? null : EnvironmentId.make(rawEnvironmentId),
       status: codingUpdate[3]!.trim(),
       body: codingUpdate[4]!.trim(),
     };
