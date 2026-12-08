@@ -60,6 +60,8 @@ import {
 } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
 import { TimelineRowCtx } from "./timelineRowContext";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { searchableMessageSegments } from "@t3tools/shared/threadFindText";
 import { countThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
 import { collectThreadFindRanges } from "./threadFindHighlights";
@@ -2177,6 +2179,37 @@ const CITATION_REQUEST = {
     suffix: "",
   },
 } satisfies NonNullable<TimelineProps["citationRequest"]>;
+
+describe("MessagesTimeline shared pages", () => {
+  it("shows a Bot's share_page call as a card that opens the page beside the chat", async () => {
+    const path = "/home/user/.t3/userdata/bots/b1/pages/vendor-comparison.html";
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [
+        v2Item("dynamic_tool", {
+          toolName: "mcp__t3-code__share_page",
+          input: { path, title: "Vendor comparison" },
+          output: { shared: true },
+          updatedAt: DateTime.makeUnsafe(CREATED_AT),
+        }),
+      ],
+      optimisticMessages: [],
+    });
+    const props = baseProps();
+    await using screen = await renderElement(
+      <MessagesTimeline {...props} timelineEntries={entries} />,
+    );
+    await expect
+      .element(
+        page.getByRole("group", { name: "Vendor comparison" }).getByText("vendor-comparison.html"),
+      )
+      .toBeVisible();
+    await click(screen.button("Open Vendor comparison"));
+    const threadRef = parseScopedThreadKey(props.routeThreadKey)!;
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
+    ).toMatchObject({ kind: "file", relativePath: path });
+  });
+});
 
 describe("MessagesTimeline citations", () => {
   it("offers Cite for text an agent sent with send_to_user", async () => {

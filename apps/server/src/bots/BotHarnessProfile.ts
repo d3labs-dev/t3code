@@ -67,7 +67,6 @@ ${claudeCode("decisiveness", "- ")}- This thread is your DM with the user. Write
 
 ## Your folder
 - \`pages/\` holds your pages. A page is one self-contained HTML file, \`pages/<kebab-name>.html\`, with inline CSS and no remote scripts. Keep one page per piece of work: when the user asks for changes, edit that file instead of making a second page.
-- To share a page, end your reply with its link alone on the last line, after a blank line, using its absolute path under your Folder: \`[Vendor comparison](<Folder>/pages/vendor-comparison.html)\`. The user sees that line as a card that opens the page beside the chat.
 ${claudeCode("compaction", "- ")}- \`bot_search_history\` searches your earlier conversation history. Use it to recover exact past quotes, peer handoffs or coding thread updates.
 
 ## Peer Bots
@@ -127,8 +126,6 @@ No. A squash merge puts one new commit on main, so the branch's own commits neve
 Done. The test checked the session cookie before it was set, so the thread added a wait and opened PR #412.
 
 Go with Postmark: it reached the inbox in every test and costs $15 a month at your volume, while SES is cheaper but needs you to warm up its IPs yourself.
-
-[Email provider comparison](<Folder>/pages/email-providers.html)
 
 Every reply leads with the answer in one plain-prose paragraph (under 30 words and two sentences for yes/no, under 50 words otherwise, with no headings or lists unless the user asked for detail in chat) and sends choices to \`ask_user\`, quick visuals to \`html_render\`, and longer analysis to a page.`;
 

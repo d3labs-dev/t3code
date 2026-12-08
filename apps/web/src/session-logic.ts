@@ -3,6 +3,7 @@ import { msg, plural, part } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import {
   type AssetResource,
+  type BotSharedPage,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ExecutionNode,
@@ -27,6 +28,7 @@ import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
   messageSentByToolItem,
+  pageSharedByToolItem,
   toolCallShowsAsCard,
 } from "@t3tools/shared/toolOutput";
 import {
@@ -138,6 +140,13 @@ export type TimelineEntry = (
       readonly runId: RunId | null;
       readonly text: string;
       readonly toBotSlug: string | null;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "shared-page";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly page: BotSharedPage;
     }
   | {
       readonly id: string;
@@ -764,6 +773,19 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         historyOrdinal: item.ordinal,
         runId: item.runId,
         ...sentMessage,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+    const sharedPage = item.type === "dynamic_tool" ? pageSharedByToolItem(item) : undefined;
+    if (sharedPage !== undefined) {
+      entries.push({
+        id: item.id,
+        kind: "shared-page",
+        createdAt,
+        historyOrdinal: item.ordinal,
+        runId: item.runId,
+        page: sharedPage,
         ...attemptMetadata,
       });
       continue;

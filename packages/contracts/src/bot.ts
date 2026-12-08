@@ -23,6 +23,15 @@ export type BotId = typeof BotId.Type;
 export const BotTaskId = TrimmedNonEmptyString.pipe(Schema.brand("BotTaskId"));
 export type BotTaskId = typeof BotTaskId.Type;
 
+/** A `share_page` call's input: the page its card opens beside the chat. */
+export const BotSharedPage = Schema.Struct({
+  path: TrimmedNonEmptyString.annotate({
+    description: "Absolute path of an .html file in your pages/ folder.",
+  }),
+  title: TrimmedNonEmptyString.annotate({ description: "The card's title." }),
+});
+export type BotSharedPage = typeof BotSharedPage.Type;
+
 const BOT_SLUG_MAX_LENGTH = 40;
 const BOT_FALLBACK_SLUG = "bot";
 
