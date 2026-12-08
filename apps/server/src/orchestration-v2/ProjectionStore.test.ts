@@ -43,7 +43,6 @@ import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
-import { BOT_MENTION_NOTICE_PREFIX } from "@t3tools/shared/botPrompts";
 import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 
@@ -84,7 +83,6 @@ const modelSelection = {
   model: "gpt-5.4",
 } satisfies ModelSelection;
 const driver = ProviderDriverKind.make("codex");
-const MENTION_NOTICE = `${BOT_MENTION_NOTICE_PREFIX} Fix login (thread-source). This is a notice, not a task.]\n\nAsk Kelsier to review this.`;
 const providerInstanceId = modelSelection.instanceId;
 const encodeUnknownJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
@@ -7846,8 +7844,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     ["T3 Code's idle compaction", "agent", "server", undefined, true, "/compact"],
     ["compacting on return", "user", "web", "onReturn", true, "/compact"],
     ["a typed /compact", "user", "mobile", undefined, false, "/compact"],
-    ["a Bot mention notice", "agent", "server", undefined, true, ` \u00a0${MENTION_NOTICE}`],
-    ["a typed mention header", "user", "web", undefined, false, MENTION_NOTICE],
   ] as const)(
     "keeps the shell on the user's last turn only during %s",
     ([name, createdBy, creationSource, idleCompaction, silent, text]) =>
@@ -8038,134 +8034,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           [visible, visible].map((shell) =>
             silent ? { ...shell, latestUserMessageAt: false } : shell,
           ),
-        );
-      }),
-  );
-
-  it.effect.each([
-    ["mention", MENTION_NOTICE, "NO_REPLY", true],
-    ["mention", MENTION_NOTICE, "  **NO_REPLY.**  ", true],
-    ["mention", MENTION_NOTICE, "```\nNO_REPLY\n```", true],
-    ["mention", MENTION_NOTICE, "", true],
-    ["mention", MENTION_NOTICE, "Noted. I'll review it when you ask.", false],
-  ] as const)(
-    "keeps a completed Bot %s out of the shell unless it replies %j",
-    ([kind, prompt, reply, silent]) =>
-      Effect.gen(function* () {
-        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-        const now = yield* DateTime.now;
-        const key = `${kind}-${reply.replaceAll(/\W+/g, "-")}-${silent}`;
-        const threadId = ThreadId.make(`thread:projection-shell-mention:${key}`);
-        const runId = RunId.make(`run:projection-shell-mention:${key}`);
-        const promptId = MessageId.make(`message:projection-shell-mention:${key}:prompt`);
-        const message = {
-          threadId,
-          runId,
-          nodeId: null,
-          attachments: [],
-          streaming: false,
-          createdAt: now,
-          updatedAt: now,
-        };
-        yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-mention:${key}:thread`),
-          type: "thread.created",
-          threadId,
-          occurredAt: now,
-          payload: {
-            createdBy: "user",
-            creationSource: "web",
-            id: threadId,
-            projectId: ProjectId.make("project:projection-shell-mention"),
-            title: "Kelsier",
-            providerInstanceId,
-            modelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            branch: null,
-            worktreePath: null,
-            activeProviderThreadId: null,
-            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-            forkedFrom: null,
-            createdAt: now,
-            updatedAt: now,
-            archivedAt: null,
-            settledOverride: null,
-            settledAt: null,
-            lastVisitedAt: null,
-            deletedAt: null,
-          },
-        });
-        yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-mention:${key}:prompt`),
-          type: "message.updated",
-          threadId,
-          occurredAt: now,
-          payload: {
-            ...message,
-            id: promptId,
-            createdBy: "agent",
-            creationSource: "server",
-            role: "user",
-            text: prompt,
-          },
-        });
-        yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-mention:${key}:run`),
-          type: "run.created",
-          threadId,
-          runId,
-          nodeId: NodeId.make(`node:projection-shell-mention:${key}`),
-          driver,
-          occurredAt: now,
-          payload: {
-            id: runId,
-            threadId,
-            ordinal: 1,
-            providerInstanceId,
-            modelSelection,
-            providerThreadId: null,
-            userMessageId: promptId,
-            rootNodeId: null,
-            activeAttemptId: null,
-            status: "completed",
-            requestedAt: now,
-            startedAt: now,
-            completedAt: now,
-            checkpointId: null,
-            contextHandoffId: null,
-          },
-        });
-        yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-mention:${key}:reply`),
-          type: "message.updated",
-          threadId,
-          occurredAt: now,
-          payload: {
-            ...message,
-            id: MessageId.make(`message:projection-shell-mention:${key}:reply`),
-            createdBy: "agent",
-            creationSource: "provider",
-            role: "assistant",
-            text: reply,
-          },
-        });
-
-        const sqlShell = (yield* projectionStore.getShellSnapshot()).threads.find(
-          (thread) => thread.id === threadId,
-        );
-        const memoryShell = ProjectionStore.threadShellFromProjection(
-          yield* projectionStore.getThreadProjection(threadId),
-        );
-        assert.deepStrictEqual(
-          [sqlShell, memoryShell].map((shell) => ({
-            latestRunId: shell?.latestRunId ?? null,
-            latestUserMessageAt: shell?.latestUserMessageAt ?? null,
-          })),
-          Array.from({ length: 2 }, () => ({
-            latestRunId: silent ? null : runId,
-            latestUserMessageAt: null,
-          })),
         );
       }),
   );

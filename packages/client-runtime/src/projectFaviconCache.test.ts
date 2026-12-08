@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { botAvatarReference, EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts";
 
-import { type BotAvatarEntry, createBotAvatarCache } from "./botAvatarCache.ts";
-import type { ImageCacheStorage } from "./imageCache.ts";
 import {
   createProjectFaviconCache,
   createProjectFaviconImageLoader,
@@ -10,6 +8,7 @@ import {
   PROJECT_FAVICON_CACHE_MAX_ENTRIES,
   PROJECT_FAVICON_MAX_DATA_URL_LENGTH,
   type ProjectFaviconEntry,
+  type ProjectFaviconStorage,
 } from "./projectFaviconCache.ts";
 
 const target = { environmentId: EnvironmentId.make("remote"), cwd: "/workspace" };
@@ -17,9 +16,10 @@ const url = "https://remote.test/api/assets/token-a/vabc-icon.svg";
 const image = "data:image/png;base64,aWNvbg==";
 const signal = () => new AbortController().signal;
 
-function memoryStorage<Entry>() {
-  const records = new Map<string, Entry>();
-  const storage: ImageCacheStorage<Entry> = {
+function fixture() {
+  const records = new Map<string, ProjectFaviconEntry>();
+  const load = vi.fn(async () => image);
+  const storage: ProjectFaviconStorage = {
     list: async () => [...records.values()],
     put: async (key, entry) => {
       records.set(key, entry);
@@ -28,12 +28,6 @@ function memoryStorage<Entry>() {
       records.delete(key);
     },
   };
-  return { records, storage };
-}
-
-function fixture() {
-  const { records, storage } = memoryStorage<ProjectFaviconEntry>();
-  const load = vi.fn(async () => image);
   return {
     storage,
     load,
@@ -109,28 +103,5 @@ describe("persistent project favicon cache", () => {
     await cache.flush();
     expect(cache.peek(target)).toBeNull();
     expect(records.size).toBe(0);
-  });
-});
-
-describe("persistent Bot avatar cache", () => {
-  it("downloads each avatar once per environment, whatever URL signs it", async () => {
-    const { storage } = memoryStorage<BotAvatarEntry>();
-    const load = vi.fn(async () => image);
-    const avatar = {
-      environmentId: target.environmentId,
-      reference: botAvatarReference("a".repeat(64), "png"),
-    };
-    const signed = (token: string) => `https://remote.test/api/assets/${token}/avatar.png`;
-    const cache = createBotAvatarCache({ storage, load });
-    expect(await cache.resolve(avatar, signed("token-a"), signal())).toBe(image);
-    expect(await cache.resolve(avatar, signed("token-b"), signal())).toBe(image);
-    await cache.flush();
-    const reloaded = createBotAvatarCache({ storage, load });
-    expect(await reloaded.resolve(avatar, signed("token-c"), signal())).toBe(image);
-    expect(load).toHaveBeenCalledOnce();
-    expect(reloaded.peek({ ...avatar, environmentId: EnvironmentId.make("other") })).toBeNull();
-    expect(
-      reloaded.peek({ ...avatar, reference: botAvatarReference("b".repeat(64), "png") }),
-    ).toBeNull();
   });
 });

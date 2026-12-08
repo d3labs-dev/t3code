@@ -429,19 +429,19 @@ export const OpenCode2OrchestratorReplayHarness: OrchestratorV2ProviderReplayHar
 };
 
 export const SESSION = "ses_f148ca2deffeJcwCnRQtb0YFNX";
-export const WORK = "/work/opencode2";
-export const instanceId = ProviderInstanceId.make("opencode");
-export const threadId = ThreadId.make("thread:opencode2-adapter");
+const WORK = "/work/opencode2";
+const instanceId = ProviderInstanceId.make("opencode");
+const threadId = ThreadId.make("thread:opencode2-adapter");
 
 export const out = (type: string, input?: unknown): ProviderReplayEntry => ({
   type: "expect_outbound",
   frame: input === undefined ? { type } : { type, input },
 });
-export const reply = (operation: string, data: unknown): ProviderReplayEntry => ({
+const reply = (operation: string, data: unknown): ProviderReplayEntry => ({
   type: "emit_inbound",
   frame: { type: "sdk.response", operation, data },
 });
-export const replyData = (operation: string, data: unknown) => reply(operation, { data });
+const replyData = (operation: string, data: unknown) => reply(operation, { data });
 export const event = (
   type: string,
   data: Record<string, unknown>,
@@ -464,14 +464,14 @@ export const event = (
 });
 const durable = { durable: { aggregateID: SESSION, seq: 1, version: 1 } };
 
-export const mcpRules = [
+const mcpRules = [
   { action: "t3-code-*", resource: "*", effect: "deny" },
   { action: "t3-code-c26f2f1fb6fbbcc2_*", resource: "*", effect: "allow" },
   { action: "t3u-*", resource: "*", effect: "deny" },
 ];
-export const t3Rules = [{ action: "*", resource: "*", effect: "allow" }, ...mcpRules];
-export const TITLE = "Prime check";
-export const sessionInfo = (overrides: Record<string, unknown> = {}) => ({
+const t3Rules = [{ action: "*", resource: "*", effect: "allow" }, ...mcpRules];
+const TITLE = "Prime check";
+const sessionInfo = (overrides: Record<string, unknown> = {}) => ({
   id: SESSION,
   title: TITLE,
   permissions: t3Rules,
@@ -483,7 +483,7 @@ export const sessionInfo = (overrides: Record<string, unknown> = {}) => ({
   location: { directory: WORK },
   ...overrides,
 });
-export const modelCatalog = {
+const modelCatalog = {
   location: { directory: WORK },
   data: [
     {
@@ -506,7 +506,7 @@ export const modelCatalog = {
   ],
 };
 
-export const PROMPT_ID = "msg_0eb735d41001NJee1EvVePJAK5";
+const PROMPT_ID = "msg_0eb735d41001NJee1EvVePJAK5";
 export const promptAccepted = replyData("session.prompt", {
   id: PROMPT_ID,
   sessionID: SESSION,
@@ -516,47 +516,19 @@ export const promptAccepted = replyData("session.prompt", {
   delivery: "steer",
 });
 
-export const messageGet = (
-  messageID: string,
-  found: Record<string, unknown> | "missing" = { text: "prompt", type: "user" },
-): ReadonlyArray<ProviderReplayEntry> => [
-  out("session.message.get", { sessionID: SESSION, messageID }),
-  found === "missing"
-    ? reply("session.message.get", {
-        status: 404,
-        body: {
-          _tag: "MessageNotFoundError",
-          sessionID: SESSION,
-          messageID,
-          message: `Message not found: ${messageID}`,
-        },
-      })
-    : replyData("session.message.get", { id: messageID, time: { created: 1 }, ...found }),
-];
-export const newestUserMessage = (messageID: string | null): ReadonlyArray<ProviderReplayEntry> => [
-  out("message.list", { sessionID: SESSION, type: "user", order: "desc", limit: "1" }),
-  reply("message.list", {
-    data:
-      messageID === null
-        ? []
-        : [{ id: messageID, time: { created: 1 }, text: "kept", type: "user" }],
-    cursor: {},
-  }),
-];
-
-export const emptyShellInventory: ReadonlyArray<ProviderReplayEntry> = [
+const emptyShellInventory: ReadonlyArray<ProviderReplayEntry> = [
   out("shell.list", "<any>"),
   reply("shell.list", { location: { directory: WORK }, data: [] }),
 ];
 
-export const noOpenRequests: ReadonlyArray<ProviderReplayEntry> = [
+const noOpenRequests: ReadonlyArray<ProviderReplayEntry> = [
   out("permission.list", { sessionID: SESSION }),
   replyData("permission.list", []),
   out("session.form.list", { sessionID: SESSION }),
   replyData("session.form.list", []),
 ];
 
-export const withInstructions = (
+const withInstructions = (
   entries: ReadonlyArray<ProviderReplayEntry>,
 ): ReadonlyArray<ProviderReplayEntry> => {
   const first = entries.findIndex(
@@ -598,20 +570,20 @@ export const withInstructions = (
       ];
 };
 
-export const opening: ReadonlyArray<ProviderReplayEntry> = [
+const opening: ReadonlyArray<ProviderReplayEntry> = [
   out("event.subscribe"),
   out("model.list", "<any>"),
   reply("model.list", modelCatalog),
 ];
 
-export const bigPickle: ModelSelection = { instanceId, model: "opencode/big-pickle" };
-export const policy = (runtimeMode: "full-access" | "approval-required" = "full-access") => ({
+const bigPickle: ModelSelection = { instanceId, model: "opencode/big-pickle" };
+const policy = (runtimeMode: "full-access" | "approval-required" = "full-access") => ({
   runtimeMode,
   interactionMode: "default" as const,
   cwd: WORK,
 });
 
-export const providerThread = (now: DateTime.Utc): OrchestrationV2ProviderThread => ({
+const providerThread = (now: DateTime.Utc): OrchestrationV2ProviderThread => ({
   id: ProviderThreadId.make("provider-thread:opencode2-adapter"),
   driver: OPENCODE_PROVIDER,
   providerInstanceId: instanceId,
@@ -665,7 +637,7 @@ const buildPaths = [
     effect: "allow",
   },
 ];
-export const agentList = {
+const agentList = {
   location: { directory: WORK },
   data: [
     {
@@ -679,7 +651,7 @@ export const agentList = {
     },
   ],
 };
-export const supervisedRules = [
+const supervisedRules = [
   { action: "shell", resource: "*", effect: "ask" },
   { action: "edit", resource: "*", effect: "ask" },
   { action: "external_directory", resource: "*", effect: "ask" },

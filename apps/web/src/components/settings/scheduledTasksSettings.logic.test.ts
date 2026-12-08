@@ -1,4 +1,10 @@
-import { EnvironmentId, ProjectId, ProviderInstanceId, ScheduledTaskId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  ScheduledTaskId,
+  type ScheduledTask,
+} from "@t3tools/contracts";
 import type { FormScheduledTask } from "@t3tools/client-runtime/scheduled-task-mcp-event";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -89,7 +95,7 @@ describe("scheduled task settings scope", () => {
   });
 });
 
-const legacyTask: FormScheduledTask = {
+const legacyTask: ScheduledTask = {
   id: ScheduledTaskId.make("legacy-task"),
   title: "Review issues",
   prompt: "Review open issues",

@@ -2,7 +2,6 @@ import { AudioPreview } from "../files/AudioPreview";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { RegistryContext } from "@effect/atom-react";
 import {
-  BotId,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -52,8 +51,6 @@ import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
 import { thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
 import { TimelineRowCtx } from "./timelineRowContext";
-import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
-import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
@@ -1113,37 +1110,6 @@ const CITATION_REQUEST = {
   },
 } satisfies NonNullable<TimelineProps["citationRequest"]>;
 
-describe("MessagesTimeline shared pages", () => {
-  it("shows a Bot's share_page call as a card that opens the page beside the chat", async () => {
-    const path = "/home/user/.t3/userdata/bots/b1/pages/vendor-comparison.html";
-    const entries = deriveTimelineEntriesFromVisibleTurnItems({
-      visibleTurnItems: [
-        v2Item("dynamic_tool", {
-          toolName: "mcp__t3-code__share_page",
-          input: { path, title: "Vendor comparison" },
-          output: { shared: true },
-          updatedAt: DateTime.makeUnsafe(CREATED_AT),
-        }),
-      ],
-      optimisticMessages: [],
-    });
-    const props = baseProps();
-    await using screen = await renderElement(
-      <MessagesTimeline {...props} timelineEntries={entries} />,
-    );
-    await expect
-      .element(
-        page.getByRole("group", { name: "Vendor comparison" }).getByText("vendor-comparison.html"),
-      )
-      .toBeVisible();
-    await click(screen.button("Open Vendor comparison"));
-    const threadRef = parseScopedThreadKey(props.routeThreadKey)!;
-    expect(
-      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
-    ).toMatchObject({ kind: "file", relativePath: path });
-  });
-});
-
 describe("MessagesTimeline citations", () => {
   it("moves focus to the cited response so screen readers follow it", async () => {
     await using _screen = await renderTimeline(
@@ -2017,53 +1983,6 @@ it("shows an approval's characters that a screen would not draw, and the beginni
   ).toHaveLength(2);
 });
 
-it("shows a Bot's SOUL change as the Bot's card with a diff, and Approve answers it", async () => {
-  setup();
-  const fixture = makeStreamingTimelineFixture();
-  const respond = vi.fn(async () => {});
-  await using screen = await renderElement(
-    <ApprovalCards
-      pendingApprovals={[
-        {
-          requestId: RuntimeRequestId.make("soul"),
-          requestKind: "mcp-elicitation",
-          createdAt: fixture.time(6),
-          detail: 'Change the SOUL of the Bot "Navani" (@navani):',
-          botChange: {
-            bot: {
-              id: BotId.make("bot-navani"),
-              name: "Navani",
-              slug: "navani",
-              role: "Researcher",
-              icon: "squircle",
-              color: "#2563eb",
-            },
-            grants: [],
-            soul: [
-              [
-                { type: "kept", text: "# Navani" },
-                { type: "removed", text: "I guess." },
-                { type: "added", text: "I cite sources." },
-              ],
-            ],
-          },
-          responseCapability: "live",
-        },
-      ]}
-      canOperateThread
-      onRespondToApproval={respond}
-    />,
-  );
-  const card = screen.getByRole("group", { name: "Navani" });
-  await expect.element(card.getByText("Researcher")).toBeVisible();
-  await expect.element(card.getByText("Changed: SOUL")).toBeVisible();
-  await expect
-    .element(card.getByText(/I cite sources\./))
-    .toHaveAttribute("data-diff-line", "added");
-  await card.getByRole("button", { name: "Approve" }).click();
-  expect(respond).toHaveBeenCalledWith(RuntimeRequestId.make("soul"), "accept");
-});
-
 it("shows T3 Code's push hooks approval as its own question and another server's as before", async () => {
   setup();
   const fixture = makeStreamingTimelineFixture();
@@ -2400,70 +2319,5 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
     const row = screen.container.querySelector('[data-work-entry-id="cmd-trailing-running"]');
     expect(row).not.toBeNull();
     expect(row?.textContent).toContain("git status");
-  });
-});
-
-describe("MessagesTimeline Bot proposals", () => {
-  it("draws a waiting proposal's card, and nothing for one a user message withdrew", async () => {
-    setup();
-    const soul = `Keeps the crew honest.\n\n${"Reviews every change before it ships. ".repeat(80)}Ends here.`;
-    const proposal = (name: string, role: string) =>
-      v2Item("bot_design_request", {
-        id: `proposal-${name}`,
-        status: "waiting",
-        requestId: RuntimeRequestId.make(`request-${name}`),
-        proposerBotId: "bot-eilrich",
-        design: {
-          name,
-          role,
-          modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
-          runtimeMode: "approval-required",
-          tools: ["Read"],
-          mcpServerNames: [],
-          documents: { soul },
-        },
-        updatedAt: DateTime.makeUnsafe(CREATED_AT),
-      });
-    using _threadAtom = vi.spyOn(environmentThreadDetails, "threadAtom").mockReturnValue(
-      Atom.make({
-        projection: {
-          runtimeRequests: [
-            {
-              id: RuntimeRequestId.make("request-Writer"),
-              status: "cancelled",
-              botDesign: { type: "superseded" },
-            },
-            { id: RuntimeRequestId.make("request-Warden"), status: "pending" },
-            { id: RuntimeRequestId.make("request-Scout"), status: "pending" },
-          ],
-        },
-      }) as never,
-    );
-    await using screen = await renderTimeline([
-      ...deriveTimelineEntriesFromVisibleTurnItems({
-        visibleTurnItems: [proposal("Writer", "Guild Scribe"), proposal("Warden", "Reviewer")],
-        optimisticMessages: [],
-      }),
-      message(
-        "Here's the crew I'd start with.",
-        { role: "assistant", runId: RunId.make("run-1") },
-        "reply",
-      ),
-      message("Make the Warden stricter.", { runId: RunId.make("run-1") }, "steer"),
-      ...deriveTimelineEntriesFromVisibleTurnItems({
-        visibleTurnItems: [proposal("Scout", "Researcher")],
-        optimisticMessages: [],
-      }),
-    ]);
-    await expect.element(screen.getByText("Warden")).toBeVisible();
-    expect(screen.buttons("Create")).toHaveLength(2);
-    expect(screen.text()).not.toContain("Writer");
-    expect(screen.text()).not.toContain("Guild Scribe");
-    await screen.getByRole("button", { name: "Details" }).first().click();
-    const box = (locator: { element: () => Element }) => locator.element().getBoundingClientRect();
-    const soulEnd = box(screen.getByText(/Ends here\./).first());
-    expect(soulEnd.bottom).toBeLessThanOrEqual(
-      box(screen.getByRole("group", { name: "Warden" })).bottom,
-    );
   });
 });

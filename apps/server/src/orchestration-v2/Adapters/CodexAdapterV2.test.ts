@@ -6,9 +6,6 @@ import {
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  BotId,
-  type BotHarnessProfile,
-  BotSlug,
   CommandId,
   CheckpointId,
   CodexSettings,
@@ -68,7 +65,6 @@ import packageJson from "../../../package.json" with { type: "json" };
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as EffectWorker from "../EffectWorker.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
@@ -82,17 +78,6 @@ import { withCodexReplayChildMetadata } from "./CodexAdapterV2.testkit.ts";
 import * as CodexAdapterV2Testkit from "./CodexAdapterV2.testkit.ts";
 
 const replayTranscriptJson = Schema.fromJsonString(CodexReplay.CodexAppServerReplayTranscript);
-const CODEX_BOT_PROFILE: BotHarnessProfile = {
-  botId: BotId.make("bot-scout"),
-  slug: BotSlug.make("scout"),
-  name: "Scout",
-  systemPromptMode: "custom",
-  staticInstructions: "You are Scout.",
-  dynamicContext: "Roster: scout, builder.",
-  tools: [],
-  mcpServers: {},
-  additionalDirectories: [],
-};
 const encodeReplayTranscriptJson = Schema.encodeEffect(replayTranscriptJson);
 const decodeReplayTranscriptJson = Schema.decodeUnknownEffect(replayTranscriptJson);
 const encodeStringJson = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
@@ -686,7 +671,6 @@ function codexReplayPreamble(input: {
   readonly nativeTurnId: string;
   readonly prompt: string;
   readonly sentPrompt?: string;
-  readonly developerInstructions?: string;
   readonly effort?: string;
   readonly interactionMode?: "plan" | "default";
   readonly turnPolicy?: Pick<
@@ -733,12 +717,7 @@ function codexReplayPreamble(input: {
       frame: {
         id: 2,
         method: "thread/start",
-        params: {
-          config: CodexAdapterV2.CODEX_THREAD_CONFIG,
-          ...(input.developerInstructions === undefined
-            ? {}
-            : { developerInstructions: input.developerInstructions }),
-        },
+        params: { config: CodexAdapterV2.CODEX_THREAD_CONFIG },
       },
     },
     {
@@ -2826,78 +2805,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         },
       ]);
     }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
-        ),
-      ),
-    ),
-  );
-
-  it.effect("resends a Bot's profile as developer instructions when it resumes the thread", () =>
-    Effect.gen(function* () {
-      const scenario = "bot-profile-resume";
-      const nativeThreadId = `native-${scenario}`;
-      const developerInstructions = "You are Scout.\n\nRoster: scout, builder.";
-      const resumes: Array<unknown> = [];
-      const harness = yield* makeCodexReplayHarness(
-        makeCodexReplayTranscript({
-          scenario,
-          entries: [
-            ...codexReplayPreamble({
-              nativeThreadId,
-              nativeTurnId: "unused",
-              prompt: "unused",
-              developerInstructions,
-            }).slice(0, 5),
-            {
-              type: "expect_outbound",
-              label: "thread/resume",
-              frame: {
-                id: 3,
-                method: "thread/resume",
-                params: {
-                  threadId: nativeThreadId,
-                  excludeTurns: true,
-                  config: CodexAdapterV2.CODEX_THREAD_CONFIG,
-                  developerInstructions,
-                },
-              },
-            },
-            {
-              type: "emit_inbound",
-              label: "thread/resume",
-              frame: { id: 3, result: { thread: { id: nativeThreadId, updatedAt: 1782622450 } } },
-            },
-          ],
-        }),
-        () => Effect.void,
-        (method, params) =>
-          Effect.sync(() => {
-            if (method === "thread/resume") resumes.push(params);
-          }),
-      );
-      yield* harness.runtime.resumeThread({
-        providerThread: harness.providerThread,
-        modelSelection: CODEX_TEST_MODEL_SELECTION,
-        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
-      });
-      assert.lengthOf(resumes, 1);
-      assert.deepInclude(resumes[0], { developerInstructions });
-    }).pipe(
-      Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
-        resolve: ({ threadId }) =>
-          Effect.succeed(
-            threadId === ThreadId.make("thread-bot-profile-resume")
-              ? Option.some(CODEX_BOT_PROFILE)
-              : Option.none(),
-          ),
-        pendingUpdate: () => Effect.succeedNone,
-      }),
       Effect.scoped,
       Effect.provide(
         Layer.mergeAll(

@@ -24,16 +24,16 @@ import { makeMuseAdapterV2, type MuseAdapterV2Options } from "./adapter.ts";
 import type { MuseItem } from "./protocol.ts";
 import type { MuseSdkHost, MuseSdkHostOptions } from "./sdk.ts";
 
-export const INSTANCE_ID = ProviderInstanceId.make("muse_work");
-export const THREAD_ID = ThreadId.make("thread-muse-test");
-export const MODEL = "muse-spark-1.3-contributor";
-export const museSettings = Schema.decodeSync(MuseSettings)({ enabled: true });
-export const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+const INSTANCE_ID = ProviderInstanceId.make("muse_work");
+const THREAD_ID = ThreadId.make("thread-muse-test");
+const MODEL = "muse-spark-1.3-contributor";
+const museSettings = Schema.decodeSync(MuseSettings)({ enabled: true });
+const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd: null,
 });
-export const modelSelection = (instanceId = INSTANCE_ID) => ({
+const modelSelection = (instanceId = INSTANCE_ID) => ({
   instanceId,
   model: MODEL,
   options: [{ id: "reasoningEffort", value: "max" }],
@@ -45,7 +45,7 @@ interface NativeCall {
   readonly commandId?: string;
 }
 
-export function pendingPromise<A>() {
+function pendingPromise<A>() {
   let resolve!: (value: A) => void;
   let reject!: (reason: unknown) => void;
   const promise = new Promise<A>((done, fail) => {
@@ -243,7 +243,7 @@ export const makeHarness = Effect.fnUntraced(function* (
   return { adapter, runtime, providerThread, takeEvent, allEvents, policy, eventsEnded };
 });
 
-export const turnInput = Effect.fnUntraced(function* (
+const turnInput = Effect.fnUntraced(function* (
   providerThread: OrchestrationV2ProviderThread,
   runOrdinal = 1,
   policy = runtimePolicy,

@@ -5,7 +5,6 @@ import * as NodeOS from "node:os";
 import * as NodeModule from "node:module";
 import * as NodeVM from "node:vm";
 import { assert, describe, it } from "@effect/vitest";
-import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import { PI_T3_MCP_EXTENSION_SOURCE, PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
@@ -109,24 +108,6 @@ describe("Pi orchestration prompt section", () => {
       );
       assert.include(JSON.stringify(sections), "## T3 Code browser");
     }
-  });
-
-  it.each([
-    { name: "a Bot's thread", botInstructions: "You are Scout.\n\nRoster: scout, builder." },
-    { name: "a plain thread", botInstructions: undefined },
-  ])("appends the Bot profile only to a Bot's thread: $name", async ({ botInstructions }) => {
-    const bridge = await loadMcpBridge(botInstructions === undefined ? {} : { botInstructions });
-    const sections: Record<string, string> = {};
-    const hook = bridge.handlers.get("before_agent_start")!;
-    const appended = await hook({ systemPrompt: "base" }, { ui: { notify: assert.fail } });
-    await hook(
-      { systemPrompt: "base", systemPromptOptions: { sections } },
-      { ui: { notify: assert.fail } },
-    );
-    const plain = `${T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim()}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-    const expected = botInstructions === undefined ? plain : `${plain}\n\n${botInstructions}`;
-    assert.equal(appended?.systemPrompt, `base\n\n${expected}`);
-    assert.equal(sections.t3_code_orchestration, expected);
   });
 
   it("sets the guidance section on Pi builds with prompt sections", async () => {
