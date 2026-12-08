@@ -1,6 +1,12 @@
 import { isCompactionCommandMessage } from "@t3tools/contracts";
 
 export const BOT_NO_REPLY_TOKEN = "NO_REPLY";
+export const BOT_NO_REPLY_LEADING_MARKS = "`*_\"'";
+export const BOT_NO_REPLY_TRAILING_MARKS = "`*_\"'.!";
+const NO_REPLY_MARKS = new RegExp(
+  `^[${BOT_NO_REPLY_LEADING_MARKS}\\s]+|[${BOT_NO_REPLY_TRAILING_MARKS}\\s]+$`,
+  "g",
+);
 /** Starts the notice the server posts in a Bot's thread when a person mentions the Bot. */
 export const BOT_MENTION_NOTICE_PREFIX = "[Mention from the user in thread:";
 
@@ -27,10 +33,7 @@ export function isBotMentionNotice(message: PromptMessage): boolean {
  */
 export function isBotNoReplyMessage(text: string): boolean {
   const trimmed = text.trim();
-  return (
-    trimmed === "" ||
-    trimmed.replace(/^[`*_"'\s]+|[`*_"'.!\s]+$/g, "").toUpperCase() === BOT_NO_REPLY_TOKEN
-  );
+  return trimmed === "" || trimmed.replace(NO_REPLY_MARKS, "").toUpperCase() === BOT_NO_REPLY_TOKEN;
 }
 
 export function isBotNoReplyAnswer(message: {

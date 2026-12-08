@@ -321,7 +321,7 @@ export const BotRosterEntry = Schema.Struct({
   status: BotStatus,
   /** Server epoch seconds when the Bot entered its current avatar state. Older servers omit it. */
   since: NonNegativeInt.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
-  /** An idle Bot whose latest reply came after the last visit to its thread. */
+  /** An idle Bot whose chat shows a reply or card that came after the last visit to it. */
   unread: Schema.optionalKey(Schema.Literal(true)),
 });
 export type BotRosterEntry = typeof BotRosterEntry.Type;

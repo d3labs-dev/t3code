@@ -36,6 +36,7 @@ import { EnvironmentQueryStore } from "./queryPersistence.ts";
 import {
   type BotAttention,
   botAttention,
+  botAttentionByKey,
   botKey,
   createBotsEnvironmentAtoms,
   groupBotsForSidebar,
@@ -456,18 +457,22 @@ describe("botAttention", () => {
     createdAt: at(10),
     resolvedAt: null,
   });
+  const offer = record("card", { type: "message" });
   const shell = (
-    overrides: Partial<NonNullable<Parameters<typeof botAttention>[0]>["source"]> = {},
+    overrides: Partial<{
+      readonly pendingRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>;
+      readonly status: "idle" | "running";
+      readonly latestRunCompletedAt: DateTime.Utc;
+    }> = {},
   ) => ({
     source: {
-      pendingRequests: [],
       status: "idle" as const,
       latestRunCompletedAt: at(15),
       lastVisitedAt: at(20),
       ...overrides,
+      pendingRequests: pendingRequestSummaries(overrides.pendingRequests ?? []),
     },
   });
-
   it("counts a pending card, approval and secret, and drops them once answered or hidden", () => {
     const live = { type: "live", providerSessionId: ProviderSessionId.make("session") } as const;
     const own = [record("card"), record("secret")];
@@ -476,8 +481,8 @@ describe("botAttention", () => {
       ownRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
       codingRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
     ) =>
-      botAttention(shell({ pendingRequests: pendingRequestSummaries(ownRequests) }), [
-        shell({ pendingRequests: pendingRequestSummaries(codingRequests) }),
+      botAttention({}, shell({ pendingRequests: ownRequests }), [
+        shell({ pendingRequests: codingRequests }),
         null,
       ]);
     const answered = (requests: ReadonlyArray<OrchestrationV2RuntimeRequest>) =>
@@ -490,28 +495,32 @@ describe("botAttention", () => {
     expect(attentionFor(answered(own), answered(coding))).toEqual({ kind: "none" });
   });
 
-  it("keeps the dot for a card nobody waits on, after visits, until it is answered", () => {
-    const visited = { latestRunCompletedAt: at(15), lastVisitedAt: at(40) };
-    const offer = shell({
-      ...visited,
-      pendingRequests: pendingRequestSummaries([record("card", { type: "message" })]),
-    });
-    expect(botAttention(offer, [])).toEqual({ kind: "unread" });
-    expect(botAttention(shell(visited), [offer])).toEqual({ kind: "unread" });
-    expect(botAttention(shell(visited), [shell(visited)])).toEqual({ kind: "none" });
-  });
-
-  it("shows a dot only for a Bot thread run finished since the last visit", () => {
-    const finishedLater = { latestRunCompletedAt: at(30) };
-    expect(botAttention(shell(finishedLater), [])).toEqual({ kind: "unread" });
-    expect(botAttention(shell(), [])).toEqual({ kind: "none" });
-    expect(botAttention(shell({ ...finishedLater, status: "interrupted" }), [])).toEqual({
-      kind: "none",
-    });
-    expect(botAttention(shell({ ...finishedLater, lastVisitedAt: null }), [])).toEqual({
-      kind: "none",
-    });
-    expect(botAttention(shell(), [shell(finishedLater)])).toEqual({ kind: "none" });
+  it("shows the dot only when the roster says the Bot's chat has something new", () => {
+    const working = bot("working");
+    const quiet = bot("quiet");
+    const flagged = bot("flagged");
+    const roster: BotListResult["bots"] = [
+      { bot: working, status: "working", since: 0 },
+      { bot: quiet, status: "idle", since: 0 },
+      { bot: flagged, status: "idle", since: 0, unread: true },
+    ];
+    const shells: Readonly<Record<string, ReturnType<typeof shell>>> = {
+      [working.threadId]: shell({ status: "running", pendingRequests: [offer] }),
+      coding: shell({ pendingRequests: [offer] }),
+      [quiet.threadId]: shell({ latestRunCompletedAt: at(30) }),
+      [flagged.threadId]: shell(),
+    };
+    const attention = botAttentionByKey(
+      indexBotsAcrossEnvironments([
+        [local, listResult({ bots: roster, codingThreads: [link(working, "coding", "open", 1)] })],
+      ]),
+      ({ threadId }) => shells[threadId] ?? null,
+    );
+    expect(roster.map(({ bot: record }) => attention[botKey(local, record.id)])).toEqual([
+      { kind: "none" },
+      { kind: "none" },
+      { kind: "unread" },
+    ]);
   });
 });
 
