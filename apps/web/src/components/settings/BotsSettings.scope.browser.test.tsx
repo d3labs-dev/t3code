@@ -51,6 +51,7 @@ const environment = (
     label,
     displayUrl: `http://${label}:3773`,
     relayManaged: false,
+    pinned: false,
     entry: {
       target: new PrimaryConnectionTarget({
         environmentId,

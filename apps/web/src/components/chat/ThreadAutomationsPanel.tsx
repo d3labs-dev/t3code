@@ -22,7 +22,7 @@ import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { useMcpEventSignIn } from "../../hooks/useMcpEventSignIn";
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
-import { ScheduledRelativeLabel } from "../settings/ScheduledTasksSettings";
+import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
 import { scheduleLabel } from "../settings/scheduledTasksSettings.logic";
 import {
   isFormScheduledTask,

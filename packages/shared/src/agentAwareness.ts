@@ -4,15 +4,16 @@ import {
   isProviderNativeSubagentThread,
   headlinePendingRequest,
   isQuestionKind,
+  isUserRequestKind,
   type OrchestrationV2ThreadShell,
   type Project,
-  type RuntimeRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import {
   backgroundWorkHoldsCompletion,
+  backgroundWorkNeedsUserAction,
   monitorHoldsWakeCompletion,
 } from "./orchestrationV2PendingBackgroundWork.ts";
 
@@ -26,7 +27,8 @@ export type AgentAwarenessPhase =
   | "stale";
 
 export interface SubagentRequestAwareness {
-  readonly requestId: RuntimeRequestId;
+  /** Stable for one wait, so each wait alerts once. */
+  readonly requestId: string;
   /** The child's own update time, which moves whenever its request changes. */
   readonly updatedAt: DateTime.Utc;
   /** A card only the user can answer, rather than an approval. */
@@ -34,36 +36,49 @@ export interface SubagentRequestAwareness {
 }
 
 /**
- * Provider-native subagents ask on their parent. The coordinator answers child questions,
- * but not a card only the user can answer, such as a secret.
+ * What a T3 subagent or side chat waits on the user for, keyed so each wait alerts once. The
+ * coordinator answers child questions, but not user-only cards. A wait only the user can end
+ * has no card and outlives the run, so it skips the live-run gate; it is all a side chat sends.
  */
-export function subagentAwaitedRequest(
+export function subagentUserWait(
   thread: Pick<
     OrchestrationV2ThreadShell,
-    "activityRunStatus" | "creationSource" | "lineage" | "pendingRequests"
+    | "activityRunStatus"
+    | "creationSource"
+    | "lineage"
+    | "pendingBackgroundTasks"
+    | "pendingRequests"
   >,
-): OrchestrationV2ThreadShell["pendingRequests"][number] | undefined {
-  return subagentAwaitsUser(thread)
-    ? thread.pendingRequests.find(isAwaitedFromSubagent)
-    : undefined;
-}
-
-const isAwaitedFromSubagent = (request: OrchestrationV2ThreadShell["pendingRequests"][number]) =>
-  request.kind !== "auth_refresh" && request.kind !== "user_input";
-
-export function subagentAwaitsUser(
-  thread: Pick<
-    OrchestrationV2ThreadShell,
-    "activityRunStatus" | "creationSource" | "lineage" | "pendingRequests"
-  >,
-): boolean {
-  return (
-    thread.pendingRequests.some(isAwaitedFromSubagent) &&
-    thread.lineage.relationshipToParent === "subagent" &&
-    !isProviderNativeSubagentThread(thread) &&
+): { readonly id: string; readonly waitsForInput: boolean } | null {
+  const subagent =
+    thread.lineage.relationshipToParent === "subagent" && !isProviderNativeSubagentThread(thread);
+  if (!subagent && thread.lineage.sideChat !== true) return null;
+  const request = thread.pendingRequests.find(
+    (pending) => pending.kind !== "auth_refresh" && pending.kind !== "user_input",
+  );
+  if (
+    subagent &&
+    request !== undefined &&
     // The activity run stays set when a follow-up is queued behind a blocked run.
     thread.activityRunStatus != null
-  );
+  ) {
+    return { id: request.id, waitsForInput: isUserRequestKind(request.kind) };
+  }
+  // The newest mark wins, ties by task id, so roster order never changes the wait. The mark time
+  // is in the id so a re-mark alerts again; undated marks keep their older id.
+  let task: { readonly taskId: string; readonly at: string } | null = null;
+  for (const candidate of thread.pendingBackgroundTasks ?? []) {
+    if (candidate.needsUserAction !== true) continue;
+    const at = candidate.needsUserActionAt ?? "";
+    if (task === null || at > task.at || (at === task.at && candidate.taskId > task.taskId)) {
+      task = { taskId: candidate.taskId, at };
+    }
+  }
+  if (task === null) return null;
+  return {
+    id: task.at === "" ? `background:${task.taskId}` : `background:${task.taskId}@${task.at}`,
+    waitsForInput: true,
+  };
 }
 
 export interface AgentAwarenessState {
@@ -168,6 +183,9 @@ function resolveThreadAwarenessPhaseV2(
   const waiting = headlinePendingRequest(thread.pendingRequests);
   if (waiting !== undefined) {
     return isQuestionKind(waiting.kind) ? "waiting_for_input" : "waiting_for_approval";
+  }
+  if (backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? [])) {
+    return "waiting_for_input";
   }
   // The parent can finish its own turn while a delegated child keeps working,
   // so a child's request outranks the parent's run status.

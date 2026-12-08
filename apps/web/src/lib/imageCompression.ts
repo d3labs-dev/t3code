@@ -6,6 +6,7 @@ import {
 import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";
+import { loadHeicDecoder } from "./heicDecoder";
 import {
   createCanvas,
   type EncodeCanvas,
@@ -654,7 +655,7 @@ export async function reencodeImage<T extends Readonly<Record<string, ImageRendi
     try {
       const metadata = await readHeicMetadata(file);
       if (!metadata.ok) return metadata;
-      const { heicTo } = await import("heic-to/csp");
+      const { heicTo } = await loadHeicDecoder();
       source = await heicTo({ blob: file, type: "image/jpeg", quality: QUALITY_STEPS[0] });
     } catch {
       return { ok: false, reason: "unreadable" };
@@ -740,7 +741,7 @@ async function convertHeicImage(
         : undefined;
     const decodedNatively = bitmap !== undefined;
     if (!bitmap) {
-      const { heicTo } = await import("heic-to/csp");
+      const { heicTo } = await loadHeicDecoder();
       bitmap = await heicTo({ blob: file, type: "bitmap" });
     }
     const imageSize = fitImageAttachmentSize(bitmap) ?? {

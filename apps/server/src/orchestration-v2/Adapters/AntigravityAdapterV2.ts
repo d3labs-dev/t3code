@@ -12,7 +12,6 @@ import { AgentScopeThreadId } from "@t3tools/shared/AgentScope";
 import type { SelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -44,6 +43,7 @@ import {
   antigravitySubagentLaunches,
   describeAntigravitySubagentLaunches,
   readAntigravityChildrenAtWork,
+  readAntigravityDetachedChildrenAtWork,
   readAntigravityExecutedModel,
   readAntigravityPendingReply,
   readAntigravitySubagentTranscript,
@@ -59,6 +59,7 @@ import {
   antigravityCommandOutlivesPrompt,
   antigravitySubagentOutput,
   classifyAntigravitySubagentToolCall,
+  createAntigravityPromptSteerBoundary,
   extractAntigravityElicitationForm,
   extractAntigravityUserInputQuestion,
   makeAntigravityReadRepair,
@@ -154,7 +155,10 @@ const AntigravityProviderCapabilitiesV2 = {
 export type AntigravityAdapterV2RuntimeInput = Omit<
   AntigravityAcpRuntimeInput,
   "spawn" | "childProcessSpawner"
-> & { readonly processEnvironment?: NodeJS.ProcessEnv };
+> & {
+  readonly processEnvironment?: NodeJS.ProcessEnv;
+  readonly profileMcpLogFile?: string;
+};
 
 export interface AntigravityAdapterV2Options {
   readonly instanceId: ProviderInstanceId;
@@ -223,10 +227,11 @@ export function makeAntigravityAcpAdapterFlavor(
   options: AntigravityAdapterV2Options & AntigravityFlavorServices,
 ): AcpAdapterV2Flavor {
   const { profileDirectory } = options;
-  const antigravityClientFileRoots = (cwd: string | null, extraRoots: ReadonlyArray<string> = []) =>
-    Array.from(
-      new Set([...(cwd === null ? [] : [cwd]), options.host.paths.attachmentsDir, ...extraRoots]),
-    );
+  const antigravityClientFileRoots = (cwd: string | null, extraRoots: ReadonlyArray<string>) => [
+    ...(cwd === null ? [] : [cwd]),
+    ...extraRoots,
+    options.host.paths.attachmentsDir,
+  ];
   const makeRuntime = Effect.fn("AntigravityAdapterV2.makeRuntime")(
     function* (input: AcpAdapterV2RuntimeInput) {
       const scope = yield* Scope.fork(yield* Effect.scope);
@@ -278,14 +283,23 @@ export function makeAntigravityAcpAdapterFlavor(
                 ? {}
                 : { httpMcpServers: mergeAcpMcpServers(target.httpMcpServers, botMcpServers) }),
             };
-      const spawnedAt = yield* Clock.currentTimeMillis;
-      let profileMcpChecked = profileDirectory === undefined;
+      const profileMcpLogFile =
+        profileDirectory === undefined
+          ? undefined
+          : options.path.join(
+              profileDirectory,
+              "antigravity-acp",
+              "log",
+              `acp-server-t3-${yield* options.random.uuidV4()}.log`,
+            );
+      let profileMcpChecked = false;
       let stopProfileMcpWait: Deferred.Deferred<void> | undefined;
       const runtime = yield* options
         .withProcess(
           Scope.close(scope, Exit.void),
           options.makeRuntime({
             ...withBotMcpServers(input),
+            ...(profileMcpLogFile === undefined ? {} : { profileMcpLogFile }),
             clientFileReads: true,
             sessionSystemPromptAppend,
             additionalDirectories: botAdditionalDirectories,
@@ -356,12 +370,16 @@ export function makeAntigravityAcpAdapterFlavor(
           payload: Parameters<typeof runtime.prompt>[0],
           promptOptions?: Parameters<typeof runtime.prompt>[1],
         ) {
-          if (!profileMcpChecked && profileDirectory !== undefined) {
+          if (
+            !profileMcpChecked &&
+            profileDirectory !== undefined &&
+            profileMcpLogFile !== undefined
+          ) {
             const stopped = yield* Deferred.make<void>();
             stopProfileMcpWait = stopped;
             const ready = yield* waitForAntigravityProfileMcpServers(
               profileDirectory,
-              spawnedAt,
+              profileMcpLogFile,
             ).pipe(
               Effect.provideService(FileSystem.FileSystem, options.fileSystem),
               Effect.provideService(Path.Path, options.path),
@@ -439,6 +457,7 @@ export function makeAntigravityAcpAdapterFlavor(
         Effect.provideService(Path.Path, options.path),
       ),
     // Loading history replays tool calls; resume avoids replay.
+    preferResumeSession: true,
     subagentsIdleOnTurnCompletion: true,
     // A finished background command or timer wakes the agent with no prompt open: it streams a
     // reply and asks for permissions, and no prompt response ever ends that reply.
@@ -458,6 +477,7 @@ export function makeAntigravityAcpAdapterFlavor(
     preserveRuntimeOnSettledInterrupt: true,
     // `agy acp` reads a prompt sent mid-turn as a steer; cancel-and-restart killed its subagents.
     steersWithPrompt: antigravitySteersWithPrompt,
+    promptSteerBoundary: createAntigravityPromptSteerBoundary,
     ...(options.onSessionEvent === undefined ? {} : { onSessionEvent: options.onSessionEvent }),
     applyModelSelection: Effect.fn("AntigravityAdapterV2.applyModelSelection")(function* ({
       runtime,
@@ -475,16 +495,18 @@ export function makeAntigravityAcpAdapterFlavor(
     sessionModeForPolicy: (policy) => antigravityPermissionMode(policy.runtimeMode),
     runtimeModeForSessionMode: antigravityRuntimeModeForSessionMode,
     clientFileSystem: {
-      readTextFile: Effect.fn("AntigravityAdapterV2.readTextFile")(function* (request, cwd) {
-        const extraRoots = yield* AntigravityExtraFileRoots;
-        return yield* readAntigravityClientTextFile({
-          fileSystem: options.fileSystem,
-          path: options.path,
-          cwd,
-          allowedRoots: antigravityClientFileRoots(cwd, extraRoots),
-          request,
-        });
-      }),
+      readTextFile: Effect.fn("AntigravityAdapterV2.readTextFile")(
+        function* (request, cwd, extraRoots) {
+          const botRoots = yield* AntigravityExtraFileRoots;
+          return yield* readAntigravityClientTextFile({
+            fileSystem: options.fileSystem,
+            path: options.path,
+            cwd,
+            allowedRoots: antigravityClientFileRoots(cwd, [...extraRoots, ...botRoots]),
+            request,
+          });
+        },
+      ),
     },
     permissionDisposition: antigravityPermissionDisposition,
     approvalOptions: antigravityApprovalOptions,
@@ -520,6 +542,8 @@ export function makeAntigravityAcpAdapterFlavor(
               ...(childSessionIds === undefined ? {} : { childSessionIds }),
             }),
           toolMayChangeOutlivingSubagents: antigravityToolMayChangeOutlivingSubagents,
+          outlivingSubagentsAtWork: ({ sessionId }) =>
+            readAntigravityDetachedChildrenAtWork({ profileDirectory, rootSessionId: sessionId }),
           readSubagentTranscript: ({
             sessionId,
             nativeTaskId,

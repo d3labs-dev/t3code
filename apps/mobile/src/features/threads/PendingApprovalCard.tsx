@@ -21,7 +21,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
-import type { PendingApproval } from "../../lib/threadActivity";
+import type { PendingApproval } from "@t3tools/client-runtime/work-log/thread-feed";
 import { BotChangeApprovalCard } from "./BotProposalCard";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 

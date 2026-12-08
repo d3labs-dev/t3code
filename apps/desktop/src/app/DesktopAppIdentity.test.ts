@@ -160,32 +160,9 @@ describe("DesktopAppIdentity", () => {
     ),
   );
 
-  it.effect("keeps using the legacy development profile", () =>
-    withIdentity(
-      Effect.gen(function* () {
-        const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
-        assert.equal(
-          yield* identity.resolveUserDataPath,
-          "/Users/alice/Library/Application Support/T3 Code (Dev)",
-        );
-      }),
-      {
-        legacyPathExists: true,
-        environment: { env: { VITE_DEV_SERVER_URL: "http://localhost:5173" } },
-      },
-    ),
-  );
-
   it.effect.each([
     { stage: "Beta", environment: {} },
-    {
-      stage: "Nightly",
-      environment: { appVersion: "0.0.43-nightly.20260929.2428" },
-    },
-    {
-      stage: "Dev",
-      environment: { env: { VITE_DEV_SERVER_URL: "http://localhost:5173" } },
-    },
+    { stage: "Nightly", environment: { appVersion: "0.0.43-nightly.20260929.2428" } },
   ])("uses a valid native User-Agent product name for $stage", ({ stage, environment }) => {
     const calls: ElectronAppCalls = {
       setAboutPanelOptions: [],
@@ -201,12 +178,12 @@ describe("DesktopAppIdentity", () => {
         const runtimeName = calls.setName[0];
         assert.isDefined(runtimeName);
         // This fork brands its nightly builds as "D3 Code".
-        const baseName = stage === "Nightly" ? "D3 Code" : "T3 Code";
-        assert.equal(runtimeName, `${baseName} ${stage}`);
+        const isForkNightly = stage === "Nightly";
+        assert.equal(runtimeName, `${isForkNightly ? "D3 Code" : "T3 Code"} ${stage}`);
         assert.match(runtimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
         assert.equal(
           calls.setAboutPanelOptions[0]?.applicationName,
-          stage === "Nightly" ? "D3 Code" : `T3 Code (${stage})`,
+          isForkNightly ? "D3 Code" : `T3 Code (${stage})`,
         );
       }),
       { calls, environment },

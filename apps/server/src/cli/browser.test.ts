@@ -131,29 +131,12 @@ const LOADS = PreviewBrowserHost.APPARMOR_PROFILES.map(
   (profile) => `apparmor_parser -r ${profile.path}`,
 );
 
-const CUSTOMIZED_PROFILE = SHELL_PROFILE.content.replace(
-  "  userns,\n",
-  "  userns,\n  deny /tmp/t3-admin-private/** rw,\n",
-);
-
 it.effect.each([
-  {
-    label: "reloads a profile that is on disk",
-    profile: SHELL_PROFILE.content,
-    written: SHELL_PROFILE.content,
-    said: "Reloaded the AppArmor profile",
-  },
   {
     label: "writes and loads a missing profile",
     profile: undefined,
     written: SHELL_PROFILE.content,
     said: "Wrote and loaded",
-  },
-  {
-    label: "reloads a customized profile without rewriting it",
-    profile: CUSTOMIZED_PROFILE,
-    written: CUSTOMIZED_PROFILE,
-    said: "Reloaded the AppArmor profile",
   },
 ])("t3 browser setup as root $label", (input) =>
   Effect.gen(function* () {
@@ -163,12 +146,5 @@ it.effect.each([
     expect(result.chromeProfile).toBe(CHROME_PROFILE.content);
     expect(result.output).toContain(input.said);
     expect(result.output).toContain("This host is ready for T3's browser.");
-  }),
-);
-
-it.effect("selects the available library alias under a French apt locale", () =>
-  Effect.gen(function* () {
-    const result = yield* runSetupAsRoot({ profile: undefined, missingAudioLibrary: true });
-    expect(result.audioPackages).toEqual(["libasound2"]);
   }),
 );

@@ -463,7 +463,7 @@ const outcomeNotice = (
       const linked = outcome.link;
       const label = linked.label ?? target;
       return {
-        text: `The user linked ${label} with ${linked.access} access. Pass environmentId ${linked.environmentId} to act there.`,
+        text: `The user linked ${label} with ${linked.access} access. Pass environmentId ${linked.environmentId} to act there: to run a task there and report back in this conversation, use delegate_task with target.environmentId ${linked.environmentId}. Use t3_thread_handoff only when the user asks to move this conversation there.`,
         notification: {
           source: { kind: "background_task" },
           outcome: "completed",
