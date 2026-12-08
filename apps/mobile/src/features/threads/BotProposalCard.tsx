@@ -422,7 +422,7 @@ export function BotChangeApprovalCard(props: {
 const DIFF_LINE_MARK = { kept: "  ", added: "+ ", removed: "- " } as const;
 const DIFF_LINE_CLASS = {
   kept: "text-foreground-muted",
-  added: "bg-adaptive-emerald-600/15 text-adaptive-emerald-600",
+  added: "bg-adaptive-emerald-500-a12-a16 text-adaptive-emerald-600-400",
   removed: "bg-danger/15 text-danger-foreground",
 } as const;
 
