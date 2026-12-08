@@ -163,3 +163,35 @@ it("opens a file link in the card's body in the side panel", async () => {
 
   await expect.element(page.getByRole("button", { name: "notes.md", exact: true })).toBeVisible();
 });
+
+it("collapses a docked card to its title line and expands it from there", async () => {
+  const thread = threadWithCard("card-collapse", {
+    title: "What goes in the follow-up?",
+    body: "Seven smaller items came up while I was there.",
+    fields: [
+      {
+        type: "choice",
+        name: "items",
+        label: "Items",
+        multiple: true,
+        options: [{ label: "Banner copy" }, { label: "Footer links" }],
+      },
+    ],
+    actions: [{ id: "go", label: "Go", primary: true }],
+  });
+  using _environment = installFakeEnvironment([thread]);
+  await using _app = await renderThread(thread);
+  const body = page.getByText("Seven smaller items came up while I was there.");
+  await expect.element(body).toBeVisible();
+
+  const collapse = page.getByRole("button", { name: "Collapse the card" });
+  // The card is already on screen, so its collapse control has no reason to wait.
+  await expect.element(collapse, { timeout: 2_000 }).toBeVisible();
+  await userEvent.click(collapse);
+  await expect.element(body).not.toBeInTheDocument();
+
+  await userEvent.click(
+    page.getByRole("button", { name: /What goes in the follow-up\?/, expanded: false }),
+  );
+  await expect.element(body).toBeVisible();
+});

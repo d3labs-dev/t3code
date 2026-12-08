@@ -25,7 +25,7 @@ import {
 } from "../../test-fixtures";
 import type { TurnDiffSummary } from "../../types";
 import { describe, expect, it } from "vite-plus/test";
-import { firstWaitingCard } from "@t3tools/client-runtime/state/thread-requests";
+import { waitingCards } from "@t3tools/client-runtime/state/thread-requests";
 import { MessageId, RunId } from "@t3tools/contracts";
 import {
   computeStableMessagesTimelineRows,
@@ -4780,7 +4780,7 @@ describe("linked timeline resources", () => {
       },
     });
     const place = (pendingRequestIds: ReadonlySet<RuntimeRequestId>) => ({
-      composer: firstWaitingCard([card.projectedItem], pendingRequestIds)?.item.id ?? null,
+      composer: waitingCards([card.projectedItem], pendingRequestIds)[0]?.item.id ?? null,
       timeline: deriveMessagesTimelineRows({
         ...common,
         timelineEntries: [card, later("first"), later("second")],

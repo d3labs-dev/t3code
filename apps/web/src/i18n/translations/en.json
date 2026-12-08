@@ -9745,6 +9745,9 @@
   "e8077c880effb48e": "Click to hide account",
   "6df4c22a9ae17336": "Manage usage",
   "afdcf9a76edcdcff": [["additions"], " additions, ", ["deletions"], " deletions"],
+  "fbd955353d0ea64f": "Expand the card",
+  "eea200a1bede92b3": [["count"], " waiting"],
+  "060ef5a8655c939a": "Collapse the card",
   "4c363d865e9f082e": "Choose a project",
   "348af08b0abfeedd": "Add a project",
   "1bbfd30a652f7e0f": "or start without a project",
@@ -22011,7 +22014,6 @@
       }
     ]
   ],
-  "eea200a1bede92b3": [["count"], " waiting"],
   "417e75621733422e": [["count"], " answered"],
   "63b544ca065ab8d5": "Hide skipped",
   "8ee0c7ef7b01eb58": ["Show ", ["count"], " skipped"],
