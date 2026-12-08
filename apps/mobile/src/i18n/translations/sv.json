@@ -6885,19 +6885,10 @@
   "8c89633ffea0d51d": "Ta bort bot",
   "cc1f83e88874d744": "Det gick inte att läsa in botens dokument",
   "442e4698238f0f82": [["used"], " / ", ["limit"], " tecken"],
-  "923f23c203c37117": "Uppgifter",
-  "38d9a8645b9861d1": "Tråden har inte lästs in",
-  "85cdd1e667f823e4": "Kodtråd",
-  "037cd09748264f54": "Till en annan Bot",
-  "f85d1855651c0ba7": ["Till ", ["name"]],
-  "8c5e6ca921866110": "Från en annan Bot",
-  "75dce4d8be3c28ea": ["Från ", ["name"]],
   "9e0e71048f2e77ca": "Arkiverad",
   "43e6d5b948742ed5": "Grupp",
   "9b62f1427b7bc612": "Delas av alla bottar",
   "e09a36ef3ffd9115": "Ej sparad",
-  "a38c7f38ab06a30d": "Den här botten har inte startat några kodtrådar än.",
-  "32dd81e11594cb17": "Inga uppgifter än.",
   "9419d9e98aa47209": "local",
   "346336d4d231c921": "Alla bottar",
   "d3a66f4e89590a90": "user-only",
@@ -6937,6 +6928,11 @@
       }
     }
   ],
+  "2af0392e840d0829": "No work yet.",
+  "0325345a208bc875": "Active",
+  "77b8b4b54dbdf3b4": "No work today.",
+  "db855e9d379a1df9": "Another Bot",
+  "38d9a8645b9861d1": "Tråden har inte lästs in",
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "5a978ae1712972bd": "Botar",
   "698df94cfb830a1c": "Sök botar",
@@ -11091,6 +11087,7 @@
     ],
     " Texten slutar med:"
   ],
+  "a5060e6a344b5097": "Leverantörsprocessen för den här begäran är inte längre tillgänglig. Avbryt eller starta om körningen för att fortsätta.",
   "9230d94c079eb365": [
     "Godkännande från ",
     {
@@ -11098,7 +11095,6 @@
       "v": "v"
     }
   ],
-  "a5060e6a344b5097": "Leverantörsprocessen för den här begäran är inte längre tillgänglig. Avbryt eller starta om körningen för att fortsätta.",
   "72eea7fa7943b0d7": "Den här anslutningen kan inte svara på godkännanden.",
   "6bc7d41e095831d3": "Visa alla",
   "87b0fa38f9b4a6f9": "Stoppa",
@@ -11335,8 +11331,11 @@
   "ea335a9d9bd63e36": ["Automatisering: ", ["summary"]],
   "1594d4e86e1d316e": "Dubbeltryck för att dölja prompten.",
   "11758500a6495dbb": "Dubbeltryck för att visa prompten.",
+  "75dce4d8be3c28ea": ["Från ", ["name"]],
+  "f85d1855651c0ba7": ["Till ", ["name"]],
   "542905ae8dc5835c": ["Svar från ", ["name"]],
   "7890769a804864ce": ["Omnämnd i ", ["title"]],
+  "85cdd1e667f823e4": "Kodtråd",
   "db44555e00604086": ["Har arbetat i ", ["duration"]],
   "bb39394924cd6ba0": "Kunde inte läsa in arbetet. Tryck för att försöka igen.",
   "30bc625b0f991ee2": [["label"], " (inte tillgänglig)"],

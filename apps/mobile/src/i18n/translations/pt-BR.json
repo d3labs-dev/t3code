@@ -6928,19 +6928,10 @@
   "8c89633ffea0d51d": "Excluir Bot",
   "cc1f83e88874d744": "Não foi possível carregar os documentos do Bot",
   "442e4698238f0f82": [["used"], " / ", ["limit"], " caracteres"],
-  "923f23c203c37117": "Tarefas",
-  "38d9a8645b9861d1": "Thread não carregada",
-  "85cdd1e667f823e4": "Thread de código",
-  "037cd09748264f54": "Para outro Bot",
-  "f85d1855651c0ba7": ["Para ", ["name"]],
-  "8c5e6ca921866110": "De outro Bot",
-  "75dce4d8be3c28ea": ["De ", ["name"]],
   "9e0e71048f2e77ca": "Arquivado",
   "43e6d5b948742ed5": "Grupo",
   "9b62f1427b7bc612": "Compartilhado por todos os Bots",
   "e09a36ef3ffd9115": "Não salvo",
-  "a38c7f38ab06a30d": "Este Bot ainda não iniciou threads de código.",
-  "32dd81e11594cb17": "Nenhuma tarefa ainda.",
   "9419d9e98aa47209": "local",
   "346336d4d231c921": "Todos os bots",
   "d3a66f4e89590a90": "user-only",
@@ -6980,6 +6971,11 @@
       }
     }
   ],
+  "2af0392e840d0829": "No work yet.",
+  "0325345a208bc875": "Active",
+  "77b8b4b54dbdf3b4": "No work today.",
+  "db855e9d379a1df9": "Another Bot",
+  "38d9a8645b9861d1": "Thread não carregada",
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "5a978ae1712972bd": "Bots",
   "698df94cfb830a1c": "Pesquisar Bots",
@@ -11175,6 +11171,7 @@
     ],
     " O texto termina com:"
   ],
+  "a5060e6a344b5097": "O processo do provedor desta solicitação não está mais disponível. Interrompa ou reinicie a execução para continuar.",
   "9230d94c079eb365": [
     "Aprovação de ",
     {
@@ -11182,7 +11179,6 @@
       "v": "v"
     }
   ],
-  "a5060e6a344b5097": "O processo do provedor desta solicitação não está mais disponível. Interrompa ou reinicie a execução para continuar.",
   "72eea7fa7943b0d7": "Esta conexão não pode responder a aprovações.",
   "6bc7d41e095831d3": "Mostrar tudo",
   "87b0fa38f9b4a6f9": "Parar",
@@ -11430,8 +11426,11 @@
   "ea335a9d9bd63e36": ["Automação: ", ["summary"]],
   "1594d4e86e1d316e": "Toque duas vezes para ocultar o prompt.",
   "11758500a6495dbb": "Toque duas vezes para mostrar o prompt.",
+  "75dce4d8be3c28ea": ["De ", ["name"]],
+  "f85d1855651c0ba7": ["Para ", ["name"]],
   "542905ae8dc5835c": ["Resposta de ", ["name"]],
   "7890769a804864ce": ["Mencionado em ", ["title"]],
+  "85cdd1e667f823e4": "Thread de código",
   "db44555e00604086": ["Trabalhando há ", ["duration"]],
   "bb39394924cd6ba0": "Não foi possível carregar o trabalho. Toque para tentar novamente.",
   "30bc625b0f991ee2": [["label"], " (indisponível)"],

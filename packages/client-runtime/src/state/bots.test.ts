@@ -4,6 +4,7 @@ import {
   type BotListResult,
   type BotRecord,
   BotSlug,
+  BotTaskId,
   EnvironmentId,
   NodeId,
   type OrchestrationV2RuntimeRequest,
@@ -38,6 +39,7 @@ import {
   botAttention,
   botAttentionByKey,
   botKey,
+  botWorkToday,
   createBotsEnvironmentAtoms,
   groupBotsForSidebar,
   indexBotsAcrossEnvironments,
@@ -231,6 +233,62 @@ describe("indexBotsAcrossEnvironments", () => {
     expect(index.supervisorByCodingThreadKey.size).toBe(0);
     expect(index.backingProjectKeys.size).toBe(0);
     expect(index.activeCodingThreadCount).toBe(0);
+  });
+});
+
+describe("botWorkToday", () => {
+  it("shows each Bot with work today, its open work, and what it finished today", () => {
+    const navani = bot("navani");
+    const sigzil = bot("sigzil");
+    const rushu = bot("rushu");
+    const index = indexBotsAcrossEnvironments([
+      [
+        local,
+        listResult({
+          bots: [navani, sigzil, rushu].map((record) => ({
+            bot: record,
+            status: "idle",
+            since: 0,
+          })),
+          codingThreads: [
+            link(navani, "sync", "open", 10),
+            link(navani, "dock", "done", 5),
+            { ...link(rushu, "old", "done", 1), closedAt: "2026-11-20T01:00:00.000Z" },
+          ],
+        }),
+      ],
+    ]);
+    const askedOfSigzil = {
+      kind: "bot" as const,
+      id: BotTaskId.make("task"),
+      requesterBotId: navani.id,
+      targetBotId: sigzil.id,
+      parentTaskId: null,
+      targetThreadId: sigzil.threadId,
+      brief: "Review the webhook retries",
+      status: "open" as const,
+      result: null,
+      createdAt: "2026-11-26T00:20:00.000Z",
+      closedAt: null,
+    };
+
+    const today = botWorkToday(
+      index,
+      local,
+      [askedOfSigzil],
+      Date.parse("2026-11-26T01:30:00.000Z"),
+    );
+
+    expect(
+      today.map(({ entry, active, doneToday }) => [
+        entry.bot.slug,
+        active.map((item) => item.key),
+        doneToday,
+      ]),
+    ).toEqual([
+      ["navani", [`thread:${local}:sync`], 1],
+      ["sigzil", [`peer:${local}:task`], 0],
+    ]);
   });
 });
 

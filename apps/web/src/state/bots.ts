@@ -152,6 +152,9 @@ export function useBotSkillLibrary(environmentId: EnvironmentId, botId?: BotId) 
   );
 }
 
-export function useBotTasks(environmentId: EnvironmentId, botId: BotId) {
-  return useEnvironmentQuery(botsEnvironment.botTasks({ environmentId, input: { botId } }));
+/** Without a Bot, the peer tasks between every Bot. */
+export function useBotTasks(environmentId: EnvironmentId, botId?: BotId) {
+  return useEnvironmentQuery(
+    botsEnvironment.botTasks({ environmentId, input: botId === undefined ? {} : { botId } }),
+  );
 }

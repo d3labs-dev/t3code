@@ -7790,19 +7790,10 @@
   "8c89633ffea0d51d": "Usuń Bota",
   "cc1f83e88874d744": "Nie udało się wczytać dokumentów Bota",
   "442e4698238f0f82": [["used"], " / ", ["limit"], " znaków"],
-  "923f23c203c37117": "Zadania",
-  "38d9a8645b9861d1": "Wątek nie został wczytany",
-  "85cdd1e667f823e4": "Wątek kodowania",
-  "037cd09748264f54": "Do innego Bota",
-  "f85d1855651c0ba7": ["Do: ", ["name"]],
-  "8c5e6ca921866110": "Od innego Bota",
-  "75dce4d8be3c28ea": ["Od ", ["name"]],
   "9e0e71048f2e77ca": "Zarchiwizowany",
   "43e6d5b948742ed5": "Grupa",
   "9b62f1427b7bc612": "Wspólne dla wszystkich Botów",
   "e09a36ef3ffd9115": "Niezapisane",
-  "a38c7f38ab06a30d": "Ten Bot nie uruchomił jeszcze żadnych wątków kodowania.",
-  "32dd81e11594cb17": "Brak zadań.",
   "9419d9e98aa47209": "local",
   "346336d4d231c921": "Wszystkie boty",
   "d3a66f4e89590a90": "user-only",
@@ -7842,6 +7833,11 @@
       }
     }
   ],
+  "2af0392e840d0829": "No work yet.",
+  "0325345a208bc875": "Active",
+  "77b8b4b54dbdf3b4": "No work today.",
+  "db855e9d379a1df9": "Another Bot",
+  "38d9a8645b9861d1": "Wątek nie został wczytany",
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "5a978ae1712972bd": "Boty",
   "698df94cfb830a1c": "Szukaj Botów",
@@ -12164,6 +12160,7 @@
     ],
     " Tekst kończy się na:"
   ],
+  "a5060e6a344b5097": "Proces dostawcy dla tego żądania nie jest już dostępny. Przerwij lub uruchom ponownie, aby kontynuować.",
   "9230d94c079eb365": [
     "Zatwierdzenie od ",
     {
@@ -12171,7 +12168,6 @@
       "v": "v"
     }
   ],
-  "a5060e6a344b5097": "Proces dostawcy dla tego żądania nie jest już dostępny. Przerwij lub uruchom ponownie, aby kontynuować.",
   "72eea7fa7943b0d7": "To połączenie nie może odpowiadać na zatwierdzenia.",
   "6bc7d41e095831d3": "Pokaż wszystkie",
   "87b0fa38f9b4a6f9": "Zatrzymaj",
@@ -12433,8 +12429,11 @@
   "ea335a9d9bd63e36": ["Automatyzacja: ", ["summary"]],
   "1594d4e86e1d316e": "Dotknij dwukrotnie, aby ukryć prompt.",
   "11758500a6495dbb": "Dotknij dwukrotnie, aby pokazać prompt.",
+  "75dce4d8be3c28ea": ["Od ", ["name"]],
+  "f85d1855651c0ba7": ["Do: ", ["name"]],
   "542905ae8dc5835c": ["Odpowiedź od ", ["name"]],
   "7890769a804864ce": ["Wspomniano w ", ["title"]],
+  "85cdd1e667f823e4": "Wątek kodowania",
   "db44555e00604086": ["Działa od ", ["duration"]],
   "bb39394924cd6ba0": "Nie udało się załadować pracy. Dotknij, aby ponowić.",
   "30bc625b0f991ee2": [["label"], " (niedostępne)"],

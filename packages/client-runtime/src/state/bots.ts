@@ -9,6 +9,7 @@ import {
   type EnvironmentId,
   headlinePendingRequest,
   type OrchestrationV2PendingRequestSummary,
+  type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
   type ProjectId,
   type ScopedThreadRef,
@@ -16,6 +17,7 @@ import {
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { mFallback, msg } from "gt-i18n";
@@ -27,6 +29,7 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { persistQuery } from "./queryPersistence.ts";
+import { selectLatestSubagentsByChildThread } from "./threadRelationships.ts";
 import { resolveThreadActivityTimestamp } from "./threadSort.ts";
 import {
   createEnvironmentRpcCommand,
@@ -184,10 +187,159 @@ export const BOT_TASK_STATUS_LABEL: {
   },
 };
 
-const LISTED_BOT_TASKS = 12;
+/**
+ * One row per piece of work: a watched coding thread, a task between two Bots, or a subagent of
+ * the Bot's own thread. A thread several tasks watch is one row, since the roster keeps only the
+ * latest link per Bot and thread.
+ */
+export type BotWorkItem = {
+  readonly key: string;
+  readonly environmentId: EnvironmentId;
+  readonly status: BotTaskStatus;
+  /** When it started while active, when it ended once finished. */
+  readonly at: string;
+} & (
+  | { readonly kind: "thread"; readonly threadId: ThreadId }
+  | { readonly kind: "peer"; readonly task: Extract<BotTask, { readonly kind: "bot" }> }
+  | { readonly kind: "subagent"; readonly threadId: ThreadId; readonly subagent: BotWorkSubagent }
+);
 
-export const listedBotTasks = (tasks: ReadonlyArray<BotTask>): ReadonlyArray<BotTask> =>
-  tasks.slice(0, LISTED_BOT_TASKS);
+type BotWorkSubagent = Pick<
+  OrchestrationV2Subagent,
+  | "childThreadId"
+  | "status"
+  | "title"
+  | "prompt"
+  | "model"
+  | "startedAt"
+  | "completedAt"
+  | "updatedAt"
+>;
+
+export interface BotWork {
+  readonly active: ReadonlyArray<BotWorkItem>;
+  readonly finished: ReadonlyArray<BotWorkItem>;
+}
+
+const FINISHED_WORK_SHOWN = 12;
+
+/** A blocked peer task still waits on its target; every other status but `open` is final. */
+export const isActiveWork = (item: Pick<BotWorkItem, "kind" | "status">): boolean =>
+  item.status === "open" || (item.kind === "peer" && item.status === "blocked");
+
+const SUBAGENT_WORK_STATUS: { readonly [Status in BotWorkSubagent["status"]]: BotTaskStatus } = {
+  idle: "done",
+  pending: "open",
+  running: "open",
+  waiting: "open",
+  completed: "done",
+  failed: "blocked",
+  cancelled: "blocked",
+  interrupted: "blocked",
+};
+
+export const codingThreadWork = (
+  links: ReadonlyArray<ScopedCodingThreadLink>,
+): ReadonlyArray<BotWorkItem> =>
+  links.map(({ environmentId, link }) => ({
+    kind: "thread",
+    key: `thread:${environmentId}:${link.threadId}`,
+    environmentId,
+    threadId: link.threadId,
+    status: link.status,
+    at: link.status === "open" ? link.createdAt : (link.closedAt ?? link.createdAt),
+  }));
+
+/** Thread tasks are left out: the roster's coding-thread links already hold one per thread. */
+export const peerTaskWork = (
+  environmentId: EnvironmentId,
+  tasks: ReadonlyArray<BotTask>,
+): ReadonlyArray<BotWorkItem> =>
+  tasks.flatMap((task) =>
+    task.kind === "bot"
+      ? [
+          {
+            kind: "peer" as const,
+            key: `peer:${environmentId}:${task.id}`,
+            environmentId,
+            task,
+            status: task.status,
+            at: isActiveWork({ kind: "peer", status: task.status })
+              ? task.createdAt
+              : (task.closedAt ?? task.createdAt),
+          },
+        ]
+      : [],
+  );
+
+export const subagentWork = (
+  environmentId: EnvironmentId,
+  subagents: ReadonlyArray<BotWorkSubagent>,
+): ReadonlyArray<BotWorkItem> =>
+  [...selectLatestSubagentsByChildThread(subagents)].map(([threadId, subagent]) => {
+    const status = SUBAGENT_WORK_STATUS[subagent.status];
+    const at = status === "open" ? subagent.startedAt : subagent.completedAt;
+    return {
+      kind: "subagent",
+      key: `subagent:${environmentId}:${threadId}`,
+      environmentId,
+      threadId,
+      subagent,
+      status,
+      at: DateTime.formatIso(at ?? subagent.updatedAt),
+    };
+  });
+
+const newestWorkFirst = (left: BotWorkItem, right: BotWorkItem) => right.at.localeCompare(left.at);
+
+export function splitBotWork(items: ReadonlyArray<BotWorkItem>): BotWork {
+  const sorted = [...items].sort(newestWorkFirst);
+  return {
+    active: sorted.filter(isActiveWork),
+    finished: sorted.filter((item) => !isActiveWork(item)).slice(0, FINISHED_WORK_SHOWN),
+  };
+}
+
+export interface BotWorkToday {
+  readonly entry: ScopedBotEntry;
+  readonly active: ReadonlyArray<BotWorkItem>;
+  readonly doneToday: number;
+}
+
+/**
+ * The primary Bot's view of every Bot on its environment with work today, in roster order. A peer
+ * task counts for the Bot asked to do it.
+ */
+export function botWorkToday(
+  index: BotsIndex,
+  environmentId: EnvironmentId,
+  peerTasks: ReadonlyArray<BotTask>,
+  nowMs: number,
+): ReadonlyArray<BotWorkToday> {
+  const dayStartMs = DateTime.toEpochMillis(
+    DateTime.startOf(
+      DateTime.makeZonedUnsafe(nowMs, { timeZone: DateTime.zoneMakeLocal() }),
+      "day",
+    ),
+  );
+  return index.bots.flatMap((entry) => {
+    if (entry.environmentId !== environmentId || entry.bot.archivedAt !== null) return [];
+    const items = [
+      ...codingThreadWork(
+        index.codingThreadsByBotKey.get(botKey(environmentId, entry.bot.id)) ?? [],
+      ),
+      ...peerTaskWork(
+        environmentId,
+        peerTasks.filter((task) => task.kind === "bot" && task.targetBotId === entry.bot.id),
+      ),
+    ].sort(newestWorkFirst);
+    const active = items.filter(isActiveWork);
+    const doneToday = items.filter(
+      (item) => !isActiveWork(item) && Date.parse(item.at) >= dayStartMs,
+    ).length;
+    return active.length === 0 && doneToday === 0 ? [] : [{ entry, active, doneToday }];
+  });
+}
 
 export interface BotsIndex {
   readonly bots: ReadonlyArray<ScopedBotEntry>;
