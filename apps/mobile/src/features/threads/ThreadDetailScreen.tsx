@@ -72,11 +72,15 @@ import {
 } from "@t3tools/shared/codexArtifactTemplates";
 import {
   declinePendingApprovals,
+  firstWaitingCard,
+  pendingRuntimeRequestIds,
   sendApprovalFeedback,
   type ApprovalResponder,
   type ThreadUserInputQuestion,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { useDeadlinePassed } from "../../lib/clock";
+import { useQuietThreadStructure } from "../../state/use-thread-detail";
+import { WaitingRequestCard } from "./threadRequestCard";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
   type BackgroundWorkStopRequest,
@@ -980,14 +984,14 @@ function ThreadDetailBody(
     if (props.creationState?.kind === "failed") {
       return null;
     }
-    const childInput = childThreadInputs[0];
+    // Approvals are answered in the panel above the composer; the pill leads to the questions.
+    const childQuestions = childThreadInputs.filter((child) => !child.hasPendingApprovals);
+    const childInput = childQuestions[0];
     if (childInput && contentPresentationKind === "ready") {
       return {
         kind: "child-input",
-        label: childThreadInputsTitle(childThreadInputs, messages),
-        accessibilityLabel: childInput.hasPendingApprovals
-          ? gt`Open approval from ${{ title: childInput.title }}`
-          : gt`Open question from ${{ title: childInput.title }}`,
+        label: childThreadInputsTitle(childQuestions, messages),
+        accessibilityLabel: gt`Open question from ${{ title: childInput.title }}`,
         onPress: () => {
           Keyboard.dismiss();
           openLinkedThread({ environmentId: childInput.environmentId, threadId: childInput.id });
@@ -1106,6 +1110,11 @@ function ThreadDetailBody(
     readonly collapsed: boolean;
   } | null>(null);
   const activeUserInputRequestId = props.activePendingUserInput?.requestId ?? null;
+  const threadStructure = useQuietThreadStructure(props.selectedThreadDetailRef)?.projection;
+  const waitingCard = firstWaitingCard(
+    threadStructure?.visibleTurnItems ?? [],
+    pendingRuntimeRequestIds(threadStructure?.runtimeRequests ?? []),
+  );
   const questionInFlow = Platform.OS === "android" && activeUserInputRequestId !== null;
   const composerSlotHidden =
     activeUserInputRequestId !== null ||
@@ -1920,7 +1929,7 @@ function ThreadDetailBody(
                     />
                     <ChildThreadApprovals
                       threadRef={props.selectedThreadDetailRef}
-                      maxHeight={pendingUserInputMaxHeight}
+                      heightStyle={approvalHeightStyle}
                     />
                     <ThreadGuestShareBar
                       threadRef={props.selectedThreadDetailRef}
@@ -2007,7 +2016,7 @@ function ThreadDetailBody(
                       environmentId={props.environmentId}
                       threadId={props.selectedThread.id}
                     />
-                    {props.activePendingApproval || props.activePendingUserInput ? (
+                    {props.activePendingApproval || props.activePendingUserInput || waitingCard ? (
                       <Animated.View
                         className="shrink-0 gap-3 px-4 pb-3"
                         style={
@@ -2065,6 +2074,14 @@ function ThreadDetailBody(
                             onChangeCustomAnswer={props.onChangeUserInputCustomAnswer}
                             onSubmit={props.onSubmitUserInput}
                             onDismiss={props.onDismissUserInput}
+                          />
+                        ) : null}
+                        {!props.activePendingApproval &&
+                        !props.activePendingUserInput &&
+                        waitingCard ? (
+                          <WaitingRequestCard
+                            environmentId={props.environmentId}
+                            projectedItem={waitingCard}
                           />
                         ) : null}
                       </Animated.View>

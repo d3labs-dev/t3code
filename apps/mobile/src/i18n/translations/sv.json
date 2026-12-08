@@ -8333,6 +8333,11 @@
       }
     ]
   ],
+  "c9abb1f1d73b02f5": "Godkännande av kommando",
+  "477d148a74f0ac47": "Godkännande av filändring",
+  "869abeccaab20e89": "Godkännande av filläsning",
+  "aeb4576691e3b4e5": "Godkännande av appbehörighet",
+  "d59f43c16eeb635a": "Godkännande av appåtkomst",
   "a413c99814db28ad": "Godkännande av push-hooks",
   "a27e1df3756e7612": "Köra det här repositoryts push-hooks?",
   "cd0fd292769f4198": "Hook-fil",
@@ -12847,13 +12852,6 @@
   "5c0eb4217bb673bd": "Använder ChatGPT-abonnemang",
   "6df4c22a9ae17336": "Hantera användning",
   "a78c8455ab1af621": "Det gick inte att skicka godkännandebeslutet.",
-  "9230d94c079eb365": [
-    "Godkännande från ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "43c5fbd02c6f330a": "Visa mindre",
   "918cd5477d0c0e9b": "Visa hela meddelandet",
   "4be158f9c86c2b99": "Inga matchande omnämnanden.",
@@ -13118,7 +13116,15 @@
   "7299e21472c048ce": "Inga matchande projekt",
   "d99c1065f27bc4be": "Prova ett annat projektnamn eller en annan sökväg till arbetsytan.",
   "a5060e6a344b5097": "Leverantörsprocessen för den här begäran är inte längre tillgänglig. Avbryt eller starta om körningen för att fortsätta.",
+  "9230d94c079eb365": [
+    "Godkännande från ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "72eea7fa7943b0d7": "Den här anslutningen kan inte svara på godkännanden.",
+  "6bc7d41e095831d3": "Visa alla",
   "87b0fa38f9b4a6f9": "Stoppa",
   "6f4adb92c63e4dd7": [
     [
@@ -13246,7 +13252,6 @@
   "382039fd6af12147": "Tvångsstoppar...",
   "a1af3dde46a1f1f9": "Tvångsstoppa agenten",
   "53fefcb6e5f1ac2f": "Den har inte svarat på Stoppa. Tvångsstopp avslutar omgången och dödar agentens processer, om inte andra arbetande trådar delar dem.",
-  "00a81a460be9ba18": ["Öppna godkännande från ", ["title"]],
   "dbfac68a98ec122a": ["Öppna fråga från ", ["title"]],
   "3f4ff0cbfbaa6f2b": "Återuppta mål",
   "38333eaa6421616f": "Rensa mål",

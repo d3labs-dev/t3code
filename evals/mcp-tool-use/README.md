@@ -378,7 +378,7 @@ Limits: the shell is simulated, so a CLI's output is the simulator's reading of 
 - **Claude** gets the profile in custom mode, as `claudeBotQueryOptions` sends it. The Bot's instructions and context replace Claude Code's prompt and T3's append, and the native tools are the Bot's. A custom prompt has no slot for Claude Code's deferred tool list, so it goes in the first message. That placement is a guess, since no capture of a Bot turn exists yet.
 - **Codex** gets the captured harness and T3's context, as any thread does, plus the profile as a developer message ahead of the environment, where Codex puts `developerInstructions`.
 
-`expect.reply` grades the final answer (`reply-grading.ts`). It counts words, with a link counted by its label. It counts headings, where a line of only bold text counts as one, and list lines. `pageCard` needs a paragraph that holds only a link to a page the sample wrote under `<cwd>/pages/`, which web and mobile show as a card. The word bounds turn the rules' sentences into words at about 25 words a sentence.
+`expect.reply` grades the final answer (`reply-grading.ts`). It counts words, with a link counted by its label. It counts headings, where a line of only bold text counts as one, and list lines. `pageCard` needs a `share_page` call for a page the sample wrote under `<cwd>/pages/`. The word bounds turn the rules' sentences into words at about 25 words a sentence.
 
 | Case                           | Checks                                                            | Rule behind the bound                             |
 | ------------------------------ | ----------------------------------------------------------------- | ------------------------------------------------- |

@@ -8449,6 +8449,11 @@
       }
     ]
   ],
+  "c9abb1f1d73b02f5": "Approbation de commande",
+  "477d148a74f0ac47": "Approbation de modification de fichier",
+  "869abeccaab20e89": "Approbation de lecture de fichier",
+  "aeb4576691e3b4e5": "Approbation d’autorisation d’app",
+  "d59f43c16eeb635a": "Approbation d’accès d’app",
   "a413c99814db28ad": "Approbation des hooks de push",
   "a27e1df3756e7612": "Exécuter les hooks de push de ce dépôt ?",
   "cd0fd292769f4198": "Fichier de hook",
@@ -13004,13 +13009,6 @@
   "5c0eb4217bb673bd": "Forfait ChatGPT utilisé",
   "6df4c22a9ae17336": "Gérer l’utilisation",
   "a78c8455ab1af621": "Échec de l’envoi de la décision d’approbation.",
-  "9230d94c079eb365": [
-    "Approbation de ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "43c5fbd02c6f330a": "Afficher moins",
   "918cd5477d0c0e9b": "Afficher le message complet",
   "4be158f9c86c2b99": "Aucune mention correspondante.",
@@ -13275,7 +13273,15 @@
   "7299e21472c048ce": "Aucun projet correspondant",
   "d99c1065f27bc4be": "Essayez un autre nom de projet ou chemin d’espace de travail.",
   "a5060e6a344b5097": "Le processus du fournisseur pour cette demande n’est plus disponible. Interrompez ou redémarrez l’exécution pour continuer.",
+  "9230d94c079eb365": [
+    "Approbation de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "72eea7fa7943b0d7": "Cette connexion ne peut pas répondre aux approbations.",
+  "6bc7d41e095831d3": "Tout afficher",
   "87b0fa38f9b4a6f9": "Arrêter",
   "6f4adb92c63e4dd7": [
     [
@@ -13403,7 +13409,6 @@
   "382039fd6af12147": "Arrêt forcé...",
   "a1af3dde46a1f1f9": "Forcer l’arrêt de l’agent",
   "53fefcb6e5f1ac2f": "Il n’a pas répondu à Arrêter. Forcer l’arrêt termine le tour et tue les processus de l’agent, sauf si d’autres fils en cours les partagent.",
-  "00a81a460be9ba18": ["Ouvrir l’approbation de ", ["title"]],
   "dbfac68a98ec122a": ["Ouvrir la question de ", ["title"]],
   "3f4ff0cbfbaa6f2b": "Reprendre l’objectif",
   "38333eaa6421616f": "Effacer l’objectif",

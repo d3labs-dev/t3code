@@ -1,6 +1,5 @@
 import type { ThreadPendingApproval, ThreadPendingUserInput } from "../state/threadRequests.ts";
 import { botBackgroundRuns } from "../botBackgroundRuns.ts";
-import type { BotProposalOrderRole } from "../botProposal.ts";
 import { isBotNoReplyAnswer } from "@t3tools/shared/botPrompts";
 import { linkRequestTargetName } from "../linkRequest.ts";
 import {
@@ -49,6 +48,7 @@ import {
 import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentationCopy";
 import type {
   ChatAttachment,
+  BotSharedPage,
   MessageId,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
@@ -85,6 +85,7 @@ import {
   htmlRenderFromToolItem,
   messageSentByToolItem,
   mcpAppFromToolItem,
+  pageSharedByToolItem,
   toolCallShowsAsCard,
 } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
@@ -201,6 +202,13 @@ type RawThreadFeedEntry = (
       readonly toBotSlug: string | null;
     }
   | {
+      readonly type: "shared-page";
+      readonly id: string;
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly page: BotSharedPage;
+    }
+  | {
       readonly type: "mcp-app";
       readonly id: string;
       readonly createdAt: string;
@@ -218,17 +226,6 @@ export type ThreadFeedEntry = ThreadFeedEntryContent & {
   readonly historyEndOrdinal?: number | undefined;
 };
 
-export function feedBotProposalOrderRole(entry: ThreadFeedEntry): BotProposalOrderRole {
-  if (entry.type === "message") {
-    if (entry.message.role === "user") return { role: "user" };
-    return entry.message.runId ? { role: "reply", runId: entry.message.runId } : null;
-  }
-  const item = entry.type === "activity-group" ? entry.activities[0]?.projectedItem.item : null;
-  return item?.type === "bot_design_request" && item.runId !== null
-    ? { role: "proposal", runId: item.runId }
-    : null;
-}
-
 export function feedEntryHistoryEndOrdinal(entry: ThreadFeedEntry): number | undefined {
   if (entry.type === "message") return entry.message.projectedItem?.item.ordinal;
   if (entry.type === "activity-group") {
@@ -238,7 +235,10 @@ export function feedEntryHistoryEndOrdinal(entry: ThreadFeedEntry): number | und
 }
 
 type ThreadFeedEntryContent =
-  | Extract<RawThreadFeedEntry, { type: "message" | "html-render" | "sent-message" | "mcp-app" }>
+  | Extract<
+      RawThreadFeedEntry,
+      { type: "message" | "html-render" | "sent-message" | "shared-page" | "mcp-app" }
+    >
   | {
       readonly type: "activity-group";
       readonly id: string;
@@ -1400,6 +1400,7 @@ function feedEntryFoldRunId(entry: ThreadFeedEntry, runlessKey: RunId | null): R
   return entry.type === "activity-group" ||
     entry.type === "html-render" ||
     entry.type === "sent-message" ||
+    entry.type === "shared-page" ||
     entry.type === "mcp-app"
     ? (entry.runId ?? runlessKey)
     : null;
@@ -1792,6 +1793,7 @@ function staysOutOfFold(entry: ThreadFeedEntry): boolean {
   return (
     entry.type === "html-render" ||
     entry.type === "sent-message" ||
+    entry.type === "shared-page" ||
     entry.type === "mcp-app" ||
     (entry.type === "activity-group" &&
       entry.activities.some(
@@ -3083,7 +3085,7 @@ export function buildThreadFeed(
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "todo_list" || item.type === "checkpoint") continue;
-    // A Bot's background runs show only errors, pending requests, link, secret and feedback cards.
+    // A Bot's background runs show only errors and request cards.
     if (
       item.runId !== null &&
       backgroundRunIds.has(item.runId) &&
@@ -3092,11 +3094,7 @@ export function buildThreadFeed(
       item.type !== "secret_request" &&
       item.type !== "feedback_request" &&
       item.type !== "card_request" &&
-      item.type !== "bot_design_request" &&
-      !(
-        (item.type === "approval_request" || item.type === "user_input_request") &&
-        (item.status === "pending" || item.status === "waiting")
-      )
+      item.type !== "bot_design_request"
     )
       continue;
     if (turnItemIsWithdrawnReply(item)) continue;
@@ -3157,6 +3155,21 @@ export function buildThreadFeed(
         createdAt,
         runId: item.runId,
         ...sentMessage,
+      };
+      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      entries.push(entry);
+      entryRows.push(index);
+      continue;
+    }
+    const sharedPage = item.type === "dynamic_tool" ? pageSharedByToolItem(item) : undefined;
+    if (sharedPage !== undefined) {
+      const entry: RawThreadFeedEntry = {
+        type: "shared-page",
+        id: `shared-page:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
+        historyEndOrdinal: item.ordinal,
+        createdAt,
+        runId: item.runId,
+        page: sharedPage,
       };
       projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
       entries.push(entry);

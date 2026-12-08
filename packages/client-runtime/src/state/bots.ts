@@ -3,8 +3,7 @@ import {
   type BotCodingThreadLink,
   type BotId,
   BotListResult,
-  type BotRecord,
-  type BotStatus,
+  type BotRosterEntry,
   type BotTask,
   type BotTaskStatus,
   type EnvironmentId,
@@ -17,7 +16,6 @@ import {
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { mFallback, msg } from "gt-i18n";
@@ -154,10 +152,8 @@ export function createBotsEnvironmentAtoms<R, E>(
   };
 }
 
-export type ScopedBotEntry = {
+export type ScopedBotEntry = Pick<BotRosterEntry, "bot" | "status" | "unread"> & {
   readonly environmentId: EnvironmentId;
-  readonly bot: BotRecord;
-  readonly status: BotStatus;
 };
 
 export type ScopedCodingThreadLink = {
@@ -244,8 +240,8 @@ export function indexBotsAcrossEnvironments(
     if (result.backingProjectId !== null) {
       backingProjectKeys.add(projectKey(environmentId, result.backingProjectId));
     }
-    for (const { bot, status } of result.bots) {
-      const entry = { environmentId, bot, status };
+    for (const { bot, status, unread } of result.bots) {
+      const entry = { environmentId, bot, status, ...(unread ? { unread } : {}) };
       bots.push(entry);
       botByKey.set(botKey(environmentId, bot.id), entry);
       botByThreadKey.set(scopedThreadKey({ environmentId, threadId: bot.threadId }), entry);
@@ -374,16 +370,13 @@ const SUBAGENT_WAITING_FOR: { readonly [Request in PendingSubagentRequest]: BotW
 };
 
 type AttentionThread = Pick<EnvironmentThreadShell, "pendingSubagentRequest"> & {
-  readonly source: Pick<
-    OrchestrationV2ThreadShell,
-    "pendingRequests" | "status" | "latestRunCompletedAt" | "lastVisitedAt"
-  >;
+  readonly source: Pick<OrchestrationV2ThreadShell, "pendingRequests">;
 };
 
 /**
  * A Bot waits on the user while a request in its thread, its subagents or its coding threads
  * holds its asker. The row names the first such request, the Bot's own before a coding thread's.
- * A card it asked without waiting, or a result it finished since the last visit, is unread.
+ * Otherwise it is unread when the roster says its chat shows something new since the last visit.
  */
 export type BotAttention =
   | { readonly kind: "waiting"; readonly count: number; readonly waitingFor: BotWaitingFor }
@@ -411,19 +404,8 @@ function waitingIn(thread: AttentionThread) {
   };
 }
 
-const hasOpenCard = (thread: AttentionThread): boolean =>
-  thread.source.pendingRequests.some((request) => !request.blocking);
-
-const hasUnreadResult = ({ source }: AttentionThread): boolean => {
-  if (source.status === "interrupted" || source.status === "cancelled") return false;
-  const completedAt = source.latestRunCompletedAt ?? null;
-  const visitedAt = source.lastVisitedAt ?? null;
-  return (
-    completedAt !== null && visitedAt !== null && DateTime.isGreaterThan(completedAt, visitedAt)
-  );
-};
-
 export function botAttention(
+  entry: Pick<ScopedBotEntry, "unread">,
   botThread: AttentionThread | null,
   codingThreads: ReadonlyArray<AttentionThread | null>,
 ): BotAttention {
@@ -436,9 +418,7 @@ export function botAttention(
     waitingFor ??= waiting.waitingFor;
   }
   if (waitingFor !== null) return { kind: "waiting", count, waitingFor };
-  return threads.some(hasOpenCard) || (botThread !== null && hasUnreadResult(botThread))
-    ? UNREAD
-    : NO_ATTENTION;
+  return entry.unread === true ? UNREAD : NO_ATTENTION;
 }
 
 /** Keyed by `botKey`. */
@@ -447,9 +427,11 @@ export function botAttentionByKey(
   threadOf: (thread: ScopedThreadRef) => AttentionThread | null,
 ): Readonly<Record<string, BotAttention>> {
   const attention: Record<string, BotAttention> = {};
-  for (const { environmentId, bot } of index.bots) {
+  for (const entry of index.bots) {
+    const { environmentId, bot } = entry;
     const key = botKey(environmentId, bot.id);
     attention[key] = botAttention(
+      entry,
       threadOf({ environmentId, threadId: bot.threadId }),
       (index.codingThreadsByBotKey.get(key) ?? []).map((scoped) =>
         threadOf({ environmentId: scoped.environmentId, threadId: scoped.link.threadId }),

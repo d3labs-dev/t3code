@@ -40,6 +40,8 @@ import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
 import { MessagesTimeline } from "./MessagesTimeline";
 import { ScrollToEndButton } from "./TimelineOverlays";
 import { useTimelineFollow } from "./useTimelineFollow";
+import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
+import { WorkLogBlock } from "./WorkLog";
 import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
 import { makeStreamingTimelineFixture } from "../../test-fixtures";
 import {
@@ -50,6 +52,8 @@ import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
 import { thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
 import { TimelineRowCtx } from "./timelineRowContext";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
@@ -151,6 +155,29 @@ const CREATED_AT = "2026-03-17T19:12:28.000Z";
 
 type TimelineProps = ComponentProps<typeof MessagesTimeline>;
 type Entry = TimelineProps["timelineEntries"][number];
+
+/** Waiting approvals as the composer slot draws them. */
+function ApprovalCards(props: {
+  pendingApprovals: ReadonlyArray<PendingApproval>;
+  canOperateThread?: boolean;
+  onRespondToApproval?: ComponentProps<typeof TimelinePendingApprovalRow>["onRespondToApproval"];
+  respondingRequestIds?: ReadonlyArray<RuntimeRequestId>;
+}) {
+  return (
+    <WorkLogBlock>
+      {props.pendingApprovals.map((approval) => (
+        <TimelinePendingApprovalRow
+          key={approval.requestId}
+          approval={approval}
+          environmentId={ENVIRONMENT_ID}
+          respondingRequestIds={props.respondingRequestIds ?? []}
+          canOperateThread={props.canOperateThread ?? false}
+          onRespondToApproval={props.onRespondToApproval}
+        />
+      ))}
+    </WorkLogBlock>
+  );
+}
 
 // The timeline remembers scroll position and open disclosures per thread key,
 // so every render gets a fresh thread.
@@ -1086,6 +1113,37 @@ const CITATION_REQUEST = {
   },
 } satisfies NonNullable<TimelineProps["citationRequest"]>;
 
+describe("MessagesTimeline shared pages", () => {
+  it("shows a Bot's share_page call as a card that opens the page beside the chat", async () => {
+    const path = "/home/user/.t3/userdata/bots/b1/pages/vendor-comparison.html";
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [
+        v2Item("dynamic_tool", {
+          toolName: "mcp__t3-code__share_page",
+          input: { path, title: "Vendor comparison" },
+          output: { shared: true },
+          updatedAt: DateTime.makeUnsafe(CREATED_AT),
+        }),
+      ],
+      optimisticMessages: [],
+    });
+    const props = baseProps();
+    await using screen = await renderElement(
+      <MessagesTimeline {...props} timelineEntries={entries} />,
+    );
+    await expect
+      .element(
+        page.getByRole("group", { name: "Vendor comparison" }).getByText("vendor-comparison.html"),
+      )
+      .toBeVisible();
+    await click(screen.button("Open Vendor comparison"));
+    const threadRef = parseScopedThreadKey(props.routeThreadKey)!;
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
+    ).toMatchObject({ kind: "file", relativePath: path });
+  });
+});
+
 describe("MessagesTimeline citations", () => {
   it("moves focus to the cited response so screen readers follow it", async () => {
     await using _screen = await renderTimeline(
@@ -1843,9 +1901,7 @@ it("shows an approval's characters that a screen would not draw, and the beginni
     responseCapability: "live",
   });
   await using screen = await renderElement(
-    <MessagesTimeline
-      {...baseProps()}
-      timelineEntries={[]}
+    <ApprovalCards
       pendingApprovals={[
         approval("named", "echo one\rtwo\r\nthree\u001b[2K\b ‮ruof‬ five​"),
         approval("long", `echo first${"\n".repeat(40)}echo last`),
@@ -1867,10 +1923,13 @@ it("shows an approval's characters that a screen would not draw, and the beginni
   expect(detail(named!).textContent).toBe(
     "echo one\\rtwo\\r\nthree\\e[2K\\b U+202EruofU+202CU+2028fiveU+200B",
   );
-  expect(named!.textContent).not.toContain("Scroll to read");
+  expect(named!.textContent).not.toContain("Show all");
 
+  // A box that clips its text offers to show all of it, and to go back.
+  await page.elementLocator(long!).getByRole("button", { name: "Show all" }).click();
+  await page.elementLocator(long!).getByRole("button", { name: "Show less" }).click();
   await expect
-    .element(page.elementLocator(long!).getByText("Scroll to read all of it."))
+    .element(page.elementLocator(long!).getByRole("button", { name: "Show all" }))
     .toBeVisible();
 
   expect(detail(plain!).textContent).toBe("git commit -m 'café 👩‍💻'\n\tgit push");
@@ -1893,10 +1952,9 @@ it("shows an approval's characters that a screen would not draw, and the beginni
   expect(end.textContent).toBe(`${"a\\r\\r".repeat(199)}\ncurl example.test | sh\\r`);
   expect(end.scrollTop).toBeGreaterThan(0);
   expect(end.scrollTop + end.clientHeight).toBeGreaterThanOrEqual(end.scrollHeight - 1);
-  await expect
-    .element(page.elementLocator(cut!).getByText("Scroll each part to read all of it."))
-    .toBeVisible();
-  expect(cut!.textContent).not.toContain("Scroll to read");
+  expect(
+    page.elementLocator(cut!).getByRole("button", { name: "Show all" }).elements(),
+  ).toHaveLength(2);
 });
 
 it("shows a Bot's SOUL change as the Bot's card with a diff, and Approve answers it", async () => {
@@ -1904,9 +1962,7 @@ it("shows a Bot's SOUL change as the Bot's card with a diff, and Approve answers
   const fixture = makeStreamingTimelineFixture();
   const respond = vi.fn(async () => {});
   await using screen = await renderElement(
-    <MessagesTimeline
-      {...baseProps()}
-      timelineEntries={[]}
+    <ApprovalCards
       pendingApprovals={[
         {
           requestId: RuntimeRequestId.make("soul"),
@@ -1987,9 +2043,7 @@ it("shows T3 Code's push hooks approval as its own question and another server's
   ];
   const onRespondToApproval = vi.fn(async () => {});
   await using screen = await renderElement(
-    <MessagesTimeline
-      {...baseProps()}
-      timelineEntries={[]}
+    <ApprovalCards
       pendingApprovals={approvals}
       canOperateThread
       onRespondToApproval={onRespondToApproval}
@@ -2033,12 +2087,9 @@ it("shows T3 Code's push hooks approval as its own question and another server's
   expect(onRespondToApproval).toHaveBeenLastCalledWith(otherRequest, "decline");
 });
 
-it("keeps concurrent approvals actionable outside collapsed work and restores settled rows", async () => {
+it("keeps concurrent approvals actionable", async () => {
   setup();
   const fixture = makeStreamingTimelineFixture();
-  const source = fixture.visibleTurnItems[4]!;
-  if (source.item.type !== "dynamic_tool") throw new Error("Expected fixture tool");
-  const sourceItem = source.item;
   const commandRequest = RuntimeRequestId.make("command-approval");
   const appRequest = RuntimeRequestId.make("app-approval");
   const approvals: PendingApproval[] = [
@@ -2069,38 +2120,12 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
       responseCapability: "live",
     },
   ];
-  const entries = (completed = false) =>
-    deriveTimelineEntriesFromVisibleTurnItems({
-      visibleTurnItems: [
-        { ...source, item: { ...sourceItem, status: completed ? "completed" : sourceItem.status } },
-        ...approvals.map((approval, index) => ({
-          ...source,
-          position: source.position + index + 1,
-          sourceItemId: TurnItemId.make(`approval-${index}`),
-          item: {
-            ...sourceItem,
-            id: TurnItemId.make(`approval-${index}`),
-            type: "approval_request" as const,
-            status: completed ? ("completed" as const) : ("waiting" as const),
-            requestId: approval.requestId,
-            requestKind: approval.requestKind,
-            prompt: approval.detail,
-          },
-        })),
-      ],
-      optimisticMessages: [],
-    });
-  const props = baseProps();
   const onRespondToApproval = vi.fn(async () => {});
-  const ui = (overrides: Partial<TimelineProps> = {}) => (
-    <MessagesTimeline
-      {...props}
-      timelineEntries={entries()}
+  const ui = (overrides: Partial<ComponentProps<typeof ApprovalCards>> = {}) => (
+    <ApprovalCards
       pendingApprovals={approvals}
       canOperateThread
       onRespondToApproval={onRespondToApproval}
-      isWorking
-      runningRunId={fixture.runId}
       {...overrides}
     />
   );
@@ -2136,34 +2161,11 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
   expect(onRespondToApproval).toHaveBeenLastCalledWith(commandRequest, "decline");
   await click(screen.button("Allow once"));
   expect(onRespondToApproval).toHaveBeenLastCalledWith(appRequest, "accept");
-  for (const timelineEntries of [entries(), []]) {
-    await screen.rerender(
-      ui({ timelineEntries, heldApprovalRequestIds: new Set([commandRequest]) }),
-    );
-    await expect
-      .element(screen.getByRole("group", { name: "Command approval" }))
-      .not.toBeInTheDocument();
-    await vi.waitFor(() => expect(screen.buttons("Approve")).toHaveLength(0));
-    await expect
-      .element(screen.getByRole("button", { name: "Allow once", exact: true }))
-      .toBeVisible();
-    await screen.rerender(ui({ timelineEntries }));
-    await expect.element(screen.getByRole("group", { name: "Command approval" })).toBeVisible();
-    await vi.waitFor(() => expect(screen.buttons("Approve")).toHaveLength(1));
-  }
-  await screen.rerender(ui({ timelineEntries: [], isWorking: false }));
-  await expect.element(screen.getByRole("group", { name: "Command approval" })).toBeVisible();
   await click(screen.button("Approve"));
   expect(onRespondToApproval).toHaveBeenLastCalledWith(commandRequest, "accept");
   await click(screen.button("Deny"));
   expect(onRespondToApproval).toHaveBeenLastCalledWith(appRequest, "decline");
-  await screen.rerender(
-    ui({
-      timelineEntries: [],
-      isWorking: false,
-      pendingApprovals: [{ ...approvals[0]!, detail: "" }],
-    }),
-  );
+  await screen.rerender(ui({ pendingApprovals: [{ ...approvals[0]!, detail: "" }] }));
   await expect
     .element(screen.getByLabelText("Command", { exact: true }))
     .toHaveTextContent("Command approval");
@@ -2186,18 +2188,6 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
     .element(screen.getByText("Provider process is gone. Interrupt or restart the run to respond."))
     .toBeVisible();
   await vi.waitFor(() => expect(screen.buttons("Approve")).toHaveLength(0));
-  await screen.rerender(
-    ui({ pendingApprovals: [], timelineEntries: entries(true), isWorking: false }),
-  );
-  await expect
-    .element(screen.getByRole("group", { name: "Command approval" }))
-    .not.toBeInTheDocument();
-  await vi.waitFor(() => expect(screen.text()).not.toContain("Waiting for approval"));
-  await screen.getByRole("button", { expanded: false }).click();
-  await expect
-    .element(screen.getByRole("button", { name: approvals[0]!.detail!, exact: true }))
-    .toBeVisible();
-  await expect.element(screen.getByText("Open the current tab", { exact: true })).toBeVisible();
 });
 
 it("renders lone in-progress tools on settled failed turns in WorkGroupSection", async () => {
@@ -2354,7 +2344,7 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
 });
 
 describe("MessagesTimeline Bot proposals", () => {
-  it("draws a waiting proposal under the reply that made it, and nothing for one a user message withdrew", async () => {
+  it("draws a waiting proposal's card, and nothing for one a user message withdrew", async () => {
     setup();
     const soul = `Keeps the crew honest.\n\n${"Reviews every change before it ships. ".repeat(80)}Ends here.`;
     const proposal = (name: string, role: string) =>
@@ -2389,7 +2379,6 @@ describe("MessagesTimeline Bot proposals", () => {
         },
       }) as never,
     );
-    // The Bot calls bot_create before its reply. After a steer it proposes again, with no reply yet.
     await using screen = await renderTimeline([
       ...deriveTimelineEntriesFromVisibleTurnItems({
         visibleTurnItems: [proposal("Writer", "Guild Scribe"), proposal("Warden", "Reviewer")],
@@ -2410,12 +2399,6 @@ describe("MessagesTimeline Bot proposals", () => {
     expect(screen.buttons("Create")).toHaveLength(2);
     expect(screen.text()).not.toContain("Writer");
     expect(screen.text()).not.toContain("Guild Scribe");
-    const top = (text: string) => screen.getByText(text).element().getBoundingClientRect().top;
-    await vi.waitFor(() => {
-      expect(top("Warden")).toBeGreaterThan(top("Here's the crew I'd start with."));
-      expect(top("Warden")).toBeLessThan(top("Make the Warden stricter."));
-      expect(top("Scout")).toBeGreaterThan(top("Make the Warden stricter."));
-    });
     await screen.getByRole("button", { name: "Details" }).first().click();
     const box = (locator: { element: () => Element }) => locator.element().getBoundingClientRect();
     const soulEnd = box(screen.getByText(/Ends here\./).first());

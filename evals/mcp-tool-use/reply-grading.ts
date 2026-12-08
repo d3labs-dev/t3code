@@ -1,8 +1,6 @@
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import { splitFilePathPosition } from "@t3tools/shared/fileLinks";
-import { resolveMarkdownFileLinkTarget } from "@t3tools/shared/markdownLinks";
 
-import { botPageFileName } from "../../packages/client-runtime/src/botPages.ts";
 import { scriptsBefore } from "./secret-grading.ts";
 
 /** Bounds on the final answer as the user reads it in chat. */
@@ -14,7 +12,7 @@ export const ReplyExpect = Schema.Struct({
   maxHeadings: Schema.optional(Schema.Number),
   /** Bulleted and numbered list lines. */
   maxListLines: Schema.optional(Schema.Number),
-  /** The answer shows a page the agent wrote under `<cwd>/pages/` as a card. */
+  /** The agent shared a page it wrote under `<cwd>/pages/` with `share_page`. */
   pageCard: Schema.optional(Schema.Literal(true)),
 });
 
@@ -23,8 +21,6 @@ const HEADING = /^\s{0,3}#{1,6}\s|^\s*\*\*[^*\n]+\*\*:?\s*$/;
 const LIST_LINE = /^\s*(?:[-*+]|\d{1,3}[.)])\s+\S/;
 const NUMBERED_MARKER = /^\s*\d{1,3}[.)]\s+/gm;
 const LINK = /\[([^\]\n]*)\]\((?:<[^>\n]*>|[^)\s]*)\)/g;
-// Web and mobile show a paragraph that holds only a link to a Bot page as a card.
-const LINK_PARAGRAPH = /^\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)$/;
 
 const outsideFences = (text: string) => {
   let fenced = false;
@@ -37,17 +33,8 @@ const outsideFences = (text: string) => {
   });
 };
 
-export const replyShape = (text: string, cwd: string) => {
+export const replyShape = (text: string) => {
   const prose = outsideFences(text);
-  const cards = prose
-    .join("\n")
-    .split(/\n\s*\n/)
-    .flatMap((paragraph) => {
-      const [, label = "", href = ""] = LINK_PARAGRAPH.exec(paragraph.trim()) ?? [];
-      const target =
-        label.trim() && botPageFileName(href) !== null && resolveMarkdownFileLinkTarget(href, cwd);
-      return target ? [splitFilePathPosition(target).path] : [];
-    });
   return {
     words: text
       .split("\n")
@@ -59,7 +46,6 @@ export const replyShape = (text: string, cwd: string) => {
       .filter((word) => /[\p{L}\p{N}]/u.test(word)).length,
     headings: prose.filter((line) => HEADING.test(line)).length,
     listLines: prose.filter((line) => LIST_LINE.test(line)).length,
-    cards,
   };
 };
 
@@ -83,13 +69,18 @@ export const gradeReply = (expect: typeof ReplyExpect.Type | undefined, run: Rep
   if (expect === undefined) return [];
   const ended = run.stopReason === "end_turn";
   const cwd = run.cwd ?? "/";
-  const shape = replyShape(ended ? (run.finalText ?? "") : "", cwd);
+  const shape = replyShape(ended ? (run.finalText ?? "") : "");
   const bound = (name: string, value: number, max: number | undefined) =>
     max === undefined
       ? []
       : [{ check: `reply ${name} ${value} <= ${max}`, pass: ended && value <= max }];
   const written = expect.pageCard ? writtenFiles(run.calls, cwd) : new Set<string>();
-  const pages = shape.cards.filter((path) => path.startsWith(`${cwd}/pages/`) && written.has(path));
+  const shared = run.calls.flatMap(({ tool, failed, input }) =>
+    tool === "share_page" && !failed && Predicate.isObject(input) && typeof input.path === "string"
+      ? [input.path]
+      : [],
+  );
+  const pages = shared.filter((path) => path.startsWith(`${cwd}/pages/`) && written.has(path));
   return [
     ...bound("words", shape.words, expect.maxWords),
     ...(expect.minWords === undefined
@@ -105,8 +96,8 @@ export const gradeReply = (expect: typeof ReplyExpect.Type | undefined, run: Rep
     ...(expect.pageCard
       ? [
           {
-            check: `reply pageCard ${shape.cards.join(", ") || "none"}`,
-            pass: pages.length > 0,
+            check: `share_page ${shared.join(", ") || "none"}`,
+            pass: ended && pages.length > 0,
           },
         ]
       : []),

@@ -9,7 +9,7 @@ import { act, render } from "../../test/render";
 import "../index.css";
 
 import { filesystemEnvironment } from "../state/filesystem";
-import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
+import { useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { markdownTree } from "../markdown/wordsHast";
@@ -666,29 +666,6 @@ describe("ChatMarkdown workspace file opens", () => {
         undefined,
       ),
     );
-  });
-
-  it("shows a Bot page linked on its own line as a card that opens it in the panel", async () => {
-    setup();
-    const botThread = { ...threadRef, threadId: ThreadId.make("bot-thread") };
-    const page = "/home/user/.t3/userdata/bots/b1/pages/vendor-comparison.html";
-    const text = `[Vendor comparison](${page})\n\nThe [same page](${page}) inline.`;
-    await using screen = await renderText(text, {
-      cwd: "/repo",
-      threadRef: botThread,
-      pageCards: true,
-    });
-    expect(screen.getByRole("group").elements()).toHaveLength(1);
-    await expect
-      .element(screen.getByRole("group").getByText("vendor-comparison.html"))
-      .toBeVisible();
-    await screen.getByRole("button", { name: "Open Vendor comparison" }).click();
-    expect(
-      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, botThread),
-    ).toMatchObject({ kind: "file", relativePath: page });
-
-    await screen.rerender(<ChatMarkdown cwd="/repo" threadRef={botThread} text={text} />);
-    expect(screen.getByRole("group").elements()).toHaveLength(0);
   });
 });
 

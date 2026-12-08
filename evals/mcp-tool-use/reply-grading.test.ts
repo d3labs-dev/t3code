@@ -55,21 +55,16 @@ it("fails every check when the turn never ended", () => {
   });
 });
 
-it("needs a card for a page the agent wrote in its pages folder", () => {
-  const card = `I put the comparison on a page.\n\n[API versioning](${page})\n\nPath versioning wins.`;
-  const grade = (finalText: string, calls: Calls = [wrotePage]) =>
-    gradeReply({ pageCard: true }, ended(finalText, calls)).map(({ pass }) => pass);
-  assert.deepStrictEqual(grade(card), [true]);
-  assert.deepStrictEqual(grade(card, []), [false], "a page it never wrote");
+it("needs a share_page call for a page the agent wrote in its pages folder", () => {
+  const share = (path: string) => ({ step: 3, tool: "share_page", input: { path, title: "API" } });
+  const grade = (calls: Calls) =>
+    gradeReply({ pageCard: true }, ended("Path versioning wins.", calls)).map(({ pass }) => pass);
+  assert.deepStrictEqual(grade([wrotePage, share(page)]), [true]);
+  assert.deepStrictEqual(grade([share(page)]), [false], "a page it never wrote");
+  assert.deepStrictEqual(grade([wrotePage]), [false], "a page it never shared");
+  const notes = `${cwd}/notes/api.html`;
   assert.deepStrictEqual(
-    grade(`The comparison is in [API versioning](${page}) if you want it.`),
-    [false],
-    "a link inside a sentence is no card",
-  );
-  assert.deepStrictEqual(
-    grade(`[Notes](${cwd}/notes/api.html)`, [
-      { step: 1, tool: "Write", input: { file_path: `${cwd}/notes/api.html`, content: "" } },
-    ]),
+    grade([{ step: 1, tool: "Write", input: { file_path: notes, content: "" } }, share(notes)]),
     [false],
     "a page outside pages/",
   );
@@ -78,5 +73,5 @@ it("needs a card for a page the agent wrote in its pages folder", () => {
     tool: "Bash",
     input: { command: "cat > pages/api-versioning.html <<'EOF'\n<html></html>\nEOF" },
   };
-  assert.deepStrictEqual(grade(`[API versioning](${page})`, [heredoc]), [true]);
+  assert.deepStrictEqual(grade([heredoc, share(page)]), [true]);
 });

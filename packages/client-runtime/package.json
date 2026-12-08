@@ -132,10 +132,6 @@
       "types": "./src/botAvatarCache.ts",
       "default": "./src/botAvatarCache.ts"
     },
-    "./bot-pages": {
-      "types": "./src/botPages.ts",
-      "default": "./src/botPages.ts"
-    },
     "./bot-background-runs": {
       "types": "./src/botBackgroundRuns.ts",
       "default": "./src/botBackgroundRuns.ts"

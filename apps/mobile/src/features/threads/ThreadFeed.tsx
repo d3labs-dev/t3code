@@ -17,7 +17,6 @@ import { Sheet } from "../../components/ui/Sheet";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitationSelection";
-import { splitBotPageMarkdown, type BotPageMarkdownSegment } from "../../lib/markdownBotPages";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
@@ -53,13 +52,11 @@ import {
 } from "./thread-handoff-row";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
 import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
-import { LinkRequestCard } from "./LinkRequestCard";
-import { FeedbackRequestCard } from "./FeedbackRequestCard";
-import { HandoffRequestCard } from "./HandoffRequestCard";
-import { SecretRequestCard } from "./SecretRequestCard";
-import { BotProposalCard } from "./BotProposalCard";
-import { placeBotProposalsUnderReply } from "@t3tools/client-runtime/bot-proposal";
-import { CardRequestCard } from "./CardRequestCard";
+import { threadRequestCard } from "./threadRequestCard";
+import {
+  pendingRuntimeRequestIds,
+  turnItemAwaitsAnswer,
+} from "@t3tools/client-runtime/state/thread-requests";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import {
   WorktreePreparingHeader,
@@ -146,7 +143,6 @@ import {
 import {
   renderCodexInlineDirectivesAsMarkdown,
   splitCodexArtifactTemplateMarkdown,
-  type CodexArtifactTemplateMarkdownSegment,
 } from "@t3tools/shared/codexMarkdownDirectives";
 import { CHAT_LIST_ANCHOR_OFFSET, resolveChatListAnchoredEndSpace } from "@t3tools/shared/chatList";
 import { imageMimeType } from "@t3tools/shared/image";
@@ -280,7 +276,6 @@ import {
 import {
   createThreadFeedCache,
   createWorkRowCopyCoordinator,
-  feedBotProposalOrderRole,
   feedEntryHistoryEndOrdinal,
   threadFeedCompactionLabels,
   failedFeedRunIds,
@@ -357,6 +352,7 @@ import {
 } from "../../state/entities";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { useThreadSelection } from "../../state/use-thread-selection";
+import { useQuietThreadStructure } from "../../state/use-thread-detail";
 import { useEnvironmentQuery } from "../../state/query";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { serverEnvironment } from "../../state/server";
@@ -1361,7 +1357,7 @@ function ThreadMediaVisibility(props: {
 /** The reply a link sits in; a file it cites may be where the agent worked before writing it. */
 type MarkdownLinkReply = Pick<OrchestrationV2ProjectedTurnItem, "sourceThreadId" | "sourceItemId">;
 
-interface MarkdownLinkHandlers {
+export interface MarkdownLinkHandlers {
   readonly onLinkPress: (href: string, reply?: MarkdownLinkReply) => void;
   readonly fileContextMenu: (href: string) => MarkdownFileContextMenu | undefined;
   readonly onFileContextMenuAction: (
@@ -1453,7 +1449,6 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly linkHandlers: MarkdownLinkHandlers;
   readonly reply?: MarkdownLinkReply | undefined;
   readonly onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
-  readonly pageCards?: boolean | undefined;
   readonly renderImage: MarkdownImageRenderer;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill> | undefined;
   /** The read-aloud button's id for this reply; its text is `markdown`. */
@@ -1531,7 +1526,6 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
         markdownStyles={props.markdownStyles}
         linkHandlers={linkHandlers}
         onUseArtifactTemplate={props.onUseArtifactTemplate}
-        pageCards={props.pageCards ?? false}
         renderImage={props.renderImage}
         skills={props.skills}
         models={models}
@@ -1610,24 +1604,6 @@ function BotPageCard(props: {
   );
 }
 
-type AssistantMarkdownSegment = (CodexArtifactTemplateMarkdownSegment | BotPageMarkdownSegment) & {
-  readonly citationIndex: number;
-};
-
-// A page card splits the artifact segment it sits in; each part cites as that whole segment.
-function assistantMarkdownSegments(markdown: string, pageCards: boolean) {
-  return splitCodexArtifactTemplateMarkdown(markdown).flatMap<AssistantMarkdownSegment>(
-    (segment, citationIndex) =>
-      pageCards && segment.kind === "markdown"
-        ? splitBotPageMarkdown(segment.markdown).map((part) => ({
-            ...part,
-            sourceOffset: segment.sourceOffset + part.sourceOffset,
-            citationIndex,
-          }))
-        : [{ ...segment, citationIndex }],
-  );
-}
-
 // Folds split first, so an artifact card inside a fold stays inside it.
 function AssistantMarkdownBlocks(props: {
   readonly markdown: string;
@@ -1638,7 +1614,6 @@ function AssistantMarkdownBlocks(props: {
   readonly markdownStyles: MarkdownStyleSet;
   readonly linkHandlers: MarkdownLinkHandlers;
   readonly onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
-  readonly pageCards: boolean;
   readonly renderImage: MarkdownImageRenderer;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill> | undefined;
   readonly models: ReturnType<typeof useModelMentions>;
@@ -1651,7 +1626,7 @@ function AssistantMarkdownBlocks(props: {
     const blocks = splitMarkdownDetails(props.markdown, m).map((block) =>
       block.kind === "details"
         ? block
-        : { ...block, segments: assistantMarkdownSegments(block.markdown, props.pageCards) },
+        : { ...block, segments: splitCodexArtifactTemplateMarkdown(block.markdown) },
     );
     const [first] = blocks;
     // A reply rendered as one document resolves its own references; skip the extra parse.
@@ -1660,7 +1635,7 @@ function AssistantMarkdownBlocks(props: {
       blocks,
       definitions: props.definitions ?? (whole ? [] : markdownReferenceDefinitions(props.markdown)),
     };
-  }, [m, props.markdown, props.definitions, props.pageCards]);
+  }, [m, props.markdown, props.definitions]);
   return blocks.map((block, blockIndex) => {
     if (block.kind === "details") {
       return (
@@ -1678,18 +1653,8 @@ function AssistantMarkdownBlocks(props: {
         </MarkdownDetailsFold>
       );
     }
-    return block.segments.map((segment) => {
+    return block.segments.map((segment, segmentIndex) => {
       const offset = block.sourceOffset + segment.sourceOffset;
-      if (segment.kind === "bot-page") {
-        return (
-          <BotPageCard
-            key={`bot-page:${offset}`}
-            title={segment.title}
-            fileName={segment.fileName}
-            onOpen={() => props.linkHandlers.onLinkPress(segment.href)}
-          />
-        );
-      }
       if (segment.kind === "artifact-template") {
         return (
           <ArtifactTemplateCard
@@ -1709,10 +1674,7 @@ function AssistantMarkdownBlocks(props: {
         textStyle: props.markdownStyles.nativeTextStyle,
         onCiteText: props.onCiteText
           ? (text: string) =>
-              props.onCiteText?.(
-                text,
-                `${props.citationPath ?? ""}${blockIndex}:${segment.citationIndex}`,
-              )
+              props.onCiteText?.(text, `${props.citationPath ?? ""}${blockIndex}:${segmentIndex}`)
           : undefined,
         ...props.linkHandlers,
         renderImage: props.renderImage,
@@ -2434,7 +2396,6 @@ function renderFeedEntry(
     readonly markdownContentWidth: number;
     readonly contentWidth: number;
     readonly threadTitle: string;
-    readonly pageCards: boolean;
     readonly workflowOpening: WorkflowOpening | null;
     readonly userMessageGrouping: GroupedThreadFeedRow["userMessageGrouping"];
     readonly m: ReturnType<typeof useMessages>;
@@ -2582,11 +2543,22 @@ function renderFeedEntry(
             markdownStyles={markdownStyles.assistant}
             linkHandlers={props.markdownLinkHandlers}
             onUseArtifactTemplate={props.onUseArtifactTemplate}
-            pageCards={props.pageCards}
             renderImage={props.renderMarkdownImage}
             skills={props.skills}
           />
         </MarkdownImageAvailableWidthContext>
+      </View>
+    );
+  }
+
+  if (entry.type === "shared-page") {
+    return (
+      <View className="px-1">
+        <BotPageCard
+          title={entry.page.title}
+          fileName={entry.page.path.slice(entry.page.path.lastIndexOf("/") + 1)}
+          onOpen={() => props.markdownLinkHandlers.onLinkPress(entry.page.path)}
+        />
       </View>
     );
   }
@@ -2665,35 +2637,15 @@ function renderFeedEntry(
   }
 
   const single = entry.type === "activity-group" && entry.activities.length === 1;
-  const requestItem = single ? entry.activities[0]!.projectedItem : undefined;
-  if (requestItem !== undefined) {
-    const card = {
-      environmentId: props.environmentId,
-      visibility: requestItem.visibility,
-      iconColor: iconSubtleColor,
-    };
-    const { item } = requestItem;
-    switch (item.type) {
-      case "secret_request":
-        return <SecretRequestCard {...card} item={item} />;
-      case "feedback_request":
-        return <FeedbackRequestCard {...card} item={item} />;
-      case "card_request":
-        return <CardRequestCard {...card} item={item} />;
-      case "bot_design_request":
-        return <BotProposalCard {...card} item={item} />;
-      case "handoff_request":
-        return (
-          <HandoffRequestCard
-            environmentId={props.environmentId}
-            projectedItem={requestItem}
-            iconColor={iconSubtleColor}
-          />
-        );
-      case "link_request":
-        return <LinkRequestCard {...card} item={item} />;
-    }
-  }
+  const requestCard = single
+    ? threadRequestCard(
+        props.environmentId,
+        entry.activities[0]!.projectedItem,
+        iconSubtleColor,
+        props.markdownLinkHandlers,
+      )
+    : null;
+  if (requestCard !== null) return requestCard;
 
   if (entry.type === "activity-group" && isContextCompactionActivityGroup(entry)) {
     const label = entry.activities[0]!.summary;
@@ -3169,7 +3121,6 @@ function renderFeedEntry(
               linkHandlers={props.markdownLinkHandlers}
               reply={message.projectedItem}
               onUseArtifactTemplate={props.onUseArtifactTemplate}
-              pageCards={props.pageCards}
               renderImage={props.renderMarkdownImage}
               skills={props.skills}
               readAloudId={readAloudId}
@@ -3497,12 +3448,25 @@ function useThreadFeedPresentation(
   revealedMessageId: MessageId | null,
   botThread: boolean,
 ) {
+  const runtimeRequests = useQuietThreadStructure(props.detailRef)?.projection.runtimeRequests;
   const [feedCache] = useState(createThreadFeedCache);
   const messages = useMessages();
   const locale = useLocale();
+  const pendingRequestIds = pendingRuntimeRequestIds(runtimeRequests ?? []);
+  // A card waiting on the user shows above the composer instead.
+  const feed = props.feed.filter(
+    (entry) =>
+      !(
+        entry.type === "activity-group" &&
+        entry.activities.every(
+          (activity) =>
+            activity.prominent && turnItemAwaitsAnswer(activity.projectedItem, pendingRequestIds),
+        )
+      ),
+  );
   return appendPendingThreadMessages(
     deriveThreadFeedPresentation(
-      placeBotProposalsUnderReply(props.feed, feedBotProposalOrderRole),
+      feed,
       props.latestRun,
       expandedTurnIds,
       new Set(
@@ -3659,7 +3623,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const workflowOpening = useWorkflowOpening(props.detailRef);
   const guestShare = useThreadGuestShare(props.detailRef);
   const bot = useBotForThread(scopeThreadRef(props.environmentId, props.threadId));
-  const pageCards = bot !== null;
   const deviceType = useDeviceType();
   const duoColumns = useNativeWorkspaceColumnsSupported() && isDuoDevice(deviceType);
   const openPullRequest = useOpenPullRequest();
@@ -4381,7 +4344,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     viewportWidth,
     contentWidth,
     skills: props.skills,
-    pageCards,
     workflowOpening,
   };
   const reportHeaderMaterialVisibility = (visible: boolean) => {
@@ -5256,7 +5218,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             markdownContentWidth,
             contentWidth,
             threadTitle: props.threadTitle,
-            pageCards,
             skills: props.skills,
             workspaceRoot: props.workspaceRoot,
             workflowOpening,

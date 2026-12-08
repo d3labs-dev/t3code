@@ -28,6 +28,7 @@ import { Button } from "../../components/ui/Button";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { cn } from "../../lib/cn";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
+import type { MarkdownLinkHandlers } from "./ThreadFeed";
 import { useServerConfigs } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { BotAvatar } from "../bots/BotAvatar";
@@ -42,6 +43,7 @@ export function BotProposalCard(props: {
   readonly item: BotProposalItem;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
   readonly iconColor: ColorValue;
+  readonly linkHandlers: MarkdownLinkHandlers | undefined;
 }) {
   const { environmentId, item } = props;
   const request = useRuntimeRequest(environmentId, item.threadId, item.requestId);
@@ -66,6 +68,7 @@ export function BotProposalCard(props: {
       recordError={state.error}
       actionable={props.visibility === "local"}
       onAnswered={() => setAnswered(true)}
+      linkHandlers={props.linkHandlers}
     />
   );
 }
@@ -140,6 +143,7 @@ function WaitingBotProposal(props: {
   readonly recordError: string | null;
   readonly actionable: boolean;
   readonly onAnswered: () => void;
+  readonly linkHandlers: MarkdownLinkHandlers | undefined;
 }) {
   const { environmentId, item, request } = props;
   const m = useMessages();
@@ -226,6 +230,7 @@ function WaitingBotProposal(props: {
             <SelectableMarkdownText
               markdown={card.soul}
               textStyle={markdownStyles.nativeTextStyle}
+              {...props.linkHandlers}
             />
           ) : null}
         </>
@@ -236,6 +241,7 @@ function WaitingBotProposal(props: {
 
 /** A Bot's card: who it is, what it does, and the one answer it waits on. */
 function BotCard(props: {
+  readonly eyebrow?: ReactNode;
   readonly avatar: ReactNode;
   readonly name: string;
   readonly role: string;
@@ -254,6 +260,7 @@ function BotCard(props: {
   const [open, setOpen] = useState(props.detailsOpen === true);
   return (
     <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
+      {props.eyebrow}
       <View className="flex-row items-start gap-3">
         {props.avatar}
         <View className="flex-1">
@@ -346,6 +353,7 @@ function BotCard(props: {
 
 /** A `bot_update` waiting on the user, drawn as the card of the Bot it changes. */
 export function BotChangeApprovalCard(props: {
+  readonly eyebrow?: ReactNode;
   readonly environmentId: EnvironmentId;
   readonly change: ProviderApprovalBotChange;
   readonly busy: boolean;
@@ -359,6 +367,7 @@ export function BotChangeApprovalCard(props: {
   const { onRespond } = props;
   return (
     <BotCard
+      eyebrow={props.eyebrow}
       avatar={
         card.avatar === null ? (
           <BotInitial color={undefined} initial={card.name.charAt(0)} />
@@ -418,7 +427,7 @@ export function BotChangeApprovalCard(props: {
 const DIFF_LINE_MARK = { kept: "  ", added: "+ ", removed: "- " } as const;
 const DIFF_LINE_CLASS = {
   kept: "text-foreground-muted",
-  added: "bg-adaptive-emerald-600/15 text-adaptive-emerald-600",
+  added: "bg-adaptive-emerald-500-a12-a16 text-adaptive-emerald-600-400",
   removed: "bg-danger/15 text-danger-foreground",
 } as const;
 

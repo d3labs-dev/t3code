@@ -11,12 +11,8 @@ import {
 } from "@t3tools/client-runtime/worktree-setup";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
-import {
-  isBotProposalRow,
-  placeBotProposalsUnderReply,
-  type BotProposalOrderRole,
-  type BotProposalRow,
-} from "@t3tools/client-runtime/bot-proposal";
+import { isBotProposalRow, type BotProposalRow } from "@t3tools/client-runtime/bot-proposal";
+import { turnItemAwaitsAnswer } from "@t3tools/client-runtime/state/thread-requests";
 import {
   isLiveSubagentTurnItem,
   waitingOnSubagentsLabel,
@@ -68,6 +64,7 @@ import {
   idleCompactionOf,
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
+  type BotSharedPage,
   type MessageId,
   type OrchestrationV2IdleCompaction,
   type WorktreeSetupSnapshot,
@@ -104,7 +101,12 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "proposed-plan") {
     return entry.proposedPlan.runId;
   }
-  if (entry.kind === "html-render" || entry.kind === "mcp-app" || entry.kind === "sent-message") {
+  if (
+    entry.kind === "html-render" ||
+    entry.kind === "mcp-app" ||
+    entry.kind === "sent-message" ||
+    entry.kind === "shared-page"
+  ) {
     return entry.runId;
   }
   return entry.kind === "work" ? (entry.entry.runId ?? null) : null;
@@ -733,6 +735,12 @@ type MessagesTimelineRowContent =
       toBotSlug: string | null;
     }
   | {
+      kind: "shared-page";
+      id: string;
+      createdAt: string;
+      page: BotSharedPage;
+    }
+  | {
       kind: "mcp-app";
       id: string;
       createdAt: string;
@@ -920,6 +928,7 @@ function deriveSupersededAttemptFolds(
       entry.kind === "html-render" ||
       entry.kind === "mcp-app" ||
       entry.kind === "sent-message" ||
+      entry.kind === "shared-page" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
       (entry.kind === "work" && entry.entry.itemType === "system_notice")
@@ -1632,17 +1641,11 @@ function workEntryIsError(work: WorkLogEntry): boolean {
   );
 }
 
-function workShownAsFinalAnswerOnly(
-  entry: TimelineEntry,
-  pendingApprovalRequestIds: ReadonlySet<RuntimeRequestId> | undefined,
-): boolean {
+function workShownAsFinalAnswerOnly(entry: TimelineEntry): boolean {
   if (entry.kind === "event") return entry.projectedItem.item.type !== "subagent";
   if (entry.kind !== "work") return true;
   const work = entry.entry;
-  const item = work.projectedItem?.item;
   return (
-    (item?.type === "approval_request" &&
-      pendingApprovalRequestIds?.has(item.requestId) === true) ||
     work.questionAnswer !== undefined ||
     timelineEntryIsCompaction(entry) ||
     timelineEntryStartsResponse(entry) ||
@@ -1745,10 +1748,9 @@ export function withoutBotNoReplyAnswers(
   );
 }
 
-/** Of a Bot's background runs, only errors, pending approvals and action cards show. */
+/** Of a Bot's background runs, only errors and action cards show. */
 function withoutBotBackgroundRuns(
   entries: ReadonlyArray<TimelineEntry>,
-  pendingApprovalRequestIds: ReadonlySet<RuntimeRequestId> | undefined,
   activeRunId: RunId | null,
 ): ReadonlyArray<TimelineEntry> {
   const backgroundRunIds = botBackgroundRuns(
@@ -1761,12 +1763,7 @@ function withoutBotBackgroundRuns(
     if (runId === null || !backgroundRunIds.has(runId)) return true;
     if (entry.kind === "message") return false;
     if (timelineEntryIsPersistentResourceCard(entry)) return true;
-    if (entry.kind !== "work") return false;
-    const item = entry.entry.projectedItem?.item;
-    return (
-      workEntryIsError(entry.entry) ||
-      (item?.type === "approval_request" && pendingApprovalRequestIds?.has(item.requestId) === true)
-    );
+    return entry.kind === "work" && workEntryIsError(entry.entry);
   });
 }
 
@@ -1779,7 +1776,7 @@ function timelineRowEntries(
     | "isWorking"
     | "latestRun"
     | "runningRunId"
-    | "pendingApprovalRequestIds"
+    | "pendingRequestIds"
     | "botThread"
   >,
 ) {
@@ -1787,7 +1784,6 @@ function timelineRowEntries(
   // Background-run detection reads NO_REPLY answers, so they leave only after it.
   const foregroundEntries = withoutBotBackgroundRuns(
     withoutSupersededBlankReplies(input.timelineEntries),
-    input.pendingApprovalRequestIds,
     input.isWorking
       ? deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null)
       : null,
@@ -1817,7 +1813,7 @@ function timelineRowEntries(
     shown = entries.filter((entry, index) => {
       if (index < zenFrom) return true;
       if (entry.kind !== "message") {
-        return workShownAsFinalAnswerOnly(entry, input.pendingApprovalRequestIds);
+        return workShownAsFinalAnswerOnly(entry);
       }
       const { message } = entry;
       return (
@@ -1839,21 +1835,18 @@ function timelineRowEntries(
         entry.entry.projectedItem?.item.deferredWork?.deferredTurn === true,
     );
   }
-  return placeBotProposalsUnderReply(
-    withoutSubagentDelegationRows(settleSupersededReasoning(shown)),
-    botProposalOrderRole,
-  );
-}
-
-function botProposalOrderRole(entry: TimelineEntry): BotProposalOrderRole {
-  if (entry.kind === "message") {
-    if (entry.message.role === "user") return { role: "user" };
-    return entry.message.runId ? { role: "reply", runId: entry.message.runId } : null;
-  }
-  const item = entry.kind === "event" ? entry.projectedItem.item : null;
-  return item?.type === "bot_design_request" && item.runId !== null
-    ? { role: "proposal", runId: item.runId }
-    : null;
+  const ordered = withoutSubagentDelegationRows(settleSupersededReasoning(shown));
+  const { pendingRequestIds } = input;
+  if (pendingRequestIds === undefined || pendingRequestIds.size === 0) return ordered;
+  return ordered.filter((entry) => {
+    const row =
+      entry.kind === "event"
+        ? entry.projectedItem
+        : entry.kind === "work"
+          ? entry.entry.projectedItem
+          : undefined;
+    return row === undefined || !turnItemAwaitsAnswer(row, pendingRequestIds);
+  });
 }
 
 function deriveTimelineTurnFolds(
@@ -1895,7 +1888,9 @@ function deriveTimelineTurnFolds(
 export function deriveMessagesTimelineRows(
   input: {
     timelineEntries: ReadonlyArray<TimelineEntry>;
-    pendingApprovalRequestIds?: ReadonlySet<RuntimeRequestId>;
+    /** An approval waits on the user, so nothing is thinking. */
+    awaitingApproval?: boolean;
+    pendingRequestIds?: ReadonlySet<RuntimeRequestId> | undefined;
     latestRun?: TimelineLatestRun | null;
     runningRunId?: RunId | null;
     expandedRunIds?: ReadonlySet<RunId>;
@@ -1924,13 +1919,6 @@ export function deriveMessagesTimelineRows(
       embeddedResultRunIds.add(entry.runId);
     }
   }
-  const isPendingApproval = (entry: WorkLogEntry) => {
-    const item = entry.projectedItem?.item;
-    return (
-      item?.type === "approval_request" &&
-      input.pendingApprovalRequestIds?.has(item.requestId) === true
-    );
-  };
   const unsettledRunId = deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null);
   const revertTurnCountByUserMessageId = input.supportsConversationRollback
     ? deriveRevertTurnCountByUserMessageId({
@@ -2011,14 +1999,6 @@ export function deriveMessagesTimelineRows(
       }
     }
   }
-  if (input.pendingApprovalRequestIds?.size) {
-    for (const entry of timelineEntries) {
-      if (entry.kind === "work" && isPendingApproval(entry.entry)) {
-        collapsedEntryIds.delete(entry.id);
-        collapsedSupersededEntryIds.delete(entry.id);
-      }
-    }
-  }
   const runIdIsActiveResponse = (runId: RunId | null | undefined) =>
     runId == null ? runlessWorkActive : activeVisualResponseRunIds.has(runId);
   const workEntryIsInActiveRun = (entry: WorkLogEntry) =>
@@ -2051,7 +2031,6 @@ export function deriveMessagesTimelineRows(
         entry.entry.itemType === "notification" ||
         entry.entry.itemType === "todo_list" ||
         entry.entry.questionAnswer !== undefined ||
-        isPendingApproval(entry.entry) ||
         !runIdIsActiveResponse(entry.entry.runId) ||
         entry.entry.sourceActivityKind === "context-compaction" ||
         collapsedEntryIds.has(entry.id) ||
@@ -2082,7 +2061,7 @@ export function deriveMessagesTimelineRows(
     latestRunningToolEntry !== undefined ||
     (latestVisibleToolEntry !== undefined &&
       workEntryIndicatesToolSuccess(latestVisibleToolEntry.entry) &&
-      !input.pendingApprovalRequestIds?.size);
+      input.awaitingApproval !== true);
   const latestToolFailed =
     latestRunningToolEntry === undefined &&
     latestVisibleToolEntry !== undefined &&
@@ -2377,7 +2356,6 @@ export function deriveMessagesTimelineRows(
 
     if (timelineEntry.kind === "work") {
       if (
-        isPendingApproval(timelineEntry.entry) ||
         (timelineEntry.entry.itemType === "error" &&
           timelineEntry.entry.toolLifecycleStatus === "failed") ||
         timelineEntry.entry.tone === "error" ||
@@ -2415,7 +2393,6 @@ export function deriveMessagesTimelineRows(
             nextEntry.entry.itemType === "notification" ||
             nextEntry.entry.itemType === "todo_list" ||
             nextEntry.entry.questionAnswer !== undefined ||
-            isPendingApproval(nextEntry.entry) ||
             activeWorkEntryIds.has(nextEntry.id) ||
             collapsedEntryIds.has(nextEntry.id) ||
             collapsedSupersededEntryIds.has(nextEntry.id) ||
@@ -2571,6 +2548,17 @@ export function deriveMessagesTimelineRows(
         createdAt: timelineEntry.createdAt,
         text: timelineEntry.text,
         toBotSlug: timelineEntry.toBotSlug,
+      });
+      continue;
+    }
+
+    if (timelineEntry.kind === "shared-page") {
+      nextRows.push({
+        kind: "shared-page",
+        id: timelineEntry.id,
+        historyEndOrdinal: timelineEntry.historyOrdinal,
+        createdAt: timelineEntry.createdAt,
+        page: timelineEntry.page,
       });
       continue;
     }
@@ -2756,10 +2744,7 @@ export function deriveMessagesTimelineRows(
     }
   }
 
-  // Proposal cards sit under the reply, so the reply may stream above them.
-  const latestTimelineEntry = timelineEntries.findLast(
-    (entry) => botProposalOrderRole(entry)?.role !== "proposal",
-  );
+  const latestTimelineEntry = timelineEntries.at(-1);
   const replyIsStreaming =
     latestTimelineEntry?.kind === "message" &&
     latestTimelineEntry.message.role === "assistant" &&
@@ -2775,7 +2760,7 @@ export function deriveMessagesTimelineRows(
     !setupOwnsWorkingSlot &&
     !hasActiveCompaction &&
     !compactionOnlyRunFinished &&
-    (latestToolFailed || (!hasActivityRow && !input.pendingApprovalRequestIds?.size))
+    (latestToolFailed || (!hasActivityRow && input.awaitingApproval !== true))
   ) {
     const failedGroupAnchor = latestToolFailed ? activeWorkAnchor : undefined;
     if (failedGroupAnchor) {
@@ -2955,7 +2940,7 @@ function replaceStreamingMessageRows(
     expandedRunIds: previousExpandedRuns,
     expandedAttemptIds: previousExpandedAttempts,
     expandedWorkGroupIds: previousExpandedGroups,
-    pendingApprovalRequestIds: previousPendingApprovalRequestIds,
+    pendingRequestIds: previousPendingRequestIds,
     availableRevertTurnCounts: previousAvailableRevertTurnCounts,
     ...previousContext
   } = previous.input;
@@ -2966,7 +2951,7 @@ function replaceStreamingMessageRows(
     expandedRunIds,
     expandedAttemptIds,
     expandedWorkGroupIds,
-    pendingApprovalRequestIds,
+    pendingRequestIds,
     availableRevertTurnCounts,
     ...context
   } = input;
@@ -2978,7 +2963,7 @@ function replaceStreamingMessageRows(
     !shallow(previousExpandedRuns, expandedRunIds) ||
     !shallow(previousExpandedAttempts, expandedAttemptIds) ||
     !shallow(previousExpandedGroups, expandedWorkGroupIds) ||
-    !shallow(previousPendingApprovalRequestIds, pendingApprovalRequestIds) ||
+    !shallow(previousPendingRequestIds, pendingRequestIds) ||
     !shallow(previousAvailableRevertTurnCounts, availableRevertTurnCounts) ||
     !sameCheckpointSummaries(previousCheckpoints, turnDiffSummaries)
   ) {
@@ -3237,6 +3222,15 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "sent-message": {
       const bs = b as typeof a;
       return a.createdAt === bs.createdAt && a.text === bs.text && a.toBotSlug === bs.toBotSlug;
+    }
+
+    case "shared-page": {
+      const bp = b as typeof a;
+      return (
+        a.createdAt === bp.createdAt &&
+        a.page.path === bp.page.path &&
+        a.page.title === bp.page.title
+      );
     }
 
     case "mcp-app": {

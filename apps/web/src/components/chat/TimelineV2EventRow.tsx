@@ -12,13 +12,8 @@ import { ChevronDownIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collapsible";
 import { EnvironmentSubagentAvatar, SubagentElapsed, V2LifecycleRow } from "./V2LifecycleRow";
-import { BotProposalCards } from "./BotProposalCards";
-import { CardRequestCard } from "./CardRequestCard";
-import { FeedbackRequestCard } from "./FeedbackRequestCard";
-import { HandoffRequestCard } from "./HandoffRequestCard";
-import { LinkRequestCard } from "./LinkRequestCard";
-import { SecretRequestCard } from "./SecretRequestCard";
 import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
+import { turnRequestCard } from "./turnRequestCard";
 import { subagentGroupTiming } from "./TimelineV2EventRow.logic";
 
 export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "event" }> }) {
@@ -34,59 +29,13 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   if (item.type === "subagent" && (row.subagents?.length ?? 1) > 1) {
     return <V2SubagentGroup key={row.id} row={row} />;
   }
-  if (item.type === "secret_request") {
-    return (
-      <SecretRequestCard
-        environmentId={ctx.activeThreadEnvironmentId}
-        item={item}
-        visibility={visibility}
-      />
-    );
-  }
-  if (item.type === "feedback_request") {
-    return (
-      <FeedbackRequestCard
-        environmentId={ctx.activeThreadEnvironmentId}
-        item={item}
-        visibility={visibility}
-      />
-    );
-  }
-  if (item.type === "card_request") {
-    return (
-      <CardRequestCard
-        environmentId={ctx.activeThreadEnvironmentId}
-        item={item}
-        visibility={visibility}
-      />
-    );
-  }
-  if (row.botProposals !== undefined) {
-    return (
-      <BotProposalCards
-        environmentId={ctx.activeThreadEnvironmentId}
-        proposals={row.botProposals}
-      />
-    );
-  }
-  if (item.type === "handoff_request") {
-    return (
-      <HandoffRequestCard
-        environmentId={ctx.activeThreadEnvironmentId}
-        item={item}
-        visibility={visibility}
-      />
-    );
-  }
-  if (item.type === "link_request") {
-    return (
-      <LinkRequestCard
-        environmentId={ctx.activeThreadEnvironmentId}
-        item={item}
-        visibility={visibility}
-      />
-    );
-  }
+  const requestCard = turnRequestCard(
+    ctx.activeThreadEnvironmentId,
+    ctx.markdownCwd,
+    row.projectedItem,
+    row.botProposals,
+  );
+  if (requestCard !== null) return requestCard;
   return (
     <V2LifecycleRow
       environmentId={ctx.activeThreadEnvironmentId}

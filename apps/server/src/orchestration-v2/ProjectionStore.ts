@@ -12,7 +12,9 @@ import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import {
   BOT_MENTION_NOTICE_PREFIX,
+  BOT_NO_REPLY_LEADING_MARKS,
   BOT_NO_REPLY_TOKEN,
+  BOT_NO_REPLY_TRAILING_MARKS,
   isBotMentionNotice,
   isBotNoReplyMessage,
 } from "@t3tools/shared/botPrompts";
@@ -830,6 +832,9 @@ export interface ProjectionStoreV2Shape {
   readonly getThreadTitles: (
     threadIds: ReadonlyArray<ThreadId>,
   ) => Effect.Effect<Record<ThreadId, string>, ProjectionStoreV2Error>;
+  readonly getLatestShownReplyRunCompletedAt: (
+    threadId: ThreadId,
+  ) => Effect.Effect<DateTime.Utc | null, ProjectionStoreV2Error>;
   /** Titles of the given threads that exist, with their project's title while it exists. */
   readonly getThreadAndProjectTitles: (
     threadIds: ReadonlyArray<ThreadId>,
@@ -2537,15 +2542,15 @@ function shellFromState(input: {
 }
 
 // Dynamic tool output the client renders inline (HTML, MCP apps, viewed images, delegated
-// tasks, messages sent to the user), so its work group never defers. Mirrors the LIKE backfill
-// in migration 095, where a tool name counts anywhere after the first toolName. Searching from
-// that first one once avoids rescanning the payload for every nested toolName.
+// tasks, messages sent to the user, shared pages), so its work group never defers. Mirrors the
+// LIKE backfill in migration 095, where a tool name counts anywhere after the first toolName.
+// Searching from that first one once avoids rescanning the payload for every nested toolName.
 const INLINE_WORK_OUTPUT = new RegExp(
   `htmlRender|${MCP_APP_OUTPUT_KEY}|"viewedImagePath"|sentMessage`,
   "i",
 );
 const TOOL_NAME_PREFIX = /"toolName":"/i;
-const INLINE_TOOL_NAME = /(?:delegate.task|send.to.user)"/is;
+const INLINE_TOOL_NAME = /(?:delegate.task|send.to.user|share.page)"/is;
 
 const isInlineWorkOutput = (payloadJson: string) => {
   if (INLINE_WORK_OUTPUT.test(payloadJson)) return true;
@@ -10378,7 +10383,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       ${isIdleCompactionMessage(alias)}
       OR ${isMentionNoticeMessage(alias)}
     )`;
-    // Mirrors isAnsweredRun; strips the same marks as isBotNoReplyMessage.
+    const isShownReply = (alias: string) => {
+      const text = sql`trim(json_extract(${sql.literal(`${alias}.payload_json`)}, '$.text'), ${whitespace})`;
+      return sql`(
+        ${text} <> ''
+        AND upper(rtrim(
+          ltrim(${text}, ${BOT_NO_REPLY_LEADING_MARKS} || ${whitespace}),
+          ${BOT_NO_REPLY_TRAILING_MARKS} || ${whitespace}
+        )) <> ${BOT_NO_REPLY_TOKEN}
+      )`;
+    };
     const isAnsweredShellRun = (alias: string) => {
       const run = sql.literal(alias);
       return sql`(
@@ -10390,7 +10404,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         )
         AND EXISTS (
           SELECT 1 FROM (
-            SELECT trim(json_extract(reply.payload_json, '$.text'), ${whitespace}) AS text
+            SELECT reply.payload_json
             FROM orchestration_v2_projection_messages reply
             WHERE reply.run_id = ${run}.run_id
               AND reply.role = 'assistant'
@@ -10398,11 +10412,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ORDER BY reply.created_at DESC, reply.message_id DESC
             LIMIT 1
           ) latest
-          WHERE latest.text <> ''
-            AND upper(rtrim(
-              ltrim(latest.text, ${"`*_\"'"} || ${whitespace}),
-              ${"`*_\"'.!"} || ${whitespace}
-            )) <> ${BOT_NO_REPLY_TOKEN}
+          WHERE ${isShownReply("latest")}
         )
       )`;
     };
@@ -11960,6 +11970,25 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return Object.fromEntries(rows.map((row) => [row.thread_id, row.title]));
     }, Effect.mapError(shellSnapshotReadError));
 
+    const getLatestShownReplyRunCompletedAt = Effect.fn(
+      "ProjectionStore.getLatestShownReplyRunCompletedAt",
+    )(function* (threadId: ThreadId) {
+      const rows = yield* sql<{ readonly completed_at: string }>`
+        SELECT run.completed_at
+        FROM orchestration_v2_projection_messages reply
+        JOIN orchestration_v2_projection_runs run ON run.run_id = reply.run_id
+        WHERE reply.thread_id = ${threadId}
+          AND reply.role = 'assistant'
+          AND reply.streaming = 0
+          AND run.completed_at IS NOT NULL
+          AND run.status <> 'rolled_back'
+          AND ${isShownReply("reply")}
+        ORDER BY reply.created_at DESC, reply.message_id DESC
+        LIMIT 1
+      `;
+      return rows[0] === undefined ? null : DateTime.makeUnsafe(rows[0].completed_at);
+    }, Effect.mapError(shellSnapshotReadError));
+
     const getThreadAndProjectTitles = Effect.fn("ProjectionStore.getThreadAndProjectTitles")(
       function* (threadIds: ReadonlyArray<ThreadId>) {
         if (threadIds.length === 0) return {};
@@ -12154,6 +12183,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
+      getLatestShownReplyRunCompletedAt: readOnReader(getLatestShownReplyRunCompletedAt),
       getThreadAndProjectTitles: readOnReader(getThreadAndProjectTitles),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),

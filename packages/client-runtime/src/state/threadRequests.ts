@@ -288,6 +288,14 @@ export function approvalTextParts(
   };
 }
 
+export const APPROVAL_KIND_LABEL = {
+  command: msg("Command approval"),
+  "file-change": msg("File change approval"),
+  "file-read": msg("File read approval"),
+  permission: msg("App permission approval"),
+  "mcp-elicitation": msg("App access approval"),
+} satisfies Record<ProviderRequestKind, string>;
+
 export const PUSH_HOOKS_APPROVAL_LABEL = msg("Push hooks approval");
 export const PUSH_HOOKS_APPROVAL_QUESTION = msg("Run this repository's push hooks?");
 
@@ -673,4 +681,35 @@ export function createChildThreadApprovalsAtom(input: {
   });
   const empty = Atom.make<ReadonlyArray<ChildThreadApproval>>([]);
   return (ref: ScopedThreadRef | null) => (ref === null ? empty : family(threadKey(ref)));
+}
+
+type WaitingCardRow = Pick<ThreadStructureVisibleTurnItem, "item" | "visibility">;
+
+export function pendingRuntimeRequestIds(
+  requests: ReadonlyArray<Pick<OrchestrationV2RuntimeRequest, "id" | "status">>,
+): ReadonlySet<RuntimeRequestId> {
+  return new Set(requests.flatMap((request) => (request.status === "pending" ? [request.id] : [])));
+}
+
+/** Whether a card still waits on the user, so it shows above the composer instead of in the timeline. Questions have their own panel. */
+export function turnItemAwaitsAnswer(
+  row: WaitingCardRow,
+  pendingRequestIds: ReadonlySet<RuntimeRequestId>,
+): boolean {
+  const { item } = row;
+  if (row.visibility !== "local" || item.type === "user_input_request") return false;
+  if (item.type === "handoff_request") return item.handoffStatus === "pending";
+  return "requestId" in item && pendingRequestIds.has(item.requestId);
+}
+
+/** The card the composer slot shows: the oldest one still waiting. Approvals have their own slot. */
+export function firstWaitingCard<Row extends WaitingCardRow>(
+  rows: ReadonlyArray<Row>,
+  pendingRequestIds: ReadonlySet<RuntimeRequestId>,
+): Row | null {
+  return (
+    rows.find(
+      (row) => row.item.type !== "approval_request" && turnItemAwaitsAnswer(row, pendingRequestIds),
+    ) ?? null
+  );
 }

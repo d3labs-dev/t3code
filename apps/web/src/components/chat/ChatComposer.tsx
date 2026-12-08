@@ -76,6 +76,7 @@ import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import {
+  type ComponentProps,
   lazy,
   memo,
   Suspense,
@@ -249,6 +250,9 @@ import {
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
+import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
+import { turnRequestCard } from "./turnRequestCard";
+import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
 import { getComposerPromptInjectionState, getComposerReasoningStep } from "./composerProviderState";
@@ -479,6 +483,9 @@ export interface ChatComposerProps {
   } | null;
 
   activePendingApproval: PendingApproval | null;
+  onRespondToApproval: ComponentProps<typeof TimelinePendingApprovalRow>["onRespondToApproval"];
+  /** The oldest card still waiting on the user; it shows here, not in the timeline. */
+  waitingCard: ThreadStructureVisibleTurnItem | null;
   pendingApprovals: PendingApproval[];
   onHeldRequestIdsChange: (requestIds: ReadonlySet<string>) => void;
   pendingUserInputs: PendingUserInput[];
@@ -653,6 +660,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canSteer,
     environmentUnavailable,
     activePendingApproval: incomingPendingApproval,
+    onRespondToApproval,
+    waitingCard,
     pendingApprovals,
     onHeldRequestIdsChange,
     pendingUserInputs: incomingPendingUserInputs,
@@ -1400,7 +1409,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const activePendingUserInput = pendingUserInputs[0] ?? null;
   const isChoiceOnlyPendingQuestion =
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
-  const showComposerTopDrawer = pendingUserInputs.length > 0;
+  const dockedCardHasFrame =
+    pendingUserInputs.length === 0 &&
+    (activePendingApproval === null
+      ? waitingCard !== null
+      : activePendingApproval.botChange !== undefined);
+  const showComposerTopDrawer =
+    pendingUserInputs.length > 0 || activePendingApproval !== null || waitingCard !== null;
   const showCollapsedMobilePromptRow = isComposerCollapsedMobile;
   const showComposerAttachAction =
     fileStagingLimit !== null &&
@@ -4275,7 +4290,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           <ReadAloudBar />
           {showComposerTopDrawer ? (
             <ComposerBanner.Attachment>
-              <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
+              <ComposerBanner.Root
+                data-chat-composer-top-drawer="true"
+                variant="info"
+                // A card that draws its own frame replaces the drawer's glass frame.
+                className={dockedCardHasFrame ? "before:hidden" : undefined}
+              >
                 {pendingUserInputs.length > 0 ? (
                   <ComposerPendingUserInputPanel
                     pendingUserInputs={pendingUserInputs}
@@ -4293,6 +4313,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onAdvance={onAdvanceActivePendingUserInput}
                     onDismiss={onDismissActivePendingUserInput}
                   />
+                ) : activePendingApproval ? (
+                  <TimelinePendingApprovalRow
+                    approval={activePendingApproval}
+                    environmentId={environmentId}
+                    respondingRequestIds={respondingRequestIds}
+                    canOperateThread={canOperateThread}
+                    onRespondToApproval={onRespondToApproval}
+                  />
+                ) : waitingCard ? (
+                  turnRequestCard(environmentId, gitCwd ?? undefined, waitingCard)
                 ) : null}
               </ComposerBanner.Root>
             </ComposerBanner.Attachment>

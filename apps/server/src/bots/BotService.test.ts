@@ -26,6 +26,7 @@ import {
   type OrchestratorMcpThreadWaitResult,
   type OrchestrationV2TurnItem,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   RunId,
@@ -61,6 +62,7 @@ import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapt
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -93,6 +95,9 @@ interface FakeThread {
   pullRequestUrl: string | null;
   /** Shell fields a test sets beyond the ones above. */
   shell: Partial<OrchestrationV2ThreadShell>;
+  shownReplyRunCompletedAt: DateTime.Utc | null;
+  /** A real projection store holding the thread's runs and replies, read instead of the field above. */
+  replies: ProjectionStore.ProjectionStoreV2["Service"] | null;
   /** Threads in linked environments that tasks this thread delegated run in. */
   readonly remoteChildren: Array<{
     readonly environmentId: EnvironmentId;
@@ -281,6 +286,8 @@ const makeHarness = Effect.gen(function* () {
       messages: [],
       pullRequestUrl: null,
       shell: {},
+      shownReplyRunCompletedAt: null,
+      replies: null,
       remoteChildren: [],
     });
     return threadId;
@@ -434,6 +441,12 @@ const makeHarness = Effect.gen(function* () {
         threadsLayer,
         Layer.mock(ThreadSearch.ThreadSearch)({}),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getLatestShownReplyRunCompletedAt: (threadId) => {
+            const thread = threads.get(threadId);
+            return thread?.replies != null
+              ? thread.replies.getLatestShownReplyRunCompletedAt(threadId)
+              : Effect.succeed(thread?.shownReplyRunCompletedAt ?? null);
+          },
           getThreadAndProjectTitles: (threadIds) =>
             Effect.sync(() =>
               Object.fromEntries(
@@ -990,11 +1003,18 @@ it.effect(
           createdAt: minute(minutes),
           blocking: true,
         });
+        const card = (minutes: number) => ({
+          id: RuntimeRequestId.make("card"),
+          kind: "card" as const,
+          createdAt: minute(minutes),
+          blocking: false,
+        });
         const replied = { latestRunCompletedAt: minute(10), lastVisitedAt: minute(5) };
         const cases: ReadonlyArray<{
           readonly name: string;
           readonly status: FakeThread["status"];
           readonly shell: Partial<OrchestrationV2ThreadShell>;
+          readonly shownReplyRunCompletedAt?: DateTime.Utc;
           readonly expected: { readonly status: string; readonly since: number; unread: boolean };
         }> = [
           {
@@ -1037,30 +1057,59 @@ it.effect(
             name: "replied since the last visit",
             status: "completed",
             shell: replied,
+            shownReplyRunCompletedAt: minute(10),
             expected: { status: "idle", since: seconds(10), unread: true },
           },
           {
             name: "reply read",
             status: "completed",
             shell: { ...replied, lastVisitedAt: minute(12) },
+            shownReplyRunCompletedAt: minute(10),
             expected: { status: "idle", since: seconds(10), unread: false },
           },
           {
             name: "thread never visited",
             status: "completed",
             shell: { ...replied, lastVisitedAt: null },
+            shownReplyRunCompletedAt: minute(10),
             expected: { status: "idle", since: seconds(10), unread: false },
           },
           {
-            name: "interrupted",
-            status: "interrupted",
+            name: "ended with NO_REPLY after the last reply was read",
+            status: "completed",
             shell: replied,
+            shownReplyRunCompletedAt: minute(3),
             expected: { status: "idle", since: seconds(10), unread: false },
           },
+          {
+            name: "marked unread after a NO_REPLY run",
+            status: "completed",
+            shell: {
+              ...replied,
+              lastVisitedAt: DateTime.subtract(minute(10), { milliseconds: 1 }),
+            },
+            shownReplyRunCompletedAt: minute(3),
+            expected: { status: "idle", since: seconds(10), unread: true },
+          },
+          {
+            name: "card already seen",
+            status: "completed",
+            shell: { ...replied, pendingRequests: [card(4)] },
+            shownReplyRunCompletedAt: minute(3),
+            expected: { status: "idle", since: seconds(10), unread: false },
+          },
+          {
+            name: "interrupted after a reply",
+            status: "interrupted",
+            shell: replied,
+            shownReplyRunCompletedAt: minute(10),
+            expected: { status: "idle", since: seconds(10), unread: true },
+          },
         ];
-        for (const { name, status, shell, expected } of cases) {
+        for (const { name, status, shell, shownReplyRunCompletedAt = null, expected } of cases) {
           thread.status = status;
           thread.shell = shell;
+          thread.shownReplyRunCompletedAt = shownReplyRunCompletedAt;
           const entry = (yield* bots.list({})).bots[0]!;
           assert.deepStrictEqual(
             { status: entry.status, since: entry.since, unread: entry.unread === true },
@@ -1072,6 +1121,7 @@ it.effect(
         yield* bots.start();
         thread.status = "completed";
         thread.shell = replied;
+        thread.shownReplyRunCompletedAt = minute(10);
         const threadEvent = (type: "thread.model-selection-updated" | "thread.marked-unread") =>
           Queue.offer(harness.events, {
             id: EventId.make("event"),
@@ -1101,8 +1151,120 @@ it.effect(
         thread.shell = replied;
         yield* threadEvent("thread.marked-unread");
         assert.isTrue((yield* Queue.take(updates)).bots[0]?.unread);
+
+        const cardEvent = (status: "pending" | "resolved") =>
+          Queue.offer(harness.events, {
+            id: EventId.make("event"),
+            threadId: bot.threadId,
+            occurredAt: at,
+            type: "runtime-request.updated",
+            payload: {
+              id: RuntimeRequestId.make("card"),
+              nodeId: NodeId.make("node:card"),
+              providerTurnId: null,
+              nativeRequestRef: null,
+              kind: "card",
+              status,
+              responseCapability: { type: "message" },
+              createdAt: minute(13),
+              resolvedAt: status === "pending" ? null : minute(14),
+            },
+          });
+        thread.shell = { ...replied, lastVisitedAt: minute(12) };
+        yield* threadEvent("thread.model-selection-updated");
+        assert.isUndefined((yield* Queue.take(updates)).bots[0]?.unread);
+        thread.shell = { ...replied, lastVisitedAt: minute(12), pendingRequests: [card(13)] };
+        yield* cardEvent("pending");
+        assert.isTrue((yield* Queue.take(updates)).bots[0]?.unread);
+        thread.shell = { ...replied, lastVisitedAt: minute(12) };
+        yield* cardEvent("resolved");
+        assert.isUndefined((yield* Queue.take(updates)).bots[0]?.unread);
       }),
     ),
+);
+
+it.effect("shows a Bot unread only for a reply its chat still shows", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      const bot = (yield* bots.create({ name: "Dockson", modelSelection })).bot;
+      const thread = harness.threads.get(bot.threadId)!;
+      const replies = Context.get(
+        yield* Layer.build(
+          ProjectionStore.layer.pipe(
+            Layer.provide(NodeCrypto.layerDigest),
+            Layer.provide(SqlitePersistence.layerMemory),
+          ),
+        ),
+        ProjectionStore.ProjectionStoreV2,
+      );
+      const minute = (minutes: number) => DateTime.add(at, { minutes });
+      const reply = (ordinal: number, status: "completed" | "rolled_back", text: string) => {
+        const runId = RunId.make(`run:${ordinal}`);
+        const base = { threadId: bot.threadId, occurredAt: minute(ordinal * 10) };
+        return Effect.forEach(
+          [
+            {
+              ...base,
+              id: EventId.make(`event:${ordinal}:run`),
+              type: "run.created",
+              runId,
+              nodeId: NodeId.make(`node:${ordinal}`),
+              driver: ProviderDriverKind.make("claudeAgent"),
+              payload: {
+                id: runId,
+                threadId: bot.threadId,
+                ordinal,
+                status,
+                modelSelection,
+                providerInstanceId: modelSelection.instanceId,
+                providerThreadId: null,
+                userMessageId: MessageId.make(`message:${ordinal}:prompt`),
+                rootNodeId: null,
+                activeAttemptId: null,
+                checkpointId: null,
+                contextHandoffId: null,
+                requestedAt: base.occurredAt,
+                startedAt: base.occurredAt,
+                completedAt: minute(ordinal * 10 + 5),
+              },
+            },
+            {
+              ...base,
+              id: EventId.make(`event:${ordinal}:reply`),
+              type: "message.updated",
+              payload: {
+                id: MessageId.make(`message:${ordinal}:reply`),
+                threadId: bot.threadId,
+                runId,
+                nodeId: null,
+                attachments: [],
+                streaming: false,
+                role: "assistant",
+                text,
+                createdBy: "agent",
+                creationSource: "provider",
+                createdAt: base.occurredAt,
+                updatedAt: base.occurredAt,
+              },
+            },
+          ] as const satisfies ReadonlyArray<OrchestrationV2DomainEvent>,
+          replies.apply,
+        );
+      };
+      const unread = Effect.map(bots.list({}), ({ bots: [entry] }) => entry?.unread === true);
+      thread.status = "completed";
+      thread.shell = { lastVisitedAt: minute(20) };
+      thread.replies = replies;
+
+      yield* reply(1, "completed", "Disk use is up 4 GB since yesterday.");
+      yield* reply(2, "completed", "  **NO_REPLY.**  ");
+      assert.isFalse(yield* unread, "a NO_REPLY run after the visit");
+      yield* reply(3, "rolled_back", "An answer the user undid.");
+      assert.isFalse(yield* unread, "a rolled-back reply after the visit");
+      yield* reply(4, "completed", "Disk use is back down.");
+      assert.isTrue(yield* unread, "a shown reply after the visit");
+    }),
+  ),
 );
 
 it.effect(
@@ -1329,6 +1491,35 @@ it.effect(
         );
       }),
     ),
+);
+
+it.effect("gives only a custom-prompt Bot the Claude Code lines its prompt drops", () =>
+  withBots((_harness, bots) =>
+    Effect.gen(function* () {
+      const claudeCodeLines = [
+        "You are an agent working with the user toward their goals, using your own judgment along the way.",
+        "For actions that are hard to reverse or outward-facing, confirm first unless durably authorized or explicitly told to proceed without asking; approval in one context doesn't extend to the next. Sending content to an external service publishes it; it may be cached or indexed even if later deleted. Before deleting or overwriting, look at the target. Report outcomes faithfully: if tests fail, say so with the output; if a step was skipped, say that; when something is done and verified, state it plainly without hedging.",
+        "You must treat information you learn about the user and their project as private. Never include the user's name, project, email address or other personal details in requests to outside services, such as in a header, URL, or payload, unless the user explicitly asks you to do so. If an external service asks automated clients for contact details, such as an email in the User-Agent, use a generic client name or ask the user.",
+        "When the conversation grows long, some or all of the current context is summarized; the summary, along with any remaining unsummarized context, is provided in the next context window so work can continue — you don't need to wrap up early or hand off mid-task.",
+        "When you have enough information to act, act. Do not re-derive facts already established in the conversation, re-litigate a decision the user has already made, or narrate options you will not pursue. If you are weighing a choice, give a recommendation, not an exhaustive survey.",
+      ];
+      const promptOf = (systemPromptMode: "custom" | "preset") =>
+        bots.create({ name: `Bot ${systemPromptMode}`, modelSelection, systemPromptMode }).pipe(
+          Effect.flatMap(({ bot }) => resolveBotHarnessProfile(bot.threadId)),
+          Effect.map(Option.getOrThrow),
+        );
+      const custom = yield* promptOf("custom");
+      const preset = yield* promptOf("preset");
+      for (const line of claudeCodeLines) {
+        assert.strictEqual(custom.staticInstructions.split(line).length, 2, line);
+        assert.notInclude(custom.dynamicContext, line);
+        assert.notInclude(`${preset.staticInstructions}\n${preset.dynamicContext}`, line);
+      }
+      for (const profile of [custom, preset]) {
+        assert.notInclude(profile.dynamicContext, "your conversation shrinks to a summary");
+      }
+    }),
+  ),
 );
 
 it.effect(

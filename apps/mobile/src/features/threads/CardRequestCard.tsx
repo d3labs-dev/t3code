@@ -28,6 +28,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { cn } from "../../lib/cn";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { ChoiceOptionRow } from "./ChoiceOptionRow";
+import type { MarkdownLinkHandlers } from "./ThreadFeed";
 import { RequestCardFrame, RequestCardOutcome, useRuntimeRequest } from "./RequestCard";
 
 export function CardRequestCard(props: {
@@ -35,6 +36,7 @@ export function CardRequestCard(props: {
   readonly item: Extract<OrchestrationV2ProjectedTurnItem["item"], { type: "card_request" }>;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
   readonly iconColor: ColorValue;
+  readonly linkHandlers: MarkdownLinkHandlers | undefined;
 }) {
   const { item, environmentId } = props;
   const m = useMessages();
@@ -50,7 +52,11 @@ export function CardRequestCard(props: {
 
   const body =
     item.body === undefined ? null : (
-      <SelectableMarkdownText markdown={item.body} textStyle={markdownStyles.nativeTextStyle} />
+      <SelectableMarkdownText
+        markdown={item.body}
+        textStyle={markdownStyles.nativeTextStyle}
+        {...props.linkHandlers}
+      />
     );
   const frame = {
     environmentId,

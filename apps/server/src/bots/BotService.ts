@@ -316,11 +316,11 @@ const earliestMs = (...times: ReadonlyArray<DateTime.Utc | null | undefined>) =>
   return millis.length === 0 ? null : Math.min(...millis);
 };
 
-/** The Bot's status, when its avatar state began, and whether its latest reply waits unread. */
 const activityOf = (
   shell: OrchestrationV2ThreadShell | null,
   bot: BotRecord,
   streak: WorkStreak | undefined,
+  shownReplyRunCompletedAt: DateTime.Utc | null,
 ): Pick<BotRosterEntry, "status" | "since" | "unread"> => {
   const status = statusOf(shell);
   const createdMs = DateTime.toEpochMillis(DateTime.makeUnsafe(bot.createdAt));
@@ -341,12 +341,18 @@ const activityOf = (
           workingMs)
         : completedMs;
   const visitedMs = earliestMs(shell.lastVisitedAt);
+  const shownMs = [
+    shownReplyRunCompletedAt,
+    ...shell.pendingRequests
+      .filter((request) => !request.blocking)
+      .map(({ createdAt }) => createdAt),
+  ].flatMap((time) => (time === null ? [] : [DateTime.toEpochMillis(time)]));
+  // Mark unread rewinds the visit to 1ms before the latest run ended.
+  const markedUnread = completedMs !== null && visitedMs === completedMs - 1;
   const unread =
     status === "idle" &&
-    shell.status === "completed" &&
-    completedMs !== null &&
     visitedMs !== null &&
-    completedMs > visitedMs;
+    (markedUnread || shownMs.some((shown) => shown > visitedMs));
   const since = epochSeconds(sinceMs ?? createdMs);
   return unread ? { status, since, unread } : { status, since };
 };
@@ -674,22 +680,31 @@ const make = Effect.gen(function* () {
     );
 
   // The Bot's chat sets its thread's model and runtime mode too, and every turn runs on those.
-  const rosterEntry = (bot: BotRecord): Effect.Effect<BotRosterEntry, BotError> =>
-    threads.getThreadShell(bot.threadId).pipe(
-      Effect.map((shell) => {
-        const activity = activityOf(shell, bot, workStreaks.get(bot.threadId));
-        if (activity.unread) unreadBotThreads.add(bot.threadId);
-        else unreadBotThreads.delete(bot.threadId);
-        return {
-          bot:
-            shell === null
-              ? bot
-              : { ...bot, modelSelection: shell.modelSelection, runtimeMode: shell.runtimeMode },
-          ...activity,
-        };
-      }),
-      Effect.mapError(failed("Couldn't read the Bot's thread.")),
-    );
+  const rosterEntry = Effect.fn("BotService.rosterEntry")(
+    function* (bot: BotRecord) {
+      const shell = yield* threads.getThreadShell(bot.threadId);
+      const shownReplyRunCompletedAt =
+        shell?.lastVisitedAt != null && statusOf(shell) === "idle"
+          ? yield* projections.getLatestShownReplyRunCompletedAt(bot.threadId)
+          : null;
+      const activity = activityOf(
+        shell,
+        bot,
+        workStreaks.get(bot.threadId),
+        shownReplyRunCompletedAt,
+      );
+      if (activity.unread) unreadBotThreads.add(bot.threadId);
+      else unreadBotThreads.delete(bot.threadId);
+      return {
+        bot:
+          shell === null
+            ? bot
+            : { ...bot, modelSelection: shell.modelSelection, runtimeMode: shell.runtimeMode },
+        ...activity,
+      } satisfies BotRosterEntry;
+    },
+    Effect.mapError(failed("Couldn't read the Bot's thread.")),
+  );
 
   const readDocuments = (botId: BotId) =>
     store.readDocuments(botId).pipe(Effect.mapError(failed("Couldn't read the Bot's documents.")));
@@ -2056,8 +2071,8 @@ const make = Effect.gen(function* () {
           return;
         }
         case "runtime-request.updated":
-          if (event.payload.status !== "pending") return;
           yield* notifyIfBotThread(event.threadId);
+          if (event.payload.status !== "pending") return;
           if (hasRequestCard(event.payload.kind) || event.runId === undefined) return;
           yield* onRequestPending({
             threadId: event.threadId,

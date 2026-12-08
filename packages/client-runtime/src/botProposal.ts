@@ -5,7 +5,6 @@ import type {
   OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItem,
   ProviderApprovalBotChange,
-  RunId,
   RuntimeMode,
   ServerProvider,
 } from "@t3tools/contracts";
@@ -201,41 +200,4 @@ function shownHunks(hunks: NonNullable<ProviderApprovalBotChange["soul"]>) {
   return hunks.map((hunk) =>
     hunk.map((line) => ({ type: line.type, parts: shownParts(line.text) })),
   );
-}
-
-/** What an entry is to the ordering of proposal cards; null for anything else. */
-export type BotProposalOrderRole =
-  | { readonly role: "user" }
-  | { readonly role: "reply"; readonly runId: RunId }
-  | { readonly role: "proposal"; readonly runId: RunId }
-  | null;
-
-/**
- * A Bot calls `bot_create` before it writes the reply that presents the cards, so each run's cards
- * move, in call order, to just under that run's last reply before the next user message. A run
- * with no reply yet keeps its cards where they are.
- */
-export function placeBotProposalsUnderReply<Entry>(
-  entries: ReadonlyArray<Entry>,
-  roleOf: (entry: Entry) => BotProposalOrderRole,
-): ReadonlyArray<Entry> {
-  const roles = entries.map(roleOf);
-  if (!roles.some((role) => role?.role === "proposal")) return entries;
-  const anchors = new Map<string, number>();
-  let exchange = 0;
-  const keys = roles.map((role, index) => {
-    if (role?.role === "user") exchange += 1;
-    if (role === null || role.role === "user") return null;
-    const key = `${exchange}:${role.runId}`;
-    if (role.role === "reply") anchors.set(key, index);
-    return key;
-  });
-  const place = (index: number) => {
-    const anchor = roles[index]?.role === "proposal" ? anchors.get(keys[index]!) : undefined;
-    return anchor === undefined ? index : anchor + 0.5;
-  };
-  return entries
-    .map((entry, index) => ({ entry, at: place(index) }))
-    .sort((a, b) => a.at - b.at)
-    .map(({ entry }) => entry);
 }
