@@ -1,10 +1,12 @@
 import {
+  botChangeCard,
   botProposalCard,
   botProposalChanges,
   botProposalState,
   type BotProposalItem,
 } from "@t3tools/client-runtime/bot-proposal";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import type { ApprovalTextPart } from "@t3tools/client-runtime/state/thread-requests";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -14,9 +16,10 @@ import {
   type EnvironmentId,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2RuntimeRequest,
+  type ProviderApprovalBotChange,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { AccessibilityInfo, Pressable, View, type ColorValue } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -27,6 +30,7 @@ import { cn } from "../../lib/cn";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useServerConfigs } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
+import { BotAvatar } from "../bots/BotAvatar";
 import { resolveBotAccentColor } from "../bots/botAvatarPaint";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
@@ -61,7 +65,6 @@ export function BotProposalCard(props: {
       request={request}
       recordError={state.error}
       actionable={props.visibility === "local"}
-      iconColor={props.iconColor}
       onAnswered={() => setAnswered(true)}
     />
   );
@@ -136,14 +139,12 @@ function WaitingBotProposal(props: {
   readonly request: OrchestrationV2RuntimeRequest;
   readonly recordError: string | null;
   readonly actionable: boolean;
-  readonly iconColor: ColorValue;
   readonly onAnswered: () => void;
 }) {
   const { environmentId, item, request } = props;
   const m = useMessages();
   const gt = useGT();
   const markdownStyles = useMarkdownPreviewStyles();
-  const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
   // The ack can arrive before the record update, so Create stays busy until the record changes.
   const [createdFrom, setCreatedFrom] = useState<{
@@ -181,57 +182,135 @@ function WaitingBotProposal(props: {
   };
 
   return (
+    <BotCard
+      avatar={<BotInitial color={design.color} initial={card.initial} />}
+      name={design.name}
+      role={card.role}
+      lead={card.job}
+      error={error}
+      facts={card.facts}
+      changes={changes}
+      busy={busy}
+      dismiss={
+        props.actionable
+          ? {
+              label: gt({ context: "verb, hides a card the agent asked" })`Hide`,
+              onPress: () => void send("hide"),
+            }
+          : undefined
+      }
+      primary={
+        props.actionable
+          ? {
+              label: gt({ context: "creates a proposed Bot" })`Create`,
+              onPress: () => void send("create"),
+            }
+          : undefined
+      }
+      note={
+        card.replacesPrimary ? (
+          <Text className="font-sans text-xs text-foreground">
+            <T>Replaces your primary Bot.</T>
+          </Text>
+        ) : null
+      }
+      details={
+        <>
+          <View className="flex-row gap-3">
+            <Text className="w-24 font-sans text-xs text-foreground-muted">{card.tools.label}</Text>
+            <Text className="flex-1 font-sans text-xs text-foreground" selectable>
+              {card.tools.value}
+            </Text>
+          </View>
+          {card.soul !== "" ? (
+            <SelectableMarkdownText
+              markdown={card.soul}
+              textStyle={markdownStyles.nativeTextStyle}
+            />
+          ) : null}
+        </>
+      }
+    />
+  );
+}
+
+/** A Bot's card: who it is, what it does, and the one answer it waits on. */
+function BotCard(props: {
+  readonly avatar: ReactNode;
+  readonly name: string;
+  readonly role: string;
+  readonly lead?: string;
+  readonly error: ReactNode;
+  readonly facts: ReadonlyArray<{ readonly label: string; readonly value: ReactNode }>;
+  readonly changes: string | null;
+  readonly note?: ReactNode;
+  readonly busy: boolean;
+  readonly dismiss: { readonly label: string; readonly onPress: () => void } | undefined;
+  readonly primary: { readonly label: string; readonly onPress: () => void } | undefined;
+  readonly details: ReactNode;
+  /** Details start open when the answer rests on them. */
+  readonly detailsOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(props.detailsOpen === true);
+  return (
     <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
       <View className="flex-row items-start gap-3">
-        <BotInitial color={design.color} initial={card.initial} />
+        {props.avatar}
         <View className="flex-1">
           <Text className="font-t3-bold text-base text-foreground" numberOfLines={1}>
-            {design.name}
+            {props.name}
           </Text>
           <Text className="font-sans text-sm text-foreground-muted" numberOfLines={1}>
-            {card.role}
+            {props.role}
           </Text>
         </View>
-        {props.actionable ? (
+        {props.dismiss ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt({ context: "verb, hides a card the agent asked" })`Hide`}
-            accessibilityHint={design.name}
-            disabled={busy}
+            accessibilityLabel={props.dismiss.label}
+            accessibilityHint={props.name}
+            disabled={props.busy}
             hitSlop={12}
-            onPress={() => void send("hide")}
+            onPress={props.dismiss.onPress}
           >
-            <SymbolView name="xmark" size={13} tintColor={props.iconColor} type="monochrome" />
+            <SymbolView
+              name="xmark"
+              size={13}
+              tintColorClassName="accent-icon-subtle"
+              type="monochrome"
+            />
           </Pressable>
         ) : null}
       </View>
-      <Text
-        numberOfLines={open ? undefined : 3}
-        className="font-sans text-sm leading-normal text-foreground-secondary"
-      >
-        {card.job}
-      </Text>
-      {error !== null ? (
+      {props.lead === undefined ? null : (
+        <Text
+          numberOfLines={open ? undefined : 3}
+          className="font-sans text-sm leading-normal text-foreground-secondary"
+        >
+          {props.lead}
+        </Text>
+      )}
+      {props.error ? (
         <Text accessibilityRole="alert" className="font-sans text-sm text-danger-foreground">
-          {error}
+          {props.error}
         </Text>
       ) : null}
-      <View className="gap-1">
-        {card.facts.map((fact) => (
-          <View key={fact.label} className="flex-row gap-3">
-            <Text className="w-24 font-sans text-xs text-foreground-muted">{fact.label}</Text>
-            <Text className="flex-1 font-sans text-xs text-foreground" selectable>
-              {fact.value}
-            </Text>
-          </View>
-        ))}
-      </View>
-      {card.replacesPrimary ? (
-        <Text className="font-sans text-xs text-foreground">
-          <T>Replaces your primary Bot.</T>
-        </Text>
+      {props.facts.length === 0 ? null : (
+        <View className="gap-1">
+          {props.facts.map((fact) => (
+            <View key={fact.label} className="flex-row gap-3">
+              <Text className="w-24 font-sans text-xs text-foreground-muted">{fact.label}</Text>
+              <Text className="flex-1 font-sans text-xs text-foreground" selectable>
+                {fact.value}
+              </Text>
+            </View>
+          ))}
+        </View>
+      )}
+      {props.note}
+      {props.changes !== null ? (
+        <Text className="font-sans text-xs text-primary">{props.changes}</Text>
       ) : null}
-      {changes !== null ? <Text className="font-sans text-xs text-primary">{changes}</Text> : null}
       <View className="flex-row items-center justify-between gap-2">
         <Pressable
           accessibilityRole="button"
@@ -249,33 +328,109 @@ function WaitingBotProposal(props: {
             type="monochrome"
           />
         </Pressable>
-        {props.actionable ? (
+        {props.primary ? (
           <Button
-            label={gt({ context: "creates a proposed Bot" })`Create`}
-            accessibilityHint={design.name}
+            label={props.primary.label}
+            accessibilityHint={props.name}
             size="compact"
             tone="primary"
-            disabled={busy}
-            onPress={() => void send("create")}
+            disabled={props.busy}
+            onPress={props.primary.onPress}
           />
         ) : null}
       </View>
-      {open ? (
-        <View className="gap-2 border-t border-border pt-3">
-          <View className="flex-row gap-3">
-            <Text className="w-24 font-sans text-xs text-foreground-muted">{card.tools.label}</Text>
-            <Text className="flex-1 font-sans text-xs text-foreground" selectable>
-              {card.tools.value}
-            </Text>
-          </View>
-          {card.soul !== "" ? (
-            <SelectableMarkdownText
-              markdown={card.soul}
-              textStyle={markdownStyles.nativeTextStyle}
-            />
-          ) : null}
-        </View>
-      ) : null}
+      {open ? <View className="gap-2 border-t border-border pt-3">{props.details}</View> : null}
     </View>
+  );
+}
+
+/** A `bot_update` waiting on the user, drawn as the card of the Bot it changes. */
+export function BotChangeApprovalCard(props: {
+  readonly environmentId: EnvironmentId;
+  readonly change: ProviderApprovalBotChange;
+  readonly busy: boolean;
+  /** Absent when this client cannot answer. */
+  readonly onRespond: ((decision: "accept" | "decline") => void) | undefined;
+  readonly error: ReactNode;
+}) {
+  const m = useMessages();
+  const gt = useGT();
+  const card = botChangeCard(props.change, m);
+  const { onRespond } = props;
+  return (
+    <BotCard
+      avatar={
+        card.avatar === null ? (
+          <BotInitial color={undefined} initial={card.name.charAt(0)} />
+        ) : (
+          <BotAvatar
+            icon={card.avatar.icon}
+            color={card.avatar.color}
+            owner={{ environmentId: props.environmentId, bot: { id: card.avatar.id } }}
+            size="lg"
+          />
+        )
+      }
+      name={card.name}
+      role={card.role}
+      error={props.error}
+      facts={card.facts.map((fact) => ({
+        label: fact.label,
+        value: <ShownParts parts={fact.parts} />,
+      }))}
+      changes={card.changes}
+      busy={props.busy}
+      detailsOpen={card.documents.length > 0}
+      dismiss={
+        onRespond
+          ? {
+              label: gt({ context: "verb, rejects the approval request" })`Decline`,
+              onPress: () => onRespond("decline"),
+            }
+          : undefined
+      }
+      primary={onRespond ? { label: gt`Approve`, onPress: () => onRespond("accept") } : undefined}
+      details={card.documents.map((document) => (
+        <View key={document.label} className="gap-1">
+          <Text className="font-sans text-xs text-foreground-muted">{document.label}</Text>
+          {document.hunks.map((hunk, hunkIndex) => (
+            // oxlint-disable-next-line react/no-array-index-key -- hunks never reorder
+            <View key={hunkIndex} className="rounded-lg border border-border py-1">
+              {hunk.map((line, lineIndex) => (
+                <Text
+                  // oxlint-disable-next-line react/no-array-index-key -- lines never reorder and two may read alike
+                  key={lineIndex}
+                  selectable
+                  className={cn("px-2 font-mono text-xs leading-5", DIFF_LINE_CLASS[line.type])}
+                >
+                  {DIFF_LINE_MARK[line.type]}
+                  <ShownParts parts={line.parts} />
+                </Text>
+              ))}
+            </View>
+          ))}
+        </View>
+      ))}
+    />
+  );
+}
+
+const DIFF_LINE_MARK = { kept: "  ", added: "+ ", removed: "- " } as const;
+const DIFF_LINE_CLASS = {
+  kept: "text-foreground-muted",
+  added: "bg-adaptive-emerald-600/15 text-adaptive-emerald-600",
+  removed: "bg-danger/15 text-danger-foreground",
+} as const;
+
+function ShownParts(props: { readonly parts: ReadonlyArray<ApprovalTextPart> }) {
+  return props.parts.map((part, index) =>
+    part.named ? (
+      // oxlint-disable-next-line react/no-array-index-key -- parts never reorder and two may read alike
+      <Text key={index} className="text-warning-foreground">
+        {part.text}
+      </Text>
+    ) : (
+      part.text
+    ),
   );
 }

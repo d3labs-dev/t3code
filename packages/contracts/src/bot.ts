@@ -499,3 +499,32 @@ export const BotListTasksResult = Schema.Struct({
   tasks: ForwardCompatibleArray(BotTask),
 });
 export type BotListTasksResult = typeof BotListTasksResult.Type;
+
+const BotDocumentDiffLine = Schema.Struct({
+  type: Schema.Literals(["kept", "added", "removed"]),
+  text: Schema.String,
+});
+/** The hunks that turn a saved document into the proposed one, each with a line of context. */
+const BotDocumentDiff = Schema.Array(Schema.Array(BotDocumentDiffLine));
+
+/**
+ * A `bot_update` that T3 Code asks the user to approve. Clients draw it as the Bot's card; the
+ * item's `prompt` says the same in text.
+ */
+export const ProviderApprovalBotChange = Schema.Struct({
+  /** Enough of the Bot to draw it as the sidebar does. */
+  bot: Schema.Struct({
+    id: BotId,
+    name: Schema.String,
+    slug: Schema.String,
+    role: Schema.String,
+    icon: Schema.String,
+    color: Schema.String,
+  }),
+  /** Every grant the change moves, its value as "before → after". */
+  grants: Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String })),
+  soul: Schema.optional(BotDocumentDiff),
+  /** The TEAM rules every Bot follows. */
+  team: Schema.optional(BotDocumentDiff),
+});
+export type ProviderApprovalBotChange = typeof ProviderApprovalBotChange.Type;

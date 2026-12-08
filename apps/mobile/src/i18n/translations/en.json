@@ -72,6 +72,7 @@
   "0d918ee2a738131c": "system prompt",
   "4e6d5d6cc559db54": "SOUL",
   "374085e9f23e4b35": ["Changed: ", ["fields"]],
+  "7ba87639fe6555e2": "Rules every Bot follows",
   "7929f030d5ef0bef": "Hidden",
   "d6ec935f2fb66523": "Closed",
   "8cf9d2d71824ac63": ["You chose ", ["action"]],
@@ -10587,6 +10588,7 @@
   "fd519610d7264524": "Could not send your answer.",
   "81fa7db74d67e256": "Hide",
   "1188e6b3a2c05f58": "Create",
+  "92c2bd8b839ab9ac": "Decline",
   "fe5d2ae7fa3700c3": "Created",
   "baa7f4c5029d2c34": "Hidden",
   "c27770fe5bdce180": "Replaces your primary Bot.",
@@ -10983,7 +10985,6 @@
   "d99c1065f27bc4be": "Try a different project name or workspace path.",
   "47e42d183b693f86": "Allow once",
   "24f078c46b1fd531": "Allow session",
-  "92c2bd8b839ab9ac": "Decline",
   "f1a84eb2e1519fa6": [
     [
       "count",

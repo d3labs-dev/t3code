@@ -1,5 +1,6 @@
 import { Button } from "../../components/ui/Button";
 import type {
+  EnvironmentId,
   ProviderApprovalDecision,
   ProviderApprovalOption,
   RuntimeRequestId,
@@ -18,8 +19,10 @@ import { Pressable, ScrollView, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import type { PendingApproval } from "../../lib/threadActivity";
+import { BotChangeApprovalCard } from "./BotProposalCard";
 
 export interface PendingApprovalCardProps {
+  readonly environmentId: EnvironmentId;
   readonly canOperateThread: boolean;
   readonly approval: PendingApproval;
   readonly respondingApprovalId: RuntimeRequestId | null;
@@ -30,6 +33,32 @@ export interface PendingApprovalCardProps {
 }
 
 export function PendingApprovalCard(props: PendingApprovalCardProps) {
+  const { approval } = props;
+  if (!approval.botChange) return <ApprovalOptionsCard {...props} />;
+  const canRespond = approval.responseCapability === "live";
+  return (
+    <BotChangeApprovalCard
+      environmentId={props.environmentId}
+      change={approval.botChange}
+      busy={props.respondingApprovalId === approval.requestId}
+      onRespond={
+        canRespond && props.canOperateThread
+          ? (decision) => void props.onRespond(approval.requestId, decision)
+          : undefined
+      }
+      error={
+        canRespond ? null : (
+          <T>
+            The provider process for this request is no longer available. Interrupt or restart the
+            run to continue.
+          </T>
+        )
+      }
+    />
+  );
+}
+
+function ApprovalOptionsCard(props: PendingApprovalCardProps) {
   const gt = useGT();
   const m = useMessages();
   const options: ReadonlyArray<ProviderApprovalOption> = props.approval.options ?? [

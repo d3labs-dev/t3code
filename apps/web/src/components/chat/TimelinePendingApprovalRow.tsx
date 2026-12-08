@@ -11,6 +11,7 @@ import { type PendingApproval } from "../../session-logic";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ApprovalText } from "./ApprovalText";
+import { BotChangeApprovalCard } from "./BotProposalCards";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 import { ToolActivityIconView, type WorkEntryIconName } from "./TimelineToolActivityIcon";
@@ -49,13 +50,35 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
 }: {
   approval: PendingApproval;
 }) {
-  const { respondingRequestIds, canOperateThread, onRespondToApproval } = use(TimelineRowCtx);
+  const { respondingRequestIds, canOperateThread, onRespondToApproval, activeThreadEnvironmentId } =
+    use(TimelineRowCtx);
   const m = useMessages();
+  const canRespond = approval.responseCapability === "live";
+  if (approval.botChange) {
+    return (
+      <div className="pb-2">
+        <BotChangeApprovalCard
+          environmentId={activeThreadEnvironmentId}
+          change={approval.botChange}
+          busy={respondingRequestIds.includes(approval.requestId)}
+          onRespond={
+            canRespond && canOperateThread && onRespondToApproval
+              ? (decision) => void onRespondToApproval(approval.requestId, decision)
+              : undefined
+          }
+          error={
+            canRespond ? null : (
+              <T>Provider process is gone. Interrupt or restart the run to respond.</T>
+            )
+          }
+        />
+      </div>
+    );
+  }
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
   const { pushHooks } = approval;
   const label = pushHooks ? PUSH_HOOKS_APPROVAL_LABEL : presentation.label;
-  const canRespond = approval.responseCapability === "live";
   return (
     <WorkLogRow
       role="group"

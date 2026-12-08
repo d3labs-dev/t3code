@@ -72,6 +72,7 @@
   "0d918ee2a738131c": "Systemprompt",
   "4e6d5d6cc559db54": "SOUL",
   "374085e9f23e4b35": ["Geändert: ", ["fields"]],
+  "7ba87639fe6555e2": "Regeln, denen jeder Bot folgt",
   "7929f030d5ef0bef": "Ausgeblendet",
   "d6ec935f2fb66523": "Geschlossen",
   "8cf9d2d71824ac63": ["Du hast ", ["action"], " gewählt"],
@@ -10794,6 +10795,7 @@
   "fd519610d7264524": "Deine Antwort konnte nicht gesendet werden.",
   "81fa7db74d67e256": "Ausblenden",
   "1188e6b3a2c05f58": "Erstellen",
+  "92c2bd8b839ab9ac": "Ablehnen",
   "fe5d2ae7fa3700c3": "Erstellt",
   "baa7f4c5029d2c34": "Ausgeblendet",
   "c27770fe5bdce180": "Ersetzt deinen primären Bot.",
@@ -11193,7 +11195,6 @@
   "d99c1065f27bc4be": "Versuch einen anderen Projektnamen oder Arbeitsbereichspfad.",
   "47e42d183b693f86": "Einmal erlauben",
   "24f078c46b1fd531": "Für die Sitzung erlauben",
-  "92c2bd8b839ab9ac": "Ablehnen",
   "f1a84eb2e1519fa6": [
     [
       "count",

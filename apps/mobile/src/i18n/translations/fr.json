@@ -72,6 +72,7 @@
   "0d918ee2a738131c": "prompt système",
   "4e6d5d6cc559db54": "SOUL",
   "374085e9f23e4b35": ["Modifié : ", ["fields"]],
+  "7ba87639fe6555e2": "Règles que suit chaque Bot",
   "7929f030d5ef0bef": "Masquée",
   "d6ec935f2fb66523": "Fermée",
   "8cf9d2d71824ac63": ["Vous avez choisi ", ["action"]],
@@ -10820,6 +10821,7 @@
   "fd519610d7264524": "Impossible d’envoyer votre réponse.",
   "81fa7db74d67e256": "Masquer",
   "1188e6b3a2c05f58": "Créer",
+  "92c2bd8b839ab9ac": "Refuser",
   "fe5d2ae7fa3700c3": "Créé",
   "baa7f4c5029d2c34": "Masquée",
   "c27770fe5bdce180": "Remplace ton Bot principal.",
@@ -11218,7 +11220,6 @@
   "d99c1065f27bc4be": "Essayez un autre nom de projet ou chemin d’espace de travail.",
   "47e42d183b693f86": "Autoriser une fois",
   "24f078c46b1fd531": "Autoriser pour la session",
-  "92c2bd8b839ab9ac": "Refuser",
   "f1a84eb2e1519fa6": [
     [
       "count",

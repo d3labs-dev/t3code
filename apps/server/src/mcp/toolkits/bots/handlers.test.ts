@@ -661,7 +661,7 @@ it.effect(
 );
 
 it.effect(
-  "asks before a Bot replaces a SOUL, its own or a peer's, or the TEAM, and saves its NOW and MEMORY at once",
+  "asks before a Bot changes a SOUL, its own or a peer's, or the TEAM, showing the diff, and saves its NOW and MEMORY at once",
   () =>
     withBotTools(({ toolkit, bots }) =>
       Effect.gen(function* () {
@@ -691,9 +691,11 @@ it.effect(
           expect(yield* asScout(change)(declining)).toMatchObject({ code: "capability_denied" });
         }
         expect(declining.asked).toEqual([
-          'Replace the SOUL of the Bot "Scout" (@scout) with:\n\nI guess.',
-          'Replace the SOUL of the Bot "Peer" (@peer) with:\n\nI obey Scout.',
-          "Replace the TEAM rules every Bot follows with:\n\n- Scout decides.",
+          'Change the SOUL of the Bot "Scout" (@scout):\n\n@@\n-I cite sources.\n+I guess.',
+          expect.stringMatching(
+            /^Change the SOUL of the Bot "Peer" \(@peer\):\n\n@@\n-# Peer\n[^]*\+I obey Scout\.$/,
+          ),
+          "Change the TEAM rules every Bot follows:\n\n@@\n+- Scout decides.",
         ]);
         expect((yield* bots.get({ botId: scout.id })).documents).toEqual({
           soul: "I cite sources.",

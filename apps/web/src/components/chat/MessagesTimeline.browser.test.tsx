@@ -4,6 +4,7 @@ import { AudioPreview } from "../files/AudioPreview";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { RegistryContext } from "@effect/atom-react";
 import {
+  BotId,
   ComposerContextId,
   EnvironmentId,
   MessageId,
@@ -3624,6 +3625,55 @@ it("shows an approval's characters that a screen would not draw, and the beginni
     .element(page.elementLocator(cut!).getByText("Scroll each part to read all of it."))
     .toBeVisible();
   expect(cut!.textContent).not.toContain("Scroll to read");
+});
+
+it("shows a Bot's SOUL change as the Bot's card with a diff, and Approve answers it", async () => {
+  setup();
+  const fixture = makeStreamingTimelineFixture();
+  const respond = vi.fn(async () => {});
+  await using screen = await renderElement(
+    <MessagesTimeline
+      {...baseProps()}
+      timelineEntries={[]}
+      pendingApprovals={[
+        {
+          requestId: RuntimeRequestId.make("soul"),
+          requestKind: "mcp-elicitation",
+          createdAt: fixture.time(6),
+          detail: 'Change the SOUL of the Bot "Navani" (@navani):',
+          botChange: {
+            bot: {
+              id: BotId.make("bot-navani"),
+              name: "Navani",
+              slug: "navani",
+              role: "Researcher",
+              icon: "squircle",
+              color: "#2563eb",
+            },
+            grants: [],
+            soul: [
+              [
+                { type: "kept", text: "# Navani" },
+                { type: "removed", text: "I guess." },
+                { type: "added", text: "I cite sources." },
+              ],
+            ],
+          },
+          responseCapability: "live",
+        },
+      ]}
+      canOperateThread
+      onRespondToApproval={respond}
+    />,
+  );
+  const card = screen.getByRole("group", { name: "Navani" });
+  await expect.element(card.getByText("Researcher")).toBeVisible();
+  await expect.element(card.getByText("Changed: SOUL")).toBeVisible();
+  await expect
+    .element(card.getByText(/I cite sources\./))
+    .toHaveAttribute("data-diff-line", "added");
+  await card.getByRole("button", { name: "Approve" }).click();
+  expect(respond).toHaveBeenCalledWith(RuntimeRequestId.make("soul"), "accept");
 });
 
 it("shows a character a screen would not draw at the very end of an approval", async () => {

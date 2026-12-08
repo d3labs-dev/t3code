@@ -72,6 +72,7 @@
   "0d918ee2a738131c": "systemprompt",
   "4e6d5d6cc559db54": "SOUL",
   "374085e9f23e4b35": ["Ändrat: ", ["fields"]],
+  "7ba87639fe6555e2": "Regler som varje Bot följer",
   "7929f030d5ef0bef": "Dold",
   "d6ec935f2fb66523": "Stängd",
   "8cf9d2d71824ac63": ["Du valde ", ["action"]],
@@ -10682,6 +10683,7 @@
   "fd519610d7264524": "Det gick inte att skicka ditt svar.",
   "81fa7db74d67e256": "Dölj",
   "1188e6b3a2c05f58": "Skapa",
+  "92c2bd8b839ab9ac": "Avböj",
   "fe5d2ae7fa3700c3": "Skapad",
   "baa7f4c5029d2c34": "Dold",
   "c27770fe5bdce180": "Ersätter din primära Bot.",
@@ -11080,7 +11082,6 @@
   "d99c1065f27bc4be": "Prova ett annat projektnamn eller en annan sökväg till arbetsytan.",
   "47e42d183b693f86": "Tillåt en gång",
   "24f078c46b1fd531": "Tillåt för sessionen",
-  "92c2bd8b839ab9ac": "Avböj",
   "f1a84eb2e1519fa6": [
     [
       "count",

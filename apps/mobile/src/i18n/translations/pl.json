@@ -72,6 +72,7 @@
   "0d918ee2a738131c": "prompt systemowy",
   "4e6d5d6cc559db54": "SOUL",
   "374085e9f23e4b35": ["Zmieniono: ", ["fields"]],
+  "7ba87639fe6555e2": "Zasady, których przestrzega każdy Bot",
   "7929f030d5ef0bef": "Ukryto",
   "d6ec935f2fb66523": "Zamknięto",
   "8cf9d2d71824ac63": ["Wybrano: ", ["action"]],
@@ -11752,6 +11753,7 @@
   "fd519610d7264524": "Nie udało się wysłać odpowiedzi.",
   "81fa7db74d67e256": "Ukryj",
   "1188e6b3a2c05f58": "Utwórz",
+  "92c2bd8b839ab9ac": "Odrzuć",
   "fe5d2ae7fa3700c3": "Utworzono",
   "baa7f4c5029d2c34": "Ukryto",
   "c27770fe5bdce180": "Zastępuje twojego głównego Bota.",
@@ -12151,7 +12153,6 @@
   "d99c1065f27bc4be": "Spróbuj innej nazwy projektu lub ścieżki obszaru roboczego.",
   "47e42d183b693f86": "Zezwól raz",
   "24f078c46b1fd531": "Zezwól na czas sesji",
-  "92c2bd8b839ab9ac": "Odrzuć",
   "f1a84eb2e1519fa6": [
     [
       "count",
