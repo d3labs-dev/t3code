@@ -135,6 +135,37 @@ export function ScheduledTasksScreen() {
   );
 }
 
+function TaskRowSummary(props: {
+  readonly task: ScheduledTask;
+  readonly timeZone: string | undefined;
+  readonly now: number;
+}) {
+  const { task } = props;
+  const m = useMessages();
+  const locale = useLocale();
+  const theme = useTheme();
+  return (
+    <>
+      <Text fontSize={17} color={theme.foreground} numberOfLines={1} iosRenderer="label">
+        {task.title}
+      </Text>
+      <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
+        {taskSummary(task, props.timeZone, props.now, m, locale)}
+      </Text>
+      {task.blockedByPolicy ? (
+        <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
+          {task.blockedByPolicy}
+        </Text>
+      ) : null}
+      {task.lastRunError ? (
+        <Text fontSize={14} color={theme.danger} numberOfLines={2}>
+          {m(msg`Last run failed: ${{ error: task.lastRunError }}`)}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
 function taskSummary(
   task: ScheduledTask,
   timeZone: string | undefined,
@@ -153,8 +184,6 @@ function taskSummary(
 
 function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now: number }) {
   const m = useMessages();
-  const locale = useLocale();
-  const theme = useTheme();
   const navigation = useNavigation<Navigation>();
   const environmentId = props.target.environmentId;
   const result = useAtomValue(tasksAtom(environmentId));
@@ -198,10 +227,8 @@ function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now
       outcome,
     );
   };
-  const edit = (task: ScheduledTask) => {
-    if (!isFormScheduledTask(task)) return;
+  const edit = (task: FormScheduledTask) =>
     navigation.push("ScheduledTask", { environmentId, taskId: task.id });
-  };
 
   return (
     <GroupedSection title={props.target.label}>
@@ -225,28 +252,19 @@ function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now
             paddingBottom: 12,
           }}
         >
-          <Pressable onPress={() => edit(task)} layout={{ flex: 1, gap: 4 }}>
-            <Text fontSize={17} color={theme.foreground} numberOfLines={1} iosRenderer="label">
-              {task.title}
-            </Text>
-            <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
-              {taskSummary(task, data?.timeZone, props.now, m, locale)}
-            </Text>
-            {task.blockedByPolicy ? (
-              <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
-                {task.blockedByPolicy}
-              </Text>
-            ) : null}
-            {task.lastRunError ? (
-              <Text fontSize={14} color={theme.danger} numberOfLines={2}>
-                {m(msg`Last run failed: ${{ error: task.lastRunError }}`)}
-              </Text>
-            ) : null}
-          </Pressable>
+          {isFormScheduledTask(task) ? (
+            <Pressable onPress={() => edit(task)} layout={{ flex: 1, gap: 4 }}>
+              <TaskRowSummary task={task} timeZone={data?.timeZone} now={props.now} />
+            </Pressable>
+          ) : (
+            <View layout={{ flex: 1, gap: 4 }}>
+              <TaskRowSummary task={task} timeZone={data?.timeZone} now={props.now} />
+            </View>
+          )}
           <EllipsisMenu
             accessibilityTitle={m(msg`Actions for ${{ title: task.title }}`)}
             items={[
-              { id: "edit", title: m(msg("Edit")) },
+              ...(isFormScheduledTask(task) ? [{ id: "edit", title: m(msg("Edit")) }] : []),
               {
                 id: "toggle",
                 title: task.enabled ? m(msg("Pause")) : m(msg("Resume")),
@@ -258,8 +276,9 @@ function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now
               { id: "delete", title: m(msg("Delete")), destructive: true, disabled: !canOperate },
             ]}
             onSelect={(id) => {
-              if (id === "edit") edit(task);
-              else if (id === "delete") {
+              if (id === "edit") {
+                if (isFormScheduledTask(task)) edit(task);
+              } else if (id === "delete") {
                 void showAlert(m(msg("Delete task?")), task.title, [
                   { title: m(msg("Cancel")), style: "cancel" },
                   { title: m(msg("Delete")), style: "destructive" },
