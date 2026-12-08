@@ -316,11 +316,15 @@ const earliestMs = (...times: ReadonlyArray<DateTime.Utc | null | undefined>) =>
   return millis.length === 0 ? null : Math.min(...millis);
 };
 
-/** The Bot's status, when its avatar state began, and whether its latest reply waits unread. */
+/**
+ * The Bot's status, when its avatar state began, and whether an idle Bot's chat shows a reply or
+ * a card that came after the last visit.
+ */
 const activityOf = (
   shell: OrchestrationV2ThreadShell | null,
   bot: BotRecord,
   streak: WorkStreak | undefined,
+  latestShownReplyAt: DateTime.Utc | null,
 ): Pick<BotRosterEntry, "status" | "since" | "unread"> => {
   const status = statusOf(shell);
   const createdMs = DateTime.toEpochMillis(DateTime.makeUnsafe(bot.createdAt));
@@ -341,12 +345,14 @@ const activityOf = (
           workingMs)
         : completedMs;
   const visitedMs = earliestMs(shell.lastVisitedAt);
+  const shownMs = [
+    latestShownReplyAt,
+    ...shell.pendingRequests
+      .filter((request) => !request.blocking)
+      .map(({ createdAt }) => createdAt),
+  ].flatMap((time) => (time === null ? [] : [DateTime.toEpochMillis(time)]));
   const unread =
-    status === "idle" &&
-    shell.status === "completed" &&
-    completedMs !== null &&
-    visitedMs !== null &&
-    completedMs > visitedMs;
+    status === "idle" && visitedMs !== null && shownMs.some((shown) => shown > visitedMs);
   const since = epochSeconds(sinceMs ?? createdMs);
   return unread ? { status, since, unread } : { status, since };
 };
@@ -674,22 +680,26 @@ const make = Effect.gen(function* () {
     );
 
   // The Bot's chat sets its thread's model and runtime mode too, and every turn runs on those.
-  const rosterEntry = (bot: BotRecord): Effect.Effect<BotRosterEntry, BotError> =>
-    threads.getThreadShell(bot.threadId).pipe(
-      Effect.map((shell) => {
-        const activity = activityOf(shell, bot, workStreaks.get(bot.threadId));
-        if (activity.unread) unreadBotThreads.add(bot.threadId);
-        else unreadBotThreads.delete(bot.threadId);
-        return {
-          bot:
-            shell === null
-              ? bot
-              : { ...bot, modelSelection: shell.modelSelection, runtimeMode: shell.runtimeMode },
-          ...activity,
-        };
-      }),
-      Effect.mapError(failed("Couldn't read the Bot's thread.")),
-    );
+  const rosterEntry = Effect.fn("BotService.rosterEntry")(
+    function* (bot: BotRecord) {
+      const shell = yield* threads.getThreadShell(bot.threadId);
+      const latestShownReplyAt =
+        shell?.lastVisitedAt != null && statusOf(shell) === "idle"
+          ? yield* projections.getLatestShownReplyAt(bot.threadId)
+          : null;
+      const activity = activityOf(shell, bot, workStreaks.get(bot.threadId), latestShownReplyAt);
+      if (activity.unread) unreadBotThreads.add(bot.threadId);
+      else unreadBotThreads.delete(bot.threadId);
+      return {
+        bot:
+          shell === null
+            ? bot
+            : { ...bot, modelSelection: shell.modelSelection, runtimeMode: shell.runtimeMode },
+        ...activity,
+      } satisfies BotRosterEntry;
+    },
+    Effect.mapError(failed("Couldn't read the Bot's thread.")),
+  );
 
   const readDocuments = (botId: BotId) =>
     store.readDocuments(botId).pipe(Effect.mapError(failed("Couldn't read the Bot's documents.")));

@@ -93,6 +93,7 @@ interface FakeThread {
   pullRequestUrl: string | null;
   /** Shell fields a test sets beyond the ones above. */
   shell: Partial<OrchestrationV2ThreadShell>;
+  latestShownReplyAt: DateTime.Utc | null;
   /** Threads in linked environments that tasks this thread delegated run in. */
   readonly remoteChildren: Array<{
     readonly environmentId: EnvironmentId;
@@ -281,6 +282,7 @@ const makeHarness = Effect.gen(function* () {
       messages: [],
       pullRequestUrl: null,
       shell: {},
+      latestShownReplyAt: null,
       remoteChildren: [],
     });
     return threadId;
@@ -434,6 +436,8 @@ const makeHarness = Effect.gen(function* () {
         threadsLayer,
         Layer.mock(ThreadSearch.ThreadSearch)({}),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getLatestShownReplyAt: (threadId) =>
+            Effect.sync(() => threads.get(threadId)?.latestShownReplyAt ?? null),
           getThreadAndProjectTitles: (threadIds) =>
             Effect.sync(() =>
               Object.fromEntries(
@@ -990,11 +994,18 @@ it.effect(
           createdAt: minute(minutes),
           blocking: true,
         });
+        const card = (minutes: number) => ({
+          id: RuntimeRequestId.make("card"),
+          kind: "card" as const,
+          createdAt: minute(minutes),
+          blocking: false,
+        });
         const replied = { latestRunCompletedAt: minute(10), lastVisitedAt: minute(5) };
         const cases: ReadonlyArray<{
           readonly name: string;
           readonly status: FakeThread["status"];
           readonly shell: Partial<OrchestrationV2ThreadShell>;
+          readonly latestShownReplyAt?: DateTime.Utc;
           readonly expected: { readonly status: string; readonly since: number; unread: boolean };
         }> = [
           {
@@ -1037,30 +1048,56 @@ it.effect(
             name: "replied since the last visit",
             status: "completed",
             shell: replied,
+            latestShownReplyAt: minute(10),
             expected: { status: "idle", since: seconds(10), unread: true },
           },
           {
             name: "reply read",
             status: "completed",
             shell: { ...replied, lastVisitedAt: minute(12) },
+            latestShownReplyAt: minute(10),
             expected: { status: "idle", since: seconds(10), unread: false },
           },
           {
             name: "thread never visited",
             status: "completed",
             shell: { ...replied, lastVisitedAt: null },
+            latestShownReplyAt: minute(10),
             expected: { status: "idle", since: seconds(10), unread: false },
           },
           {
-            name: "interrupted",
-            status: "interrupted",
+            name: "ended with NO_REPLY after the last reply was read",
+            status: "completed",
             shell: replied,
+            latestShownReplyAt: minute(3),
             expected: { status: "idle", since: seconds(10), unread: false },
           },
+          {
+            name: "card already seen",
+            status: "completed",
+            shell: { ...replied, pendingRequests: [card(4)] },
+            latestShownReplyAt: minute(3),
+            expected: { status: "idle", since: seconds(10), unread: false },
+          },
+          {
+            name: "card asked since the last visit",
+            status: "completed",
+            shell: { ...replied, pendingRequests: [card(9)] },
+            latestShownReplyAt: minute(3),
+            expected: { status: "idle", since: seconds(10), unread: true },
+          },
+          {
+            name: "interrupted after a reply",
+            status: "interrupted",
+            shell: replied,
+            latestShownReplyAt: minute(10),
+            expected: { status: "idle", since: seconds(10), unread: true },
+          },
         ];
-        for (const { name, status, shell, expected } of cases) {
+        for (const { name, status, shell, latestShownReplyAt = null, expected } of cases) {
           thread.status = status;
           thread.shell = shell;
+          thread.latestShownReplyAt = latestShownReplyAt;
           const entry = (yield* bots.list({})).bots[0]!;
           assert.deepStrictEqual(
             { status: entry.status, since: entry.since, unread: entry.unread === true },
@@ -1072,6 +1109,7 @@ it.effect(
         yield* bots.start();
         thread.status = "completed";
         thread.shell = replied;
+        thread.latestShownReplyAt = minute(10);
         const threadEvent = (type: "thread.model-selection-updated" | "thread.marked-unread") =>
           Queue.offer(harness.events, {
             id: EventId.make("event"),

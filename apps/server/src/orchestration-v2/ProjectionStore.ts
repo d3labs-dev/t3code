@@ -739,6 +739,13 @@ export interface ProjectionStoreV2Shape {
   readonly getThreadTitles: (
     threadIds: ReadonlyArray<ThreadId>,
   ) => Effect.Effect<Record<ThreadId, string>, ProjectionStoreV2Error>;
+  /**
+   * When the run behind the thread's newest reply the chat shows finished, or when that reply
+   * last changed while its run goes on.
+   */
+  readonly getLatestShownReplyAt: (
+    threadId: ThreadId,
+  ) => Effect.Effect<DateTime.Utc | null, ProjectionStoreV2Error>;
   /** Titles of the given threads that exist, with their project's title while it exists. */
   readonly getThreadAndProjectTitles: (
     threadIds: ReadonlyArray<ThreadId>,
@@ -8873,7 +8880,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       ${isIdleCompactionMessage(alias)}
       OR ${isMentionNoticeMessage(alias)}
     )`;
-    // Mirrors isAnsweredRun; strips the same marks as isBotNoReplyMessage.
+    // Mirrors !isBotNoReplyMessage on the message's text; strips the same marks.
+    const isShownReply = (alias: string) => {
+      const text = sql`trim(json_extract(${sql.literal(`${alias}.payload_json`)}, '$.text'), ${whitespace})`;
+      return sql`(
+        ${text} <> ''
+        AND upper(rtrim(
+          ltrim(${text}, ${"`*_\"'"} || ${whitespace}),
+          ${"`*_\"'.!"} || ${whitespace}
+        )) <> ${BOT_NO_REPLY_TOKEN}
+      )`;
+    };
+    // Mirrors isAnsweredRun.
     const isAnsweredShellRun = (alias: string) => {
       const run = sql.literal(alias);
       return sql`(
@@ -8885,7 +8903,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         )
         AND EXISTS (
           SELECT 1 FROM (
-            SELECT trim(json_extract(reply.payload_json, '$.text'), ${whitespace}) AS text
+            SELECT reply.payload_json
             FROM orchestration_v2_projection_messages reply
             WHERE reply.run_id = ${run}.run_id
               AND reply.role = 'assistant'
@@ -8893,11 +8911,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ORDER BY reply.created_at DESC, reply.message_id DESC
             LIMIT 1
           ) latest
-          WHERE latest.text <> ''
-            AND upper(rtrim(
-              ltrim(latest.text, ${"`*_\"'"} || ${whitespace}),
-              ${"`*_\"'.!"} || ${whitespace}
-            )) <> ${BOT_NO_REPLY_TOKEN}
+          WHERE ${isShownReply("latest")}
         )
       )`;
     };
@@ -10338,6 +10352,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return Object.fromEntries(rows.map((row) => [row.thread_id, row.title]));
     }, Effect.mapError(shellSnapshotReadError));
 
+    const getLatestShownReplyAt = Effect.fn("ProjectionStore.getLatestShownReplyAt")(function* (
+      threadId: ThreadId,
+    ) {
+      const rows = yield* sql<{ readonly shown_at: string }>`
+        SELECT COALESCE(run.completed_at, reply.updated_at) AS shown_at
+        FROM orchestration_v2_projection_messages reply
+        LEFT JOIN orchestration_v2_projection_runs run ON run.run_id = reply.run_id
+        WHERE reply.thread_id = ${threadId}
+          AND reply.role = 'assistant'
+          AND reply.streaming = 0
+          AND ${isShownReply("reply")}
+        ORDER BY reply.created_at DESC, reply.message_id DESC
+        LIMIT 1
+      `;
+      return rows[0] === undefined ? null : DateTime.makeUnsafe(rows[0].shown_at);
+    }, Effect.mapError(shellSnapshotReadError));
+
     const getThreadAndProjectTitles = Effect.fn("ProjectionStore.getThreadAndProjectTitles")(
       function* (threadIds: ReadonlyArray<ThreadId>) {
         if (threadIds.length === 0) return {};
@@ -10532,6 +10563,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
+      getLatestShownReplyAt: readOnReader(getLatestShownReplyAt),
       getThreadAndProjectTitles: readOnReader(getThreadAndProjectTitles),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),
