@@ -342,6 +342,9 @@ declare module "@tanstack/react-router" {
   }
 }
 
+let fileDropNavigationCount = 0;
+const nextFileDropNavigationId = () => `sidebar-file-drop-${(fileDropNavigationCount += 1)}`;
+
 function sameSidebarProviderEntries(
   left: ReadonlyMap<string, SidebarProviderEntry>,
   right: ReadonlyMap<string, SidebarProviderEntry>,
@@ -1722,7 +1725,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // Hand files to the composer only once this drop's own history entry commits. Wait on that
     // entry, not navigate: TanStack leaves navigate pending when a blocker declines the push,
     // and settles it early when a later navigation starts.
-    const navigationId = `sidebar-file-drop-${crypto.randomUUID()}`;
+    const navigationId = nextFileDropNavigationId();
     const settled = Promise.withResolvers<void>();
     let queuedId: string | null = null;
     const unsubscribeCommit = router.history.subscribe(({ location }) => {

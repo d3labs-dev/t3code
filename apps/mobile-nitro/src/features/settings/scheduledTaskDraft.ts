@@ -1,3 +1,4 @@
+import type { FormScheduledTask } from "@t3tools/client-runtime/scheduled-task-mcp-event";
 import {
   DEFAULT_SERVER_SETTINGS,
   scheduledTaskThreadMode,
@@ -6,7 +7,6 @@ import {
   type ProjectId,
   type ProviderInstanceId,
   type RuntimeMode,
-  type ScheduledTask,
   type ScheduledTaskThreadMode,
   type ServerConfig,
   type ServerProviderModel,
@@ -28,7 +28,7 @@ import { DEFAULT_SCHEDULE, scheduleDraftForTask, type ScheduleDraft } from "./sc
 export type ScheduledTaskWorkspace = "worktree" | "root" | "existing_worktree";
 
 export type ScheduledTaskDraft = {
-  readonly task: ScheduledTask | null;
+  readonly task: FormScheduledTask | null;
   readonly title: string;
   readonly prompt: string;
   readonly projectId: ProjectId | null;
@@ -221,7 +221,7 @@ export function createDraft(
   };
 }
 
-export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
+export function editDraft(task: FormScheduledTask): ScheduledTaskDraft {
   return {
     task,
     title: task.title,

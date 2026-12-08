@@ -27,13 +27,7 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  isFeedbackRequestActivityGroup,
-  isHandoffRequestActivityGroup,
-  isLinkRequestActivityGroup,
-  isSecretRequestActivityGroup,
-  type ThreadFeedEntry,
-} from "@t3tools/client-runtime/work-log/thread-feed";
+import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
 import {
   type AgentFeedbackPreview,
   AuthProvidersManageScope,
@@ -64,16 +58,23 @@ import {
   RequestNote,
   RequestOutcome,
   RequestTitle,
+  useRuntimeRequest,
 } from "./RequestCards.tsx";
 
 type ActivityGroup = Extract<ThreadFeedEntry, { type: "activity-group" }>;
 
+type Visibility = OrchestrationV2ProjectedTurnItem["visibility"];
+
 /** The feed entries apps/mobile draws as an agent's request card instead of work rows. */
-export const isAgentRequestActivityGroup = (entry: ActivityGroup) =>
-  isSecretRequestActivityGroup(entry) ||
-  isFeedbackRequestActivityGroup(entry) ||
-  isHandoffRequestActivityGroup(entry) ||
-  isLinkRequestActivityGroup(entry);
+export const isAgentRequestActivityGroup = (entry: ActivityGroup) => {
+  const type = entry.activities.length === 1 ? entry.activities[0]?.projectedItem.item.type : null;
+  return (
+    type === "secret_request" ||
+    type === "feedback_request" ||
+    type === "handoff_request" ||
+    type === "link_request"
+  );
+};
 
 /** apps/mobile's SecretRequestCard, FeedbackRequestCard, HandoffRequestCard and LinkRequestCard. */
 export function AgentRequestCard(props: {
@@ -81,15 +82,17 @@ export function AgentRequestCard(props: {
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
 }) {
   const { projectedItem } = props;
+  const { item, visibility } = projectedItem;
+  const card = { environmentId: props.environmentId, visibility };
   const content =
-    projectedItem.item.type === "secret_request" ? (
-      <SecretRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />
-    ) : projectedItem.item.type === "feedback_request" ? (
-      <FeedbackRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />
-    ) : projectedItem.item.type === "handoff_request" ? (
+    item.type === "secret_request" ? (
+      <SecretRequestCard {...card} item={item} />
+    ) : item.type === "feedback_request" ? (
+      <FeedbackRequestCard {...card} item={item} />
+    ) : item.type === "handoff_request" ? (
       <HandoffRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />
-    ) : projectedItem.item.type === "link_request" ? (
-      <LinkRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />
+    ) : item.type === "link_request" ? (
+      <LinkRequestCard {...card} item={item} />
     ) : null;
   return <View layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>{content}</View>;
 }
@@ -137,12 +140,13 @@ const answerOptions = { reportFailure: false, reportDefect: false } as const;
 
 function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly item: SecretRequestItem;
+  readonly visibility: Visibility;
 }) {
   const m = useMessages();
-  const { item, visibility } = props.projectedItem;
-  if (item.type !== "secret_request") return null;
-  const display = secretRequestDisplay(item, visibility, m);
+  const { item } = props;
+  const request = useRuntimeRequest(props.environmentId, item.threadId, item.requestId);
+  const display = secretRequestDisplay(item, request, props.visibility, m);
   if (display.kind === "pending") {
     return <PendingSecretRequest environmentId={props.environmentId} item={item} />;
   }
@@ -350,13 +354,14 @@ const FEEDBACK_TITLE = msg("Feedback for the T3 team");
 
 function FeedbackRequestCard(props: {
   readonly environmentId: EnvironmentId;
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly item: FeedbackRequestItem;
+  readonly visibility: Visibility;
 }) {
   const m = useMessages();
-  const { item, visibility } = props.projectedItem;
+  const { item } = props;
   const [open, setOpen] = useState(false);
-  if (item.type !== "feedback_request") return null;
-  const display = feedbackRequestDisplay(item, visibility, m);
+  const request = useRuntimeRequest(props.environmentId, item.threadId, item.requestId);
+  const display = feedbackRequestDisplay(item, request, props.visibility, m);
   if (display.kind === "pending") {
     return <PendingFeedbackRequest environmentId={props.environmentId} item={item} />;
   }

@@ -170,7 +170,7 @@ export function submitUserInput(ref: ThreadRef, request: ThreadPendingUserInput)
 
 export function dismissUserInput(ref: ThreadRef, request: ThreadPendingUserInput) {
   return whileResponding(request.requestId, () =>
-    runAtomCommand(appAtomRegistry, threadEnvironment.dismissUserInput, {
+    runAtomCommand(appAtomRegistry, threadEnvironment.dismissRequest, {
       environmentId: ref.environmentId,
       input: { threadId: ref.threadId, requestId: request.requestId },
     }),

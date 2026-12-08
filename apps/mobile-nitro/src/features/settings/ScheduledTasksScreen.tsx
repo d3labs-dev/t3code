@@ -9,6 +9,10 @@ import {
   WEBHOOK_FILTER_OPS,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
+import {
+  type FormScheduledTask,
+  isFormScheduledTask,
+} from "@t3tools/client-runtime/scheduled-task-mcp-event";
 import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
@@ -194,8 +198,10 @@ function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now
       outcome,
     );
   };
-  const edit = (task: ScheduledTask) =>
+  const edit = (task: ScheduledTask) => {
+    if (!isFormScheduledTask(task)) return;
     navigation.push("ScheduledTask", { environmentId, taskId: task.id });
+  };
 
   return (
     <GroupedSection title={props.target.label}>
@@ -293,7 +299,12 @@ export function ScheduledTaskScreen() {
       </SettingsPage>
     );
   }
-  const task = taskId === null ? null : (data.tasks.find((entry) => entry.id === taskId) ?? null);
+  const task =
+    taskId === null
+      ? null
+      : (data.tasks.find(
+          (entry): entry is FormScheduledTask => entry.id === taskId && isFormScheduledTask(entry),
+        ) ?? null);
   if (taskId !== null && task === null) {
     return (
       <SettingsPage>
@@ -415,7 +426,7 @@ function defaultProjectForEnvironment(
 
 function ScheduledTaskEditor(props: {
   readonly initialEnvironmentId: EnvironmentId;
-  readonly task: ScheduledTask | null;
+  readonly task: FormScheduledTask | null;
 }) {
   const m = useMessages();
   const locale = useLocale();

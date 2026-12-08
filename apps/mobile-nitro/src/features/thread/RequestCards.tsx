@@ -10,7 +10,14 @@ import {
   type ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { buildPendingUserInputAnswers } from "@t3tools/client-runtime/state/pending-user-input";
-import type { ProviderApprovalOption, ScopedThreadRef } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type {
+  EnvironmentId,
+  ProviderApprovalOption,
+  RuntimeRequestId,
+  ScopedThreadRef,
+  ThreadId,
+} from "@t3tools/contracts";
 import { msg, plural, part as gtPart } from "gt-i18n";
 import { useState } from "react";
 import { Text, TextInput, View } from "nitro-ui-renderer";
@@ -26,11 +33,25 @@ import {
   userInputDrafts,
   userInputDraftsAtom,
 } from "../../state/threadRequests.ts";
+import { environmentThreadDetails } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { MessageMarkdown } from "./MessageMarkdown.tsx";
+
+/** The record a request card shows; null until the thread's detail has loaded it. */
+export function useRuntimeRequest(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  requestId: RuntimeRequestId,
+) {
+  return useAtomValue(
+    environmentThreadDetails.threadAtom(scopeThreadRef(environmentId, threadId)),
+    (thread) =>
+      thread?.projection.runtimeRequests.find((request) => request.id === requestId) ?? null,
+  );
+}
 
 const NO_LONGER_AVAILABLE = msg(
   "The provider process for this request is no longer available. Interrupt or restart the run to continue.",

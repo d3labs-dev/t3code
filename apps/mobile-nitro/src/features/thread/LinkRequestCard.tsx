@@ -54,6 +54,7 @@ import {
   RequestNote,
   RequestOutcome,
   RequestTitle,
+  useRuntimeRequest,
 } from "./RequestCards.tsx";
 
 /** apps/mobile's LINK_ACCESS_CHOICES: read-only, then the runtime modes. */
@@ -106,12 +107,19 @@ const declineOptions = { reportFailure: false, reportDefect: false } as const;
  */
 export function LinkRequestCard(props: {
   readonly environmentId: EnvironmentId;
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly item: LinkRequestItem;
+  readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
 }) {
   const m = useMessages();
-  const { item, visibility } = props.projectedItem;
-  if (item.type !== "link_request") return null;
-  const display = linkRequestDisplay(item, visibility, (access) => accessLabel(access, m), m);
+  const { item } = props;
+  const request = useRuntimeRequest(props.environmentId, item.threadId, item.requestId);
+  const display = linkRequestDisplay(
+    item,
+    request,
+    props.visibility,
+    (access) => accessLabel(access, m),
+    m,
+  );
   if (display.kind === "pending") {
     return <PendingLinkRequest environmentId={props.environmentId} item={item} />;
   }

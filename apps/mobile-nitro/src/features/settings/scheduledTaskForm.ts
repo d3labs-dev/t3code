@@ -5,6 +5,10 @@ import {
   webhookFilterDraftsChanged,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
+import {
+  type FormScheduledTask,
+  mcpEventScheduleLabel,
+} from "@t3tools/client-runtime/scheduled-task-mcp-event";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import {
   isWebhookDedupeTemplate,
@@ -49,7 +53,7 @@ export const DEFAULT_SCHEDULE: ScheduleDraft = {
   savedFilters: [],
 };
 
-export function scheduleDraftForTask(task: Pick<ScheduledTask, "schedule">): ScheduleDraft {
+export function scheduleDraftForTask(task: Pick<FormScheduledTask, "schedule">): ScheduleDraft {
   switch (task.schedule.type) {
     case "fixed_time":
       return {
@@ -229,6 +233,7 @@ export function describeSchedule(
   resolve: MessageResolver,
   locale: string,
 ): string {
+  if (task.schedule.type === "mcp_event") return mcpEventScheduleLabel(task.schedule, resolve);
   if (task.schedule.type === "webhook") return resolve(msg("On webhook"));
   if (task.schedule.type === "once") {
     const runAt = new Date(task.schedule.runAt);
