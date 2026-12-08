@@ -702,14 +702,27 @@ export function turnItemAwaitsAnswer(
   return "requestId" in item && pendingRequestIds.has(item.requestId);
 }
 
-/** The card the composer slot shows: the oldest one still waiting. Approvals have their own slot. */
-export function firstWaitingCard<Row extends WaitingCardRow>(
+/** Cards waiting on the user, oldest first; the composer slot shows the first. Approvals have their own slot. */
+export function waitingCards<Row extends WaitingCardRow>(
   rows: ReadonlyArray<Row>,
   pendingRequestIds: ReadonlySet<RuntimeRequestId>,
-): Row | null {
-  return (
-    rows.find(
-      (row) => row.item.type !== "approval_request" && turnItemAwaitsAnswer(row, pendingRequestIds),
-    ) ?? null
+): ReadonlyArray<Row> {
+  return rows.filter(
+    (row) => row.item.type !== "approval_request" && turnItemAwaitsAnswer(row, pendingRequestIds),
   );
+}
+
+/** The line a collapsed waiting card keeps. */
+export function waitingCardTitle(item: WaitingCardRow["item"]): string {
+  if (item.title) return item.title;
+  switch (item.type) {
+    case "bot_design_request":
+      return item.design.name;
+    case "secret_request":
+      return item.label;
+    case "link_request":
+      return item.reason;
+    default:
+      return "";
+  }
 }

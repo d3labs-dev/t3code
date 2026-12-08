@@ -9992,6 +9992,9 @@
   "e8077c880effb48e": "Klicken, um das Konto auszublenden",
   "6df4c22a9ae17336": "Nutzung verwalten",
   "afdcf9a76edcdcff": [["additions"], " Hinzufügungen, ", ["deletions"], " Löschungen"],
+  "fbd955353d0ea64f": "Karte aufklappen",
+  "eea200a1bede92b3": [["count"], " wartend"],
+  "060ef5a8655c939a": "Karte einklappen",
   "4c363d865e9f082e": "Projekt wählen",
   "348af08b0abfeedd": "Projekt hinzufügen",
   "1bbfd30a652f7e0f": "oder ohne Projekt starten",
@@ -22366,7 +22369,6 @@
       }
     ]
   ],
-  "eea200a1bede92b3": [["count"], " wartend"],
   "417e75621733422e": [["count"], " beantwortet"],
   "63b544ca065ab8d5": "Übersprungene ausblenden",
   "8ee0c7ef7b01eb58": [["count"], " übersprungene anzeigen"],

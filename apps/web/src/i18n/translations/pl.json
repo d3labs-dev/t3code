@@ -10863,6 +10863,9 @@
   "e8077c880effb48e": "Kliknij, aby ukryć konto",
   "6df4c22a9ae17336": "Zarządzaj użyciem",
   "afdcf9a76edcdcff": [["additions"], " dodanych, ", ["deletions"], " usuniętych"],
+  "fbd955353d0ea64f": "Rozwiń kartę",
+  "eea200a1bede92b3": [["count"], " oczekuje"],
+  "060ef5a8655c939a": "Zwiń kartę",
   "4c363d865e9f082e": "Wybierz projekt",
   "348af08b0abfeedd": "Dodaj projekt",
   "1bbfd30a652f7e0f": "albo zacznij bez projektu",
@@ -23908,7 +23911,6 @@
       }
     ]
   ],
-  "eea200a1bede92b3": [["count"], " oczekuje"],
   "417e75621733422e": [["count"], " z odpowiedzią"],
   "63b544ca065ab8d5": "Ukryj pominięte",
   "8ee0c7ef7b01eb58": ["Pokaż ", ["count"], " pominiętych"],
