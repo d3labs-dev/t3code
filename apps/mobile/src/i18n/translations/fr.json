@@ -1,4 +1,6 @@
 {
+  "20bcb51b72f81d18": "Charger quand même",
+  "ff043b6f11a3c75e": "Ce fichier est trop volumineux pour être prévisualisé.",
   "1cddd78588e82fc5": "Discussions",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Tickets",
@@ -83,10 +85,9 @@
   "988da29897defaed": "Réessayez.",
   "29a31520331dd309": "Certaines images n’ont pas pu être lues.",
   "97275f1e88685cc7": "Impossible de joindre le texte collé",
-  "150c59747cd2f473": "Impossible de joindre le fichier",
   "6c268814a463830b": "Impossible de joindre la photo ou la vidéo",
+  "150c59747cd2f473": "Impossible de joindre le fichier",
   "669bcd01847bdf30": "Impossible d’ouvrir la photothèque.",
-  "b3e9819921187846": "Impossible d’ouvrir l’appareil photo.",
   "4e711a1f314ce9de": "Impossible d’ouvrir le sélecteur de fichiers.",
   "dc7e5a6180d4c3c2": ["Impossible de lire « ", ["name"], " »."],
   "ae8491fba28c9fc7": "Les pièces jointes vidéo ne sont pas disponibles ici.",
@@ -134,13 +135,6 @@
   "231ebd12f91c2ba1": "Réessayer maintenant",
   "10da7d087cc8511f": "Fermer",
   "90affb45e8855742": ["Ouvrir sur ", ["host"]],
-  "ee904ce2d9eb12e8": "Impossible de charger cette image.",
-  "0b069aa27d11360d": "Réessayer",
-  "e5d6452f7cc33d19": "Enregistrer l’image",
-  "206e7ded56e57bd0": "Enregistré dans Photos",
-  "5d9ec13a4496fad2": "Impossible d’enregistrer l’image",
-  "3b4425712658dc07": "Autorisez T3 Code à ajouter des photos dans Réglages.",
-  "2d73953823ca7484": [["position"], " sur ", ["total"]],
   "222febaf80bd2401": "Obsolète",
   "8f29268b15b0a3c9": "En échec",
   "23690dc2752c51ab": "Terminé",
@@ -451,14 +445,11 @@
   "e415d3fa370ee1ca": "Ouvrir dans le navigateur",
   "67e986f069cdaa44": "Ouvrir dans Safari",
   "6a46665bf291e113": "Partager",
+  "aaa8d2ef5b9ce1ab": "Enregistrer la vidéo",
+  "e5d6452f7cc33d19": "Enregistrer l’image",
   "803b8be95bc84f86": ["Enregistré dans ", ["folder"]],
   "adf5b34fa8c2558e": "Impossible d’enregistrer la vidéo",
-  "3ddbe29369a0f958": "La vidéo est trop volumineuse pour être partagée en tant que fichier",
-  "83eb023509d8d7e6": "Les vidéos de plus de 50 Mo ne peuvent pas être partagées directement. Enregistrez-la dans Photos ou partagez un lien temporaire (les destinataires doivent pouvoir accéder à ce serveur).",
-  "9c628cb3fde9da73": "Les vidéos de plus de 50 Mo ne peuvent pas être partagées directement. Enregistrez-la sur votre appareil ou partagez un lien temporaire (les destinataires doivent pouvoir accéder à ce serveur).",
-  "fac006738a9bb6b1": "Partager le lien",
-  "155b5572ac312150": "Impossible de partager le fichier",
-  "aaa8d2ef5b9ce1ab": "Enregistrer la vidéo",
+  "5d9ec13a4496fad2": "Impossible d’enregistrer l’image",
   "02a856cd05be1a3a": "Partager",
   "a2abf7c762846f68": "Image",
   "0b303b3ba7026e1f": "Fichiers",
@@ -482,20 +473,15 @@
   "54b1dcb4f1e09e57": "Chargement du PDF...",
   "78f92f77b25e0470": "Impossible de charger le PDF",
   "64419c6b039ed4f0": "Le PDF n’a pas pu être chargé.",
-  "3d7f0127e2fee356": "Enregistrement…",
-  "c8e72948aaef7156": "Enregistré",
-  "d7607321ec3bd1a8": "Enregistrer",
-  "4a9289e77a1b2b26": "Ouverture de la feuille de partage…",
   "0510d67033913b3f": "Impossible de parcourir ce ZIP",
   "af8f2a96e9672196": [["error"], " Enregistrez le ZIP pour l’ouvrir dans une autre app."],
   "7fcd2323ff2d0db8": "Il est peut-être incomplet ou endommagé. Enregistrez le ZIP pour l’ouvrir dans une autre app.",
-  "ff043b6f11a3c75e": "Ce fichier est trop volumineux pour être prévisualisé.",
+  "c93f1b3dfbe58a92": "Trop volumineux pour être parcouru ici",
   "b401dc3c2f7e61bb": "Impossible de télécharger ce ZIP",
   "8c18fd07bd45995d": "Vérifiez la connexion à cet environnement et réessayez.",
   "da7046455e7d4ecb": "Ouverture du ZIP...",
   "ea130b171ebcb8cd": "Téléchargement annulé",
   "bde787813659d239": "Le ZIP n’a pas été téléchargé. Réessayez pour lister ses fichiers.",
-  "20bcb51b72f81d18": "Charger quand même",
   "fecb660d5f347ef9": "Enregistrer le ZIP",
   "1b3dad9b33723237": [
     [
@@ -522,7 +508,6 @@
     ]
   ],
   "dacf5e91681c0bf1": "Retour",
-  "c93f1b3dfbe58a92": "Trop volumineux pour être parcouru ici",
   "e484739922d1e141": [
     "Les aperçus s’arrêtent à ",
     ["size"],
@@ -598,7 +583,6 @@
   "51bac5d7ec223674": "Tous les environnements",
   "e5680bbaf9f83c44": "Projet",
   "b80b9f86f2172c46": "Tous les projets",
-  "48be2e3b88eaa9d1": "Sélectionner",
   "265b5694c307f960": "Recherche dans les messages des fils…",
   "0a92a01bc45dbf9e": ["Recherche de « ", ["query"], " » dans les messages."],
   "4fb8f22ba6bb3b31": "Échec de la recherche",
@@ -616,8 +600,6 @@
   "2451a27fb2dd15e8": "Aucun fil pour l’instant",
   "d9f2653c30769c69": "Créez une tâche pour démarrer une nouvelle session de code.",
   "8b479a8cc85ec5d8": "Rechercher des fils",
-  "3d7bbc303ccd2dd1": "Plus d’actions",
-  "eef86042b35e9374": "Sélectionner des fils",
   "151bdbc3fd1566aa": "Ajouter un environnement",
   "48fd5559566d388a": "Masquer l’avis",
   "0f504cbe523e5f00": "Jusqu’à résolution",
@@ -695,7 +677,6 @@
       }
     ]
   ],
-  "a23adc330fb9a3a3": "Afficher moins",
   "9b51a3499fc09585": "Personnalisé…",
   "9f6b439458af058c": "Connexion",
   "6709f3d2bb833134": "Reconnexion",
@@ -717,8 +698,6 @@
   "ac0e7f48d9a9bd7e": "Reporter",
   "b457763e63509c34": ["Choisir quand reporter ", ["title"]],
   "ec4f6e28432c3506": "Reporter jusqu’à",
-  "e881e0167d419c25": [["title"], " (sélectionné)"],
-  "d94129ffe0e9924e": [["title"], " (non sélectionné)"],
   "d49a2e7210b8429e": "Archiver",
   "b824dc7196e552ef": ["Archiver ", ["title"]],
   "9a51a5f0242574c1": "Réveiller",
@@ -742,30 +721,6 @@
   "9d28d58651b90271": "Marquer comme non lu",
   "be9c6f9e4e9bd781": "Transformer en projet",
   "b4ed06cfd051c3f4": "Réveiller le fil",
-  "4155b76a259950e4": ["Clore (", ["count"], ")"],
-  "6b3182e820b112bf": ["Rouvrir (", ["count"], ")"],
-  "9880288bddc83b5a": ["Archiver (", ["count"], ")"],
-  "09c559484f1464e3": ["Reporter (", ["count"], ")"],
-  "28fac855eaafbc19": ["Réveiller (", ["count"], ")"],
-  "cf2eb95127c7b368": ["Épingler (", ["count"], ")"],
-  "b94750dcbef2bb4d": ["Désépingler (", ["count"], ")"],
-  "d5c00487eb087c4c": ["Régénérer les titres (", ["count"], ")"],
-  "d16419640330f989": "Régénérer les titres",
-  "0dd9c50df357f591": ["Marquer comme non lu (", ["count"], ")"],
-  "fc5b2a4b55f5fcc0": ["Supprimer (", ["count"], ")"],
-  "8738fbeb3a1cf5db": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " sélectionné"],
-        "other": [["count"], " sélectionnés"]
-      }
-    ]
-  ],
-  "6f083128b9828423": "Tout désélectionner",
-  "9dd213c5175c8eca": "Tout sélectionner",
-  "80573729671bc914": "Annuler la sélection",
   "3bcac46e6636e88c": [
     [
       "count",
@@ -787,9 +742,9 @@
   "e45dcf348dd8213e": "Cette connexion ne peut pas modifier les fils.",
   "00fd39155f15d018": "Le serveur de cet environnement ne permet pas encore de clore les fils. Mettez à jour le serveur pour utiliser Clore.",
   "1bc98082547bea7b": "Ce fil est en cours. Interrompez-le d’abord, puis réessayez.",
-  "d1d4186f433d5161": "Impossible de rétablir le report",
   "62665fcc9d0035d5": "Impossible d’annuler le désépinglage",
   "462b43405ff77a6b": "Impossible d’annuler la clôture",
+  "d1d4186f433d5161": "Impossible de rétablir le report",
   "94a3b12ed12fc440": "Le fil n’a pas pu être reporté.",
   "094a9abda77d1989": "Impossible d’annuler l’action sur le fil",
   "c81f48a1488d2e78": "Supprimer le fil ?",
@@ -837,136 +792,6 @@
   "97be0bc26acbaf9b": "Impossible de déplacer le fil",
   "81e765a9d8205e0d": "Le serveur de cet environnement ne permet pas de réordonner ces fils. Mettez à jour le serveur pour les organiser.",
   "a43197fc01c3931b": "Le fil n’a pas pu être déplacé.",
-  "f47d10ffa0b3695e": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Impossible de clore ", ["count"], " fil"],
-        "other": ["Impossible de clore ", ["count"], " fils"]
-      }
-    ]
-  ],
-  "039627a71a320b43": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Impossible de rouvrir ", ["count"], " fil"],
-        "other": ["Impossible de rouvrir ", ["count"], " fils"]
-      }
-    ]
-  ],
-  "0d201fedf15c35be": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Impossible de reporter ", ["count"], " fil"],
-        "other": ["Impossible de reporter ", ["count"], " fils"]
-      }
-    ]
-  ],
-  "767a48d6d8f93ee5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Impossible de réveiller ", ["count"], " fil"],
-        "other": ["Impossible de réveiller ", ["count"], " fils"]
-      }
-    ]
-  ],
-  "589c51f650ba0b4d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Impossible d’épingler ", ["count"], " fil"],
-        "other": ["Impossible d’épingler ", ["count"], " fils"]
-      }
-    ]
-  ],
-  "0ed2ab439be022b6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Impossible de désépingler ", ["count"], " fil"],
-        "other": ["Impossible de désépingler ", ["count"], " fils"]
-      }
-    ]
-  ],
-  "a7d31a790bc73175": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Impossible de régénérer ", ["count"], " titre"],
-        "other": ["Impossible de régénérer ", ["count"], " titres"]
-      }
-    ]
-  ],
-  "892bb98d33e1ccf2": "Le fil n’a pas pu être marqué comme non lu.",
-  "4c0c891c91aca1dd": "Impossible de marquer le fil comme non lu",
-  "a34a4a636f193311": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Impossible de marquer ", ["count"], " fil comme non lu"],
-        "other": ["Impossible de marquer ", ["count"], " fils comme non lus"]
-      }
-    ]
-  ],
-  "34967004640915a5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Impossible d’archiver ", ["count"], " fil"],
-        "other": ["Impossible d’archiver ", ["count"], " fils"]
-      }
-    ]
-  ],
-  "67b15904fced4288": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Supprimer ", ["count"], " fil ?"],
-        "other": ["Supprimer ", ["count"], " fils ?"]
-      }
-    ]
-  ],
-  "46d17a7af9b7dd41": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Ce ",
-          ["count"],
-          " fil sera définitivement supprimé, y compris son historique de terminal."
-        ],
-        "other": [
-          "Ces ",
-          ["count"],
-          " fils seront définitivement supprimés, y compris leur historique de terminal."
-        ]
-      }
-    ]
-  ],
-  "5fb8231d1d42c797": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Impossible de supprimer ", ["count"], " fil"],
-        "other": ["Impossible de supprimer ", ["count"], " fils"]
-      }
-    ]
-  ],
   "2c48d0c6ee3cc9ec": "maintenant",
   "be0b1613de92e6ea": [["count"], " min"],
   "2623428ac6566efa": [["count"], " h"],
@@ -975,36 +800,6 @@
   "b4ccae094c938f64": "Fil clos",
   "a8fc51f0b2663813": "Fil reporté",
   "01d4c303ea0528cd": "Fil désépinglé",
-  "2e7823c3a1ea0564": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil clos"],
-        "other": [["count"], " fils clos"]
-      }
-    ]
-  ],
-  "665b0fefb5dad10b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil reporté"],
-        "other": [["count"], " fils reportés"]
-      }
-    ]
-  ],
-  "30592e2c1fb19357": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil désépinglé"],
-        "other": [["count"], " fils désépinglés"]
-      }
-    ]
-  ],
   "c9d86f68f5e2e61f": "Annuler",
   "dd633616606eb095": "Rechercher des labels",
   "fc859072a76ba3d6": "Rechercher des personnes",
@@ -1021,6 +816,7 @@
   "a08dc15d5a75f0af": "Titre",
   "9c14882e16c9eef8": "Écrivez en Markdown…",
   "08e6731c7e71f01a": "Vous ne pouvez pas modifier ce ticket.",
+  "3d7f0127e2fee356": "Enregistrement…",
   "f014b8c4f111a8d0": "Impossible de modifier les libellés",
   "ceb04aa7bec4922a": "La modification des libellés nécessite un accès de triage sur ce gestionnaire de tickets.",
   "bc34dd4771eb7472": "Impossible de modifier les assignés",
@@ -1122,8 +918,9 @@
   "12f9d264060c664a": "In messages",
   "97d101d919c70e1e": "Searching messages…",
   "6e8122bde65de7f1": "Rechercher des commandes, des projets et des fils…",
+  "80cd3498537b75c5": "Command palette",
   "a480b18658a30b68": "Ouvrir le lien",
-  "f0f10661820bdfea": "Copié",
+  "fac006738a9bb6b1": "Partager le lien",
   "1d6d1bc6b624d711": "Copier en Markdown",
   "83d282f3430621a8": "Copier l’URL de l’image",
   "63be85f17b77b3ff": "Copier les URL des images",
@@ -1162,8 +959,6 @@
   "63017a5a1c6eb4e8": "Hors ligne",
   "55393098bd856131": ["Prochaine reconnexion à ", ["time"]],
   "25182e5ca205e3b4": "Se reconnecter maintenant",
-  "ef49c6f22f633457": "Épinglés",
-  "aeb972e11dbabcdc": "Autres environnements",
   "d485924edc843cf7": "Impossible de démarrer sans projet",
   "e899c19bd86a5f78": "Le dossier des fils sans projet n’a pas pu être créé.",
   "985e9f1dac7c604e": "Rechercher des projets",
@@ -1188,6 +983,7 @@
   "93d59b8f1587be26": "Ce projet ne suit aucun dépôt",
   "327bba2f0381e93b": "Choisissez les dépôts sur lesquels ce fil travaille.",
   "d8a076d180a42eeb": "Chacun reçoit son propre worktree sur la branche du fil.",
+  "9dd213c5175c8eca": "Tout sélectionner",
   "7a06c344a44a1337": "Tout désélectionner",
   "92be104537cb5f65": "Démarrage du fil…",
   "7787148f1b8bc2dd": "Attendez la fin du clonage du projet.",
@@ -1722,6 +1518,7 @@
   "1aa5cbd1d8ce8285": "Options de fusion",
   "17f5121169a348db": "Relancer la recherche de la pile",
   "33bc2aeaf6694cf8": "Pile",
+  "2d73953823ca7484": [["position"], " sur ", ["total"]],
   "aef142f9fb3c59c7": [["position"], " sur ", ["total"], " · enregistré"],
   "2966a0d97a92dcbe": "Actuelle",
   "0c3d9c3a59106e4d": [
@@ -1730,6 +1527,7 @@
     ". Ouvrez une couche pour la relire ou fusionner la pile via cette couche."
   ],
   "aab252b6f21fd9e3": "Modifier",
+  "a23adc330fb9a3a3": "Afficher moins",
   "c269e209043238c5": "Afficher plus",
   "9ff8fea51677383d": "Vérifications terminées",
   "157fff4c984665e4": "Vérifications en échec",
@@ -2388,6 +2186,7 @@
   "e2b627ac127b8f23": ["Le serveur a renvoyé le statut ", ["status"], "."],
   "f1717c61ed32a017": "La page n’a pas pu être chargée.",
   "c6b699978e3dfc11": "Impossible de charger les documents juridiques",
+  "0b069aa27d11360d": "Réessayer",
   "ca49803f0ea85df9": "Diagnostic de connexion",
   "529a904149d3529b": [
     "When the app connects to a computer through ",
@@ -2401,6 +2200,7 @@
   "551565c1486bab13": "Rien n’a fait planter l’app au lancement ces 7 derniers jours.",
   "21909c9df33e218b": "Actions",
   "45ec6d84fb794278": "Paste or share the report into a GitHub issue. It contains the app version, the JavaScript error message, and the component stack. Error messages can quote values from the app, so read it over before sharing.",
+  "f0f10661820bdfea": "Copié",
   "b2f86b4d505ef0ab": "Copier le rapport de plantage",
   "6aadf8f63ee2f29a": "Share crash report",
   "99f461386ef60b26": "Preparing report…",
@@ -2573,17 +2373,11 @@
   "7f5cfe1a85fac4f2": "Connectez cet environnement pour le gérer.",
   "3506f333d9e42368": "Cette connexion n’est pas autorisée à gérer l’environnement.",
   "4b600395ccdec9fc": "Connexion",
-  "58781dc210c29b9b": "Épingler",
-  "7e5ae6b7615b70f6": "Les environnements épinglés apparaissent en premier dans les sélecteurs d’environnement.",
   "3bc87e304318762a": "L’action n’a pas pu être effectuée. Réessayez.",
   "7f209eb6bb209579": "Routes",
   "f162c234def3ab67": "Essayées dans cet ordre. Ajoutez une route en appairant à nouveau cet environnement avec un lien provenant d’un autre réseau.",
   "d6d44db75e57322b": "Utilisée",
   "40f2237f3d34185f": "Connexion refusée",
-  "e0714695efb14842": "trouvée automatiquement",
-  "7277ba8fdbec9bf4": "associé directement",
-  "ef47854ab3206640": "Association…",
-  "38d7dab5d4d934bd": "Associer directement",
   "56a8ce1ec65b9995": ["Mis à jour vers ", ["version"], "."],
   "33568e1ec527ca9b": "Redémarrage et reconnexion…",
   "b87311431b699e09": "Installation de la mise à jour…",
@@ -2626,12 +2420,7 @@
   "0c642bfe7530bfda": "À votre demande, un court rapport vous est présenté et vous l'envoyez si vous l'approuvez.",
   "7649181bd2173f19": "Automatique",
   "1c3550ca6f3e631a": "Les agents signalent aussi spontanément les problèmes qu'ils rencontrent dans T3 Code.",
-  "6274c9c302ffafc6": "Barre latérale",
-  "305873990baf4738": "Regroupe les fils de la barre latérale dans des dossiers de projet. Les fils épinglés restent en haut, les fils reportés et clos restent sous les dossiers.",
-  "ccc1e5c173b087a2": "Barre latérale classique (regrouper par projet)",
   "7f4410b72f4ab572": ["Bêta : ", ["feature"]],
-  "2f50aa20dc2b1bf0": "Groupes de fils",
-  "af6b4f3907152a1f": "Garde ensemble dans la liste des fils les fils liés d'une machine, avec des fils d'autres projets et machines. Ses agents peuvent lire et modifier les groupes. Activez-le pour chaque machine. Créez et modifiez les groupes sur le Web ou sur ordinateur.",
   "1c1929d5704758d3": "Environnements associés",
   "c7bf5f50c9f01bd4": "Permet aux agents d’une machine de travailler sur vos autres machines, et aux leurs de travailler sur celle-ci. Activez l’option sur chaque machine. Tant qu’elle est désactivée, rien de nouveau ne démarre via une association ; les tâches en cours se terminent.",
   "eaa192350a5a77de": "Checkout rapide des worktrees",
@@ -2697,6 +2486,7 @@
   ],
   "63b1d0d5fac389c6": "Live Activities indisponibles",
   "afe11ecd36dac56f": "Impossible d’activer les mises à jour de l’activité des agents.",
+  "d54834c9ff78cc32": "Impossible de désactiver les mises à jour de l’activité des agents.",
   "8550992440d452e9": "Live Updates des agents",
   "6d63f6013a39f986": "Activité en cours des agents",
   "776b65760a83bf16": "Mises à jour des Live Activities",
@@ -2736,7 +2526,6 @@
   "de336a36ed3702e1": "S’applique à la zone de saisie quand un clavier physique est connecté.",
   "6fd8b0f580e69288": "Shortcuts",
   "3dd3065dbcc29dd1": "Open command palette",
-  "80cd3498537b75c5": "Command palette",
   "3c5d787d0d7f483a": "Jump to thread",
   "20651692094c6a10": "Next machine",
   "e98b74aba820f414": "Regrouper par dépôt",
@@ -2749,6 +2538,7 @@
   "2d305326dda2e5da": "Par défaut du système",
   "dc07aa37cbf0c321": "Regroupement des projets",
   "8350874538c8d96b": "Utilisé par Paramètres → Projets.",
+  "6274c9c302ffafc6": "Barre latérale",
   "b7b0662e634f2b0f": "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
   "557a6e22489fb58d": "Section En cours",
   "bd96d1be6b0a3e4e": "Nouveaux fils",
@@ -2760,9 +2550,6 @@
   "4f45df35356752d3": "Votre message parvient immédiatement à l’agent et modifie ce sur quoi il travaille.",
   "c6b68b5251170cac": "Pendant que l’agent travaille",
   "d0d51de28c6c1199": "L’appui long sur Envoyer, qui utilise l’autre option une seule fois, n’est pas encore disponible.",
-  "5963543c7c6a2c47": "Retour haptique",
-  "b5db608b982cf547": "Haptique pendant la diffusion",
-  "83b0225b2d79b155": "Vibrer pendant la réception des réponses.",
   "b752d257b98e76e8": "Dépôt Git",
   "bf3283f05a785a2d": "Dossier",
   "e9e59cea46148bff": "Introuvable",
@@ -2847,7 +2634,6 @@
   "c86301c5839b837a": "Continue one thread",
   "61e1c641d5d79afa": "Fresh session in one thread",
   "ef53234e7822c472": "Connectez un environnement pour voir et créer des tâches planifiées.",
-  "b1da843da12c2933": ["Échec de la dernière exécution : ", ["error"]],
   "fa68c8daf15dc314": [["schedule"], " · En pause"],
   "c7679da7fa17d936": [["schedule"], " · ", ["nextRun"]],
   "97b1c933652c3404": "La connexion a été interrompue avant le chargement des tâches.",
@@ -2857,6 +2643,7 @@
   "0e7073cce8b153c8": "Impossible d’exécuter la tâche",
   "a38658ac69f74ec8": "Impossible de mettre à jour la tâche",
   "6ae5ca29f022cd56": "Impossible de supprimer la tâche",
+  "b1da843da12c2933": ["Échec de la dernière exécution : ", ["error"]],
   "8e922e5211799412": ["Actions pour ", ["title"]],
   "201d23b39a70d0df": "Reprendre",
   "ee3624f690dee81b": "Exécuter maintenant",
@@ -3151,10 +2938,6 @@
   "b20b211e83d282ce": "file d’attente",
   "70e10e8240b25752": "réorienter",
   "29af836a9813fd87": "pendant que l’agent travaille",
-  "d10ff70f121a7296": "haptique",
-  "b81bb062c27f461b": "haptique pendant la diffusion",
-  "a1c25237e923958d": "vibration",
-  "0a118e17be80ac33": "vibrer",
   "fabf341453338782": "Clavier",
   "962bf4b27886035b": "touche retour",
   "2820e65c890f459c": "envoyer le message",
@@ -3200,9 +2983,6 @@
   "1c6dd8b2bd4bc368": "garder éveillé",
   "65be55ab7a5695a0": "Labs",
   "6200e29a6517a89e": "bêta",
-  "d8869422c5aa73ba": "barre latérale classique",
-  "389e6062b31e2e28": "regrouper par projet",
-  "d9de4536f5f3e2f0": "dossiers de projet",
   "90e1ef609e516583": "environnements associés",
   "ff10e831e3611536": "checkout rapide des worktrees",
   "fcac476519a8afec": "retours des agents",
@@ -3312,26 +3092,6 @@
   "94faa9bf76c95da8": ["Associé le ", ["date"]],
   "d72c13c30407b66f": "Tunnel géré",
   "e05efae41456075d": "Publication de l’activité uniquement",
-  "f86e7e678621647e": "Impossible d'ajouter la machine",
-  "8b883c038d6b98a6": "Impossible de refuser la machine",
-  "c8b8bfa02ce2575d": "Machines en attente d'ajout",
-  "9a4c4e1a10272353": [
-    "Indiqué : ",
-    ["platform"],
-    " ",
-    ["arch"],
-    ", ",
-    ["product"],
-    " ",
-    ["version"]
-  ],
-  "e126665a344fb619": ["Vu depuis ", ["observed"]],
-  "ae12614ead202764": ["Demandé ", ["time"]],
-  "7edc09b5a4d33940": "Ajoutez-la uniquement si la machine affiche ce code.",
-  "e302302d2510a1fc": "En attente de la connexion de la machine",
-  "b62ac288a6997417": "La clé de cette demande ne correspond pas. Refusez-la.",
-  "f574e91662aef3a8": "Refuser",
-  "01a419e11bbdf6df": "Ajouter la machine",
   "899d14ca4313cbfc": "Impossible de désinscrire le serveur.",
   "c99e8d1021a90ea8": "Impossible de désinscrire le serveur",
   "6f56ff5d7cff7b06": [["message"], "\n\nID de trace : ", ["traceId"]],
@@ -3721,7 +3481,6 @@
   "a8073ccc0a20aa58": "Choisissez un passage à citer dans votre réponse.",
   "3f4b0e3156bf9719": "Aucun texte citable dans ce message.",
   "dd49d96a064a7fc3": "Citer dans la réponse",
-  "56ef974c72b05473": "Prendre une photo",
   "9291d0f6e8eeb956": "Photothèque",
   "bff221736dc3a885": "Choisir des fichiers",
   "cfa7bb72203c70a8": "Ajouter une pièce jointe",
@@ -3859,14 +3618,6 @@
   "46537f0d9f731ba8": "Impossible d’ouvrir la page de connexion.",
   "26b95e1b582381ed": "Autorisez l’accès dans votre navigateur. Il ouvre ensuite une page qui peut ne pas se charger : copiez l’adresse de cette page et collez-la ici.",
   "08ace06c89b1257e": "Terminer la connexion",
-  "da64789fe051c23a": "Fichier",
-  "59663bc2895bd020": "Fil introuvable",
-  "c7e754bdace59255": ["Il a peut-être été supprimé ou n’est pas sur ", ["environment"], "."],
-  "9950fe1527269349": "Environnement non ajouté",
-  "1ff116090cdf42cb": "Ajoutez-le pour ouvrir ce fil.",
-  "3751256d2cd6d469": "Copier le chemin complet",
-  "a8d56811af708de0": "Copier le chemin relatif",
-  "dc739255cb39d311": "Ouvrir dans la visionneuse de fichiers",
   "9fe86c1eda93d28b": ["Image indisponible. ", ["detail"]],
   "b0869ddd3f0cf8c2": "Cette connexion ne peut pas lire les fichiers de l’hôte. Appairez à nouveau avec un nouveau lien pour les voir.",
   "bd07c6957afd1119": "Impossible de charger le travail du sous-agent.",
@@ -4129,7 +3880,6 @@
     ]
   ],
   "46215f972e430c49": "Invité",
-  "31bba4f1e8eedc76": "Synchronisation des messages…",
   "6852a074969dc277": "Aucune conversation pour l’instant",
   "6b6c65f2ed1d5b86": "Demandez à l’agent d’inspecter le dépôt, de lancer une commande ou de poursuivre le fil actif.",
   "f3867dc4375508d8": "Discussions annexes",
@@ -4142,16 +3892,14 @@
   "c2998382ff71411f": "L’historique de la conversation est conservé. Les fichiers restent dans leur dossier actuel.",
   "e9500a8df9584e76": "Dossier actuel",
   "6984eaf8ef935d1e": "Déplacer la conversation",
-  "bb39394924cd6ba0": "Impossible de charger le travail. Touchez pour réessayer.",
   "db44555e00604086": ["Au travail depuis ", ["duration"]],
   "946012c2d263ccd3": "Réflexion",
+  "98766e54ad2d4470": "Aucune sortie.",
   "e49f3905197ce71b": "Impossible de charger la sortie.",
   "cebc83d08a9ca1ac": "La sortie n’est plus disponible.",
   "2a114c4f5385d50d": "Chargement de la sortie…",
-  "98766e54ad2d4470": "Aucune sortie.",
   "6c7a46304d5a10a9": ["Limite d’utilisation atteinte. Réessayez après ", ["resetTime"], "."],
   "1879b8ed43369156": "Limite d’utilisation atteinte.",
-  "8657b4fbc05cc08e": "Vérifier le compte Google",
   "6000c9d9d237a5f1": "Saisissez un chemin d’espace de travail",
   "0cd7bc65f49511c7": "Plan enregistré dans l’espace de travail",
   "63dd1b5421a581ed": "Impossible d’enregistrer le plan",
@@ -4248,7 +3996,6 @@
   "9740d4ee4eb5763d": "Annulé",
   "efb476970bebe324": "Interrompu",
   "9e54267112d61252": "Autres",
-  "47405be6479f2642": "Fil",
   "4c363d865e9f082e": "Choisir un projet",
   "5d3ec9d6b326fe06": "Impossible de lancer le tri",
   "38f9abb166d8185b": [
@@ -4529,6 +4276,7 @@
     " −",
     ["deletions"]
   ],
+  "6f083128b9828423": "Tout désélectionner",
   "cfcc3d020c77e1bb": "Tout sélectionner",
   "04312581589c000a": "Aucun fichier modifié à commiter.",
   "17ba2250d62892e7": "Commiter sur une nouvelle branche",
@@ -4704,78 +4452,6 @@
   "4cdb2df34a972b7a": "Ramener le dernier tour de ce fil dans sa source",
   "2a91e070e09c10f2": "Commit, branches, dépôts",
   "0bd50ddaa62021e1": "Commit, fichiers, branches",
-  "626bb49b99ec3ab9": "Cercle",
-  "88d224e734dd04a6": "Galet",
-  "1854323b0bc2245b": "Carré arrondi",
-  "effbee288580dcc1": "Capsule",
-  "dc2a6d999d0f1c18": "Nuage",
-  "37683224c808ac07": "Trèfle",
-  "ed0635daba421a0e": "Goutte",
-  "be70f543a8ce23d6": "Étoile",
-  "567a11a07df77a98": "Chat",
-  "b7e6b854ae13ed77": "Arche",
-  "10189e78e8143741": "Hexagone",
-  "36973a02c5e26359": "Triangle",
-  "1949c114495c4a8e": "Losange",
-  "7bde35d6f00a328c": "Couronne",
-  "90f949244c258e9b": "Suivre le thème",
-  "4abf97f49abc46b2": "Encre",
-  "fb9e2dfab032ea69": "Crème",
-  "256236eb21e6d2d0": "Pierre",
-  "a0ebe30c37e7b870": "Argile",
-  "f82b82ff1b8a6718": "Corail",
-  "2df2a81364669977": "Orange",
-  "74a0be10c11e3bb7": "Ambre",
-  "7b965075b543b984": "Sauge",
-  "6fbe0780b2d1dc2e": "Bleu canard",
-  "1cc0f3ddca490b5f": "Bleu",
-  "f08ca0f6d84097e7": "Violet",
-  "4e4973b6396a3008": "Rose",
-  "f2ccff898b2b44cf": "Qui est ce Bot ? Comment doit-il penser, parler et décider ?",
-  "29cf3ed0329700ab": "Fils actifs, engagements en cours et prochaines actions (de façon concise).",
-  "5050358bce590eea": "Que doit retenir ce Bot d’une conversation à l’autre ?",
-  "23f92dcd9ad3c89e": "Règles que suit chaque Bot, par exemple comment ils se passent le travail.",
-  "0218a54b58e3e94e": "Modifier des fichiers",
-  "0c65ab60fedcbb52": "Écrire et modifier des fichiers. Il peut toujours les lire.",
-  "6e31413ca01746e8": "Web",
-  "43614ecb28506edf": "Rechercher sur le Web et récupérer des pages.",
-  "d71d75efd04a8b0a": "Shell",
-  "aa718f72144f02ce": "Exécuter des commandes dans le terminal.",
-  "d2f645c70760bc4e": "Fils de code",
-  "12b429d34b9f3527": "Démarrer des fils dans vos projets, leur écrire et les clore. Pour en démarrer un, il faut Shell.",
-  "055e5bc30d81c1f4": "En cours",
-  "6cb009a6001f4057": "Temps écoulé depuis qu’il a commencé à travailler. Les pauses de moins de 15 minutes ne le remettent pas à zéro.",
-  "209a61263fbffd32": "A besoin de vous",
-  "9f3489a43b8d6c7a": "Temps écoulé depuis qu’il vous a posé une question ou a répondu.",
-  "6db266d1ea7a7662": "Erreur",
-  "3b628556c8e7a54d": "Temps écoulé depuis l’échec de sa dernière exécution.",
-  "fe663c72540d57fe": "Inactif",
-  "361cc8d159db5dfd": "Temps écoulé depuis qu’il a fini et que vous avez vu sa réponse.",
-  "bd992b8d589981a8": "Supervisé",
-  "575aecafdb7dbe30": "Auto",
-  "3b5fea0c2f6a06a4": "Accès",
-  "596ebc25c5c1ea85": "nouveau Bot",
-  "d22d6e4b6137eed4": "Son SOUL sera rédigé à partir de son nom et de son rôle.",
-  "6d094f19f872ffda": "Outils",
-  "f78aa9f15221a09e": "aucun",
-  "c0172d523c2c1090": "nom",
-  "292129dddf517250": "identifiant",
-  "fbfa82bc4cba7cc4": "rôle",
-  "5eb4c60b17186bb7": "groupe",
-  "7f11e836d978e860": "icône",
-  "b6753f6f05f35855": "couleur",
-  "3981f40670d29493": "principal",
-  "e3da0ad8959ecd91": "modèle",
-  "02eb6ef5d2f85497": "accès",
-  "3989efb93f922739": "outils",
-  "1ce2e387f5772ca1": "compétences",
-  "0d918ee2a738131c": "prompt système",
-  "4e6d5d6cc559db54": "SOUL",
-  "374085e9f23e4b35": ["Modifié : ", ["fields"]],
-  "7ba87639fe6555e2": "Règles que suit chaque Bot",
-  "7929f030d5ef0bef": "Masquée",
-  "d6ec935f2fb66523": "Fermée",
-  "8cf9d2d71824ac63": ["Vous avez choisi ", ["action"]],
   "ee478f4526b4ca8f": "Fil",
   "e059497cb4d3306a": ["Fil sur ", ["machine"]],
   "921d084f1108785b": "Machine",
@@ -5203,18 +4879,10 @@
     ]
   ],
   "fdd298e5952bda51": "Répondez à la question pour modifier les messages en file d’attente",
-  "efe351f7ec99eea8": "Impossible de lire cette réponse.",
-  "15dd6ee655517763": "Impossible de reprendre la lecture.",
   "84207cfdd492fd97": "Contexte, sans code",
   "ea21c65daf87e2cb": "Saisissez un nom pour cette vue.",
   "e904762129dd1de6": ["Utilisez ", ["max"], " caractères au maximum."],
   "171d2bd28d10fcc1": "Une vue portant ce nom existe déjà.",
-  "022d9260b1392e3c": ["Lors de ", ["event"], " depuis ", ["server"]],
-  "459ff627953ebdf5": ["Lors de ", ["event"], " (", ["filters"], ") depuis ", ["server"]],
-  "cb81967c0bc36f12": "Connexion requise",
-  "565ea9e3a8ee8461": "Abonné",
-  "0cb595c9af7daaaa": "Abonnement en cours…",
-  "5aa20c68a0588ae4": "Échec de l’abonnement",
   "e72bf3694ce42fdd": "est égal à",
   "128f0ff976464016": "est différent de",
   "5b87f053a6eade85": "fait partie de",
@@ -7628,14 +7296,6 @@
     ["host"],
     ", une autre machine. Ajoutez-la plutôt comme environnement distinct."
   ],
-  "a00650204a67f954": "Seule une adresse trouvée par T3 Connect peut être associée directement.",
-  "3706b4712aa54731": "Connectez-vous à cet environnement avant de l’associer directement.",
-  "4d46008614db6682": "Connectez-vous à cet environnement via T3 Connect avant de l’associer directement.",
-  "19ec7f443ee94399": "Mettez à jour T3 Code sur cet environnement pour l’associer directement.",
-  "2f27f3ecb9bf8c15": ["L’environnement n’a pas pu émettre de code d’association : ", ["cause"]],
-  "fdf05ae83a79abfe": "Cet environnement n’est plus enregistré.",
-  "515cd49a93147b17": "Cet appareil n’a pas pu signer la demande d’association.",
-  "392aee0f679754d8": "Vous vous êtes déconnecté de T3 Connect pendant l’association.",
   "9e0bfb0117e752dd": "L’URL de l’environnement n’est pas valide.",
   "78b74c9039fcde9a": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "3aebd53b885b54da": "Les identifiants bearer enregistrés ne sont pas disponibles.",
@@ -7662,7 +7322,6 @@
     ["host"],
     ", déjà enregistré. Ajoutez-la plutôt comme route depuis les paramètres de cet environnement."
   ],
-  "cf60d69dc03bf548": "Cette route a été modifiée ou supprimée pendant l’association.",
   "dbd54874f8c4c135": "L’ordre des routes doit lister chaque route enregistrée une seule fois.",
   "35ae3cbd471897be": [
     "Le profil de connexion ",
@@ -7799,12 +7458,6 @@
     ["reason"],
     ")."
   ],
-  "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement.",
-  "60b223a4ed49fb07": "La clé de cette machine a changé. Actualisez et comparez à nouveau le code.",
-  "93cd1976850fed52": ["Le relais a refusé la demande de la machine (", ["reason"], ")."],
-  "2bd26446508bc312": "Cette demande de machine n'existe plus.",
-  "c68e969fff89a16e": "Cette demande de machine a déjà été traitée.",
-  "6fc38d4f0413a5d5": "Trop de machines attendent pour cette adresse.",
   "95690dfe04bff138": ["Le relais a rencontré une erreur interne (", ["reason"], ")."],
   "451052f59781a678": "Le relais a expiré avant de terminer la requête (HTTP 504). Réessayez dans quelques minutes. Si l’échec persiste, copiez l’ID de trace lorsque vous le signalez.",
   "cd1b7f7fe4209f60": ["Le relais a renvoyé un HTTP ", ["status"], " inattendu."],
@@ -7825,9 +7478,6 @@
   "aac81e62cf8cd19b": "Délai dépassé pour la recherche de l’association T3 Chat du relais.",
   "fd16edb8e14be650": "Délai dépassé pour la demande d’association T3 Chat du relais.",
   "3757a7e7e6614061": "Délai dépassé pour la dissociation de T3 Chat du relais.",
-  "ee5ae0984a30bebf": "Le chargement des demandes de machines a expiré.",
-  "d9496b9763a7f3b3": "L'ajout de la machine a expiré.",
-  "54466884913fc9fd": "Le refus de la machine a expiré.",
   "3972e190f347696f": "L’URL du relais doit être une origine HTTPS absolue et sécurisée.",
   "ea5ada135b0ccf17": "Impossible d’échanger le jeton d’accès DPoP du relais.",
   "737d3906ffff5cc6": "Impossible d’échanger le jeton d’accès DPoP du relais :",
@@ -7859,12 +7509,6 @@
   "2a84feba2a5a0f50": "Impossible de lancer l’association à T3 Chat :",
   "2574c185a04794cc": "Impossible de dissocier le compte T3 Chat.",
   "9aede2e3f482a399": "Impossible de dissocier le compte T3 Chat :",
-  "3fee85a44fb6e14e": "Impossible de charger les demandes de machines.",
-  "56aab9a5adf8bd92": "Impossible de charger les demandes de machines :",
-  "64d07c90396d11ae": "Impossible d'ajouter la machine.",
-  "d94081fe7365f85b": "Impossible d'ajouter la machine :",
-  "a91876ba6f77c9da": "Impossible de refuser la machine.",
-  "9d4f6d521e23b390": "Impossible de refuser la machine :",
   "732a89aba392f0e2": "Le relais a accordé des portées inattendues au jeton d’accès DPoP.",
   "5f452876d6f22e93": "Impossible de créer la preuve DPoP du jeton du relais.",
   "5ccb5d6ac62fb4c4": "Impossible de créer la preuve DPoP de la requête au relais.",
@@ -7874,7 +7518,6 @@
   "5dcd1920bf4390e5": "Connectez-vous à T3 Connect avant de désinscrire un environnement.",
   "90eecee7de5a621f": "Connectez-vous à T3 Connect avant d’associer T3 Chat.",
   "165d0f587b040a74": "Connectez-vous à T3 Connect avant de dissocier T3 Chat.",
-  "92ec6fee3f2afee1": "Connectez-vous à T3 Connect avant d'ajouter ou de refuser une machine.",
   "4ab74e5b04bcbbdb": "Connectez-vous à T3 Connect avant de charger les données du relais.",
   "f50c2c167df8c59e": "Impossible de charger les données T3 Connect.",
   "3d04fa76db44a4c8": ["Cette connexion nécessite ", ["scope"], "."],
@@ -7931,18 +7574,6 @@
     ]
   ],
   "5906e2d9c2a37c35": ["« ", ["name"], " » dépasse la limite de ", ["size"], " par pièce jointe."],
-  "ef205ead9b459249": "Ouverte",
-  "75c80c10b3253f7b": "Terminée",
-  "94187f95b40855da": "Bloquée",
-  "c909f56a07599fa1": "Annulée",
-  "e1a0ce2e00552177": "Surveillance",
-  "153dca26049e2574": "Terminé",
-  "d12694f37c0e6c4b": "Arrêté",
-  "b0246e6a66aa33fa": "Surveillance arrêtée",
-  "ff2ca6f10afbb8bc": "En attente de vous : approbation",
-  "5a64072276946ff7": "En attente de vous : question",
-  "f8b5f6860f249a1d": "En attente de vous : secret",
-  "efcbbd9279e8018d": "En attente de vous : carte",
   "7a852a806bf97a90": "Impossible de joindre cet environnement via T3 Connect avec ce compte.",
   "2cab5cc58b8bf952": "Les versions des outils d’appareil n’ont pas été vérifiées.",
   "faf9a54c3da0cfa0": "Hub d’appareils",
@@ -8390,7 +8021,6 @@
     ]
   ],
   "e9f7bbee69f6ff6b": [["items"], " et ", ["last"]],
-  "9cbfb8fc9be6b579": ["Suivi des demandes de fusion ", ["references"]],
   "6c9cb181dee397d3": ["En attente · ", ["label"]],
   "d6e16bc660376879": ["En cours · ", ["label"]],
   "82aeb2358dc16045": ["En attente de ", ["groups"]],
@@ -8447,11 +8077,6 @@
       }
     ]
   ],
-  "c9abb1f1d73b02f5": "Approbation de commande",
-  "477d148a74f0ac47": "Approbation de modification de fichier",
-  "869abeccaab20e89": "Approbation de lecture de fichier",
-  "aeb4576691e3b4e5": "Approbation d’autorisation d’app",
-  "d59f43c16eeb635a": "Approbation d’accès d’app",
   "a413c99814db28ad": "Approbation des hooks de push",
   "a27e1df3756e7612": "Exécuter les hooks de push de ce dépôt ?",
   "cd0fd292769f4198": "Fichier de hook",
@@ -10744,9 +10369,7 @@
   "83f1507db48c66df": "réinitialisation maintenant",
   "39adbae8d6cc5a6e": ["dans ", ["duration"]],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
-  "03027d58fe8e299a": "Bots",
   "816a5b426cba009e": "Archives",
-  "1db014a33bec89b6": "Arrière-plan",
   "16da8b4d8924a6a2": "Discussion",
   "e16a5f04ad34bea6": "Modifier la tâche planifiée",
   "fc4d22d805be5987": "Compte",
@@ -10786,8 +10409,6 @@
   "2b4bba10fa47d233": "Chemin",
   "f9c26ab7f31b864b": "Fil",
   "9387a8d2fa579d7d": "Machine",
-  "fdb07d6509f37d90": "Bot",
-  "f41364e9284e4ec4": "Rôle",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "Aucune description n’est disponible pour ce skill.",
   "d42a2b9261acefcf": "Voir les instructions",
@@ -10873,6 +10494,7 @@
   "8d312dd412580772": "Reconnectez-vous à cet environnement et réessayez.",
   "5cc512fd5cc02f57": "Le fichier local n’est pas disponible.",
   "42c2b330d1501e1d": "La pièce jointe est indisponible.",
+  "155b5572ac312150": "Impossible de partager le fichier",
   "6c987c36a20ce867": "Veuillez réessayer.",
   "fd9d2ae3840573a0": "L’enregistrement et le partage de fichiers ne sont pas disponibles sur cet appareil.",
   "5190febb53736f24": "Impossible d’ouvrir la feuille de partage. Réessayez.",
@@ -10955,7 +10577,6 @@
   "0ace4a65809cf492": "Copier la référence du modèle",
   "9b718218125680d9": "Partager la référence du modèle",
   "a4551afb9f8ca5db": "Citer",
-  "a64fc1719e73c34e": "Lire à partir d'ici",
   "121f65863c7ba81c": "Copier",
   "7e1af7e45a4afe12": "Copier le code",
   "d10c9348f818220f": "Le moteur de rendu des diagrammes n’a pas pu se charger.",
@@ -10995,10 +10616,15 @@
   ],
   "aa738d5fa6a52e05": "Cette connexion ne peut pas modifier les pièces jointes.",
   "887ada5ce3e05577": "Retirez les pièces jointes de la zone de saisie avant de modifier ce message.",
+  "47405be6479f2642": "Fil",
   "3326a14ee3ac5341": "Ajouter à la discussion",
+  "3751256d2cd6d469": "Copier le chemin complet",
+  "a8d56811af708de0": "Copier le chemin relatif",
   "e3c66e03f487e479": "Copier l’URL",
+  "dc739255cb39d311": "Ouvrir dans la visionneuse de fichiers",
   "bfea4e1c08096661": "Enregistrement de la vidéo…",
   "185e40f146327a75": "Enregistrement de l’image…",
+  "4a9289e77a1b2b26": "Ouverture de la feuille de partage…",
   "e08b80d1dd34d864": "Échec du chargement des refs.",
   "ee22957b5fbb641a": "Cette connexion ne peut pas rechercher dans les fichiers de l’hôte.",
   "7ecfc36e54bf413d": "Ce message a déjà démarré. Votre modification est de retour dans la zone de saisie.",
@@ -11334,7 +10960,6 @@
   "25ea9413fd563724": "Échec de l’appairage avec l’environnement.",
   "ba2b444c4aebc6ec": "Cette connexion ne peut pas mettre à jour la branche du fil.",
   "9ca21d8f7622f31a": "Les pièces jointes ne sont pas prêtes",
-  "42e35a6d1296e101": "Trop de pièces jointes",
   "e8e508394f9ae7ab": "Attendez la fin des envois, ou relancez les envois échoués.",
   "7f900c33fec31cf9": [
     [
@@ -11359,6 +10984,7 @@
   "ee73f305272c8fa9": "Impossible d’enregistrer le message en file d’attente",
   "023ea5007bca3f66": "Attendez la fin des modifications du brouillon avant d’enregistrer.",
   "452f59906fb9d03b": "Ajoutez un message",
+  "42e35a6d1296e101": "Trop de pièces jointes",
   "84c79b5ed7054100": "Message en file d’attente non mis à jour",
   "d73ffe0a484114e2": [
     "Un message en file d’attente ne peut pas passer dans une discussion annexe. Retirez ",
@@ -11377,6 +11003,7 @@
   "b5b36c15ab6a86c1": "Échec de l’enregistrement du message en file d’attente.",
   "dda9fdfd76d93cca": ["En cours depuis ", ["elapsed"], " s"],
   "1e9683e8ced34c3f": "Remonter",
+  "3d7bbc303ccd2dd1": "Plus d’actions",
   "7396d44bd1e6a2d7": "Effacer la recherche",
   "bb48cde32e9806cb": "Fermer l’inspecteur",
   "5f8a3e7eb86b1879": "Fermer la recherche",
@@ -11419,160 +11046,6 @@
   "28c0be74dd5fad3b": "Actualiser les fils archivés",
   "ef5fd3138f95f318": "Impossible de charger toutes les archives",
   "26a8e439cedbce61": "Chargement des archives...",
-  "1625f237da10ab56": "Inactif",
-  "1a7372f01d606ce1": "Au travail",
-  "f43f8d741277193a": "En attente",
-  "6e70b62926f74dd4": "Erreur",
-  "51b8ff262e7f5865": "Capacités",
-  "c0a61decfb21e1db": ["Changer l’icône de ", ["state"], " à ", ["time"]],
-  "3104d00a2df58ac1": ["Temps dans l’état ", ["state"]],
-  "a5a301b702f715f2": ["Ajouter une étape ", ["state"]],
-  "646b09e4c70ba364": "Retirer l’étape",
-  "1c004d878a96f3d8": "Avatar selon l’état",
-  "ce9b1223261b9a52": "Changez l’avatar au fil du temps dans chaque état. Les Bots en sourdine et archivés gardent leur icône principale.",
-  "2c5c798252f91fdc": "Ajouter",
-  "aa5440690d51cc14": "Affiche l’icône principale.",
-  "1adc5499f6e4ef68": "Deux étapes commencent au même moment.",
-  "a63c6d357566852e": [
-    "Un Bot a au plus ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " étapes d’avatar."
-  ],
-  "87189da70ed790ff": "Impossible de lire l’image",
-  "5b9569c20e804f97": "Lecture de l’image…",
-  "a55b4e17133e5dc5": "Remplacer l’image",
-  "8a5038970c9e580a": "Choisir une image",
-  "f1044302960decc6": "Retirer l’image",
-  "d0e774d17c85e7e7": "Personnalisé",
-  "8fe43be1bf73c453": "Portrait",
-  "4e3097059c78ff40": "Forme",
-  "f6108edf33ab9122": "Finition",
-  "b0cbc9acb4698e63": "Couleur",
-  "9ff7277b4738c61f": ["Abandonner les modifications non enregistrées de ", ["name"], " ?"],
-  "b5099787ad929b7f": "Vos modifications de ce Bot ne sont pas encore enregistrées.",
-  "ebfe2b4320311746": "Abandonner",
-  "620a1a1db9ec06ec": "Impossible d’enregistrer les paramètres du Bot",
-  "a2160d42d5f2334c": "Impossible d’archiver le Bot",
-  "1bbad09862e3b73f": "Impossible de restaurer le Bot",
-  "54cc409f4767ddae": ["Supprimer ", ["name"], " ?"],
-  "698ed43ca00c791c": "Cela retire le Bot et supprime sa conversation. Ses fichiers sur le disque restent intacts.",
-  "4be4119830d3858c": "Supprimer",
-  "379182f512bb8549": "Impossible de supprimer le Bot",
-  "18cbbfcdac8c0c40": "Paramètres du Bot",
-  "7288ca18c1067a21": "Bot indisponible",
-  "7ca63dbc4fcb4d8e": "Ce Bot n’est pas disponible dans la liste actuelle.",
-  "a9ba363a705e7b47": "Profil",
-  "4991dbe5ce1f9a7c": "Âme •",
-  "ae7b17dbfd49814b": "Âme",
-  "2d1572f8a5b21680": "Activité",
-  "70c4276eea57cad1": "Nom du Bot",
-  "5d2cd53e230b5cb1": "Rôle du Bot",
-  "51a8b7b74f12a3a1": "Rôle",
-  "19ab76f880dd8955": "Groupe",
-  "6e877b0f8c1cf78e": "Sans groupe",
-  "82df9f0ab72e3080": [["count"], " on"],
-  "1836dd3666028039": "Comportement",
-  "d1520767a8f9f426": "Bot principal",
-  "4b9a3e2e6b1cf358": "Le mettre en avant en haut de votre liste de Bots.",
-  "592cf22bad319d55": "En sourdine",
-  "c9bb98d25f946357": "Suspendre les notifications et endormir son avatar.",
-  "1fc72f83ec4c470e": "Archiver le Bot",
-  "92850ad3addd39a1": "Restaurer le Bot",
-  "8c89633ffea0d51d": "Supprimer le Bot",
-  "cc1f83e88874d744": "Impossible de charger les documents du Bot",
-  "442e4698238f0f82": [["used"], " / ", ["limit"], " caractères"],
-  "9e0e71048f2e77ca": "Archivé",
-  "43e6d5b948742ed5": "Groupe",
-  "9b62f1427b7bc612": "Partagé par tous les Bots",
-  "e09a36ef3ffd9115": "Non enregistré",
-  "9419d9e98aa47209": "local",
-  "346336d4d231c921": "Tous les bots",
-  "d3a66f4e89590a90": "user-only",
-  "e59856a251390a12": "Loading skills…",
-  "7471fda5dad07d13": ["No skills in ", ["folder"], " on this environment."],
-  "9c609f3243355926": ["No skills match “", ["query"], "”."],
-  "2c100e7dd159f3e2": [["name"], " · ", ["count"], " on"],
-  "56b74515b80d312a": "Search skills",
-  "4fa4906d55fbfcb4": [
-    "Search ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " skill"],
-        "other": [["count"], " skills"]
-      }
-    ]
-  ],
-  "5ea1b8fbe375c8c0": ["Uniquement ", ["name"]],
-  "75374c447a11e244": "Remplace le skill partagé",
-  "679d3abddf07b649": "Ce bot uniquement",
-  "1247dc5fd01e9ba9": "Not in library",
-  "6ecbb736f54a0dab": [["on"], " of ", ["total"], " on"],
-  "77b272969ad5d1f1": "Turn all on",
-  "013e218976cd7ff6": "Turn all off",
-  "dcdc4f2cf1d7a9d9": ["Supervisé par ", ["name"], ". Ouvrir ", ["name"]],
-  "187834d342d41e2d": [
-    "Supervisé par",
-    " ",
-    {
-      "t": "Text",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    }
-  ],
-  "2af0392e840d0829": "No work yet.",
-  "0325345a208bc875": "Active",
-  "77b8b4b54dbdf3b4": "No work today.",
-  "db855e9d379a1df9": "Another Bot",
-  "38d9a8645b9861d1": "Fil non chargé",
-  "a7d580b66c9dff55": [["product"], ", ", ["title"]],
-  "5a978ae1712972bd": "Bots",
-  "698df94cfb830a1c": "Rechercher des Bots",
-  "dc70fd6b16c4c45a": "Connectez un environnement pour créer vos Bots et discuter avec eux.",
-  "162829d4ad8225c5": "Aucun Bot correspondant",
-  "559846a5148707b2": ["Aucun Bot ne correspond à « ", ["query"], " »."],
-  "2fe1b921d561a82a": "Créez votre premier Bot",
-  "3a1e3ea77940f516": "Nouveau Bot",
-  "6e273cbecdaed47a": [["count"], " en attente de vous"],
-  "bf637c24e34fd627": "Nouveaux résultats",
-  "836f73c272cf151c": [["name"], ", Bot principal"],
-  "eab3518a87ea573f": ["Paramètres de ", ["name"]],
-  "cc9b7fd63d3534fe": ["Ouvrir le Bot archivé ", ["name"]],
-  "b8b1704ae90ac19a": "Restaurer",
-  "79b5a9ca500ee48e": "Découvrez vos Bots",
-  "a04fb328cb112a3a": "Les Bots sont des agents dotés d’une âme, d’une mémoire et de leur propre dossier. Ils prennent du travail en charge, lancent des fils de code et les surveillent pendant leur exécution.",
-  "b1ce6149856a7fd3": "En attente de vous",
-  "35ba446b79347ddf": "Nouveau Bot",
-  "bc919627729f5b85": "Bot principal",
-  "1ac0a33e46c63241": "Impossible de créer le Bot",
-  "e53215e5e2c63bad": "Connectez un environnement avant de créer un Bot.",
-  "463c7d5d6d8499a2": "Créer",
-  "2f8a7721f3da6d4b": "Apparence aléatoire",
-  "93cd1d52e2a8adba": "Nommez votre Bot",
-  "912ce516fb1dd831": "Rôle (ex. chef de cabinet, designer)",
-  "494d69a53cef75b3": [["file"], " de départ"],
-  "a04c15afd2a86515": "Créer le Bot",
-  "47614845559ee5bf": "Groupe, modèle et âme",
-  "8257030da7a4ad4e": "Modèle",
-  "92c839b19c50e339": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " de départ (facultatif)"
-  ],
-  "9c29ef19c4e54e24": "Impossible de lire les données de l’image.",
-  "80b14e5909afa3f3": "Cette image dépasse 512 Ko même après redimensionnement. Choisissez-en une autre.",
-  "16539ba965b49bcc": "Plat",
-  "fe86ea848dfb61da": "Verre",
-  "1bf591f36968925f": "Contour",
   "b95d1b796e53bf8f": "Fermer le navigateur",
   "08155183d8929aa3": "Précédent",
   "31e04598b19a2d2d": "Adresse",
@@ -11610,9 +11083,6 @@
     }
   },
   "bb42e5259b4a0da4": "Aide l’équipe T3 Code à résoudre les problèmes de connexion. Les traces contiennent des durées, des types d’erreur, un identifiant de cette session de l’app et la version de l’app, jamais vos fils, prompts ni votre code. Modifiable dans Réglages > À propos de T3 Code > Diagnostic.",
-  "53d86c6c1d6bd54c": "Ajoutez-la uniquement si la machine affiche ce code.",
-  "ed5a32eddd489a9d": "En attente de la connexion de la machine",
-  "60886391b6fa0380": "La clé de cette demande ne correspond pas. Refusez-la.",
   "303f9e0e53a6ce33": ["Actions pour ", ["environment"]],
   "380ac33a4ff9f22e": "Chargement des environnements",
   "5db99c0d6e154509": "Les connexions de cet appareil sont gérées dans les Paramètres.",
@@ -11650,8 +11120,6 @@
   "4bd35765a78a3771": ["Gérer ", ["environment"]],
   "35d3aee0a3844ea9": ["Retirer ", ["environment"], " de cet appareil"],
   "6e83fbbb615c4c51": "Appuyez longuement pour retirer de cet appareil",
-  "5ad6230195833b32": ["Désépingler ", ["environment"]],
-  "d386d27d93fd803a": ["Épingler ", ["environment"]],
   "607d719bf7cd6933": ["Activer ", ["environment"]],
   "a35685d9ad9de747": "Chargement des environnements cloud associés.",
   "91ca3ba7b2f9d6b6": "Aucun autre environnement cloud associé.",
@@ -11675,8 +11143,6 @@
   "5aecefdf7630f733": "Touchez pour scanner",
   "230a7de3117292db": "Ou utilisez le relais géré",
   "5883004554464d02": "Fermer les environnements",
-  "3f48a92617b7e6ce": "Épinglés",
-  "f505b62311ba6476": "Autres environnements",
   "83a931e05f64c696": ["Associer plusieurs machines à ", ["environment"], "…"],
   "613383a88d730855": "Associer plusieurs environnements",
   "9a39c49efb0558f8": [
@@ -11941,8 +11407,6 @@
   "7b073faf6d51f8a6": "Dans les messages",
   "cf0225a9a4404255": "La barre latérale n’a pas pu être affichée",
   "861840a810a02123": "Masquer la barre latérale",
-  "51e7f88ec2fe236a": "Sélectionnez un Bot",
-  "75d7a64b86677ea6": "Choisissez un Bot dans la barre latérale ou créez-en un nouveau.",
   "53c4c5ac161a2ca9": "Choisissez un fil dans la barre latérale ou démarrez une nouvelle tâche.",
   "276b8f37e4b18bd0": "Redimensionner l’inspecteur",
   "94aec532dda0da44": "L’inspecteur n’a pas pu être affiché",
@@ -12420,20 +11884,6 @@
   "f8b4193df470d2e8": "Impossible de mettre à jour les fichiers consultés.",
   "67f3bf55b1e3c2b9": "Impossible de restaurer les brouillons de revue. Rouvrez cet écran pour réessayer.",
   "c0b63ef11f7acaf9": ["Poser une question sur #", ["number"]],
-  "96596a9c1cf43dcc": "Impossible de lire à voix haute",
-  "728880184d08afe6": [["speed"], "×"],
-  "e8390228d598643b": "Lecture à voix haute",
-  "968670dbddfefcad": "Préparation de la voix",
-  "945aec5c9eb93728": "Mettre la lecture en pause",
-  "a5f0bcfda41e0b8c": "Reprendre la lecture",
-  "ee5965c6551e270b": "Aller au passage lu",
-  "da71f3e542e592d1": "Préparation de la lecture",
-  "93efe2d31392f93f": "En pause",
-  "1651b2b4470b3502": "Lecture à voix haute",
-  "49c5e715b09877f2": ["Vitesse de lecture : ", ["speed"], "×"],
-  "60170ec8d73e9796": "Vitesse de lecture",
-  "88e63f144acff25e": "Arrêter la lecture",
-  "912fdb97fe4427d7": "Annuler la génération vocale",
   "875071cd22e01c61": "Impossible de coller l’image",
   "3b7c21201052446a": "Ajouter un commentaire",
   "360ead52d7163dcc": "Ajouter une image",
@@ -12477,7 +11927,6 @@
   "b42f1e77c4462130": "Toutes les personnes qui l’utilisent pour la dictée perdront l’accès.",
   "ecfde332cd778baf": "Supprimer la clé",
   "a2f4d7c36423bbe5": "Aucun modèle de transcription ne correspond.",
-  "d26940b4c84bc412": "Impossible d’associer directement",
   "13ae98076a9970ef": ["Supprimer ", ["route"], " ?"],
   "78901263cee625c0": "Vos autorisations",
   "d1df54e97a50d299": [["scope"], " : autorisé"],
@@ -12486,23 +11935,9 @@
   "9baafd679777cbfd": "L’hôte a refusé la connexion de cet appareil. Appairez à nouveau cette adresse avec Ajouter une route.",
   "7b7075fbefa09a51": ["Supprimer la route ", ["route"]],
   "8b2c656056276495": "Trouvée automatiquement",
-  "e5b172ccc7d67441": "Associé directement",
-  "58e50732a57c3e94": "Supprimé lorsque vous vous déconnectez de T3 Connect ou changez de compte.",
   "3d4be11b053efa4a": ["Route ", ["position"], " sur ", ["count"]],
   "ebecc712208e02ad": [["address"], " · trouvée automatiquement"],
-  "5a6ecd53c23f1ef1": [["address"], " · associé directement"],
   "369d06ab8037283f": "S’applique à la route marquée Utilisée. Les autres routes peuvent avoir des autorisations différentes et n’ont pas été vérifiées.",
-  "09b131a81b2a523b": "Impossible de lancer la connexion avec OpenRouter. Réessayez.",
-  "02157f2744ed96c4": "OpenRouter n’a pas accepté cette connexion. Reconnectez-vous.",
-  "293d38ac52586556": "Impossible de joindre OpenRouter. Réessayez.",
-  "e395a22746810e5d": "Cette connexion OpenRouter a expiré. Reconnectez-vous.",
-  "f4abbd30baa9742f": "OpenRouter n’a pas accepté ce code. Reconnectez-vous.",
-  "3b93e2367d454a12": "Code d’OpenRouter",
-  "f7fb3d2fbe739eec": "Terminer",
-  "efe494823426a7f9": "Se reconnecter",
-  "fa06965dfd9ea0d0": "Se connecter avec OpenRouter",
-  "afbadb4e8f9cf280": "Terminez la connexion sur OpenRouter, puis revenez ici.",
-  "394673f8222519ae": "ou collez une clé d’API",
   "27466aeeff56956a": ["Mettre à jour ", ["environment"], " ?"],
   "c3e3275eb18a9258": [
     "Installer ",
@@ -12517,89 +11952,6 @@
   "29ae57a173db626e": "Aucune version plus récente n’est encore disponible.",
   "4e75e24839ff0af8": ["Retirer ", ["name"], " du projet"],
   "37e80263a4e725ab": "Retirer",
-  "e26f668651d90a25": "Impossible de charger les modèles vocaux. Vérifiez la connexion à l’environnement et la configuration du serveur vocal.",
-  "d36051f565e7adbe": "Impossible de télécharger le modèle. Vérifiez la connexion et l’espace disque de l’environnement.",
-  "0a75e07822f0a9dc": "Impossible de modifier le modèle. Réessayez.",
-  "60558c23fb38674e": [
-    ["environment"],
-    " n’a pas de clé d’API ",
-    ["company"],
-    ". Ajoutez-en une sous Clé d’API vocale."
-  ],
-  "51193c00b6c7443c": "Cet environnement",
-  "8bdac2b9db9ce1c8": [
-    ["environment"],
-    " n’a pas de clé d’API ",
-    ["company"],
-    ". Demandez à un administrateur de cet environnement d’en ajouter une."
-  ],
-  "06b1ecea7b15828d": ["Lire les réponses à voix haute avec ", ["name"], " ?"],
-  "df21c22cb39ef294": [
-    "Les réponses que vous lisez sont envoyées à ",
-    ["company"],
-    " via ",
-    ["environment"],
-    ", qui facture sa clé d’API. La clé est partagée avec la dictée."
-  ],
-  "2c4482a559531ded": "Impossible de supprimer la clé d’API.",
-  "086ef2384b10a2f5": "Les fournisseurs hébergés reçoivent le texte via l’environnement sélectionné, utilisent la facturation d’API et partagent leurs clés avec la dictée. Un modèle local s’exécute sur cet environnement. La lecture s’arrête lorsque vous quittez le fil.",
-  "261386581f512a13": "Fournisseur vocal",
-  "38a217dd7e45602f": "Environnement indisponible",
-  "dae732e30148d98c": "Désactivé",
-  "16686b85fec51704": "Voix du système",
-  "1b2183fa95a0b204": [["provider"], " via ", ["environment"]],
-  "53e6bb4bce806746": "environnement indisponible",
-  "b4ce3aedbbaf7da7": "Modèle",
-  "0bd010593ad7eac7": "Choisir un modèle",
-  "19e2a9ff13a49122": "Voix",
-  "3a00471c7a24c9ca": "Par défaut",
-  "b971c34c2a6001c1": "Vitesse",
-  "ba2f91d150210d07": "Lecture en arrière-plan",
-  "06159fe223ae0433": "Ignorer les blocs de code",
-  "95be9183d2878d55": "Arrêter l’aperçu",
-  "92d17671e6a4dff8": "Lire l’aperçu",
-  "184c28e16922152d": "Voici T3 Code. La réponse de votre agent est prête à être lue à voix haute.",
-  "8ed56457c94b3078": "S’exécute sur l’environnement sélectionné : les réponses sont lues sans le quitter.",
-  "635dac88b4f0e978": ["Annuler le téléchargement de ", ["name"]],
-  "f3df412f1662e110": [["percent"], " % téléchargé"],
-  "693ea2b78c273b2a": "Installé",
-  "61a3d1ef248832b0": ["Télécharger ", ["name"]],
-  "71c234bec79ffadf": "Synchronisation des mots",
-  "3c7e71927fd34fac": "Suit exactement chaque mot prononcé et commence la lecture pile au mot choisi. Sans elle, la surbrillance est estimée. Le modèle est réservé à un usage non commercial.",
-  "6824eba4ad58e35a": "Annuler le téléchargement de la synchronisation des mots",
-  "6914a3bab90407f8": "Supprimer le modèle de synchronisation des mots",
-  "b505803356e13d70": "Télécharger le modèle de synchronisation des mots",
-  "c35628263e6e2ba7": "Clé d’API vocale",
-  "c44bc64b55144f60": "Laissez vide pour continuer à utiliser la clé déjà enregistrée pour la dictée.",
-  "1aa522c85e766100": "Clé d’API de lecture à voix haute",
-  "c15ce71d3ff93003": "Impossible d’enregistrer la clé d’API.",
-  "0f1e41a02b11074e": "Supprimer la clé d’API partagée",
-  "822380c2ff0a8309": ["Supprimer la clé ", ["company"], " ?"],
-  "2f23198e53411826": [
-    "Toutes les personnes qui utilisent ",
-    ["company"],
-    " pour la dictée ou la lecture à voix haute sur ",
-    ["environment"],
-    " perdront l’accès."
-  ],
-  "3676d2dcea905d5c": "Sur un environnement",
-  "b41f90384de12038": ["Cloud via ", ["environment"]],
-  "5022f68899d7f68b": "Rechercher des modèles vocaux",
-  "191adbb054026bc0": "Voix de lecture à voix haute",
-  "95392c8b9041ca83": "Voix par défaut",
-  "97f5396b2104de65": "Rechercher des voix",
-  "419f24b0e03a8fc0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "Afficher la voix",
-        "other": ["Afficher les ", ["count"], " voix"]
-      }
-    ]
-  ],
-  "172bd168010e1783": "Aucun modèle vocal ne correspond.",
-  "15cf1e5f6faf65ee": "Aucune voix ne correspond.",
   "fb3e47fd490abb12": "Effacer la recherche de fils",
   "73c444d8a301d049": "Ouvrez d’abord un formulaire de tâche planifiée.",
   "82d19e72f239570e": "Aucun fil correspondant",
@@ -12607,14 +11959,6 @@
   "e53efea34895f488": "Mise à jour prête",
   "e0f68c2e11d6a0a1": "Redémarrage…",
   "18040c4f55f3b533": "Version",
-  "ba91933bd69e47d3": "Aucun environnement avec des bots",
-  "fe0d5892c1824aab": "Connectez un environnement qui exécute des bots pour modifier leurs paramètres.",
-  "908e1bd1592a75fb": ["Skills · ", ["label"]],
-  "9a18d7e3ff10b1cb": "Skills pour tous les bots",
-  "5f47bd15282e1b5e": "Tous les bots de cet environnement ont ces skills. Les paramètres de chaque bot en ajoutent d’autres pour ce bot.",
-  "253f24b0b5bc36cc": "Dossier de la bibliothèque de skills",
-  "154dae7d9eb3622c": "Dossier dont le dossier skills/ fournit les skills des bots, comme ~/.agents ou ~/.claude. Laissez vide pour utiliser ~/.agents.",
-  "a782991cdd9b71a7": "Utilisez un dossier absolu ou commençant par ~/, comme ~/.claude.",
   "89607fc089432360": ["Vider le cache de ", ["environment"], " ?"],
   "439396cf73bd66d6": "Cela supprime les fils hors ligne, les métadonnées du serveur et les branches en cache de cet environnement. La connexion enregistrée et les identifiants restent intacts.",
   "8c213eeb0e2cd68e": "Vider le cache",
@@ -12687,7 +12031,6 @@
   "2e6a07a7d9171845": ["Les notifications nécessitent ", ["product"], " dans ce build de l’app."],
   "ef321515d35aa916": "Installez un build plus récent de l’app pour activer les notifications",
   "a4003c18149ab034": "Les notifications des agents ne sont pas disponibles sur cette plateforme.",
-  "d54834c9ff78cc32": "Impossible de désactiver les mises à jour de l’activité des agents.",
   "5446e5374cd0f737": "Rechercher dans les licences open source",
   "4a80e125de9c47ab": "Effacer la recherche de paquets",
   "3b9f6d1b64931317": "Ouvre le site web du projet",
@@ -12773,7 +12116,6 @@
   "79d270b92d8840c2": "Copie l’URL dans le presse-papiers",
   "a856c8aadc52ce1a": "Aucune tâche dans ce projet.",
   "381a989d1c911bf6": ["Modifier ", ["title"]],
-  "b93a09abf3ada88f": [["schedule"], " · ", ["subscription"]],
   "8dcb8bfee463ca18": [
     "Filtre ",
     {
@@ -12822,13 +12164,14 @@
   "c47dc3908b63dd1e": "Sur deux lignes",
   "e829707b333ba513": ["Afficher ", ["item"], " comme"],
   "7eb7d22f232d5a47": ["Masquer ", ["item"]],
+  "51193c00b6c7443c": "Cet environnement",
   "8fad9df87dfc16db": "Rechercher des modèles ou des langues",
   "840f960ceb691cbb": "Fermer les modèles de transcription",
   "0a70d902051d79b2": "Effacer la recherche de modèles",
-  "45ec8af7ad5160ba": "Impossible de charger les modèles de transcription",
-  "7ee572efc5170f66": [["environment"], " n’a pas renvoyé sa liste de modèles."],
   "e72fc91d7b66d8a9": "Aucun modèle ne correspond",
   "855412abbed9880e": "Aucun modèle de transcription",
+  "45ec8af7ad5160ba": "Impossible de charger les modèles de transcription",
+  "7ee572efc5170f66": [["environment"], " n’a pas renvoyé sa liste de modèles."],
   "bdd86981622f76e5": "Essayez un autre nom ou une autre langue.",
   "53a5d4ef64195bf9": [["environment"], " n’a aucun modèle à lister."],
   "dc16fc958b82f0b8": [
@@ -12928,10 +12271,6 @@
   "4fa5f8de74277060": "comportement des fils",
   "71f9ecae9e2b676f": "co-auteurs",
   "b97458947ebf9019": "cloner dans des dossiers par hôte",
-  "6f6018edd7df132a": "skills",
-  "cbe08ed76850218b": "bibliothèque de skills",
-  "bd3643bbbab70fcf": "skills partagés",
-  "ae2cf243428514ba": "dossier de skills",
   "a9030c9eba6d00fd": "associer une machine",
   "1760c55a7a195c2c": "cache de clonage",
   "e35396ecf826c594": "Impossible d’importer le contenu partagé",
@@ -12981,18 +12320,6 @@
   "06f2a471c549be90": "Cette route de terminal nécessite un fil et un espace de travail actifs.",
   "92f2abd803e5398b": "Joindre la sortie",
   "1f0617ea7c1c6041": "Joindre la sortie visible",
-  "36e611becc48c0fc": "Aucun script de projet",
-  "e4cc0c9d2dab4b7a": "Ce projet n’a pas encore de script enregistré",
-  "fd519610d7264524": "Impossible d’envoyer votre réponse.",
-  "81fa7db74d67e256": "Masquer",
-  "1188e6b3a2c05f58": "Créer",
-  "fe5d2ae7fa3700c3": "Créé",
-  "baa7f4c5029d2c34": "Masquée",
-  "c27770fe5bdce180": "Remplace ton Bot principal.",
-  "b90e87f4b7125237": "Détails",
-  "f53f09976c2dd6dd": "Autre",
-  "786e36352b17e2bf": "Précédente",
-  "41f80cd5e5ee9ff2": "Suivante",
   "d8253f319a36de54": "Le partage de jetons ChatGPT est actif",
   "38686ba99bc82e59": "Le partage ChatGPT est activé",
   "7aa72bb35c3ece19": "L’utilisation éligible passe par votre forfait ChatGPT. Les paramètres de crédits et les limites se gèrent dans ChatGPT.",
@@ -13000,6 +12327,13 @@
   "5c0eb4217bb673bd": "Forfait ChatGPT utilisé",
   "6df4c22a9ae17336": "Gérer l’utilisation",
   "a78c8455ab1af621": "Échec de l’envoi de la décision d’approbation.",
+  "9230d94c079eb365": [
+    "Approbation de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "43c5fbd02c6f330a": "Afficher moins",
   "918cd5477d0c0e9b": "Afficher le message complet",
   "4be158f9c86c2b99": "Aucune mention correspondante.",
@@ -13180,8 +12514,6 @@
   "292cccd1075abd6e": "Le fournisseur n’a aucune trace des sous-agents lancés par cet appel.",
   "9c1ae7fa9c9b2d0d": "Les étapes précédentes ne sont pas affichées.",
   "19074843c7d134dc": "Pas encore de transcription.",
-  "3b4b7b3a42fdd919": ["Désépingler ", ["title"]],
-  "d026e4c5624bd14c": ["Épingler ", ["title"]],
   "49c9b8a07b7e7cf2": ["Masquer les détails de connexion de ", ["title"]],
   "c13537d20c3ff6a9": ["Afficher les détails de connexion de ", ["title"]],
   "dd4665158847ac53": "Effacer la recherche de branches",
@@ -13263,16 +12595,9 @@
   "f2114d3e53c54952": "Démarrer une tâche sans projet",
   "7299e21472c048ce": "Aucun projet correspondant",
   "d99c1065f27bc4be": "Essayez un autre nom de projet ou chemin d’espace de travail.",
+  "3554fbab5a8480ce": "Approbation requise",
   "a5060e6a344b5097": "Le processus du fournisseur pour cette demande n’est plus disponible. Interrompez ou redémarrez l’exécution pour continuer.",
-  "9230d94c079eb365": [
-    "Approbation de ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "72eea7fa7943b0d7": "Cette connexion ne peut pas répondre aux approbations.",
-  "6bc7d41e095831d3": "Tout afficher",
   "87b0fa38f9b4a6f9": "Arrêter",
   "6f4adb92c63e4dd7": [
     [
@@ -13339,8 +12664,6 @@
     " · Travaille seul"
   ],
   "3c7d6219554ab7dc": "Trop de pièces jointes.",
-  "f16e7b462fe04c7c": [["name"], " attend cette réponse"],
-  "d6ae5db426fd09c0": [["name"], " continue de travailler"],
   "7a107d22578ec4fd": ["Référence de ", ["label"], " dans ", ["source"]],
   "6de8e51516a62beb": ["Arrêt du workflow ", ["label"]],
   "008cfd4cecc13fd4": ["Arrêter le workflow ", ["label"]],
@@ -13350,7 +12673,6 @@
   "80c7d5ba3fa1bc47": "Ouvre le fil de cet agent",
   "1d6d80b2f96bbc4e": ["Ouvre une vue en lecture seule du fil de cet agent sur ", ["label"]],
   "4c0433f2ec281a32": "Aucun agent dans ce tour.",
-  "4556f22aa427ab53": "Bots",
   "9f8dd2a1ed8088ef": ["Réordonner ", ["title"]],
   "dc00611d101531f3": "Monter et Descendre réordonnent dans cette section. Les autres actions déplacent entre les sections.",
   "667bf02685203ecc": "Fermer l’organisation des fils",
@@ -13400,6 +12722,7 @@
   "382039fd6af12147": "Arrêt forcé...",
   "a1af3dde46a1f1f9": "Forcer l’arrêt de l’agent",
   "53fefcb6e5f1ac2f": "Il n’a pas répondu à Arrêter. Forcer l’arrêt termine le tour et tue les processus de l’agent, sauf si d’autres fils en cours les partagent.",
+  "00a81a460be9ba18": ["Ouvrir l’approbation de ", ["title"]],
   "dbfac68a98ec122a": ["Ouvrir la question de ", ["title"]],
   "3f4ff0cbfbaa6f2b": "Reprendre l’objectif",
   "38333eaa6421616f": "Effacer l’objectif",
@@ -13416,24 +12739,21 @@
   "de5331276861cb54": "Copier le message",
   "afe99176d9110617": "Créer un fork depuis cette réponse",
   "5280dada1f877583": "Partager la réponse",
+  "da64789fe051c23a": "Fichier",
   "bd1803359fc85c16": "La pièce jointe n’a pas pu être ouverte.",
+  "61a3d1ef248832b0": ["Télécharger ", ["name"]],
   "3b3e92c2b7d50036": "Utiliser le modèle",
   "e67d305ddecc3b56": ["Utiliser le modèle ", ["name"]],
   "de47f523169f904e": "Choisir la source de la citation",
   "5d8e9eaa0b66771c": "Ce texte apparaît plusieurs fois. Choisissez le passage que vous avez sélectionné.",
   "24c1aec317862a40": ["Occurrence ", ["index"], " sur ", ["count"]],
-  "58584edb7224ea11": "Ouvrir",
   "38b9653646d9f760": [["label"], " : ", ["summary"]],
   "852568b9d5341ccc": "Touchez deux fois pour masquer le message.",
   "b78b10cdc142d34b": "Touchez deux fois pour afficher le message.",
   "ea335a9d9bd63e36": ["Automatisation : ", ["summary"]],
   "1594d4e86e1d316e": "Touchez deux fois pour masquer le prompt.",
   "11758500a6495dbb": "Touchez deux fois pour afficher le prompt.",
-  "75dce4d8be3c28ea": ["De ", ["name"]],
-  "f85d1855651c0ba7": ["À ", ["name"]],
-  "542905ae8dc5835c": ["Réponse de ", ["name"]],
-  "7890769a804864ce": ["Mentionné dans ", ["title"]],
-  "85cdd1e667f823e4": "Fil de code",
+  "bb39394924cd6ba0": "Impossible de charger le travail. Touchez pour réessayer.",
   "30bc625b0f991ee2": [["label"], " (indisponible)"],
   "513d92d3dc60aff7": "Contexte indisponible",
   "1ce4bd0145cb2a26": "Ouvrir le contexte",
@@ -13443,18 +12763,13 @@
   "0cd2f28e806054ac": "Copier le skill",
   "173bb3a942561a0e": "Nouvelle session",
   "e068ab7312d3a55a": "Transfert de contexte en attente",
-  "a903c1e21517748f": [
-    "Dites bonjour à ",
-    ["name"],
-    " ou demandez-lui de planifier du travail ou de lancer un fil de code."
-  ],
   "0eacc25529bfcee6": "Chargement de l’activité ignorée…",
   "b305d7ec9afe74c5": "Charger l’activité ignorée",
   "ded43a280aed9f20": "Ouvrir le fil",
   "5097fdc4275cdf52": "Automatisation",
   "7635dd64bbbe10ec": "Ouvrir l’automatisation",
-  "2a2fa55f8a6965af": "Objectif",
-  "a49ef781dc54ea85": "Copier l’objectif",
+  "36e611becc48c0fc": "Aucun script de projet",
+  "e4cc0c9d2dab4b7a": "Ce projet n’a pas encore de script enregistré",
   "ff14af278ec777a8": ["Ignorer le message de ", ["guestName"]],
   "8f08cbfce09b2162": ["Envoyer le message de ", ["guestName"]],
   "fc276e57fc0e5c99": "Impossible de partager le lien",
@@ -13487,8 +12802,12 @@
   "62180f6d3648fd2f": "Aucun message en attente dans cette file.",
   "d506b798402041ab": "Envoyer maintenant",
   "93588122692ad0be": "Ouverture du fil…",
+  "9950fe1527269349": "Environnement non ajouté",
+  "1ff116090cdf42cb": "Ajoutez-le pour ouvrir ce fil.",
   "8f8642c009bcb299": [["environment"], " est désactivé"],
+  "59663bc2895bd020": "Fil introuvable",
   "25d88defe97b83fd": "Activez-le pour ouvrir ce fil.",
+  "c7e754bdace59255": ["Il a peut-être été supprimé ou n’est pas sur ", ["environment"], "."],
   "3736b4f57bef5d72": "Activer",
   "867fcf71df86d4e0": ["Connexion à ", ["environment"]],
   "004a7c346792b455": ["Impossible de joindre ", ["environment"]],
@@ -13602,7 +12921,6 @@
   ],
   "ae8b77333f48483d": "Ouvre les messages en file d’attente pour les envoyer maintenant, les modifier ou les supprimer",
   "17b875b68b15c9d7": "Faire défiler jusqu’à la fin",
-  "8a4854e7c82b6069": "Affiche l’objectif et l’utilisation",
   "0670e7f30dbecd48": "En attente d’approbation de l’appareil",
   "54749e4dbf685fcb": "Reconnexion…",
   "20973d6691a119af": "Nouvelle tentative de connexion…",
@@ -13654,18 +12972,6 @@
   ],
   "ef26178bd63b5b75": "Réduit les fils en cours.",
   "59f956b4745a8a17": "Développe les fils en cours.",
-  "59259d91f8c400fe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil lancé par un bot"],
-        "other": [["count"], " fils lancés par des bots"]
-      }
-    ]
-  ],
-  "843a952e1b239e72": "Replie les fils lancés par les bots.",
-  "5bb5c5b9c5f0d26c": "Déplie les fils lancés par les bots.",
   "e590a7ed65dffcee": [
     [
       "count",
@@ -13692,20 +12998,6 @@
   "09c38219cc596953": "Développe les fils clos.",
   "e7de49df44a55333": "Abandonner",
   "4eee0e126aaba815": "Ignorer la notification Réveillé",
-  "95768c75963626bf": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["name"], ", ", ["count"], " fil"],
-        "other": [["name"], ", ", ["count"], " fils"]
-      }
-    ]
-  ],
-  "84efc629c189806a": [["project"], ", a besoin de vous"],
-  "0b27c2ea7684e0ce": [["project"], ", en échec"],
-  "14f5d6a341385b4b": [["project"], ", terminé"],
-  "330909a8f9f827e3": [["project"], ", en cours"],
   "2901319785f41e37": ["Supprimer ", ["title"]],
   "6ca37631ec036fbf": "Ouvre le brouillon dans la zone de saisie de nouvelle tâche. Balayez vers la gauche pour le supprimer.",
   "2e185af8a72e4ed3": "Envoyée dès que l’environnement se reconnecte. Ouvre la tâche pour la modifier. Balayez vers la gauche pour la supprimer.",
@@ -13732,8 +13024,6 @@
   "612d4933262f05d8": "Ouvre le fil. Balayez vers la gauche pour le clore.",
   "b24786c2d168ef2b": "Ouvre le fil. Balayez vers la gauche pour les actions de clôture et de report.",
   "898d04352debc06e": "Ouvre le fil",
-  "aee6ee218f9a6d73": "Désélectionne ce fil.",
-  "7e2ae05570ad9a39": "Sélectionne ce fil.",
   "a94f4f487f873c7c": "Brouillon",
   "79e1c2414afe8ab5": "Envoi à la reconnexion",
   "b0ee53f27b5d15c8": ["Nouveau fil sur ", ["branch"]],
@@ -13742,6 +13032,7 @@
   "dcdf040dcbb09692": "Relancer la préparation de l’espace de travail",
   "63023e9894d35df8": [["summary"], " : ", ["message"]],
   "7d74a624fd65f8a2": "Appuyez longuement pour copier.",
+  "8657b4fbc05cc08e": "Vérifier le compte Google",
   "5bc8a1e94c73fec7": [["preview"], ", échec de l’appel d’outil"],
   "8c619cae0c6c6a08": [["preview"], ", connecté"],
   "366f45c9a43941f7": "Ouvre le fil de cet agent. Appuyez longuement pour copier.",
@@ -13779,6 +13070,7 @@
   "26e3b5867302b070": "Messages non mis en cache",
   "c090d9a671e29ce6": "Reconnectez cet environnement pour charger la conversation.",
   "b93a0fc300745519": "Impossible de synchroniser les messages",
+  "31bba4f1e8eedc76": "Synchronisation des messages…",
   "df4264a13829e7f0": "Chargement des messages…",
   "ed12ae36a17a12b7": [
     [
@@ -13793,9 +13085,6 @@
   "c28d4acb59f3bc45": "messages en file d’attente d’envoi",
   "c222cb94d9e147e5": "régénération du titre",
   "2dc9aa6d357cd5bd": "Retirer le message de la file d’attente",
-  "fbd955353d0ea64f": "Développer la carte",
-  "eea200a1bede92b3": [["count"], " en attente"],
-  "060ef5a8655c939a": "Réduire la carte",
   "8354df41546ca2a0": [
     [
       "term",
@@ -13834,6 +13123,7 @@
   "daa8d4e15cd5e730": "Annuler la configuration du worktree",
   "7df53f0457a7d8fa": [["label"], ", ", ["status"]],
   "dccefaab6417df17": "Sortie du script de configuration",
+  "b90e87f4b7125237": "Détails",
   "6f4b0e797341e214": "Configuration en arrière-plan",
   "96e3b0357ff09b65": ["Tapez plutôt ", ["command"], "."],
   "bd3eb121e41826a9": "Les brouillons n’ont pas pu être chargés.",
@@ -14142,6 +13432,7 @@
   "2bd5ef6aa4afc5f4": "Affichez une section pour la rajouter à la navigation.",
   "32dfb3ede9a2a65f": "Modifier les onglets de navigation",
   "abea4309fea8f0d0": "Navigation",
+  "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Conversations",
   "266afba0a5935799": "PR",
   "d25bb6870d32fe56": [
@@ -14287,5 +13578,400 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "206e7ded56e57bd0": "Enregistré dans Photos",
+  "3ddbe29369a0f958": "La vidéo est trop volumineuse pour être partagée en tant que fichier",
+  "83eb023509d8d7e6": "Les vidéos de plus de 50 Mo ne peuvent pas être partagées directement. Enregistrez-la dans Photos ou partagez un lien temporaire (les destinataires doivent pouvoir accéder à ce serveur).",
+  "9c628cb3fde9da73": "Les vidéos de plus de 50 Mo ne peuvent pas être partagées directement. Enregistrez-la sur votre appareil ou partagez un lien temporaire (les destinataires doivent pouvoir accéder à ce serveur).",
+  "c8e72948aaef7156": "Enregistré",
+  "d7607321ec3bd1a8": "Enregistrer",
+  "5963543c7c6a2c47": "Retour haptique",
+  "b5db608b982cf547": "Haptique pendant la diffusion",
+  "83b0225b2d79b155": "Vibrer pendant la réception des réponses.",
+  "d10ff70f121a7296": "haptique",
+  "b81bb062c27f461b": "haptique pendant la diffusion",
+  "a1c25237e923958d": "vibration",
+  "0a118e17be80ac33": "vibrer",
+  "f86e7e678621647e": "Impossible d'ajouter la machine",
+  "8b883c038d6b98a6": "Impossible de refuser la machine",
+  "c8b8bfa02ce2575d": "Machines en attente d'ajout",
+  "9a4c4e1a10272353": [
+    "Indiqué : ",
+    ["platform"],
+    " ",
+    ["arch"],
+    ", ",
+    ["product"],
+    " ",
+    ["version"]
+  ],
+  "e126665a344fb619": ["Vu depuis ", ["observed"]],
+  "ae12614ead202764": ["Demandé ", ["time"]],
+  "7edc09b5a4d33940": "Ajoutez-la uniquement si la machine affiche ce code.",
+  "e302302d2510a1fc": "En attente de la connexion de la machine",
+  "b62ac288a6997417": "La clé de cette demande ne correspond pas. Refusez-la.",
+  "f574e91662aef3a8": "Refuser",
+  "01a419e11bbdf6df": "Ajouter la machine",
+  "60b223a4ed49fb07": "La clé de cette machine a changé. Actualisez et comparez à nouveau le code.",
+  "93cd1976850fed52": ["Le relais a refusé la demande de la machine (", ["reason"], ")."],
+  "2bd26446508bc312": "Cette demande de machine n'existe plus.",
+  "c68e969fff89a16e": "Cette demande de machine a déjà été traitée.",
+  "6fc38d4f0413a5d5": "Trop de machines attendent pour cette adresse.",
+  "ee5ae0984a30bebf": "Le chargement des demandes de machines a expiré.",
+  "d9496b9763a7f3b3": "L'ajout de la machine a expiré.",
+  "54466884913fc9fd": "Le refus de la machine a expiré.",
+  "3fee85a44fb6e14e": "Impossible de charger les demandes de machines.",
+  "56aab9a5adf8bd92": "Impossible de charger les demandes de machines :",
+  "64d07c90396d11ae": "Impossible d'ajouter la machine.",
+  "d94081fe7365f85b": "Impossible d'ajouter la machine :",
+  "a91876ba6f77c9da": "Impossible de refuser la machine.",
+  "9d4f6d521e23b390": "Impossible de refuser la machine :",
+  "92ec6fee3f2afee1": "Connectez-vous à T3 Connect avant d'ajouter ou de refuser une machine.",
+  "53d86c6c1d6bd54c": "Ajoutez-la uniquement si la machine affiche ce code.",
+  "ed5a32eddd489a9d": "En attente de la connexion de la machine",
+  "60886391b6fa0380": "La clé de cette demande ne correspond pas. Refusez-la.",
+  "305873990baf4738": "Regroupe les fils de la barre latérale dans des dossiers de projet. Les fils épinglés restent en haut, les fils reportés et clos restent sous les dossiers.",
+  "ccc1e5c173b087a2": "Barre latérale classique (regrouper par projet)",
+  "af6b4f3907152a1f": "Garde ensemble dans la liste des fils les fils liés d'une machine, avec des fils d'autres projets et machines. Ses agents peuvent lire et modifier les groupes. Activez-le pour chaque machine. Créez et modifiez les groupes sur le Web ou sur ordinateur.",
+  "2f50aa20dc2b1bf0": "Groupes de fils",
+  "d8869422c5aa73ba": "barre latérale classique",
+  "389e6062b31e2e28": "regrouper par projet",
+  "d9de4536f5f3e2f0": "dossiers de projet",
+  "84efc629c189806a": [["project"], ", a besoin de vous"],
+  "0b27c2ea7684e0ce": [["project"], ", en échec"],
+  "14f5d6a341385b4b": [["project"], ", terminé"],
+  "330909a8f9f827e3": [["project"], ", en cours"],
+  "ef49c6f22f633457": "Épinglés",
+  "aeb972e11dbabcdc": "Autres environnements",
+  "58781dc210c29b9b": "Épingler",
+  "7e5ae6b7615b70f6": "Les environnements épinglés apparaissent en premier dans les sélecteurs d’environnement.",
+  "5ad6230195833b32": ["Désépingler ", ["environment"]],
+  "d386d27d93fd803a": ["Épingler ", ["environment"]],
+  "3f48a92617b7e6ce": "Épinglés",
+  "f505b62311ba6476": "Autres environnements",
+  "3b4b7b3a42fdd919": ["Désépingler ", ["title"]],
+  "d026e4c5624bd14c": ["Épingler ", ["title"]],
+  "efe351f7ec99eea8": "Impossible de lire cette réponse.",
+  "15dd6ee655517763": "Impossible de reprendre la lecture.",
+  "a64fc1719e73c34e": "Lire à partir d'ici",
+  "96596a9c1cf43dcc": "Impossible de lire à voix haute",
+  "728880184d08afe6": [["speed"], "×"],
+  "e8390228d598643b": "Lecture à voix haute",
+  "968670dbddfefcad": "Préparation de la voix",
+  "945aec5c9eb93728": "Mettre la lecture en pause",
+  "a5f0bcfda41e0b8c": "Reprendre la lecture",
+  "ee5965c6551e270b": "Aller au passage lu",
+  "da71f3e542e592d1": "Préparation de la lecture",
+  "93efe2d31392f93f": "En pause",
+  "1651b2b4470b3502": "Lecture à voix haute",
+  "49c5e715b09877f2": ["Vitesse de lecture : ", ["speed"], "×"],
+  "60170ec8d73e9796": "Vitesse de lecture",
+  "88e63f144acff25e": "Arrêter la lecture",
+  "912fdb97fe4427d7": "Annuler la génération vocale",
+  "09b131a81b2a523b": "Impossible de lancer la connexion avec OpenRouter. Réessayez.",
+  "02157f2744ed96c4": "OpenRouter n’a pas accepté cette connexion. Reconnectez-vous.",
+  "293d38ac52586556": "Impossible de joindre OpenRouter. Réessayez.",
+  "e395a22746810e5d": "Cette connexion OpenRouter a expiré. Reconnectez-vous.",
+  "f4abbd30baa9742f": "OpenRouter n’a pas accepté ce code. Reconnectez-vous.",
+  "3b93e2367d454a12": "Code d’OpenRouter",
+  "f7fb3d2fbe739eec": "Terminer",
+  "efe494823426a7f9": "Se reconnecter",
+  "fa06965dfd9ea0d0": "Se connecter avec OpenRouter",
+  "afbadb4e8f9cf280": "Terminez la connexion sur OpenRouter, puis revenez ici.",
+  "394673f8222519ae": "ou collez une clé d’API",
+  "e26f668651d90a25": "Impossible de charger les modèles vocaux. Vérifiez la connexion à l’environnement et la configuration du serveur vocal.",
+  "d36051f565e7adbe": "Impossible de télécharger le modèle. Vérifiez la connexion et l’espace disque de l’environnement.",
+  "0a75e07822f0a9dc": "Impossible de modifier le modèle. Réessayez.",
+  "60558c23fb38674e": [
+    ["environment"],
+    " n’a pas de clé d’API ",
+    ["company"],
+    ". Ajoutez-en une sous Clé d’API vocale."
+  ],
+  "8bdac2b9db9ce1c8": [
+    ["environment"],
+    " n’a pas de clé d’API ",
+    ["company"],
+    ". Demandez à un administrateur de cet environnement d’en ajouter une."
+  ],
+  "06b1ecea7b15828d": ["Lire les réponses à voix haute avec ", ["name"], " ?"],
+  "df21c22cb39ef294": [
+    "Les réponses que vous lisez sont envoyées à ",
+    ["company"],
+    " via ",
+    ["environment"],
+    ", qui facture sa clé d’API. La clé est partagée avec la dictée."
+  ],
+  "2c4482a559531ded": "Impossible de supprimer la clé d’API.",
+  "086ef2384b10a2f5": "Les fournisseurs hébergés reçoivent le texte via l’environnement sélectionné, utilisent la facturation d’API et partagent leurs clés avec la dictée. Un modèle local s’exécute sur cet environnement. La lecture s’arrête lorsque vous quittez le fil.",
+  "261386581f512a13": "Fournisseur vocal",
+  "38a217dd7e45602f": "Environnement indisponible",
+  "dae732e30148d98c": "Désactivé",
+  "16686b85fec51704": "Voix du système",
+  "1b2183fa95a0b204": [["provider"], " via ", ["environment"]],
+  "53e6bb4bce806746": "environnement indisponible",
+  "b4ce3aedbbaf7da7": "Modèle",
+  "0bd010593ad7eac7": "Choisir un modèle",
+  "19e2a9ff13a49122": "Voix",
+  "3a00471c7a24c9ca": "Par défaut",
+  "b971c34c2a6001c1": "Vitesse",
+  "ba2f91d150210d07": "Lecture en arrière-plan",
+  "06159fe223ae0433": "Ignorer les blocs de code",
+  "95be9183d2878d55": "Arrêter l’aperçu",
+  "92d17671e6a4dff8": "Lire l’aperçu",
+  "184c28e16922152d": "Voici T3 Code. La réponse de votre agent est prête à être lue à voix haute.",
+  "8ed56457c94b3078": "S’exécute sur l’environnement sélectionné : les réponses sont lues sans le quitter.",
+  "635dac88b4f0e978": ["Annuler le téléchargement de ", ["name"]],
+  "f3df412f1662e110": [["percent"], " % téléchargé"],
+  "693ea2b78c273b2a": "Installé",
+  "71c234bec79ffadf": "Synchronisation des mots",
+  "3c7e71927fd34fac": "Suit exactement chaque mot prononcé et commence la lecture pile au mot choisi. Sans elle, la surbrillance est estimée. Le modèle est réservé à un usage non commercial.",
+  "6824eba4ad58e35a": "Annuler le téléchargement de la synchronisation des mots",
+  "6914a3bab90407f8": "Supprimer le modèle de synchronisation des mots",
+  "b505803356e13d70": "Télécharger le modèle de synchronisation des mots",
+  "c35628263e6e2ba7": "Clé d’API vocale",
+  "c44bc64b55144f60": "Laissez vide pour continuer à utiliser la clé déjà enregistrée pour la dictée.",
+  "1aa522c85e766100": "Clé d’API de lecture à voix haute",
+  "c15ce71d3ff93003": "Impossible d’enregistrer la clé d’API.",
+  "0f1e41a02b11074e": "Supprimer la clé d’API partagée",
+  "822380c2ff0a8309": ["Supprimer la clé ", ["company"], " ?"],
+  "2f23198e53411826": [
+    "Toutes les personnes qui utilisent ",
+    ["company"],
+    " pour la dictée ou la lecture à voix haute sur ",
+    ["environment"],
+    " perdront l’accès."
+  ],
+  "3676d2dcea905d5c": "Sur un environnement",
+  "b41f90384de12038": ["Cloud via ", ["environment"]],
+  "5022f68899d7f68b": "Rechercher des modèles vocaux",
+  "191adbb054026bc0": "Voix de lecture à voix haute",
+  "95392c8b9041ca83": "Voix par défaut",
+  "97f5396b2104de65": "Rechercher des voix",
+  "419f24b0e03a8fc0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Afficher la voix",
+        "other": ["Afficher les ", ["count"], " voix"]
+      }
+    ]
+  ],
+  "172bd168010e1783": "Aucun modèle vocal ne correspond.",
+  "15cf1e5f6faf65ee": "Aucune voix ne correspond.",
+  "2a2fa55f8a6965af": "Objectif",
+  "a49ef781dc54ea85": "Copier l’objectif",
+  "8a4854e7c82b6069": "Affiche l’objectif et l’utilisation",
+  "48be2e3b88eaa9d1": "Sélectionner",
+  "eef86042b35e9374": "Sélectionner des fils",
+  "e881e0167d419c25": [["title"], " (sélectionné)"],
+  "d94129ffe0e9924e": [["title"], " (non sélectionné)"],
+  "4155b76a259950e4": ["Clore (", ["count"], ")"],
+  "6b3182e820b112bf": ["Rouvrir (", ["count"], ")"],
+  "9880288bddc83b5a": ["Archiver (", ["count"], ")"],
+  "09c559484f1464e3": ["Reporter (", ["count"], ")"],
+  "28fac855eaafbc19": ["Réveiller (", ["count"], ")"],
+  "cf2eb95127c7b368": ["Épingler (", ["count"], ")"],
+  "b94750dcbef2bb4d": ["Désépingler (", ["count"], ")"],
+  "d5c00487eb087c4c": ["Régénérer les titres (", ["count"], ")"],
+  "d16419640330f989": "Régénérer les titres",
+  "0dd9c50df357f591": ["Marquer comme non lu (", ["count"], ")"],
+  "fc5b2a4b55f5fcc0": ["Supprimer (", ["count"], ")"],
+  "8738fbeb3a1cf5db": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sélectionné"],
+        "other": [["count"], " sélectionnés"]
+      }
+    ]
+  ],
+  "80573729671bc914": "Annuler la sélection",
+  "f47d10ffa0b3695e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de clore ", ["count"], " fil"],
+        "other": ["Impossible de clore ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "039627a71a320b43": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de rouvrir ", ["count"], " fil"],
+        "other": ["Impossible de rouvrir ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "0d201fedf15c35be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de reporter ", ["count"], " fil"],
+        "other": ["Impossible de reporter ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "767a48d6d8f93ee5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de réveiller ", ["count"], " fil"],
+        "other": ["Impossible de réveiller ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "589c51f650ba0b4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible d’épingler ", ["count"], " fil"],
+        "other": ["Impossible d’épingler ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "0ed2ab439be022b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de désépingler ", ["count"], " fil"],
+        "other": ["Impossible de désépingler ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "a7d31a790bc73175": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de régénérer ", ["count"], " titre"],
+        "other": ["Impossible de régénérer ", ["count"], " titres"]
+      }
+    ]
+  ],
+  "892bb98d33e1ccf2": "Le fil n’a pas pu être marqué comme non lu.",
+  "4c0c891c91aca1dd": "Impossible de marquer le fil comme non lu",
+  "a34a4a636f193311": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de marquer ", ["count"], " fil comme non lu"],
+        "other": ["Impossible de marquer ", ["count"], " fils comme non lus"]
+      }
+    ]
+  ],
+  "34967004640915a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible d’archiver ", ["count"], " fil"],
+        "other": ["Impossible d’archiver ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "67b15904fced4288": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Supprimer ", ["count"], " fil ?"],
+        "other": ["Supprimer ", ["count"], " fils ?"]
+      }
+    ]
+  ],
+  "46d17a7af9b7dd41": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Ce ",
+          ["count"],
+          " fil sera définitivement supprimé, y compris son historique de terminal."
+        ],
+        "other": [
+          "Ces ",
+          ["count"],
+          " fils seront définitivement supprimés, y compris leur historique de terminal."
+        ]
+      }
+    ]
+  ],
+  "5fb8231d1d42c797": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de supprimer ", ["count"], " fil"],
+        "other": ["Impossible de supprimer ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "2e7823c3a1ea0564": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil clos"],
+        "other": [["count"], " fils clos"]
+      }
+    ]
+  ],
+  "665b0fefb5dad10b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil reporté"],
+        "other": [["count"], " fils reportés"]
+      }
+    ]
+  ],
+  "30592e2c1fb19357": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil désépinglé"],
+        "other": [["count"], " fils désépinglés"]
+      }
+    ]
+  ],
+  "aee6ee218f9a6d73": "Désélectionne ce fil.",
+  "7e2ae05570ad9a39": "Sélectionne ce fil.",
+  "56ef974c72b05473": "Prendre une photo",
+  "b3e9819921187846": "Impossible d’ouvrir l’appareil photo.",
+  "ee904ce2d9eb12e8": "Impossible de charger cette image.",
+  "3b4425712658dc07": "Autorisez T3 Code à ajouter des photos dans Réglages.",
+  "9cbfb8fc9be6b579": ["Suivi des demandes de fusion ", ["references"]],
+  "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement.",
+  "a00650204a67f954": "Seule une adresse trouvée par T3 Connect peut être associée directement.",
+  "3706b4712aa54731": "Connectez-vous à cet environnement avant de l’associer directement.",
+  "19ec7f443ee94399": "Mettez à jour T3 Code sur cet environnement pour l’associer directement.",
+  "2f27f3ecb9bf8c15": ["L’environnement n’a pas pu émettre de code d’association : ", ["cause"]],
+  "fdf05ae83a79abfe": "Cet environnement n’est plus enregistré.",
+  "515cd49a93147b17": "Cet appareil n’a pas pu signer la demande d’association.",
+  "e0714695efb14842": "trouvée automatiquement",
+  "ef47854ab3206640": "Association…",
+  "38d7dab5d4d934bd": "Associer directement",
+  "4d46008614db6682": "Connectez-vous à cet environnement via T3 Connect avant de l’associer directement.",
+  "392aee0f679754d8": "Vous vous êtes déconnecté de T3 Connect pendant l’association.",
+  "7277ba8fdbec9bf4": "associé directement",
+  "e5b172ccc7d67441": "Associé directement",
+  "58e50732a57c3e94": "Supprimé lorsque vous vous déconnectez de T3 Connect ou changez de compte.",
+  "5a6ecd53c23f1ef1": [["address"], " · associé directement"],
+  "d26940b4c84bc412": "Impossible d’associer directement",
+  "cf60d69dc03bf548": "Cette route a été modifiée ou supprimée pendant l’association."
 }

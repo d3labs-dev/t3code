@@ -25,6 +25,30 @@ const CATALOGS: Readonly<Record<string, () => Promise<{ readonly default: unknow
   sv: () => import("../../../mobile/src/i18n/translations/sv.json", { with: { type: "json" } }),
 };
 
+// Fork-only: the fork's strings overlay upstream's catalogs (`scripts/i18n-fork-overlay.ts`).
+const FORK_CATALOGS: Readonly<Record<string, () => Promise<{ readonly default: unknown }>>> = {
+  es: () =>
+    import("../../../mobile/src/i18n/translations/fork/es.json", { with: { type: "json" } }),
+  zh: () =>
+    import("../../../mobile/src/i18n/translations/fork/zh.json", { with: { type: "json" } }),
+  "pt-BR": () =>
+    import("../../../mobile/src/i18n/translations/fork/pt-BR.json", { with: { type: "json" } }),
+  fr: () =>
+    import("../../../mobile/src/i18n/translations/fork/fr.json", { with: { type: "json" } }),
+  de: () =>
+    import("../../../mobile/src/i18n/translations/fork/de.json", { with: { type: "json" } }),
+  ja: () =>
+    import("../../../mobile/src/i18n/translations/fork/ja.json", { with: { type: "json" } }),
+  ko: () =>
+    import("../../../mobile/src/i18n/translations/fork/ko.json", { with: { type: "json" } }),
+  pl: () =>
+    import("../../../mobile/src/i18n/translations/fork/pl.json", { with: { type: "json" } }),
+  ru: () =>
+    import("../../../mobile/src/i18n/translations/fork/ru.json", { with: { type: "json" } }),
+  sv: () =>
+    import("../../../mobile/src/i18n/translations/fork/sv.json", { with: { type: "json" } }),
+};
+
 let gtInitPromise: Promise<void> | undefined;
 
 // Defer GT setup until Intl.Locale / Intl.PluralRules polyfills are installed before
@@ -35,8 +59,8 @@ export function ensureGTInitialized(): Promise<void> {
     defaultLocale: DEFAULT_LOCALE,
     locales: [...SUPPORTED_LOCALES],
     loadTranslations: async (locale) => {
-      const load = CATALOGS[locale];
-      return load ? (await load()).default : {};
+      const [upstream, fork] = await Promise.all([CATALOGS[locale]?.(), FORK_CATALOGS[locale]?.()]);
+      return Object.assign({}, upstream?.default, fork?.default);
     },
   }).catch((error) => {
     gtInitPromise = undefined;
