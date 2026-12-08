@@ -22,6 +22,11 @@ vi.mock("../../state/threads", () => ({
 }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: undefined }));
 
+// The app passes these from a memo and an atom, so their identity holds across renders.
+const NO_COLLAPSED_BOT_KEYS: ReadonlySet<string> = new Set();
+const NO_SUPERVISORS: Parameters<typeof useThreadListV2>[0]["supervisorByCodingThreadKey"] =
+  new Map();
+
 it("reuses a large thread list across tab renders and updates when its inputs change", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
@@ -64,8 +69,8 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
     snoozedShelfExpanded: false,
     settledShelfExpanded: true,
     botsShelfExpanded: false,
-    collapsedBotKeys: new Set(),
-    supervisorByCodingThreadKey: new Map(),
+    collapsedBotKeys: NO_COLLAPSED_BOT_KEYS,
+    supervisorByCodingThreadKey: NO_SUPERVISORS,
     selectedThreadKey: null,
   };
   const seen: Array<ReturnType<typeof useThreadListV2>> = [];
@@ -347,8 +352,8 @@ it("keeps list layout, resolvers, and unaffected rows stable across 12 hosts bec
       snoozedShelfExpanded: false,
       settledShelfExpanded: false,
       botsShelfExpanded: false,
-      collapsedBotKeys: new Set(),
-      supervisorByCodingThreadKey: new Map(),
+      collapsedBotKeys: NO_COLLAPSED_BOT_KEYS,
+      supervisorByCodingThreadKey: NO_SUPERVISORS,
       selectedThreadKey: null,
     });
     useLayoutEffect(() => {
@@ -555,8 +560,8 @@ it("computes per-row reorderSupported accurately across single pinned, active, s
       snoozedShelfExpanded: true,
       settledShelfExpanded: true,
       botsShelfExpanded: false,
-      collapsedBotKeys: new Set(),
-      supervisorByCodingThreadKey: new Map(),
+      collapsedBotKeys: NO_COLLAPSED_BOT_KEYS,
+      supervisorByCodingThreadKey: NO_SUPERVISORS,
       selectedThreadKey: null,
     });
     useLayoutEffect(() => {
