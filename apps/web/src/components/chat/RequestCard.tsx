@@ -25,7 +25,7 @@ export function useRuntimeRequest(
 }
 
 /** The Bot whose thread asks, or the Bot supervising the coding thread that asks. */
-function useAskingBot(environmentId: EnvironmentId, threadId: ThreadId) {
+export function useAskingBot(environmentId: EnvironmentId, threadId: ThreadId) {
   const index = useBotsIndex();
   const key = scopedThreadKey(scopeThreadRef(environmentId, threadId));
   return (

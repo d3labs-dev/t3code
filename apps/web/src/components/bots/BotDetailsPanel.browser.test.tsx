@@ -22,7 +22,7 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
 vi.mock(import("../../state/bots"), async (original) => ({
   ...(await original()),
   useBotsIndex: (() => ({
-    bots: [],
+    bots: [{ environmentId: "local", bot: { id: "peer", name: "Sazed", threadId: "peer-thread" } }],
     codingThreadsByBotKey: { get: () => state.codingThreads },
   })) as never,
   useBotTasks: (() => ({
@@ -66,6 +66,7 @@ const setup = (projection: unknown) => {
 
 const environmentId = EnvironmentId.make("local");
 const botId = BotId.make("bot");
+const peerId = BotId.make("peer");
 
 const renderPanel = (threadId: ThreadId) =>
   render(
@@ -95,97 +96,84 @@ const renderPanel = (threadId: ThreadId) =>
     />,
   );
 
-it("lists the Bot's subagents and pages the rest behind Show more", async () => {
+it("lists the Bot's work once per thread, active apart from finished", async () => {
   const projection = makeThreadProjectionFixture();
   const { updatedAt } = projection.thread;
   setup({
     ...projection,
-    subagents: Array.from({ length: 7 }, (_, index) => ({
-      id: NodeId.make(`agent-${index}`),
-      threadId: projection.thread.id,
-      runId: null,
-      parentNodeId: NodeId.make("parent"),
-      origin: "app_owned",
-      createdBy: "agent",
-      driver: "codex",
-      providerInstanceId: projection.thread.providerInstanceId,
-      providerThreadId: null,
-      childThreadId: ThreadId.make(`child-${index}`),
-      nativeTaskRef: null,
-      prompt: `Task ${index}`,
-      title: `Agent ${index}`,
-      model: null,
-      status: "completed",
-      result: null,
-      startedAt: null,
-      completedAt: updatedAt,
-      updatedAt,
-    })),
+    subagents: [
+      {
+        id: NodeId.make("agent"),
+        threadId: projection.thread.id,
+        runId: null,
+        parentNodeId: NodeId.make("parent"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: "codex",
+        providerInstanceId: projection.thread.providerInstanceId,
+        providerThreadId: null,
+        childThreadId: ThreadId.make("child"),
+        nativeTaskRef: null,
+        prompt: "Review the work list",
+        title: "Review the work list",
+        model: "gpt-6.1",
+        status: "completed",
+        result: null,
+        startedAt: null,
+        completedAt: updatedAt,
+        updatedAt,
+      },
+    ],
   });
-  await using screen = await renderPanel(projection.thread.id);
-
-  await screen.getByRole("button", { name: /Previous agents/ }).click();
-  await expect.element(screen.getByRole("button", { name: /Agent 5/ })).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: /Agent 6/ })).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Show 1 more" }).click();
-  await expect.element(screen.getByRole("button", { name: /Agent 6/ })).toBeVisible();
-});
-
-it("collapses coding threads and Bot tasks to counted rows that open on click", async () => {
-  const projection = makeThreadProjectionFixture();
-  const { updatedAt } = projection.thread;
-  setup(projection);
-  state.codingThreads = ["coding-1", "coding-2"].map((threadId) => ({
-    environmentId,
-    link: {
-      botId,
-      threadId: ThreadId.make(threadId),
-      status: "open",
-      createdAt: updatedAt,
-      closedAt: null,
+  const createdAt = "2026-12-08T10:00:00.000Z";
+  state.codingThreads = [
+    {
+      environmentId,
+      link: { botId, threadId: ThreadId.make("coding"), status: "open", createdAt, closedAt: null },
     },
-  }));
+  ];
   state.tasks = [
+    ...["first", "second"].map((brief) => ({
+      kind: "thread",
+      id: BotTaskId.make(`watch-${brief}`),
+      requesterBotId: botId,
+      targetThreadId: ThreadId.make("coding"),
+      watchedEnvironmentId: null,
+      brief,
+      status: "open",
+      result: null,
+      createdAt,
+      closedAt: null,
+    })),
     {
       kind: "bot",
-      id: BotTaskId.make("task-1"),
+      id: BotTaskId.make("peer-task"),
       requesterBotId: botId,
-      targetBotId: BotId.make("peer"),
+      targetBotId: peerId,
       parentTaskId: null,
       targetThreadId: ThreadId.make("peer-thread"),
       brief: "Fix the login bug\nThe session cookie expires early.",
       status: "done",
-      result: "Shipped the fix\nPR is merged.",
-      createdAt: updatedAt,
-      closedAt: updatedAt,
-    },
-    {
-      kind: "thread",
-      id: BotTaskId.make("task-2"),
-      requesterBotId: botId,
-      targetThreadId: ThreadId.make("coding-1"),
-      watchedEnvironmentId: null,
-      brief: "Run the test suite",
-      status: "open",
-      result: null,
-      createdAt: updatedAt,
-      closedAt: null,
+      result: "Shipped",
+      createdAt,
+      closedAt: createdAt,
     },
   ];
 
   await using screen = await renderPanel(projection.thread.id);
 
-  await expect.element(screen.getByText("Shipped the fix")).not.toBeInTheDocument();
-  await expect.element(screen.getByText("Thread not loaded").first()).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: /Coding threads\s*2/ }).click();
-  await screen.getByRole("button", { name: /^Tasks\s*2/ }).click();
-  await expect.element(screen.getByText("Thread not loaded").nth(1)).toBeVisible();
-  await expect.element(screen.getByText("To another Bot")).toBeVisible();
-  await expect.element(screen.getByText("Fix the login bug")).toBeVisible();
-  await expect.element(screen.getByText("Shipped the fix")).toBeVisible();
-  await expect.element(screen.getByText("PR is merged.")).not.toBeInTheDocument();
-  await expect.element(screen.getByText("Done", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("Coding thread", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("Run the test suite")).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Refresh tasks" })).toBeVisible();
+  const active = screen.getByRole("region", { name: "Active" });
+  const finished = screen.getByRole("region", { name: "Finished" });
+  await expect.element(active.getByRole("heading")).toHaveTextContent("Active · 1");
+  await expect.element(active.getByRole("button", { name: /Thread not loaded/ })).toBeVisible();
+  await expect.element(finished.getByRole("heading")).toHaveTextContent("Finished · 2");
+  await expect
+    .element(finished.getByRole("button", { name: /Sazed · Fix the login bug/ }))
+    .toBeVisible();
+  await expect
+    .element(finished.getByRole("button", { name: /gpt-6\.1 · Review the work list/ }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /Previous agents/ }))
+    .not.toBeInTheDocument();
 });

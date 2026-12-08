@@ -498,8 +498,9 @@ export const BotMessageResult = Schema.Struct({
 });
 export type BotMessageResult = typeof BotMessageResult.Type;
 
+/** Without a Bot, the peer tasks between every Bot. */
 export const BotListTasksInput = Schema.Struct({
-  botId: BotId,
+  botId: Schema.optionalKey(BotId),
 });
 export type BotListTasksInput = typeof BotListTasksInput.Type;
 

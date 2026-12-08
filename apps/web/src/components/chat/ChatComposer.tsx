@@ -252,6 +252,8 @@ import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { turnRequestCard } from "./turnRequestCard";
+import { DockedCard } from "./DockedCard";
+import { waitingCardTitle } from "@t3tools/client-runtime/state/thread-requests";
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
@@ -486,6 +488,8 @@ export interface ChatComposerProps {
   onRespondToApproval: ComponentProps<typeof TimelinePendingApprovalRow>["onRespondToApproval"];
   /** The oldest card still waiting on the user; it shows here, not in the timeline. */
   waitingCard: ThreadStructureVisibleTurnItem | null;
+  /** Cards and approvals waiting on the user, the docked one included. */
+  waitingCount: number;
   pendingApprovals: PendingApproval[];
   onHeldRequestIdsChange: (requestIds: ReadonlySet<string>) => void;
   pendingUserInputs: PendingUserInput[];
@@ -662,6 +666,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activePendingApproval: incomingPendingApproval,
     onRespondToApproval,
     waitingCard,
+    waitingCount,
     pendingApprovals,
     onHeldRequestIdsChange,
     pendingUserInputs: incomingPendingUserInputs,
@@ -1409,13 +1414,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const activePendingUserInput = pendingUserInputs[0] ?? null;
   const isChoiceOnlyPendingQuestion =
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
-  const dockedCardHasFrame =
-    pendingUserInputs.length === 0 &&
-    (activePendingApproval === null
-      ? waitingCard !== null
-      : activePendingApproval.botChange !== undefined);
+  const dockedThreadId = waitingCard?.item.threadId ?? activeThreadId;
   const showComposerTopDrawer =
-    pendingUserInputs.length > 0 || activePendingApproval !== null || waitingCard !== null;
+    pendingUserInputs.length > 0 ||
+    (dockedThreadId !== null && (activePendingApproval !== null || waitingCard !== null));
   const showCollapsedMobilePromptRow = isComposerCollapsedMobile;
   const showComposerAttachAction =
     fileStagingLimit !== null &&
@@ -4290,13 +4292,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           <ReadAloudBar />
           {showComposerTopDrawer ? (
             <ComposerBanner.Attachment>
-              <ComposerBanner.Root
-                data-chat-composer-top-drawer="true"
-                variant="info"
-                // A card that draws its own frame replaces the drawer's glass frame.
-                className={dockedCardHasFrame ? "before:hidden" : undefined}
-              >
-                {pendingUserInputs.length > 0 ? (
+              {pendingUserInputs.length > 0 ? (
+                <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
                   <ComposerPendingUserInputPanel
                     pendingUserInputs={pendingUserInputs}
                     cwd={gitCwd ?? undefined}
@@ -4313,7 +4310,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onAdvance={onAdvanceActivePendingUserInput}
                     onDismiss={onDismissActivePendingUserInput}
                   />
-                ) : activePendingApproval ? (
+                </ComposerBanner.Root>
+              ) : dockedThreadId !== null && activePendingApproval ? (
+                <DockedCard
+                  dockKey={activePendingApproval.requestId}
+                  environmentId={environmentId}
+                  threadId={dockedThreadId}
+                  title={
+                    activePendingApproval.botChange?.bot.name ?? activePendingApproval.detail ?? ""
+                  }
+                  waitingCount={waitingCount}
+                  framed={activePendingApproval.botChange !== undefined}
+                >
                   <TimelinePendingApprovalRow
                     approval={activePendingApproval}
                     environmentId={environmentId}
@@ -4321,10 +4329,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     canOperateThread={canOperateThread}
                     onRespondToApproval={onRespondToApproval}
                   />
-                ) : waitingCard ? (
-                  turnRequestCard(environmentId, gitCwd ?? undefined, waitingCard)
-                ) : null}
-              </ComposerBanner.Root>
+                </DockedCard>
+              ) : dockedThreadId !== null && waitingCard ? (
+                <DockedCard
+                  dockKey={waitingCard.item.id}
+                  environmentId={environmentId}
+                  threadId={dockedThreadId}
+                  title={waitingCardTitle(waitingCard.item)}
+                  waitingCount={waitingCount}
+                  framed
+                >
+                  {turnRequestCard(environmentId, gitCwd ?? undefined, waitingCard)}
+                </DockedCard>
+              ) : null}
             </ComposerBanner.Attachment>
           ) : null}
         </ComposerBanner.Column>

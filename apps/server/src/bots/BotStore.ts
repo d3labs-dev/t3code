@@ -236,6 +236,8 @@ export class BotStore extends Context.Service<
     readonly listTasksForBot: (
       botId: BotId,
     ) => Effect.Effect<ReadonlyArray<BotTask>, BotStoreError>;
+    /** Tasks between any two Bots, newest first. */
+    readonly listPeerTasks: () => Effect.Effect<ReadonlyArray<BotTask>, BotStoreError>;
     /** Open coding-thread tasks watching runs in linked environments, which no run here ends. */
     readonly listOpenLinkedThreadTasks: () => Effect.Effect<
       ReadonlyArray<LinkedThreadTask>,
@@ -652,6 +654,18 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     `,
   });
 
+  const selectRecentPeerTasks = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: BotTask,
+    execute: () => sql`
+      SELECT ${sql.literal(TASK_COLUMNS)}
+      FROM bot_tasks
+      WHERE kind = 'bot'
+      ORDER BY created_at DESC, rowid DESC
+      LIMIT ${RECENT_TASK_LIMIT}
+    `,
+  });
+
   const selectOpenTasksByTargetThread = SqlSchema.findAll({
     Request: ThreadId,
     Result: StoredTask,
@@ -1054,6 +1068,13 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     return yield* selectRecentTasks(botId).pipe(NodeSqliteClient.readOnly);
   }, mapError("listTasksForBot"));
 
+  const listPeerTasks: BotStore["Service"]["listPeerTasks"] = Effect.fn("BotStore.listPeerTasks")(
+    function* () {
+      return yield* selectRecentPeerTasks(undefined).pipe(NodeSqliteClient.readOnly);
+    },
+    mapError("listPeerTasks"),
+  );
+
   const findOpenTasksByTargetThread: BotStore["Service"]["findOpenTasksByTargetThread"] = Effect.fn(
     "BotStore.findOpenTasksByTargetThread",
   )(function* (threadId) {
@@ -1225,6 +1246,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     getTask,
     closeTask,
     listTasksForBot,
+    listPeerTasks,
     findOpenTasksByTargetThread,
     listOpenLinkedThreadTasks,
     listOpenTasks,

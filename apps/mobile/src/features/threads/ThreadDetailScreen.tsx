@@ -72,8 +72,8 @@ import {
 } from "@t3tools/shared/codexArtifactTemplates";
 import {
   declinePendingApprovals,
-  firstWaitingCard,
   pendingRuntimeRequestIds,
+  waitingCards,
   sendApprovalFeedback,
   type ApprovalResponder,
   type ThreadUserInputQuestion,
@@ -1111,10 +1111,11 @@ function ThreadDetailBody(
   } | null>(null);
   const activeUserInputRequestId = props.activePendingUserInput?.requestId ?? null;
   const threadStructure = useQuietThreadStructure(props.selectedThreadDetailRef)?.projection;
-  const waitingCard = firstWaitingCard(
+  const dockedCards = waitingCards(
     threadStructure?.visibleTurnItems ?? [],
     pendingRuntimeRequestIds(threadStructure?.runtimeRequests ?? []),
   );
+  const waitingCard = dockedCards[0] ?? null;
   const questionInFlow = Platform.OS === "android" && activeUserInputRequestId !== null;
   const composerSlotHidden =
     activeUserInputRequestId !== null ||
@@ -2082,6 +2083,7 @@ function ThreadDetailBody(
                           <WaitingRequestCard
                             environmentId={props.environmentId}
                             projectedItem={waitingCard}
+                            waitingCount={dockedCards.length}
                           />
                         ) : null}
                       </Animated.View>

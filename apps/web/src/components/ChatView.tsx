@@ -58,8 +58,8 @@ import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
 import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import {
-  firstWaitingCard,
   pendingRuntimeRequestIds,
+  waitingCards,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
@@ -1666,7 +1666,7 @@ export default function ChatView(props: ChatViewProps) {
       (requestId) => !heldApprovalRequestIds.has(requestId),
     ),
   );
-  const waitingCard = firstWaitingCard(serverProjection?.visibleTurnItems ?? [], waitingRequestIds);
+  const dockedCards = waitingCards(serverProjection?.visibleTurnItems ?? [], waitingRequestIds);
   // Answering an approval or question on any client resumes quota spending, so include it in the key.
   const usageLimitsKey =
     activeProviderInstanceId === null || (isServerThread && activeThread === undefined)
@@ -4266,7 +4266,13 @@ export default function ChatView(props: ChatViewProps) {
                                 environmentUnavailable={activeEnvironmentUnavailableState}
                                 activePendingApproval={activePendingApproval}
                                 onRespondToApproval={onRespondToApprovalStable}
-                                waitingCard={waitingCard}
+                                waitingCard={dockedCards[0] ?? null}
+                                waitingCount={
+                                  dockedCards.length +
+                                  pendingApprovals.filter(
+                                    (approval) => !heldApprovalRequestIds.has(approval.requestId),
+                                  ).length
+                                }
                                 pendingApprovals={pendingApprovals}
                                 onHeldRequestIdsChange={onHeldRequestIdsChange}
                                 pendingUserInputs={pendingUserInputs}
