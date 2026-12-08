@@ -37,8 +37,9 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
-import { RequestCardFrame, RequestCardOutcome, useRuntimeRequest } from "./RequestCard";
+import { useRuntimeRequest } from "./RequestCard";
 
+const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
 const PRIVATE_SYMBOL: AppSymbolName = { ios: "checkmark.shield", android: "lock" };
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 
@@ -49,31 +50,31 @@ export function SecretRequestCard(props: {
   readonly iconColor: ColorValue;
 }) {
   const m = useMessages();
-  const { item } = props;
+  const { item, visibility } = props;
   const request = useRuntimeRequest(props.environmentId, item.threadId, item.requestId);
-  const display = secretRequestDisplay(item, request, props.visibility, m);
+  const display = secretRequestDisplay(item, request, visibility, m);
+  if (display.kind === "pending") {
+    return (
+      <PendingSecretRequestForm
+        environmentId={props.environmentId}
+        item={item}
+        iconColor={props.iconColor}
+      />
+    );
+  }
+  const icon: AppSymbolName =
+    display.kind === "pending-elsewhere"
+      ? LOCK_SYMBOL
+      : display.outcome === "saved"
+        ? "checkmark"
+        : "minus";
   return (
-    <RequestCardFrame
-      environmentId={props.environmentId}
-      threadId={item.threadId}
-      title={item.label}
-      waiting={display.kind === "pending" ? true : null}
-      iconColor={props.iconColor}
-    >
-      {display.kind === "pending" ? (
-        <PendingSecretRequestForm
-          environmentId={props.environmentId}
-          item={item}
-          iconColor={props.iconColor}
-        />
-      ) : (
-        <RequestCardOutcome
-          answered={display.kind === "answered" && display.outcome === "saved"}
-          label={display.label}
-          iconColor={props.iconColor}
-        />
-      )}
-    </RequestCardFrame>
+    <View className="mb-3 min-h-9 flex-row items-center gap-2 px-1">
+      <SymbolView name={icon} size={13} tintColor={props.iconColor} type="monochrome" />
+      <Text className="flex-1 font-sans text-sm text-foreground-muted" numberOfLines={2}>
+        {item.label} · {display.label}
+      </Text>
+    </View>
   );
 }
 
@@ -150,12 +151,15 @@ function PendingSecretRequestForm(props: {
   const link = secretRequestLink(item);
 
   return (
-    <View className="gap-3">
-      {item.reason.trim() ? (
-        <Text className="font-sans text-sm leading-5 text-foreground-muted" selectable>
-          {item.reason}
-        </Text>
-      ) : null}
+    <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
+      <View className="gap-1">
+        <Text className="font-t3-bold text-base text-foreground">{item.label}</Text>
+        {item.reason.trim() ? (
+          <Text className="font-sans text-sm leading-5 text-foreground-muted" selectable>
+            {item.reason}
+          </Text>
+        ) : null}
+      </View>
       {link !== null ? (
         <View className="gap-1.5">
           <Button

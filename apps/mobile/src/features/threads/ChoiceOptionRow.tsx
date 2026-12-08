@@ -1,14 +1,14 @@
-import { textDirection, type TextDirection } from "@t3tools/shared/textDirection";
+import { textDirection } from "@t3tools/shared/textDirection";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 
-export function proseDirectionStyle(text: string, setDirection: TextDirection | undefined) {
+function proseDirectionStyle(text: string) {
   const direction = textDirection(text);
   return {
     ...(direction ? { direction, writingDirection: direction } : null),
-    textAlign: (direction === "rtl") === (setDirection === "rtl") ? "left" : "right",
+    textAlign: direction === "rtl" ? "right" : "left",
   } as const;
 }
 
@@ -19,7 +19,6 @@ export function ChoiceOptionRow(props: {
   readonly disabled: boolean;
   readonly label: string;
   readonly description?: string | undefined;
-  readonly setDirection?: TextDirection | undefined;
   readonly onPress: () => void;
 }) {
   return (
@@ -39,14 +38,14 @@ export function ChoiceOptionRow(props: {
             "font-t3-bold text-sm",
             props.selected ? "text-foreground" : "text-foreground-secondary",
           )}
-          style={proseDirectionStyle(props.label, props.setDirection)}
+          style={proseDirectionStyle(props.label)}
         >
           {props.label}
         </Text>
         {props.description ? (
           <Text
             className="font-sans text-sm leading-5 text-foreground-muted"
-            style={proseDirectionStyle(props.description, props.setDirection)}
+            style={proseDirectionStyle(props.description)}
           >
             {props.description}
           </Text>

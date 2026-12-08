@@ -326,6 +326,38 @@ export function threadWithCard(
   };
 }
 
+/** A one-turn thread whose agent asked the user for a secret that was already saved. */
+export function threadWithSavedSecret(name: string, label: string): FakeThread {
+  const thread = threadWithHistory(name, 1);
+  const requestId = RuntimeRequestId.make(`${name}-secret`);
+  return {
+    ...thread,
+    items: [
+      ...thread.items,
+      {
+        ...base(thread.id, RunId.make(`${name}-run-0`), `${name}-secret`, 2),
+        type: "secret_request",
+        label,
+        reason: "",
+        requestId,
+      },
+    ],
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId: NodeId.make(`${name}-node`),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "secret",
+        status: "resolved",
+        responseCapability: { type: "message" },
+        createdAt: AT,
+        resolvedAt: AT,
+      },
+    ],
+  };
+}
+
 const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSubagentOf;
 
 function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {

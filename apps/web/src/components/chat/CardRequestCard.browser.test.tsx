@@ -15,6 +15,7 @@ import {
   dispatchedCommands,
   installFakeEnvironment,
   threadWithCard,
+  threadWithSavedSecret,
   type FakeDriver,
   type FakeThread,
 } from "../../../test/fakeEnvironment";
@@ -194,4 +195,15 @@ it("collapses a docked card to its title line and expands it from there", async 
     page.getByRole("button", { name: /What goes in the follow-up\?/, expanded: false }),
   );
   await expect.element(body).toBeVisible();
+});
+
+it("shows an answered secret request as upstream's one line: its label and outcome", async () => {
+  const thread = threadWithSavedSecret("secret-saved", "GitHub token");
+  using _environment = installFakeEnvironment([thread]);
+  await using _app = await renderThread(thread);
+
+  await expect.element(page.getByText("Answer 0 for secret-saved.")).toBeVisible();
+  await expect
+    .element(page.getByText("GitHub token · Saved securely and kept private"), { timeout: 1000 })
+    .toBeVisible();
 });
