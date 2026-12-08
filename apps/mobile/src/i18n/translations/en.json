@@ -6802,19 +6802,10 @@
   "8c89633ffea0d51d": "Delete Bot",
   "cc1f83e88874d744": "Could not load Bot documents",
   "442e4698238f0f82": [["used"], " / ", ["limit"], " characters"],
-  "923f23c203c37117": "Tasks",
-  "38d9a8645b9861d1": "Thread not loaded",
-  "85cdd1e667f823e4": "Coding thread",
-  "037cd09748264f54": "To another Bot",
-  "f85d1855651c0ba7": ["To ", ["name"]],
-  "8c5e6ca921866110": "From another Bot",
-  "75dce4d8be3c28ea": ["From ", ["name"]],
   "9e0e71048f2e77ca": "Archived",
   "43e6d5b948742ed5": "Group",
   "9b62f1427b7bc612": "Shared by every Bot",
   "e09a36ef3ffd9115": "Unsaved",
-  "a38c7f38ab06a30d": "No coding threads launched by this Bot yet.",
-  "32dd81e11594cb17": "No tasks yet.",
   "9419d9e98aa47209": "local",
   "346336d4d231c921": "All Bots",
   "d3a66f4e89590a90": "user-only",
@@ -6854,6 +6845,11 @@
       }
     }
   ],
+  "2af0392e840d0829": "No work yet.",
+  "0325345a208bc875": "Active",
+  "77b8b4b54dbdf3b4": "No work today.",
+  "db855e9d379a1df9": "Another Bot",
+  "38d9a8645b9861d1": "Thread not loaded",
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "5a978ae1712972bd": "Bots",
   "698df94cfb830a1c": "Search bots",
@@ -10994,6 +10990,7 @@
     ],
     " The text ends with:"
   ],
+  "a5060e6a344b5097": "The provider process for this request is no longer available. Interrupt or restart the run to continue.",
   "9230d94c079eb365": [
     "Approval from ",
     {
@@ -11001,7 +10998,6 @@
       "v": "v"
     }
   ],
-  "a5060e6a344b5097": "The provider process for this request is no longer available. Interrupt or restart the run to continue.",
   "72eea7fa7943b0d7": "This connection cannot respond to approvals.",
   "6bc7d41e095831d3": "Show all",
   "87b0fa38f9b4a6f9": "Stop",
@@ -11237,8 +11233,11 @@
   "ea335a9d9bd63e36": ["Automation: ", ["summary"]],
   "1594d4e86e1d316e": "Double tap to hide the prompt.",
   "11758500a6495dbb": "Double tap to show the prompt.",
+  "75dce4d8be3c28ea": ["From ", ["name"]],
+  "f85d1855651c0ba7": ["To ", ["name"]],
   "542905ae8dc5835c": ["Reply from ", ["name"]],
   "7890769a804864ce": ["Mentioned in ", ["title"]],
+  "85cdd1e667f823e4": "Coding thread",
   "db44555e00604086": ["Working for ", ["duration"]],
   "bb39394924cd6ba0": "Couldn't load work. Tap to retry.",
   "30bc625b0f991ee2": [["label"], " (unavailable)"],

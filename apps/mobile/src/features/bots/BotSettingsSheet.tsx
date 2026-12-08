@@ -6,22 +6,8 @@ import {
   botGroupSuggestions,
   botSettingsForm,
 } from "@t3tools/client-runtime/bot-form";
-import { botHandoffPreviewLine } from "@t3tools/client-runtime/bot-handoff-message";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  BOT_TASK_STATUS_LABEL,
-  type ScopedBotEntry,
-  type ScopedCodingThreadLink,
-  botKey,
-  listedBotTasks,
-} from "@t3tools/client-runtime/state/bots";
-import {
-  BotId,
-  type BotTask,
-  botDocumentChars,
-  EnvironmentId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { type ScopedBotEntry, botKey } from "@t3tools/client-runtime/state/bots";
+import { BotId, botDocumentChars, EnvironmentId } from "@t3tools/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
@@ -30,28 +16,21 @@ import { Pressable, ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { RelativeTime } from "../../components/RelativeTime";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { CollapsibleListSection, ListSection } from "../../components/ui/ListSection";
+import { ListSection } from "../../components/ui/ListSection";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { m } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
-import {
-  botsEnvironment,
-  useBotDetail,
-  useBotIconRules,
-  useBotTasks,
-  useBotsIndex,
-} from "../../state/bots";
-import { useQuietThreadShell, useServerConfigs } from "../../state/entities";
+import { botsEnvironment, useBotDetail, useBotIconRules, useBotsIndex } from "../../state/bots";
+import { useServerConfigs } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BotAvatar } from "./BotAvatar";
 import {
@@ -64,6 +43,7 @@ import {
 import { BotCapabilitiesSection } from "./BotCapabilitiesSection";
 import { BotIconRulesSection } from "./BotIconRulesSection";
 import { BotIdentityPicker } from "./BotIdentityPicker";
+import { BotWorkList } from "./BotWorkList";
 
 type BotSettingsTab = "profile" | "soul" | "activity";
 
@@ -105,7 +85,6 @@ export function BotSettingsSheet(
     <BotSettingsSheetBody
       key={botKey(entry.environmentId, entry.bot.id)}
       entry={entry}
-      links={index.codingThreadsByBotKey.get(botKey(entry.environmentId, entry.bot.id)) ?? []}
       initialTab={props.route.params.initialTab ?? "profile"}
     />
   );
@@ -113,7 +92,6 @@ export function BotSettingsSheet(
 
 function BotSettingsSheetBody(props: {
   readonly entry: ScopedBotEntry;
-  readonly links: ReadonlyArray<ScopedCodingThreadLink>;
   readonly initialTab: BotSettingsTab;
 }) {
   const { bot, status, environmentId } = props.entry;
@@ -139,8 +117,6 @@ function BotSettingsSheetBody(props: {
 
   const detail = useBotDetail(environmentId, bot.id);
   const savedIconRules = useBotIconRules(environmentId, bot.id);
-  const tasks = useBotTasks(environmentId, bot.id);
-  const listedTasks = listedBotTasks(tasks.data?.tasks ?? []);
 
   const [tab, setTab] = useState<BotSettingsTab>(props.initialTab);
   const [patch, setPatch] = useState<BotSettingsPatch>({});
@@ -148,8 +124,6 @@ function BotSettingsSheetBody(props: {
   const formKey = useId();
   const [sheetPicks, setSheetPicks] = useAtom(botSheetPicksFamily(formKey));
   const [busy, setBusy] = useState(false);
-  const [codingThreadsExpanded, setCodingThreadsExpanded] = useState(false);
-  const [tasksExpanded, setTasksExpanded] = useState(false);
 
   const savedDocuments = detail.data?.documents ?? null;
   const { shown, changeCount, dirtyDocuments, pendingDrafts, saveInput } = botSettingsForm(
@@ -593,178 +567,15 @@ function BotSettingsSheetBody(props: {
               )}
             </View>
           ) : (
-            <View className="gap-5">
-              <CollapsibleListSection
-                title={gt`Coding threads`}
-                count={props.links.length}
-                expanded={codingThreadsExpanded}
-                onToggle={() => setCodingThreadsExpanded((value) => !value)}
-              >
-                {props.links.length === 0 ? (
-                  <View className="px-4 py-4">
-                    <Text className="text-sm text-foreground-muted">
-                      <T>No coding threads launched by this Bot yet.</T>
-                    </Text>
-                  </View>
-                ) : (
-                  props.links.map((scoped, idx) => (
-                    <ActivityCodingThreadRow
-                      key={`${scoped.environmentId}:${scoped.link.threadId}`}
-                      scoped={scoped}
-                      showDivider={idx < props.links.length - 1}
-                      onOpen={() => openThread(scoped.environmentId, String(scoped.link.threadId))}
-                    />
-                  ))
-                )}
-              </CollapsibleListSection>
-
-              <CollapsibleListSection
-                title={gt`Tasks`}
-                count={listedTasks.length}
-                expanded={tasksExpanded}
-                onToggle={() => setTasksExpanded((value) => !value)}
-              >
-                {tasks.isPending && tasks.data === null ? (
-                  <View className="items-center py-5">
-                    <AppActivityIndicator colorClassName="accent-foreground-muted" />
-                  </View>
-                ) : tasks.error && tasks.data === null ? (
-                  <View className="px-4 py-4">
-                    <Text className="text-sm text-danger-foreground">{tasks.error}</Text>
-                  </View>
-                ) : listedTasks.length === 0 ? (
-                  <View className="px-4 py-4">
-                    <Text className="text-sm text-foreground-muted">
-                      <T>No tasks yet.</T>
-                    </Text>
-                  </View>
-                ) : (
-                  listedTasks.map((task, idx, list) => (
-                    <BotTaskRow
-                      key={task.id}
-                      entry={props.entry}
-                      task={task}
-                      showDivider={idx < list.length - 1}
-                      onOpen={(threadId) =>
-                        openThread(
-                          (task.kind === "thread" ? task.watchedEnvironmentId : null) ??
-                            environmentId,
-                          String(threadId),
-                        )
-                      }
-                    />
-                  ))
-                )}
-              </CollapsibleListSection>
-            </View>
+            <BotWorkList
+              entry={props.entry}
+              onOpen={(targetEnvironmentId, threadId) =>
+                openThread(targetEnvironmentId, String(threadId))
+              }
+            />
           )}
         </ScrollView>
       </ScreenContent>
     </KeyboardAvoidingView>
-  );
-}
-
-function ActivityCodingThreadRow(props: {
-  readonly scoped: ScopedCodingThreadLink;
-  readonly showDivider: boolean;
-  readonly onOpen: () => void;
-}) {
-  const { environmentId, link } = props.scoped;
-  const gt = useGT();
-  const resolve = useMessages();
-  const shell = useQuietThreadShell(scopeThreadRef(environmentId, link.threadId));
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={props.onOpen}
-      className={cn(
-        "flex-row items-center gap-3 px-4 py-3 active:opacity-75",
-        props.showDivider && "border-b border-border-subtle",
-      )}
-    >
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text className="text-sm font-t3-medium text-foreground" numberOfLines={1}>
-          {shell?.title ?? gt`Thread not loaded`}
-        </Text>
-        <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-          {resolve(BOT_TASK_STATUS_LABEL.thread[link.status])}
-          {shell?.branch ? ` · ${shell.branch}` : ""}
-        </Text>
-      </View>
-      <SymbolView name="chevron.right" size={12} tintColorClassName="accent-foreground-muted" />
-    </Pressable>
-  );
-}
-
-function BotTaskRow(props: {
-  readonly entry: ScopedBotEntry;
-  readonly task: BotTask;
-  readonly showDivider: boolean;
-  readonly onOpen: (threadId: ThreadId) => void;
-}) {
-  const { entry, task } = props;
-  const gt = useGT();
-  const resolve = useMessages();
-  const index = useBotsIndex();
-  const shell = useQuietThreadShell(
-    task.kind === "thread" ? scopeThreadRef(entry.environmentId, task.targetThreadId) : null,
-  );
-  const outgoing = task.requesterBotId === entry.bot.id;
-  const peerId = task.kind === "bot" ? (outgoing ? task.targetBotId : task.requesterBotId) : null;
-  const peer =
-    index.bots.find(
-      (candidate) => candidate.environmentId === entry.environmentId && candidate.bot.id === peerId,
-    )?.bot ?? null;
-  const title =
-    task.kind === "thread"
-      ? (shell?.title ?? gt`Coding thread`)
-      : outgoing
-        ? peer === null
-          ? gt`To another Bot`
-          : gt`To ${{ name: peer.name }}`
-        : peer === null
-          ? gt`From another Bot`
-          : gt`From ${{ name: peer.name }}`;
-  const brief = botHandoffPreviewLine(task.brief);
-  const result =
-    task.status === "open" || task.result === null ? "" : botHandoffPreviewLine(task.result);
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={() =>
-        props.onOpen(outgoing ? task.targetThreadId : (peer?.threadId ?? task.targetThreadId))
-      }
-      className={cn(
-        "flex-row items-center gap-3 px-4 py-3 active:opacity-75",
-        props.showDivider && "border-b border-border-subtle",
-      )}
-    >
-      <View className="min-w-0 flex-1 gap-0.5">
-        <View className="flex-row items-center gap-2">
-          <Text className="shrink text-sm font-t3-medium text-foreground" numberOfLines={1}>
-            {title}
-          </Text>
-          <View className="rounded-full bg-subtle px-2 py-0.5">
-            <Text className="text-2xs font-t3-medium text-foreground-muted">
-              {resolve(BOT_TASK_STATUS_LABEL[task.kind][task.status])}
-            </Text>
-          </View>
-        </View>
-        {brief !== "" ? (
-          <Text className="text-xs text-foreground" numberOfLines={1}>
-            {brief}
-          </Text>
-        ) : null}
-        {result !== "" ? (
-          <Text className="text-xs text-foreground-muted" numberOfLines={2}>
-            {result}
-          </Text>
-        ) : null}
-        <Text className="text-2xs text-foreground-muted">
-          <RelativeTime timestamp={task.createdAt} />
-        </Text>
-      </View>
-      <SymbolView name="chevron.right" size={12} tintColorClassName="accent-foreground-muted" />
-    </Pressable>
   );
 }

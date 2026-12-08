@@ -1636,10 +1636,11 @@ const make = Effect.gen(function* () {
 
   const listTasks: BotService["Service"]["listTasks"] = Effect.fn("BotService.listTasks")(
     function* (input) {
-      const bot = yield* requireBot(input.botId);
-      const tasks = yield* store
-        .listTasksForBot(bot.id)
-        .pipe(Effect.mapError(failed("Couldn't list the Bot's tasks.")));
+      const listed =
+        input.botId === undefined
+          ? store.listPeerTasks()
+          : store.listTasksForBot((yield* requireBot(input.botId)).id);
+      const tasks = yield* listed.pipe(Effect.mapError(failed("Couldn't list the Bot's tasks.")));
       return { tasks };
     },
   );

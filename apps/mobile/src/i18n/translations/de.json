@@ -6991,19 +6991,10 @@
   "8c89633ffea0d51d": "Bot löschen",
   "cc1f83e88874d744": "Bot-Dokumente konnten nicht geladen werden",
   "442e4698238f0f82": [["used"], " / ", ["limit"], " Zeichen"],
-  "923f23c203c37117": "Aufgaben",
-  "38d9a8645b9861d1": "Thread nicht geladen",
-  "85cdd1e667f823e4": "Coding-Thread",
-  "037cd09748264f54": "An einen anderen Bot",
-  "f85d1855651c0ba7": ["An ", ["name"]],
-  "8c5e6ca921866110": "Von einem anderen Bot",
-  "75dce4d8be3c28ea": ["Von ", ["name"]],
   "9e0e71048f2e77ca": "Archiviert",
   "43e6d5b948742ed5": "Gruppe",
   "9b62f1427b7bc612": "Für alle Bots gleich",
   "e09a36ef3ffd9115": "Nicht gespeichert",
-  "a38c7f38ab06a30d": "Dieser Bot hat noch keine Coding-Threads gestartet.",
-  "32dd81e11594cb17": "Noch keine Aufgaben.",
   "9419d9e98aa47209": "local",
   "346336d4d231c921": "Alle Bots",
   "d3a66f4e89590a90": "user-only",
@@ -7043,6 +7034,11 @@
       }
     }
   ],
+  "2af0392e840d0829": "No work yet.",
+  "0325345a208bc875": "Active",
+  "77b8b4b54dbdf3b4": "No work today.",
+  "db855e9d379a1df9": "Another Bot",
+  "38d9a8645b9861d1": "Thread nicht geladen",
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "5a978ae1712972bd": "Bots",
   "698df94cfb830a1c": "Bots durchsuchen",
@@ -11204,6 +11200,7 @@
     ],
     " Der Text endet mit:"
   ],
+  "a5060e6a344b5097": "Der Anbieterprozess für diese Anfrage ist nicht mehr verfügbar. Unterbrich den Lauf oder starte ihn neu, um fortzufahren.",
   "9230d94c079eb365": [
     "Genehmigung von ",
     {
@@ -11211,7 +11208,6 @@
       "v": "v"
     }
   ],
-  "a5060e6a344b5097": "Der Anbieterprozess für diese Anfrage ist nicht mehr verfügbar. Unterbrich den Lauf oder starte ihn neu, um fortzufahren.",
   "72eea7fa7943b0d7": "Diese Verbindung kann nicht auf Genehmigungsanfragen antworten.",
   "6bc7d41e095831d3": "Alle anzeigen",
   "87b0fa38f9b4a6f9": "Stoppen",
@@ -11466,8 +11462,11 @@
   "ea335a9d9bd63e36": ["Automatisierung: ", ["summary"]],
   "1594d4e86e1d316e": "Doppeltippen, um den Prompt auszublenden.",
   "11758500a6495dbb": "Doppeltippen, um den Prompt anzuzeigen.",
+  "75dce4d8be3c28ea": ["Von ", ["name"]],
+  "f85d1855651c0ba7": ["An ", ["name"]],
   "542905ae8dc5835c": ["Antwort von ", ["name"]],
   "7890769a804864ce": ["Erwähnt in ", ["title"]],
+  "85cdd1e667f823e4": "Coding-Thread",
   "db44555e00604086": ["Arbeitet seit ", ["duration"]],
   "bb39394924cd6ba0": "Arbeit konnte nicht geladen werden. Tippe, um es erneut zu versuchen.",
   "30bc625b0f991ee2": [["label"], " (nicht verfügbar)"],

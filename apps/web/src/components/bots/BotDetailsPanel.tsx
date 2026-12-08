@@ -1,59 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
-import { botHandoffPreviewLine } from "@t3tools/client-runtime/bot-handoff-message";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  BOT_TASK_STATUS_LABEL,
-  type ScopedBotEntry,
-  type ScopedCodingThreadLink,
-  botKey,
-  listedBotTasks,
-} from "@t3tools/client-runtime/state/bots";
-import {
-  type BotStatus,
-  type BotTask,
-  type BotTaskStatus,
-  type EditorId,
-  type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
-import { T, useGT, useMessages, Var } from "gt-react";
-import {
-  BellIcon,
-  BellOffIcon,
-  CodeXmlIcon,
-  CornerDownRightIcon,
-  ListTodoIcon,
-  MessagesSquareIcon,
-  RefreshCwIcon,
-  Settings2Icon,
-  SettingsIcon,
-  StarIcon,
-} from "lucide-react";
-import { useState } from "react";
+import type { ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
+import type { BotStatus, EditorId, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react";
+import { BellIcon, BellOffIcon, Settings2Icon, SettingsIcon, StarIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
-import { botsEnvironment, useBotTasks, useBotsIndex } from "../../state/bots";
-import { useQuietThreadShell } from "../../state/entities";
+import { botsEnvironment } from "../../state/bots";
 import { OpenInPicker } from "../chat/OpenInPicker";
 import { ThreadAutomationsPanel } from "../chat/ThreadAutomationsPanel";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
-import { ThreadDetailsDisclosure } from "../chat/ThreadDetailsDisclosure";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
-import {
-  resolveThreadLineageWindow,
-  THREAD_LINEAGE_PAGE_COUNT,
-  ThreadLineageRowList,
-  ThreadRelationshipsPanel,
-} from "../chat/ThreadRelationshipsControl";
+import { ThreadRelationshipsPanel } from "../chat/ThreadRelationshipsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "../chat/threadDetailsPanelStyles";
-import { RelativeTime } from "../RelativeTime";
-import { Badge } from "../ui/badge";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BOT_STATUS_LABEL, BotAvatar } from "./BotAvatar";
-import { useOpenThreadInMode, useToggleBotMuted } from "./botActions";
+import { useToggleBotMuted } from "./botActions";
 import { useBotsUiStore } from "./botsUiStore";
+import { BotWorkSection } from "./BotWorkList";
 
 const STATUS_TEXT_CLASS: Record<Exclude<BotStatus, "idle">, string> = {
   working: "text-info-foreground",
@@ -65,13 +31,6 @@ const STATUS_DOT_CLASS: Record<Exclude<BotStatus, "idle">, string> = {
   working: "bg-info",
   waiting: "bg-warning",
   error: "bg-destructive",
-};
-
-const TASK_STATUS_VARIANT: Record<BotTaskStatus, "info" | "success" | "warning" | "secondary"> = {
-  open: "info",
-  done: "success",
-  blocked: "warning",
-  cancelled: "secondary",
 };
 
 export function BotDetailsPanel({
@@ -88,9 +47,7 @@ export function BotDetailsPanel({
   readonly openInShortcutEnabled: boolean;
 }) {
   const gt = useGT();
-  const index = useBotsIndex();
   const openBotSettings = useBotsUiStore((state) => state.openBotSettings);
-  const links = index.codingThreadsByBotKey.get(botKey(entry.environmentId, entry.bot.id)) ?? [];
   const openSettings = () =>
     openBotSettings({ environmentId: entry.environmentId, botId: entry.bot.id });
   return (
@@ -121,14 +78,13 @@ export function BotDetailsPanel({
           </ThreadDetailsControl>
         </div>
       </ThreadDetailsSection>
-      <BotTasksSection entry={entry} />
+      <BotWorkSection entry={entry} />
       <ThreadAutomationsPanel environmentId={entry.environmentId} threadId={entry.bot.threadId} />
       <ThreadRelationshipsPanel
         environmentId={entry.environmentId}
         threadId={entry.bot.threadId}
-        showLineage
+        showLineage={false}
         showSideChats
-        launchedThreads={links.length > 0 ? <CodingThreadsDisclosure links={links} /> : null}
       />
     </div>
   );
@@ -242,154 +198,5 @@ function BotDetailsHeader(props: {
         </TooltipPopup>
       </Tooltip>
     </div>
-  );
-}
-
-const CODING_THREADS_INITIAL_COUNT = 5;
-
-function CodingThreadsDisclosure(props: { readonly links: ReadonlyArray<ScopedCodingThreadLink> }) {
-  const gt = useGT();
-  const [visibleCount, setVisibleCount] = useState(CODING_THREADS_INITIAL_COUNT);
-  const { visibleRows, hiddenCount } = resolveThreadLineageWindow(props.links, visibleCount);
-  return (
-    <ThreadDetailsDisclosure
-      icon={CodeXmlIcon}
-      label={gt`Coding threads`}
-      count={props.links.length}
-    >
-      <ThreadLineageRowList
-        hiddenCount={hiddenCount}
-        onShowMore={() => setVisibleCount((count) => count + THREAD_LINEAGE_PAGE_COUNT)}
-      >
-        {visibleRows.map((scoped) => (
-          <li key={`${scoped.environmentId}:${scoped.link.threadId}`}>
-            <CodingThreadLinkRow scoped={scoped} />
-          </li>
-        ))}
-      </ThreadLineageRowList>
-    </ThreadDetailsDisclosure>
-  );
-}
-
-function CodingThreadLinkRow({ scoped }: { readonly scoped: ScopedCodingThreadLink }) {
-  const gt = useGT();
-  const m = useMessages();
-  const { environmentId, link } = scoped;
-  const shell = useQuietThreadShell(scopeThreadRef(environmentId, link.threadId));
-  const openThread = useOpenThreadInMode();
-  return (
-    <ThreadDetailsControl
-      variant="ghost"
-      onClick={() => openThread("threads", environmentId, link.threadId)}
-    >
-      <CornerDownRightIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-      <span className="min-w-0 flex-1 truncate">{shell?.title ?? gt`Thread not loaded`}</span>
-      <Badge size="sm" variant={TASK_STATUS_VARIANT[link.status]}>
-        {m(BOT_TASK_STATUS_LABEL.thread[link.status])}
-      </Badge>
-    </ThreadDetailsControl>
-  );
-}
-
-function BotTasksSection({ entry }: { readonly entry: ScopedBotEntry }) {
-  const gt = useGT();
-  const tasks = useBotTasks(entry.environmentId, entry.bot.id);
-  const listed = listedBotTasks(tasks.data?.tasks ?? []);
-  if (tasks.error === null && listed.length === 0) return null;
-  return (
-    <ThreadDetailsSection
-      headingId="bot-details-tasks-heading"
-      title={gt`Tasks`}
-      showHeading={false}
-    >
-      <ThreadDetailsDisclosure
-        icon={ListTodoIcon}
-        label={gt`Tasks`}
-        count={listed.length}
-        actions={
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <ThreadDetailsControl
-                  size="icon-xs"
-                  variant="ghost"
-                  part="icon"
-                  aria-label={gt`Refresh tasks`}
-                  disabled={tasks.isPending}
-                  onClick={tasks.refresh}
-                >
-                  <RefreshCwIcon className="size-3.5" aria-hidden />
-                </ThreadDetailsControl>
-              }
-            />
-            <TooltipPopup>
-              <T>Refresh</T>
-            </TooltipPopup>
-          </Tooltip>
-        }
-      >
-        <ul className="m-0 flex max-h-64 list-none flex-col gap-1 overflow-y-auto p-0">
-          {listed.map((task) => (
-            <BotTaskRow key={task.id} entry={entry} task={task} />
-          ))}
-        </ul>
-      </ThreadDetailsDisclosure>
-      {tasks.error !== null ? (
-        <p className="px-2.5 text-2xs text-destructive">
-          <T>
-            Could not load tasks: <Var>{tasks.error}</Var>
-          </T>
-        </p>
-      ) : null}
-    </ThreadDetailsSection>
-  );
-}
-
-function BotTaskRow({ entry, task }: { readonly entry: ScopedBotEntry; readonly task: BotTask }) {
-  const gt = useGT();
-  const m = useMessages();
-  const index = useBotsIndex();
-  const shell = useQuietThreadShell(
-    task.kind === "thread" ? scopeThreadRef(entry.environmentId, task.targetThreadId) : null,
-  );
-  const outgoing = task.requesterBotId === entry.bot.id;
-  const peerId = task.kind === "bot" ? (outgoing ? task.targetBotId : task.requesterBotId) : null;
-  const peer =
-    index.bots.find(
-      (candidate) => candidate.environmentId === entry.environmentId && candidate.bot.id === peerId,
-    )?.bot.name ?? null;
-  const title =
-    task.kind === "thread"
-      ? (shell?.title ?? gt`Coding thread`)
-      : outgoing
-        ? peer === null
-          ? gt`To another Bot`
-          : gt`To ${{ name: peer }}`
-        : peer === null
-          ? gt`From another Bot`
-          : gt`From ${{ name: peer }}`;
-  const Icon = task.kind === "thread" ? CodeXmlIcon : MessagesSquareIcon;
-  const brief = botHandoffPreviewLine(task.brief);
-  const result =
-    task.status === "open" || task.result === null ? "" : botHandoffPreviewLine(task.result);
-  return (
-    <li className="flex min-w-0 gap-2.5 rounded-lg px-2.5 py-1.5">
-      <Icon className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "mt-0.5")} aria-hidden />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 truncate text-xs font-medium text-foreground/80">{title}</span>
-          <Badge size="sm" variant={TASK_STATUS_VARIANT[task.status]}>
-            {m(BOT_TASK_STATUS_LABEL[task.kind][task.status])}
-          </Badge>
-        </span>
-        {brief !== "" ? <p className="truncate text-2xs text-foreground/70">{brief}</p> : null}
-        {result !== "" ? (
-          <p className="line-clamp-2 text-2xs text-muted-foreground">{result}</p>
-        ) : null}
-        <span className="text-2xs text-muted-foreground tabular-nums">
-          <RelativeTime timestamp={task.createdAt} />
-        </span>
-      </div>
-    </li>
   );
 }
