@@ -6,13 +6,11 @@ import {
   NAVIGATION_TAB_LABELS,
   effectiveHiddenNavigationTabs,
   enabledNavigationTabs,
-  resolveHiddenNavigationTabs,
   type NavigationTab,
 } from "./navigation-tab-order";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
-import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useWorkspaceTabsSelector } from "./WorkspaceTabsContext";
 import { resolveWorkspaceTabOrder } from "./workspace-tabs-state";
 
@@ -48,21 +46,6 @@ export function useHiddenNavigationTabs() {
   const selected = useWorkspaceTabsSelector((state) => state.selectedTab) ?? "threads";
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
   return effectiveHiddenNavigationTabs(saved?.hiddenNavigationTabs, selected, saved?.sharedSlotTab);
-}
-
-export function useUserHiddenNavigationTabs() {
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  return resolveHiddenNavigationTabs(
-    AsyncResult.isSuccess(preferences) ? preferences.value.hiddenNavigationTabs : undefined,
-  );
-}
-
-/** Opens pull requests from the Threads header while the user keeps them out of the bar. */
-export function useOpenHiddenPullRequests() {
-  const selectTab = useSelectWorkspaceTab();
-  return useUserHiddenNavigationTabs().includes("pullRequests")
-    ? () => selectTab("pullRequests")
-    : null;
 }
 
 export function useEnabledNavigationTabs() {

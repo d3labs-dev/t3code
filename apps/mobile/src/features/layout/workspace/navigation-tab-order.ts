@@ -14,7 +14,7 @@ export function isSharedSlotTab(value: unknown): value is SharedSlotTab {
 
 /**
  * Pull requests and issues share one slot in the tab bar. The open one holds it, or else the one
- * opened last, unless the user hid it; this returns the other, which the bar leaves out.
+ * opened last; this returns the other, which the bar leaves out.
  */
 export function sharedSlotAbsentee(
   selected: NavigationTab,
@@ -38,12 +38,7 @@ export function effectiveHiddenNavigationTabs(
 export function navigationCustomizationAvailable(
   registeredSections: number = NAVIGATION_TAB_ORDER.length - 1,
 ) {
-  return registeredSections > 3;
-}
-
-/** Hidden pull requests open from a button in the Threads header, so Threads stands in for them. */
-function hiddenTabHost(tab: NavigationTab): NavigationTab | undefined {
-  return tab === "pullRequests" ? "threads" : undefined;
+  return registeredSections > 4;
 }
 
 export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string | Msg>> = {
@@ -82,17 +77,12 @@ export function resolveHiddenNavigationTabs(saved?: readonly unknown[]): readonl
   return [...new Set(saved?.filter(isNavigationTab) ?? [])];
 }
 
-/** Showing a list of the shared slot again puts it in the slot, so the bar shows what came back. */
 export function toggleNavigationTabVisibility(
   saved: readonly unknown[] | undefined,
   tab: NavigationTab,
 ) {
   const hidden = resolveHiddenNavigationTabs(saved);
-  if (!hidden.includes(tab)) return { hiddenNavigationTabs: [...hidden, tab] };
-  const hiddenNavigationTabs = hidden.filter((candidate) => candidate !== tab);
-  return isSharedSlotTab(tab)
-    ? { hiddenNavigationTabs, sharedSlotTab: tab }
-    : { hiddenNavigationTabs };
+  return hidden.includes(tab) ? hidden.filter((candidate) => candidate !== tab) : [...hidden, tab];
 }
 
 export function enabledNavigationTabs(saved?: readonly unknown[], hidden?: readonly unknown[]) {
@@ -119,11 +109,9 @@ export function selectedNavigationTab(
   hidden?: readonly unknown[],
   capacity = 4,
 ): NavigationTab | "settings" {
-  if (settingsOpen) return "settings";
-  const visible = visibleNavigationTabs(saved, hidden, capacity);
-  if (visible.includes(selected)) return selected;
-  const host = hidden?.includes(selected) ? hiddenTabHost(selected) : undefined;
-  return host && visible.includes(host) ? host : "settings";
+  return settingsOpen || !visibleNavigationTabs(saved, hidden, capacity).includes(selected)
+    ? "settings"
+    : selected;
 }
 
 export function resolveSelectedNavigationTab(
@@ -132,6 +120,5 @@ export function resolveSelectedNavigationTab(
   selected: NavigationTab,
 ) {
   const enabled = enabledNavigationTabs(saved, hidden);
-  const host = hiddenTabHost(selected);
-  return enabled.includes(selected) || (host && enabled.includes(host)) ? selected : enabled[0];
+  return enabled.includes(selected) ? selected : enabled[0];
 }
