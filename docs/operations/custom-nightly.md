@@ -12,7 +12,7 @@ Conflicts come from fork edits inside lines upstream also changes. Upstream rewr
 
 - **Styling** goes in `apps/web/src/custom.css`, which `index.css` imports last. Repeat an upstream selector there to change it, rather than editing `index.css` or a component's `className`.
 - **Components** go in their own files, and an upstream file gets only the import and one element, like `SidebarFooterExtras` in `SidebarChrome.tsx`.
-- **Translations** go in the overlay catalogs `apps/{web,mobile}/src/i18n/translations/fork/*.json`. Upstream's catalogs stay identical to `upstream/main`: in a sync, take theirs for every conflict in `translations/*.json`, then run `vp run i18n:generate` in `apps/web` and `apps/mobile`. It seeds the overlay with any key the fork still uses that upstream dropped; translate those.
+- **Translations** go in the overlay catalogs `apps/{web,mobile}/src/i18n/translations/fork/*.json`. Upstream's catalogs stay identical to the upstream commit last merged: in a sync, check out `translations/*.json` from the upstream commit being merged, then run `vp run i18n:generate` in `apps/web` and `apps/mobile`. It seeds the overlay with any key the fork still uses that upstream dropped; translate those.
 - **Upstream UI primitives** are used only through what they export. Internal helpers such as a `cva` variants function can disappear in any nightly, which breaks the build without a merge conflict.
 
 ## Install the Mac updater
