@@ -63,6 +63,32 @@ export const indexedMessageCondition = (sql: SqlClient.SqlClient, row = "message
   AND ${nonPlaceholderMessageCondition(sql, row)}
 `;
 
+/**
+ * The messages a Bot recalls from its own threads: what the index would hold if it kept every
+ * thread but subagents', since a Bot recalls its archived and delegated coding threads too.
+ */
+export const recalledThreadMessageCondition = (sql: SqlClient.SqlClient, row = "messages") =>
+  sql`
+  ${sql.literal(`
+  ${row}.streaming = 0
+  AND json_valid(${row}.payload_json)
+  AND (
+    ${row}.role = 'assistant'
+    OR (
+      ${row}.role = 'user'
+      AND COALESCE(json_extract(${row}.payload_json, '$.createdBy'), 'user') = 'user'
+    )
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM orchestration_v2_projection_threads AS subagent_threads
+    WHERE subagent_threads.thread_id = ${row}.thread_id
+      AND json_valid(subagent_threads.payload_json)
+      AND json_extract(subagent_threads.payload_json, '$.lineage.relationshipToParent') IS 'subagent'
+  )
+`)}
+  AND ${nonPlaceholderMessageCondition(sql, row)}
+`;
+
 // Curly apostrophes straight, as search folds a query, since iOS keyboards
 // type "’" and others type "'".
 const foldApostrophes = (text: string) => `replace(replace(${text}, '’', ''''), '‘', '''')`;

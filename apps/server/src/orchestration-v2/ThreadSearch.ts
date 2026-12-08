@@ -42,6 +42,7 @@ import {
   MARKDOWN_LINK,
   messageSearchText,
   nonPlaceholderMessageCondition,
+  recalledThreadMessageCondition,
   searchableThreadCondition,
 } from "./messageSearchIndex.ts";
 import { loadOlderSettledThreadsPage } from "./ShellStream.ts";
@@ -510,10 +511,11 @@ const threadMessageColumns = (sql: SqlClient.SqlClient) => sql`
   messages.created_at AS "messageCreatedAt"
 `;
 
-// Archived threads stay, so a settled coding thread can still be recalled.
+// Archived threads stay, so a settled coding thread can still be recalled. The search index
+// leaves them out, so `indexed` says which threads a recall must scan instead.
 const scopedThreads = (sql: SqlClient.SqlClient, threadIds: string) => sql`
   scoped AS MATERIALIZED (
-    SELECT threads.thread_id
+    SELECT threads.thread_id, ${searchableThreadCondition(sql)} AS indexed
     FROM orchestration_v2_projection_threads AS threads
     WHERE threads.thread_id IN (SELECT value FROM json_each(${threadIds}))
       AND threads.deleted_at IS NULL
@@ -535,32 +537,41 @@ const recalledMessageCondition = (
 export const threadIndexedHitsQuery = (
   sql: SqlClient.SqlClient,
   { match, substrings, shortSpellings, threadIds }: typeof ThreadMessagesRequest.Encoded,
-) =>
-  match === null
+) => {
+  const scannedHits = (onlyUnindexed: boolean) => sql`
+    SELECT ${threadMessageColumns(sql)}
+    FROM scoped
+    INNER JOIN orchestration_v2_projection_messages AS messages
+      ON messages.thread_id = scoped.thread_id
+    WHERE ${onlyUnindexed ? sql`scoped.indexed = 0` : sql`1`}
+      AND ${recalledThreadMessageCondition(sql)}
+      AND ${recalledMessageCondition(sql, { substrings, shortSpellings })}
+    ORDER BY messages.created_at DESC
+    LIMIT ${MESSAGE_HIT_LIMIT}
+  `;
+  return match === null
     ? sql`
       WITH ${scopedThreads(sql, threadIds)}
-      SELECT ${threadMessageColumns(sql)}
-      FROM scoped
-      INNER JOIN orchestration_v2_projection_messages AS messages
-        ON messages.thread_id = scoped.thread_id
-      WHERE ${indexedMessageCondition(sql)}
-        AND ${recalledMessageCondition(sql, { substrings, shortSpellings })}
-      ORDER BY messages.created_at DESC
-      LIMIT ${MESSAGE_HIT_LIMIT}
+      ${scannedHits(false)}
     `
     : sql`
       WITH ${scopedThreads(sql, threadIds)}
-      SELECT ${threadMessageColumns(sql)}
-      FROM orchestration_v2_message_search
-      INNER JOIN orchestration_v2_projection_messages AS messages
-        ON messages.rowid = orchestration_v2_message_search.rowid
-      INNER JOIN scoped ON scoped.thread_id = messages.thread_id
-      WHERE orchestration_v2_message_search MATCH ${match}
-        AND ${nonPlaceholderMessageCondition(sql)}
-        AND ${recalledMessageCondition(sql, { substrings, shortSpellings })}
-      ORDER BY orchestration_v2_message_search.rowid DESC
-      LIMIT ${MESSAGE_HIT_LIMIT}
+      SELECT * FROM (
+        SELECT ${threadMessageColumns(sql)}
+        FROM orchestration_v2_message_search
+        INNER JOIN orchestration_v2_projection_messages AS messages
+          ON messages.rowid = orchestration_v2_message_search.rowid
+        INNER JOIN scoped ON scoped.thread_id = messages.thread_id
+        WHERE orchestration_v2_message_search MATCH ${match}
+          AND ${nonPlaceholderMessageCondition(sql)}
+          AND ${recalledMessageCondition(sql, { substrings, shortSpellings })}
+        ORDER BY orchestration_v2_message_search.rowid DESC
+        LIMIT ${MESSAGE_HIT_LIMIT}
+      )
+      UNION ALL
+      SELECT * FROM (${scannedHits(true)})
     `;
+};
 
 // The handoffs agents write into a Bot's threads, which the index leaves out.
 // Every token narrows them here, so unrelated handoffs cannot fill the limit.
