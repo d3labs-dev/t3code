@@ -528,7 +528,7 @@ describe("botAttention", () => {
     ).toEqual({ working: { kind: "none" }, idle: { kind: "unread" } });
   });
 
-  it("shows no dot for a run that ended without a reply after the last visit", () => {
+  it("shows no dot for a run that finished after the last visit unless the roster says unread", () => {
     const quiet = bot("quiet");
     const replied = bot("replied");
     const finishedLater = { latestRunCompletedAt: at(30) };

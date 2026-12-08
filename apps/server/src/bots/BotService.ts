@@ -316,15 +316,11 @@ const earliestMs = (...times: ReadonlyArray<DateTime.Utc | null | undefined>) =>
   return millis.length === 0 ? null : Math.min(...millis);
 };
 
-/**
- * The Bot's status, when its avatar state began, and whether an idle Bot's chat shows a reply or
- * a card that came after the last visit.
- */
 const activityOf = (
   shell: OrchestrationV2ThreadShell | null,
   bot: BotRecord,
   streak: WorkStreak | undefined,
-  latestShownReplyAt: DateTime.Utc | null,
+  shownReplyRunCompletedAt: DateTime.Utc | null,
 ): Pick<BotRosterEntry, "status" | "since" | "unread"> => {
   const status = statusOf(shell);
   const createdMs = DateTime.toEpochMillis(DateTime.makeUnsafe(bot.createdAt));
@@ -346,13 +342,17 @@ const activityOf = (
         : completedMs;
   const visitedMs = earliestMs(shell.lastVisitedAt);
   const shownMs = [
-    latestShownReplyAt,
+    shownReplyRunCompletedAt,
     ...shell.pendingRequests
       .filter((request) => !request.blocking)
       .map(({ createdAt }) => createdAt),
   ].flatMap((time) => (time === null ? [] : [DateTime.toEpochMillis(time)]));
+  // Mark unread rewinds the visit to 1ms before the latest run ended.
+  const markedUnread = completedMs !== null && visitedMs === completedMs - 1;
   const unread =
-    status === "idle" && visitedMs !== null && shownMs.some((shown) => shown > visitedMs);
+    status === "idle" &&
+    visitedMs !== null &&
+    (markedUnread || shownMs.some((shown) => shown > visitedMs));
   const since = epochSeconds(sinceMs ?? createdMs);
   return unread ? { status, since, unread } : { status, since };
 };
@@ -683,11 +683,16 @@ const make = Effect.gen(function* () {
   const rosterEntry = Effect.fn("BotService.rosterEntry")(
     function* (bot: BotRecord) {
       const shell = yield* threads.getThreadShell(bot.threadId);
-      const latestShownReplyAt =
+      const shownReplyRunCompletedAt =
         shell?.lastVisitedAt != null && statusOf(shell) === "idle"
-          ? yield* projections.getLatestShownReplyAt(bot.threadId)
+          ? yield* projections.getLatestShownReplyRunCompletedAt(bot.threadId)
           : null;
-      const activity = activityOf(shell, bot, workStreaks.get(bot.threadId), latestShownReplyAt);
+      const activity = activityOf(
+        shell,
+        bot,
+        workStreaks.get(bot.threadId),
+        shownReplyRunCompletedAt,
+      );
       if (activity.unread) unreadBotThreads.add(bot.threadId);
       else unreadBotThreads.delete(bot.threadId);
       return {
@@ -2066,8 +2071,8 @@ const make = Effect.gen(function* () {
           return;
         }
         case "runtime-request.updated":
-          if (event.payload.status !== "pending") return;
           yield* notifyIfBotThread(event.threadId);
+          if (event.payload.status !== "pending") return;
           if (hasRequestCard(event.payload.kind) || event.runId === undefined) return;
           yield* onRequestPending({
             threadId: event.threadId,

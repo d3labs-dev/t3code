@@ -9200,6 +9200,111 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       }),
   );
 
+  it.effect(
+    "reads when the run behind a thread's newest shown reply finished, past quiet and undone runs",
+    () =>
+      Effect.gen(function* () {
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const start = yield* DateTime.now;
+        const at = (minutes: number) => DateTime.add(start, { minutes });
+        const threadId = ThreadId.make("thread:projection-shown-reply");
+        yield* projectionStore.apply({
+          id: EventId.make("event:projection-shown-reply:thread"),
+          type: "thread.created",
+          threadId,
+          occurredAt: start,
+          payload: {
+            createdBy: "user",
+            creationSource: "web",
+            id: threadId,
+            projectId: ProjectId.make("project:projection-shown-reply"),
+            title: "Dockson",
+            providerInstanceId,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdAt: start,
+            updatedAt: start,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+        });
+        const runWithReply = (
+          ordinal: number,
+          status: "completed" | "rolled_back" | "running",
+          reply: string,
+        ) =>
+          Effect.gen(function* () {
+            const runId = RunId.make(`run:projection-shown-reply:${ordinal}`);
+            const completedAt = status === "running" ? null : at(ordinal * 10 + 5);
+            yield* projectionStore.apply({
+              id: EventId.make(`event:projection-shown-reply:${ordinal}:run`),
+              type: "run.created",
+              threadId,
+              runId,
+              nodeId: NodeId.make(`node:projection-shown-reply:${ordinal}`),
+              driver,
+              occurredAt: at(ordinal * 10),
+              payload: {
+                id: runId,
+                threadId,
+                ordinal,
+                providerInstanceId,
+                modelSelection,
+                providerThreadId: null,
+                userMessageId: MessageId.make(`message:projection-shown-reply:${ordinal}:prompt`),
+                rootNodeId: null,
+                activeAttemptId: null,
+                status,
+                requestedAt: at(ordinal * 10),
+                startedAt: at(ordinal * 10),
+                completedAt,
+                checkpointId: null,
+                contextHandoffId: null,
+              },
+            });
+            yield* projectionStore.apply({
+              id: EventId.make(`event:projection-shown-reply:${ordinal}:reply`),
+              type: "message.updated",
+              threadId,
+              occurredAt: at(ordinal * 10 + 1),
+              payload: {
+                id: MessageId.make(`message:projection-shown-reply:${ordinal}:reply`),
+                threadId,
+                runId,
+                nodeId: null,
+                attachments: [],
+                streaming: status === "running",
+                createdAt: at(ordinal * 10 + 1),
+                updatedAt: at(ordinal * 10 + 1),
+                createdBy: "agent",
+                creationSource: "provider",
+                role: "assistant",
+                text: reply,
+              },
+            });
+          });
+
+        assert.isNull(yield* projectionStore.getLatestShownReplyRunCompletedAt(threadId));
+        yield* runWithReply(1, "completed", "Disk use is up 4 GB since yesterday.");
+        yield* runWithReply(2, "completed", "  **NO_REPLY.**  ");
+        yield* runWithReply(3, "rolled_back", "An answer the user undid.");
+        yield* runWithReply(4, "running", "Checking the disk again");
+        assert.deepStrictEqual(
+          yield* projectionStore.getLatestShownReplyRunCompletedAt(threadId),
+          at(15),
+        );
+      }),
+  );
+
   it.effect("only exposes interruptible runs through the shell activeRunId", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
