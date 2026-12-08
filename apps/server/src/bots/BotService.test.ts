@@ -26,6 +26,7 @@ import {
   type OrchestratorMcpThreadWaitResult,
   type OrchestrationV2TurnItem,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   RunId,
@@ -61,6 +62,7 @@ import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapt
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -94,6 +96,8 @@ interface FakeThread {
   /** Shell fields a test sets beyond the ones above. */
   shell: Partial<OrchestrationV2ThreadShell>;
   shownReplyRunCompletedAt: DateTime.Utc | null;
+  /** A real projection store holding the thread's runs and replies, read instead of the field above. */
+  replies: ProjectionStore.ProjectionStoreV2["Service"] | null;
   /** Threads in linked environments that tasks this thread delegated run in. */
   readonly remoteChildren: Array<{
     readonly environmentId: EnvironmentId;
@@ -283,6 +287,7 @@ const makeHarness = Effect.gen(function* () {
       pullRequestUrl: null,
       shell: {},
       shownReplyRunCompletedAt: null,
+      replies: null,
       remoteChildren: [],
     });
     return threadId;
@@ -436,8 +441,12 @@ const makeHarness = Effect.gen(function* () {
         threadsLayer,
         Layer.mock(ThreadSearch.ThreadSearch)({}),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getLatestShownReplyRunCompletedAt: (threadId) =>
-            Effect.sync(() => threads.get(threadId)?.shownReplyRunCompletedAt ?? null),
+          getLatestShownReplyRunCompletedAt: (threadId) => {
+            const thread = threads.get(threadId);
+            return thread?.replies != null
+              ? thread.replies.getLatestShownReplyRunCompletedAt(threadId)
+              : Effect.succeed(thread?.shownReplyRunCompletedAt ?? null);
+          },
           getThreadAndProjectTitles: (threadIds) =>
             Effect.sync(() =>
               Object.fromEntries(
@@ -1090,13 +1099,6 @@ it.effect(
             expected: { status: "idle", since: seconds(10), unread: false },
           },
           {
-            name: "rolled back a reply after the last visit",
-            status: "rolled_back",
-            shell: replied,
-            shownReplyRunCompletedAt: minute(3),
-            expected: { status: "idle", since: seconds(10), unread: false },
-          },
-          {
             name: "interrupted after a reply",
             status: "interrupted",
             shell: replied,
@@ -1179,6 +1181,90 @@ it.effect(
         assert.isUndefined((yield* Queue.take(updates)).bots[0]?.unread);
       }),
     ),
+);
+
+it.effect("shows a Bot unread only for a reply its chat still shows", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      const bot = (yield* bots.create({ name: "Dockson", modelSelection })).bot;
+      const thread = harness.threads.get(bot.threadId)!;
+      const replies = Context.get(
+        yield* Layer.build(
+          ProjectionStore.layer.pipe(
+            Layer.provide(NodeCrypto.layerDigest),
+            Layer.provide(SqlitePersistence.layerMemory),
+          ),
+        ),
+        ProjectionStore.ProjectionStoreV2,
+      );
+      const minute = (minutes: number) => DateTime.add(at, { minutes });
+      const reply = (ordinal: number, status: "completed" | "rolled_back", text: string) => {
+        const runId = RunId.make(`run:${ordinal}`);
+        const base = { threadId: bot.threadId, occurredAt: minute(ordinal * 10) };
+        return Effect.forEach(
+          [
+            {
+              ...base,
+              id: EventId.make(`event:${ordinal}:run`),
+              type: "run.created",
+              runId,
+              nodeId: NodeId.make(`node:${ordinal}`),
+              driver: ProviderDriverKind.make("claudeAgent"),
+              payload: {
+                id: runId,
+                threadId: bot.threadId,
+                ordinal,
+                status,
+                modelSelection,
+                providerInstanceId: modelSelection.instanceId,
+                providerThreadId: null,
+                userMessageId: MessageId.make(`message:${ordinal}:prompt`),
+                rootNodeId: null,
+                activeAttemptId: null,
+                checkpointId: null,
+                contextHandoffId: null,
+                requestedAt: base.occurredAt,
+                startedAt: base.occurredAt,
+                completedAt: minute(ordinal * 10 + 5),
+              },
+            },
+            {
+              ...base,
+              id: EventId.make(`event:${ordinal}:reply`),
+              type: "message.updated",
+              payload: {
+                id: MessageId.make(`message:${ordinal}:reply`),
+                threadId: bot.threadId,
+                runId,
+                nodeId: null,
+                attachments: [],
+                streaming: false,
+                role: "assistant",
+                text,
+                createdBy: "agent",
+                creationSource: "provider",
+                createdAt: base.occurredAt,
+                updatedAt: base.occurredAt,
+              },
+            },
+          ] as const satisfies ReadonlyArray<OrchestrationV2DomainEvent>,
+          replies.apply,
+        );
+      };
+      const unread = Effect.map(bots.list({}), ({ bots: [entry] }) => entry?.unread === true);
+      thread.status = "completed";
+      thread.shell = { lastVisitedAt: minute(20) };
+      thread.replies = replies;
+
+      yield* reply(1, "completed", "Disk use is up 4 GB since yesterday.");
+      yield* reply(2, "completed", "  **NO_REPLY.**  ");
+      assert.isFalse(yield* unread, "a NO_REPLY run after the visit");
+      yield* reply(3, "rolled_back", "An answer the user undid.");
+      assert.isFalse(yield* unread, "a rolled-back reply after the visit");
+      yield* reply(4, "completed", "Disk use is back down.");
+      assert.isTrue(yield* unread, "a shown reply after the visit");
+    }),
+  ),
 );
 
 it.effect(
