@@ -24,6 +24,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import { parseBotHandoffMessage } from "@t3tools/client-runtime/bot-handoff-message";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowUpIcon,
@@ -57,6 +58,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { AssistantCitationChip } from "./AssistantCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
+import { BotHandoffCard } from "../bots/BotHandoffMessageCard";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -108,6 +110,7 @@ export function QueuedRunsControl({
   readonly onEditQueuedRun: (request: EditQueuedRunRequest) => void;
   readonly onCancelEdit: () => void;
   readonly timestampFormat: TimestampFormat;
+  readonly markdownCwd: string | undefined;
   readonly onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
   readonly onImageExpand: (preview: ExpandedImagePreview) => void;
 }) {
@@ -329,6 +332,7 @@ export function QueuedRunsControl({
                 thumbnails={item.thumbnails}
                 isEditing={isEditing}
                 timestampFormat={props.timestampFormat}
+                markdownCwd={props.markdownCwd}
                 onOpenThread={props.onOpenThread}
                 onImageExpand={props.onImageExpand}
               >
@@ -528,6 +532,7 @@ function QueuedMessage(props: {
   readonly thumbnails: ReadonlyArray<ChatImageAttachment>;
   readonly isEditing: boolean;
   readonly timestampFormat: TimestampFormat;
+  readonly markdownCwd: string | undefined;
   readonly onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
   readonly children: ReactNode;
   readonly onImageExpand: (preview: ExpandedImagePreview) => void;
@@ -571,6 +576,27 @@ function QueuedMessage(props: {
           }
         : null;
   const bodyVisible = fold === null || expanded;
+
+  const threadUpdate = props.message ? parseBotHandoffMessage(props.message) : null;
+  if (props.message && threadUpdate?.kind === "coding_thread_update") {
+    return (
+      <>
+        <div className="w-full">
+          <BotHandoffCard
+            handoff={threadUpdate}
+            createdAt={DateTime.formatIso(props.message.createdAt)}
+            environmentId={props.environmentId}
+            timestampFormat={props.timestampFormat}
+            markdownCwd={props.markdownCwd}
+            queued
+          />
+        </div>
+        <div className="flex items-center gap-0.5 pe-1 text-xs text-muted-foreground">
+          {props.children}
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
