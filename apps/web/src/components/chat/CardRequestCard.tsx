@@ -31,6 +31,7 @@ import { RequestCardFrame, RequestCardOutcome, useRuntimeRequest } from "./Reque
 
 export function CardRequestCard(props: {
   readonly environmentId: EnvironmentId;
+  readonly cwd: string | undefined;
   readonly item: CardRequestItem;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
 }) {
@@ -50,7 +51,7 @@ export function CardRequestCard(props: {
     item.body === undefined ? null : (
       <ChatMarkdown
         text={item.body}
-        cwd={undefined}
+        cwd={props.cwd}
         threadRef={{ environmentId, threadId: item.threadId }}
       />
     );

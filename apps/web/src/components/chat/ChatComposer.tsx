@@ -4033,7 +4033,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onRespondToApproval={onRespondToApproval}
                   />
                 ) : waitingCard ? (
-                  turnRequestCard(environmentId, waitingCard)
+                  turnRequestCard(environmentId, gitCwd ?? undefined, waitingCard)
                 ) : null}
               </ComposerBanner.Root>
             </ComposerBanner.Attachment>

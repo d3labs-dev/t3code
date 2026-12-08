@@ -14,6 +14,7 @@ type RequestCardRow = Pick<ThreadStructureVisibleTurnItem, "item" | "visibility"
 /** A request item's card, in the timeline or above the composer; null for any other item. */
 export function turnRequestCard(
   environmentId: EnvironmentId,
+  cwd: string | undefined,
   row: RequestCardRow,
   botProposals?: ReadonlyArray<Pick<BotProposalRow, "item" | "visibility">>,
 ) {
@@ -28,11 +29,19 @@ export function turnRequestCard(
         <FeedbackRequestCard environmentId={environmentId} item={item} visibility={visibility} />
       );
     case "card_request":
-      return <CardRequestCard environmentId={environmentId} item={item} visibility={visibility} />;
+      return (
+        <CardRequestCard
+          environmentId={environmentId}
+          cwd={cwd}
+          item={item}
+          visibility={visibility}
+        />
+      );
     case "bot_design_request":
       return (
         <BotProposalCards
           environmentId={environmentId}
+          cwd={cwd}
           proposals={botProposals ?? [{ item, visibility }]}
         />
       );

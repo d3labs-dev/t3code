@@ -147,3 +147,19 @@ it("asks a card's fields one at a time, and typed Other answers a required page"
     ),
   );
 });
+
+it("opens a file link in the card's body in the side panel", async () => {
+  await page.viewport(1280, 800);
+  const thread = threadWithCard("card-file-link", {
+    title: "Merge it?",
+    body: "Proof: [notes.md](./notes.md)",
+    fields: [],
+    actions: [{ id: "merge", label: "Merge", primary: true }],
+  });
+  using _environment = installFakeEnvironment([thread]);
+  await using _app = await renderThread(thread);
+
+  await userEvent.click(page.getByRole("link", { name: "notes.md" }));
+
+  await expect.element(page.getByRole("button", { name: "notes.md", exact: true })).toBeVisible();
+});
