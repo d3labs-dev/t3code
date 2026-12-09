@@ -858,33 +858,50 @@ const signedInTask = (input: {
   });
 
 it.effect(
-  "marks a task whose server wants a sign-in, and rechecks it hourly instead of backing off",
+  "waits on the server's sign-in from the store, then subscribes every task that needed it",
   () =>
-    withService(({ service, server, secrets, refresh }) =>
+    withService(({ service, server, refresh }) =>
       Effect.gen(function* () {
         server.state.headers = {};
         server.state.accessToken = "not-issued-yet";
-        const { task } = yield* service.upsert(yield* eventTaskInput());
-        assert.deepEqual(task.subscription, {
-          status: "failed",
-          refreshBefore: null,
-          lastError: NEEDS_SIGN_IN,
-          needsSignIn: true,
-        });
+        const { task: first } = yield* service.upsert(yield* eventTaskInput());
+        const { task: second } = yield* service.upsert(
+          yield* eventTaskInput({ id: "scheduled-task:events-second" }),
+        );
+        for (const task of [first, second]) {
+          assert.deepEqual(task.subscription, {
+            status: "failed",
+            refreshBefore: null,
+            lastError: NEEDS_SIGN_IN,
+            needsSignIn: true,
+          });
+        }
         assert.isUndefined(subscribes(server)[0]?.headers["authorization"]);
-        // The first pass after start subscribes every enabled task again.
-        yield* refresh;
-        assert.equal(subscribes(server).length, 2);
-        for (const wait of ["31 seconds", "2 minutes", "30 minutes"] as const) {
+        for (const wait of ["31 seconds", "2 minutes", "2 hours"] as const) {
           yield* TestClock.adjust(wait);
           yield* refresh;
         }
+        // Without a sign-in the recheck reads only the store.
         assert.equal(subscribes(server).length, 2);
-        yield* TestClock.adjust("28 minutes");
+
+        const { authorizationUrl } = yield* service.startMcpEventSignIn({ id: first.id });
+        yield* service.completeMcpEventSignIn({
+          id: first.id,
+          callbackUrl: server.approve(authorizationUrl),
+        });
+        yield* TestClock.adjust("31 seconds");
         yield* refresh;
-        assert.equal(subscribes(server).length, 3);
-        assert.isTrue((yield* service.list()).tasks[0]!.subscription?.needsSignIn);
-        assert.equal(secrets.size, 0);
+        const subscriptions = (yield* service.list()).tasks.map((task) => task.subscription);
+        assert.deepEqual(
+          subscriptions.map((subscription) => subscription?.status),
+          ["active", "active"],
+        );
+        assert.deepEqual(
+          subscribes(server)
+            .slice(2)
+            .map((call) => call.headers["authorization"]),
+          ["Bearer access-1", "Bearer access-1"],
+        );
       }),
     ),
 );

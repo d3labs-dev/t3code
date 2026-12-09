@@ -155,6 +155,17 @@ export const make = Effect.fnUntraced(function* (input: {
     }
     const resolved = yield* Effect.result(resolve(task));
     if (Result.isFailure(resolved) && same) yield* end(previous);
+    // The sign-in is the server's, shared with the gateway and every task on it: any of them,
+    // or Settings → Tools, can complete it. Until one does, the check reads only the store.
+    if (
+      same &&
+      previous.state.needsSignIn === true &&
+      Result.isSuccess(resolved) &&
+      !(yield* publisher.signedIn(resolved.success))
+    ) {
+      const now = yield* Clock.currentTimeMillis;
+      return yield* setEntry(task.id, { ...previous, nextAttemptAt: now + MIN_REFRESH_MS });
+    }
     const failed = (message: string) => Result.fail({ message, needsSignIn: false });
     const subscribed: Result.Result<
       { readonly id: string; readonly refreshBefore: string | null },
@@ -217,13 +228,9 @@ export const make = Effect.fnUntraced(function* (input: {
         ...(signedIn ? { signedIn } : {}),
       },
       failures,
-      // Only the user can end a needed sign-in, and completing one subscribes at once. Resolve
-      // never reaches the MCP server, so it rechecks without backing off.
-      nextAttemptAt: needsSignIn
-        ? now + MAX_REFRESH_MS
-        : Result.isFailure(resolved)
-          ? now + MIN_REFRESH_MS
-          : retryAt(now, failures),
+      // Neither a needed sign-in's recheck nor resolve reaches the MCP server, so neither backs off.
+      nextAttemptAt:
+        needsSignIn || Result.isFailure(resolved) ? now + MIN_REFRESH_MS : retryAt(now, failures),
     });
   });
 
