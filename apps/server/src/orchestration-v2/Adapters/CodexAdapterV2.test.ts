@@ -12823,7 +12823,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     staticInstructions: "You are Scout.",
     dynamicContext: "Roster: scout, builder.",
     tools: [],
-    mcpServers: {},
     additionalDirectories: [],
   };
 

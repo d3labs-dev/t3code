@@ -1,10 +1,8 @@
 import {
-  type BotAvailableMcpServer,
   type BotAvatarImageType,
   type BotAvatarReference,
   type BotHarnessProfile,
   type BotId,
-  BotMcpServerConfig,
   type BotSkillLibraryResult,
   type BotRecord,
   type BotSkillPlugin,
@@ -25,7 +23,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
-import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -39,7 +36,6 @@ export interface BotAvatarImage {
   readonly bytes: Uint8Array;
   readonly type: BotAvatarImageType;
 }
-type BotMcpServers = Readonly<Record<string, BotMcpServerConfig>>;
 
 export class BotFolderError extends Schema.TaggedError<BotFolderError>()("BotFolderError", {
   operation: Schema.Literals([
@@ -87,13 +83,6 @@ export class BotFolders extends Context.Service<
       folderPath: string,
       keep: ReadonlySet<string>,
     ) => Effect.Effect<void, BotFolderError>;
-    /** Names and transports only: configs can hold credentials. */
-    readonly listAvailableMcpServers: Effect.Effect<ReadonlyArray<BotAvailableMcpServer>>;
-    /** Global servers named in `names`, with `custom` overriding them by name. */
-    readonly resolveMcpServers: (
-      names: ReadonlyArray<string>,
-      custom: BotMcpServers,
-    ) => Effect.Effect<BotMcpServers>;
     readonly readAuthSettings: Effect.Effect<BotAuthSettings | undefined>;
     /** The library the server settings name, and the skills in the Bot's own folder when given one. */
     readonly listSkillLibrary: (
@@ -101,8 +90,6 @@ export class BotFolders extends Context.Service<
     ) => Effect.Effect<BotSkillLibraryResult, BotFolderError>;
     /** The library skills the server settings give every Bot. */
     readonly sharedSkills: Effect.Effect<BotRecord["skills"], ServerSettingsError>;
-    /** The MCP library servers the server settings give every Bot. */
-    readonly sharedMcpServers: Effect.Effect<BotRecord["mcpServerNames"], ServerSettingsError>;
     /** Links the named library skills and the Bot's own into its folder; none when it has none. */
     readonly linkSkills: (
       folderPath: string,
@@ -117,14 +104,7 @@ const AGENTS_FILE_CONTENTS =
 const decodeJsonObject = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
-const decodeMcpServerConfig = Schema.decodeUnknownOption(BotMcpServerConfig);
 const decodeTrimmed = Schema.decodeUnknownOption(TrimmedNonEmptyString);
-
-// Claude Code treats an entry without `type` as stdio unless it has a URL.
-const toMcpServerConfig = (raw: unknown): Option.Option<BotMcpServerConfig> =>
-  Predicate.isObject(raw)
-    ? decodeMcpServerConfig({ type: "url" in raw ? "http" : "stdio", ...raw })
-    : Option.none();
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -136,7 +116,6 @@ const make = Effect.gen(function* () {
 
   const root = path.resolve(config.baseDir, "bots");
   const folderFor = (botId: BotId) => path.join(root, botId);
-  const claudeConfigPath = path.join(homeDirectory, ".claude.json");
   const claudeSettingsPath = path.join(homeDirectory, ".claude", "settings.json");
 
   const ensure: BotFolders["Service"]["ensure"] = Effect.fn("BotFolders.ensure")(
@@ -225,64 +204,6 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  // ~/.claude.json also holds every project's history and can be megabytes; parse it once per change.
-  const globalServersCache = yield* Ref.make<{
-    readonly stamp: string;
-    readonly servers: BotMcpServers;
-  } | null>(null);
-
-  const readGlobalMcpServers = Effect.gen(function* () {
-    const info = yield* fileSystem.stat(claudeConfigPath).pipe(Effect.option);
-    if (Option.isNone(info)) return {};
-    const stamp = `${Option.getOrUndefined(info.value.mtime)?.getTime() ?? 0}:${info.value.size}`;
-    const cached = yield* Ref.get(globalServersCache);
-    if (cached?.stamp === stamp) return cached.servers;
-    const parsed = yield* fileSystem.readFileString(claudeConfigPath).pipe(
-      Effect.map(decodeJsonObject),
-      Effect.orElseSucceed(() => Option.none()),
-    );
-    if (Option.isNone(parsed)) {
-      yield* Effect.logWarning("Bots could not read Claude's global MCP servers.", {
-        path: claudeConfigPath,
-      });
-    }
-    const rawServers = Option.match(parsed, {
-      onNone: () => undefined,
-      onSome: (config) => config["mcpServers"],
-    });
-    const servers: Record<string, BotMcpServerConfig> = {};
-    if (Predicate.isObject(rawServers)) {
-      for (const [name, raw] of Object.entries(rawServers)) {
-        const server = toMcpServerConfig(raw);
-        if (name.trim() !== "" && Option.isSome(server)) servers[name.trim()] = server.value;
-      }
-    }
-    yield* Ref.set(globalServersCache, { stamp, servers });
-    return servers;
-  }).pipe(Effect.withSpan("BotFolders.readGlobalMcpServers"));
-
-  const listAvailableMcpServers: BotFolders["Service"]["listAvailableMcpServers"] =
-    readGlobalMcpServers.pipe(
-      Effect.map((servers) =>
-        Object.entries(servers).map(([name, server]) => ({
-          name: TrimmedNonEmptyString.make(name),
-          transport: server.type,
-        })),
-      ),
-    );
-
-  const resolveMcpServers: BotFolders["Service"]["resolveMcpServers"] = (names, custom) =>
-    readGlobalMcpServers.pipe(
-      Effect.map((global) => ({
-        ...Object.fromEntries(
-          names.flatMap((name) =>
-            Object.hasOwn(global, name) ? [[name, global[name]!] as const] : [],
-          ),
-        ),
-        ...custom,
-      })),
-    );
-
   const readAuthSettings: BotFolders["Service"]["readAuthSettings"] = Effect.gen(function* () {
     const settings = yield* fileSystem.readFileString(claudeSettingsPath).pipe(
       Effect.map(decodeJsonObject),
@@ -353,15 +274,9 @@ const make = Effect.gen(function* () {
     findAvatar,
     writeAvatar,
     removeAvatarsExcept,
-    listAvailableMcpServers,
-    resolveMcpServers,
     readAuthSettings,
     listSkillLibrary,
     sharedSkills: Effect.map(serverSettings.getSettings, ({ botSharedSkills }) => botSharedSkills),
-    sharedMcpServers: Effect.map(
-      serverSettings.getSettings,
-      ({ botSharedMcpServers }) => botSharedMcpServers,
-    ),
     linkSkills,
   });
 });

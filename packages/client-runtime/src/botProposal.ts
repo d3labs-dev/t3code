@@ -97,9 +97,6 @@ export function botProposalCard(
       label: resolve(msg({ context: "a Bot's permission mode" })`Access`),
       value: resolve(RUNTIME_MODE_LABELS[design.runtimeMode]),
     },
-    ...(design.mcpServerNames.length === 0
-      ? []
-      : [{ label: resolve(msg("MCP servers")), value: design.mcpServerNames.join(", ") }]),
   ];
   return {
     initial: design.name.charAt(0).toUpperCase(),
@@ -134,7 +131,6 @@ const BOT_DESIGN_FIELD_LABELS = {
   modelSelection: msg({ context: "a Bot setting that changed" })`model`,
   runtimeMode: msg({ context: "a Bot setting that changed" })`access`,
   tools: msg({ context: "a Bot setting that changed" })`tools`,
-  mcpServerNames: msg({ context: "a Bot setting that changed" })`MCP servers`,
   skills: msg({ context: "a Bot setting that changed" })`skills`,
   systemPromptMode: msg({ context: "a Bot setting that changed" })`system prompt`,
   documents: msg({ context: "a Bot setting that changed" })`SOUL`,

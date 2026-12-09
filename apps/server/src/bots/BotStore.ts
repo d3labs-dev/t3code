@@ -7,7 +7,6 @@ import {
   BotIconRules,
   type BotIconRulesResult,
   BotId,
-  BotMcpServerConfig,
   BotRecord,
   BotSlug,
   BotTask,
@@ -63,8 +62,6 @@ const BotDbRow = Schema.Struct({
   muted: Schema.BooleanFromBit,
   modelSelection: Schema.fromJsonString(ModelSelection),
   tools: BotNamesJson,
-  mcpServerNames: BotNamesJson,
-  customMcpServers: Schema.fromJsonString(Schema.Record(TrimmedNonEmptyString, BotMcpServerConfig)),
   skills: BotNamesJson,
 });
 
@@ -122,8 +119,6 @@ const BOT_COLUMNS = `
   model_selection_json AS "modelSelection",
   runtime_mode AS "runtimeMode",
   tools_json AS "tools",
-  mcp_server_names_json AS "mcpServerNames",
-  custom_mcp_servers_json AS "customMcpServers",
   skills_json AS "skills",
   system_prompt_mode AS "systemPromptMode",
   muted,
@@ -329,6 +324,13 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
       if (!(yield* hasColumn(sql, "bots", "icon_rules_json"))) {
         yield* sql`ALTER TABLE bots ADD COLUMN icon_rules_json TEXT`;
       }
+      // MCP servers come from Settings → Tools; a Bot's own lists are dropped.
+      if (yield* hasColumn(sql, "bots", "mcp_server_names_json")) {
+        yield* sql`ALTER TABLE bots DROP COLUMN mcp_server_names_json`;
+      }
+      if (yield* hasColumn(sql, "bots", "custom_mcp_servers_json")) {
+        yield* sql`ALTER TABLE bots DROP COLUMN custom_mcp_servers_json`;
+      }
     }),
   );
 });
@@ -416,8 +418,6 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       model_selection_json TEXT NOT NULL,
       runtime_mode TEXT NOT NULL,
       tools_json TEXT NOT NULL,
-      mcp_server_names_json TEXT NOT NULL,
-      custom_mcp_servers_json TEXT NOT NULL,
       skills_json TEXT NOT NULL,
       system_prompt_mode TEXT NOT NULL,
       icon_rules_json TEXT,
@@ -813,8 +813,6 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     model_selection_json: encoded.modelSelection,
     runtime_mode: encoded.runtimeMode,
     tools_json: encoded.tools,
-    mcp_server_names_json: encoded.mcpServerNames,
-    custom_mcp_servers_json: encoded.customMcpServers,
     skills_json: encoded.skills,
     system_prompt_mode: encoded.systemPromptMode,
     muted: encoded.muted,

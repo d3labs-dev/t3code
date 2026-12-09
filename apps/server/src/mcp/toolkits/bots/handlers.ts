@@ -3,7 +3,6 @@ import {
   type BotDocumentsPatch,
   type BotError,
   type BotId,
-  type BotMcpServerConfig,
   type BotRecord,
   type BotSlug,
   type ModelSelection,
@@ -121,28 +120,7 @@ const encodeUpdate = Schema.encodeEffect(Schema.fromJsonString(BotUpdateInput));
 
 const listed = (names: ReadonlyArray<string>) => (names.length === 0 ? "none" : names.join(", "));
 
-const MASKED = "••••";
-
-/** Each entry as it would run, with header and env values masked: those are its secrets. */
-const customMcpServerLines = (servers: Readonly<Record<string, BotMcpServerConfig>>) =>
-  Object.entries(servers).flatMap(([name, config]) => {
-    const [target, secretsLabel, secrets] =
-      config.type === "stdio"
-        ? [[config.command, ...(config.args ?? [])].join(" "), "env", config.env]
-        : [config.url, "headers", config.headers];
-    const keys = Object.keys(secrets ?? {});
-    return [
-      `- ${name} (${config.type}): ${target}`,
-      ...(keys.length === 0
-        ? []
-        : [`  ${secretsLabel}: ${keys.map((key) => `${key}=${MASKED}`).join(", ")}`]),
-    ];
-  });
-
-type GrantChange = Pick<
-  BotUpdateInput,
-  "tools" | "mcpServerNames" | "runtimeMode" | "customMcpServers" | "modelSelection"
->;
+type GrantChange = Pick<BotUpdateInput, "tools" | "runtimeMode" | "modelSelection">;
 
 const modelLabel = (selection: ModelSelection) => `${selection.model} (${selection.instanceId})`;
 
@@ -188,9 +166,8 @@ const agentModeChange = (
 };
 
 /**
- * Every grant the change moves. A custom MCP server is new capability that no grant names, so it
- * always widens. Another provider instance may not enforce the Bot's tools (only the Claude
- * adapter does), so a Bot may not move one there at all.
+ * Every grant the change moves. Another provider instance may not enforce the Bot's tools (only
+ * the Claude adapter does), so a Bot may not move one there at all.
  */
 const grantChanges = (
   bot: BotRecord,
@@ -199,7 +176,6 @@ const grantChanges = (
 ) =>
   [
     namesChange("Tools", bot.tools, change.tools),
-    namesChange("MCP servers", bot.mcpServerNames, change.mcpServerNames),
     change.runtimeMode === undefined || change.runtimeMode === bot.runtimeMode
       ? undefined
       : {
@@ -216,16 +192,6 @@ const grantChanges = (
           value: `${modelLabel(bot.modelSelection)} → ${modelLabel(change.modelSelection)}`,
         },
     agentModeChange(bot.modelSelection, change.modelSelection, descriptors),
-    change.customMcpServers === undefined
-      ? undefined
-      : {
-          widens: true,
-          label: "Custom MCP servers",
-          value:
-            Object.keys(change.customMcpServers).length === 0
-              ? "none. This removes all of them."
-              : customMcpServerLines(change.customMcpServers).join("\n"),
-        },
   ].filter((entry) => entry !== undefined);
 
 const DIFF_LINE_TYPES = { " ": "kept", "+": "added", "-": "removed" } as const;

@@ -1558,7 +1558,6 @@ describe("MuseAdapterV2", () => {
             staticInstructions: "You are Scout.",
             dynamicContext: "Roster: scout, builder.",
             tools: [],
-            mcpServers: {},
             additionalDirectories: [],
           }),
         pendingUpdate: () => Effect.succeedNone,

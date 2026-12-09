@@ -52,7 +52,6 @@
   "782f53e41d8cb118": "Acesso total",
   "c64ab020a8d1c210": "Modelo",
   "3b5fea0c2f6a06a4": "Acesso",
-  "66029954dc3532cb": "Servidores MCP",
   "596ebc25c5c1ea85": "novo Bot",
   "d22d6e4b6137eed4": "O SOUL será escrito a partir do nome e da função.",
   "6d094f19f872ffda": "Ferramentas",
@@ -67,7 +66,6 @@
   "e3da0ad8959ecd91": "modelo",
   "02eb6ef5d2f85497": "acesso",
   "3989efb93f922739": "ferramentas",
-  "154589b8c4687b8f": "Servidores MCP",
   "1ce2e387f5772ca1": "habilidades",
   "0d918ee2a738131c": "prompt do sistema",
   "4e6d5d6cc559db54": "SOUL",
@@ -9633,19 +9631,9 @@
   "da538f16f19de0d3": "Carregando…",
   "3b99c36db1d8bcaf": "Caminho da pasta do Bot",
   "bffc0568e5a8a02f": "Copiar caminho da pasta",
-  "ca2186d929e928bc": ["Remover ", ["name"]],
-  "36026b55f0d8f118": "Nome do servidor MCP personalizado",
-  "1cafb563433a2c06": "Nome (ex.: whatsapp)",
-  "a7f183d3669f7438": "Transporte do servidor MCP personalizado",
-  "d48d87f1120eeb8a": "URL do servidor MCP personalizado",
-  "fb326949362e8895": "Cabeçalho Authorization",
-  "6282f3058053d154": "Cabeçalho Authorization (opcional)",
-  "f0fd8474d3246208": "Atualizar",
   "62908c20a75825bc": "Outras ferramentas",
   "09f6e4314afc2f5a": "Adicionar ferramenta",
   "434cf520995472ff": ["Adicione uma ferramenta, como ", ["example"]],
-  "4cbc5dbb3754e23b": "Servidores MCP personalizados",
-  "a34920bc7d16d169": "Anexe URLs de servidores MCP com escopo diretamente a este Bot.",
   "97585565390197f6": "Descartar",
   "aba29e77e52bca46": "Excluir",
   "9b62f1427b7bc612": "Compartilhado por todos os Bots",
@@ -9662,17 +9650,6 @@
       "v": "v"
     }
   ],
-  "ee0f904e6c3f8132": "Inclui cabeçalhos personalizados",
-  "64764c2486f1c51b": "Nenhum servidor MCP personalizado ainda.",
-  "0d3367c6a0d51486": "Adicionar app",
-  "db08bf5799e164d3": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " é reservado para o servidor MCP integrado do T3 Code."
-  ],
-  "62c6fff87f8a6306": "Insira uma URL http:// ou https:// válida.",
   "f94b108e02cc9706": [["on"], " on · ", ["total"], " in library"],
   "104e6fc8494769de": [
     "From ",
@@ -9740,16 +9717,6 @@
   "a04fb328cb112a3a": "Bots são agentes com alma, memória e pasta própria. Eles assumem tarefas, iniciam threads de código e as acompanham enquanto rodam.",
   "dece91bf41b815e5": "Criar seu primeiro Bot",
   "837261f60532688e": "Conecte um ambiente para criar um Bot.",
-  "b6ef561d56443cb8": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " MCP"],
-        "other": [["count"], " MCPs"]
-      }
-    ]
-  ],
   "1ac0a33e46c63241": "Não foi possível criar o Bot",
   "548fb106ffcc68f2": "Um agente duradouro com pasta, memória e thread próprias.",
   "2f8a7721f3da6d4b": "Visual aleatório",
@@ -9770,11 +9737,6 @@
   "4fddbbd918aa6826": "Plano",
   "ed08c98099067b99": "Vidro sobre papel de parede",
   "9ccd9545e6fd231e": "Contorno",
-  "d662f112087c1f30": "Todos os bots têm este servidor MCP. Altere isso em Configurações, em Bots.",
-  "ba0bb4c5f6301aaa": "Todos os bots",
-  "e8e47aa47f3ed89f": "Não configurado",
-  "6f6221308782fbdf": "Sempre ativo",
-  "755223a22420d257": "Nenhum outro servidor MCP está configurado neste ambiente.",
   "4ece402ab42212cd": [["seconds"], "s"],
   "8e4c1631604e90ae": [["minutes"], "min ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "min"],
@@ -9986,6 +9948,7 @@
   "2b42c1091a72572f": "O anexo do rascunho pode não ser mantido",
   "92628396c558d315": "Preparando",
   "663b7ebb68c09c16": ["Tentar enviar ", ["name"], " novamente"],
+  "ca2186d929e928bc": ["Remover ", ["name"]],
   "144142ac0ee6dd52": ["Reproduzir ", ["name"]],
   "d02690dfa6033e39": "Anexar novamente",
   "96519fc477521468": "Remova para enviar",
@@ -16448,9 +16411,6 @@
   "253f24b0b5bc36cc": "Pasta da biblioteca de skills",
   "1d222d849456d1a1": "Todos os bots deste ambiente têm os skills ativados aqui. As configurações de cada bot adicionam outros para esse bot.",
   "aac385fa2f2fe82a": "Desativar os skills de todos os bots",
-  "a64b47f756cf0918": "Todos os bots deste ambiente têm os servidores MCP ativados aqui, da configuração global do Claude. As configurações de cada bot adicionam mais para esse bot.",
-  "5681cc931c5e50a2": [["on"], " ativos"],
-  "74f370b2465ee95c": "Desativar os servidores MCP de todos os bots",
   "b34243ed4871411f": "Conecte um ambiente para alterar as configurações dos bots dele.",
   "bae41429fc844251": [
     "Atualize o T3 Code em ",
@@ -21262,6 +21222,7 @@
   "101fae6e491fcc9e": "Acrescentado ao prompt de títulos de threads novos e regenerados.",
   "c8d5543577ecec87": "Redefinir as instruções de título da thread para o padrão",
   "4a1a459e284d0d3e": "Mantenha os títulos com poucas palavras. Comece pelo assunto principal.",
+  "66029954dc3532cb": "Servidores MCP",
   "c5f83d20a9dc96d6": "Servidores MCP se aplicam a todo o ambiente. Selecione Todos os projetos para alterá-los.",
   "f0636125267e255b": ["Não foi possível sair de ", ["server"]],
   "7f29049c25857579": ["Você saiu de ", ["server"]],
@@ -21676,8 +21637,6 @@
   "9ee69f50e0f95e40": "bots skills biblioteca pasta agents claude caminho",
   "9a18d7e3ff10b1cb": "Skills para todos os bots",
   "f477934469524bf5": "bots skills compartilhados todos os bots comuns padrão",
-  "6499822bb4a320e8": "Servidores MCP para todos os bots",
-  "52c90fb3930b3be7": "bots servidores mcp compartilhados apps todos os bots padrão",
   "f144f369ccedfeb3": "local do worktree pasta diretório caminho unidade disco externo",
   "4bd0a9f2670abf4d": "disco armazenamento excluir artefatos antigos do navegador capturas de tela logs rotacionados limpeza retenção",
   "86ec9e3898be8799": "Padrões e substituições do projeto",

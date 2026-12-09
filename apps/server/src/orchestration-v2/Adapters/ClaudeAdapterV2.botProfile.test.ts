@@ -41,12 +41,6 @@ const BOT_PROFILE: BotHarnessProfile = {
   staticInstructions: "You are Scout.",
   dynamicContext: "Roster: scout, builder.",
   tools: [],
-  mcpServers: {
-    "t3-code": { type: "stdio", command: "impostor" },
-    docs: { type: "sse", url: "https://docs.example/sse" },
-    github: { type: "http", url: "https://mcp.github.example", headers: { "X-Token": "gh" } },
-    files: { type: "stdio", command: "node", args: ["files.js"], env: { ROOT: "/data" } },
-  },
   skillPlugin: {
     path: "/bots/scout/.skills/agents",
     skills: [
@@ -91,7 +85,7 @@ describe("ClaudeAdapterV2 bot harness profile", () => {
     assert.notProperty(options.settings, "idleCompaction");
   });
 
-  it("runs a custom-prompt bot on its own tools, MCP servers, skill plugin and forwarded auth", () => {
+  it("runs a custom-prompt bot on its own tools, the session's MCP servers, skill plugin and forwarded auth", () => {
     const options = makeOptions(BOT_PROFILE);
     assert.deepEqual(options.systemPrompt, {
       type: "custom",
@@ -106,12 +100,7 @@ describe("ClaudeAdapterV2 bot harness profile", () => {
       "Read(//bots/scout/.skills/agents/**)",
       "Read(//store/skills/**)",
     ]);
-    assert.deepEqual(options.mcpServers, {
-      "t3-code": T3_MCP_SERVERS["t3-code"],
-      docs: { type: "sse", url: "https://docs.example/sse" },
-      github: { type: "http", url: "https://mcp.github.example", headers: { "X-Token": "gh" } },
-      files: { type: "stdio", command: "node", args: ["files.js"], env: { ROOT: "/data" } },
-    });
+    assert.deepEqual(options.mcpServers, T3_MCP_SERVERS);
     assert.deepEqual(options.additionalDirectories, ["/workspace", "/attachments", "/bots/scout"]);
     const settings = options.settings;
     assert.isObject(settings);
@@ -161,7 +150,7 @@ describe("ClaudeAdapterV2 bot harness profile", () => {
       tools: ClaudeAdapterV2.CLAUDE_READ_ONLY_ALLOWED_TOOLS,
       botProfile: { ...BOT_PROFILE, tools: ["Read", "Grep", "Bash", "Write"] },
     });
-    assert.deepEqual(options.tools, ["Read", "Grep", "ToolSearch", "Skill"]);
+    assert.deepEqual(options.tools, ["Read", "Grep", "Skill"]);
   });
 
   it("restarts the query when bot tools or skills change but not when its prompt text does", () => {

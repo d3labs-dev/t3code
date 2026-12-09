@@ -5,9 +5,7 @@ import * as Schema from "effect/Schema";
 import { T, useGT, Var } from "gt-react";
 import { useRef, useState } from "react";
 
-import { BotMcpServerChecklist } from "../bots/botFormControls";
 import { BotSkillsPicker, useBotSkillsPicker } from "../bots/BotSkillsPicker";
-import { useBotsIndex } from "../../state/bots";
 import { Input } from "../ui/input";
 import {
   SettingResetButton,
@@ -56,11 +54,6 @@ export function BotsSettingsPanel() {
           </>
         )}
       </SettingsSection>
-      {environment !== null && capabilities?.botSharedMcpServers === true ? (
-        <SettingsSection title={gt`MCP servers`}>
-          <SharedMcpServersRow environmentId={environment.environmentId} />
-        </SettingsSection>
-      ) : null}
     </SettingsPageContainer>
   );
 }
@@ -163,43 +156,6 @@ function SharedSkillsRow(props: { readonly environmentId: EnvironmentId }) {
           state={state}
           disabled={!writable || scope.kind === "project" || scope.kind === "checkout"}
           onChange={(names) => updateSettings({ botSharedSkills: names })}
-        />
-      </div>
-    </SettingsRow>
-  );
-}
-
-function SharedMcpServersRow(props: { readonly environmentId: EnvironmentId }) {
-  const setting = useSearchableSetting();
-  const gt = useGT();
-  const { scope } = useSettingsScope();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const writable = useScopedSettingsWriteAllowed();
-  const available = useBotsIndex().availableMcpServersByEnvironment.get(props.environmentId) ?? [];
-
-  return (
-    <SettingsRow
-      {...setting("bots-shared-mcp-servers")}
-      description={gt`Every Bot on this environment has the MCP servers on here, from Claude's global config. Each Bot's own settings add more for that Bot.`}
-      status={gt`${{ on: settings.botSharedMcpServers.length }} on`}
-      serverScoped
-      settingKeys={["botSharedMcpServers"]}
-      resetAction={
-        settings.botSharedMcpServers.length > 0 ? (
-          <SettingResetButton
-            ariaLabel={gt`Turn off the MCP servers for all Bots`}
-            onClick={() => updateSettings({ botSharedMcpServers: [] })}
-          />
-        ) : null
-      }
-    >
-      <div className="pt-3 pb-2">
-        <BotMcpServerChecklist
-          available={available}
-          selected={settings.botSharedMcpServers}
-          disabled={!writable || scope.kind === "project" || scope.kind === "checkout"}
-          onChange={(names) => updateSettings({ botSharedMcpServers: names })}
         />
       </div>
     </SettingsRow>

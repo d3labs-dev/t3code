@@ -212,7 +212,8 @@ export type ScheduledTaskMcpEventArguments = typeof ScheduledTaskMcpEventArgumen
 const ScheduledTaskMcpEventFields = {
   type: Schema.Literal("mcp_event"),
   server: TrimmedNonEmptyString.annotate({
-    description: "One of the Bot's MCP servers, by name. Streamable HTTP only.",
+    description:
+      "One of this project's MCP servers in Settings → Tools, by name. Streamable HTTP only.",
   }),
   event: TrimmedNonEmptyString.annotate({ description: "Event name the server publishes." }),
   filters: Schema.optional(ScheduledTaskWebhookFilters),
@@ -236,7 +237,7 @@ const ScheduledTaskUpsertMcpEventSchedule = Schema.Struct({
   }),
 }).annotate({
   description:
-    "Bot thread only. Run per event from the Bot's MCP server. Prompt can use {{body.data.path}} and {{body}}.",
+    "Runs in this thread. Run per event from the MCP server. Prompt can use {{body.data.path}} and {{body}}.",
 });
 
 /** Accept legacy sub-minute schedules so users can still manage them. */

@@ -1127,8 +1127,6 @@ describe("sidebar Bots shelf", () => {
       modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
       runtimeMode: "full-access" as const,
       tools: [],
-      mcpServerNames: [],
-      customMcpServers: {},
       skills: [],
       systemPromptMode: "custom" as const,
       muted: false,
@@ -1144,7 +1142,6 @@ describe("sidebar Bots shelf", () => {
           web.environmentId,
           {
             bots: [{ bot: manet, status: "idle", since: 0 }],
-            availableMcpServers: [],
             backingProjectId: null,
             codingThreads: [
               {

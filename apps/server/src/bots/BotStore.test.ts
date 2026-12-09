@@ -33,8 +33,6 @@ const bot = (slug: string): BotRecord => ({
   modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku-4-5" },
   runtimeMode: "full-access",
   tools: [],
-  mcpServerNames: [],
-  customMcpServers: {},
   skills: [],
   systemPromptMode: "custom",
   muted: false,
@@ -46,7 +44,7 @@ const bot = (slug: string): BotRecord => ({
 });
 
 it.effect(
-  "upgrades an older database: exchanges become tasks once, pending ones stay open, none list as news, and Bots gain icon rules",
+  "upgrades an older database: exchanges become tasks once, pending ones stay open, none list as news, Bots gain icon rules and lose their own MCP servers",
   () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -73,6 +71,8 @@ it.effect(
         yield* sql`ALTER TABLE bots DROP COLUMN icon_rules_json`;
         yield* sql`ALTER TABLE bots ADD COLUMN hop_count INTEGER NOT NULL DEFAULT 0`;
         yield* sql`ALTER TABLE bots ADD COLUMN chain_started_at TEXT`;
+        yield* sql`ALTER TABLE bots ADD COLUMN mcp_server_names_json TEXT NOT NULL DEFAULT '["github"]'`;
+        yield* sql`ALTER TABLE bots ADD COLUMN custom_mcp_servers_json TEXT NOT NULL DEFAULT '{"old":{"type":"http","url":"https://old.example/mcp"}}'`;
         yield* sql`
           CREATE TABLE bot_exchanges (
             exchange_id TEXT PRIMARY KEY,

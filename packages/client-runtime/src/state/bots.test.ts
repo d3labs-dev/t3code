@@ -67,8 +67,6 @@ const bot = (
   modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku" },
   runtimeMode: "full-access",
   tools: [],
-  mcpServerNames: [],
-  customMcpServers: {},
   skills: [],
   systemPromptMode: "custom",
   muted: false,
@@ -96,7 +94,6 @@ const link = (
 
 const listResult = (overrides: Partial<BotListResult>): BotListResult => ({
   bots: [],
-  availableMcpServers: [],
   backingProjectId: null,
   codingThreads: [],
   ...overrides,
@@ -112,14 +109,13 @@ describe("indexBotsAcrossEnvironments", () => {
   const scout = bot("scout");
   const planner = bot("planner");
 
-  it("scopes bots, backing projects and MCP servers to their environment", () => {
+  it("scopes bots and backing projects to their environment", () => {
     const sameThreadElsewhere = { ...scout, id: BotId.make("bot-remote-scout") };
     const index = indexBotsAcrossEnvironments([
       [
         local,
         listResult({
           bots: [{ bot: scout, status: "working", since: 0 }],
-          availableMcpServers: [{ name: "github", transport: "stdio" }],
           backingProjectId: ProjectId.make("bots-project"),
         }),
       ],
@@ -140,10 +136,6 @@ describe("indexBotsAcrossEnvironments", () => {
     expect([...index.backingProjectKeys]).toEqual([
       projectKey(local, ProjectId.make("bots-project")),
     ]);
-    expect(index.availableMcpServersByEnvironment.get(local)).toEqual([
-      { name: "github", transport: "stdio" },
-    ]);
-    expect(index.availableMcpServersByEnvironment.get(remote)).toEqual([]);
   });
 
   it("resolves each coding thread to its newest supervising active bot and counts open links", () => {

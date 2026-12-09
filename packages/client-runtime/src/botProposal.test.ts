@@ -41,7 +41,6 @@ describe("botProposalCard", () => {
       modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku" },
       runtimeMode: "full-access",
       tools: ["Read", "Grep", "WebSearch", "WebFetch", "Bash", "NotebookEdit"],
-      mcpServerNames: [],
     });
     expect(card.tools.value).toBe("Web, Shell, NotebookEdit");
   });

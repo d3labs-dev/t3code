@@ -256,7 +256,6 @@ export const make = Effect.gen(function* () {
       worktreesDirectory: true,
       botSkillsLibrary: true,
       botSharedSkills: true,
-      botSharedMcpServers: true,
       ...(hostPlatform === "darwin" ? { fastWorktreeCheckout: true } : {}),
       threadAutoSettlementScope: true,
       threadRestartContinuation: true,

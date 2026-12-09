@@ -3576,7 +3576,6 @@ describe("CursorAdapterV2", () => {
     staticInstructions: "You are Scout.",
     dynamicContext: "Roster: scout, builder.",
     tools: [],
-    mcpServers: {},
     additionalDirectories: [],
   };
   it.effect("gives a Bot's thread its Bot profile only with its first message", () =>

@@ -1,5 +1,4 @@
 import {
-  type BotAvailableMcpServer,
   type BotCodingThreadLink,
   type BotId,
   BotListResult,
@@ -356,10 +355,6 @@ export interface BotsIndex {
   readonly codingThreadsByBotKey: ReadonlyMap<string, ReadonlyArray<ScopedCodingThreadLink>>;
   /** Keyed by `projectKey`. */
   readonly backingProjectKeys: ReadonlySet<string>;
-  readonly availableMcpServersByEnvironment: ReadonlyMap<
-    EnvironmentId,
-    ReadonlyArray<BotAvailableMcpServer>
-  >;
   readonly activeCodingThreadCount: number;
 }
 
@@ -388,14 +383,9 @@ export function indexBotsAcrossEnvironments(
   const supervisorByCodingThreadKey = new Map<string, ScopedCodingThreadSupervisor>();
   const codingThreadsByBotKey = new Map<string, Array<ScopedCodingThreadLink>>();
   const backingProjectKeys = new Set<string>();
-  const availableMcpServersByEnvironment = new Map<
-    EnvironmentId,
-    ReadonlyArray<BotAvailableMcpServer>
-  >();
   let activeCodingThreadCount = 0;
 
   for (const [environmentId, result] of entries) {
-    availableMcpServersByEnvironment.set(environmentId, result.availableMcpServers);
     if (result.backingProjectId !== null) {
       backingProjectKeys.add(projectKey(environmentId, result.backingProjectId));
     }
@@ -429,7 +419,6 @@ export function indexBotsAcrossEnvironments(
     supervisorByCodingThreadKey,
     codingThreadsByBotKey,
     backingProjectKeys,
-    availableMcpServersByEnvironment,
     activeCodingThreadCount,
   };
 }

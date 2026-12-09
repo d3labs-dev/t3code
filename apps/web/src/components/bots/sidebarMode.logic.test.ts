@@ -29,8 +29,6 @@ const bot = (slug: string, isPrimary = false): BotRecord => ({
   modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku" },
   runtimeMode: "full-access",
   tools: [],
-  mcpServerNames: [],
-  customMcpServers: {},
   skills: [],
   systemPromptMode: "custom",
   muted: false,
@@ -47,7 +45,6 @@ const roster = (...bots: ReadonlyArray<BotRecord>) =>
       environmentId,
       {
         bots: bots.map((record) => ({ bot: record, status: "idle" as const, since: 0 })),
-        availableMcpServers: [],
         backingProjectId: null,
         codingThreads: [],
       },

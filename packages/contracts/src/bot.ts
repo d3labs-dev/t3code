@@ -100,29 +100,6 @@ export const botAvatarReferenceFromFileName = (fileName: string) => {
   return isBotAvatarReference(reference) ? reference : null;
 };
 
-const BotStringMap = Schema.Record(Schema.String, Schema.String);
-
-export const BotMcpServerConfig = Schema.Union([
-  Schema.Struct({
-    type: Schema.Literal("stdio"),
-    command: TrimmedNonEmptyString,
-    args: Schema.optionalKey(Schema.Array(Schema.String)),
-    env: Schema.optionalKey(BotStringMap),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("http"),
-    url: TrimmedNonEmptyString,
-    headers: Schema.optionalKey(BotStringMap),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("sse"),
-    url: TrimmedNonEmptyString,
-    headers: Schema.optionalKey(BotStringMap),
-  }),
-]);
-export type BotMcpServerConfig = typeof BotMcpServerConfig.Type;
-
-const BotMcpServers = Schema.Record(TrimmedNonEmptyString, BotMcpServerConfig);
 const BotNames = Schema.Array(TrimmedNonEmptyString);
 
 export const BotSystemPromptMode = Schema.Literals(["custom", "preset"]);
@@ -170,8 +147,6 @@ const BotEditableFields = {
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   tools: BotNames,
-  mcpServerNames: BotNames,
-  customMcpServers: BotMcpServers,
   skills: BotNames,
   systemPromptMode: BotSystemPromptMode,
 };
@@ -261,7 +236,6 @@ export const BotHarnessProfile = Schema.Struct({
   staticInstructions: Schema.String,
   dynamicContext: Schema.String,
   tools: BotNames,
-  mcpServers: BotMcpServers,
   skillPlugin: Schema.optionalKey(BotSkillPlugin),
   additionalDirectories: BotNames,
   authSettings: Schema.optionalKey(
@@ -306,12 +280,6 @@ export const botDocumentFits = (name: BotDocumentName, saved: string, next: stri
   return budget === null || chars <= budget || chars < botDocumentChars(saved);
 };
 
-export const BotAvailableMcpServer = Schema.Struct({
-  name: TrimmedNonEmptyString,
-  transport: Schema.Literals(["stdio", "http", "sse"]),
-});
-export type BotAvailableMcpServer = typeof BotAvailableMcpServer.Type;
-
 export class BotError extends Schema.TaggedError<BotError>()("BotError", {
   code: Schema.Literals([
     "bot_not_found",
@@ -354,7 +322,6 @@ export type BotCodingThreadLink = typeof BotCodingThreadLink.Type;
 
 export const BotListResult = Schema.Struct({
   bots: ForwardCompatibleArray(BotRosterEntry),
-  availableMcpServers: Schema.Array(BotAvailableMcpServer),
   /** The internal project that owns every Bot thread; null until the first Bot exists. */
   backingProjectId: Schema.NullOr(ProjectId),
   codingThreads: ForwardCompatibleArray(BotCodingThreadLink),
@@ -399,20 +366,13 @@ export const BotCreateInput = Schema.Struct({
 export type BotCreateInput = typeof BotCreateInput.Type;
 
 /**
- * A design as `bot_create` resolved it: grants and mode set, and no custom MCP servers. Icon rules
- * stay out, since the design is stored in the proposing thread and an icon can be an upload.
+ * A design as `bot_create` resolved it: grants and mode set. Icon rules stay out, since the
+ * design is stored in the proposing thread and an icon can be an upload.
  */
 export const BotDesign = Schema.Struct({
-  ...Struct.omit(BotCreateInput.fields, [
-    "runtimeMode",
-    "tools",
-    "mcpServerNames",
-    "customMcpServers",
-    "iconRules",
-  ]),
+  ...Struct.omit(BotCreateInput.fields, ["runtimeMode", "tools", "iconRules"]),
   runtimeMode: BotEditableFields.runtimeMode,
   tools: BotEditableFields.tools,
-  mcpServerNames: BotEditableFields.mcpServerNames,
 });
 export type BotDesign = typeof BotDesign.Type;
 
