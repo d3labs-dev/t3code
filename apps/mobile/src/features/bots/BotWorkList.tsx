@@ -12,13 +12,13 @@ import {
 } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { RelativeTime } from "../../components/RelativeTime";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { ListSection } from "../../components/ui/ListSection";
+import { CollapsibleListSection, ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { useBotTasks, useBotsIndex } from "../../state/bots";
@@ -46,6 +46,7 @@ function OwnWork({
   const { environmentId, bot } = entry;
   const index = useBotsIndex();
   const tasks = useBotTasks(environmentId, bot.id);
+  const [finishedOpen, setFinishedOpen] = useState(false);
   const work = splitBotWork([
     ...codingThreadWork(index.codingThreadsByBotKey.get(botKey(environmentId, bot.id)) ?? []),
     ...peerTaskWork(index.bots, entry, tasks.data?.tasks ?? []),
@@ -55,15 +56,20 @@ function OwnWork({
   }
   return (
     <View className="gap-5">
-      {[
-        { label: gt`Active`, items: work.active },
-        { label: gt`Finished`, items: work.finished },
-      ].map(({ label, items }) =>
-        items.length === 0 ? null : (
-          <ListSection key={label} title={`${label} · ${items.length}`}>
-            <WorkRows items={items} onOpen={onOpen} />
-          </ListSection>
-        ),
+      {work.active.length === 0 ? null : (
+        <ListSection title={`${gt`Active`} · ${work.active.length}`}>
+          <WorkRows items={work.active} onOpen={onOpen} />
+        </ListSection>
+      )}
+      {work.finished.length === 0 ? null : (
+        <CollapsibleListSection
+          title={gt`Finished`}
+          count={work.finished.length}
+          expanded={finishedOpen}
+          onToggle={() => setFinishedOpen(!finishedOpen)}
+        >
+          <WorkRows items={work.finished} onOpen={onOpen} />
+        </CollapsibleListSection>
       )}
     </View>
   );

@@ -1,6 +1,7 @@
 import "~/index.css";
 import { BotId, BotTaskId, EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({
   projection: null as unknown,
@@ -56,6 +57,7 @@ vi.mock(import("../../lib/archivedThreadsState"), () => ({
 
 import { render } from "../../../test/render";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
+import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { BotDetailsPanel } from "./BotDetailsPanel";
 
 const setup = (projection: unknown) => {
@@ -70,33 +72,35 @@ const peerId = BotId.make("peer");
 
 const renderPanel = (threadId: ThreadId) =>
   render(
-    <BotDetailsPanel
-      entry={
-        {
-          environmentId,
-          status: "idle",
-          bot: {
-            id: botId,
-            threadId,
-            name: "Rushu",
-            role: "Engineer",
-            icon: "bot",
-            color: "blue",
-            isPrimary: false,
-            muted: false,
-            archivedAt: null,
-            folderPath: "/bots/rushu",
-          },
-        } as never
-      }
-      keybindings={[]}
-      availableEditors={[]}
-      showOpenInPicker={false}
-      openInShortcutEnabled={false}
-    />,
+    <SharedTooltipProvider>
+      <BotDetailsPanel
+        entry={
+          {
+            environmentId,
+            status: "idle",
+            bot: {
+              id: botId,
+              threadId,
+              name: "Rushu",
+              role: "Engineer",
+              icon: "bot",
+              color: "blue",
+              isPrimary: false,
+              muted: false,
+              archivedAt: null,
+              folderPath: "/bots/rushu",
+            },
+          } as never
+        }
+        keybindings={[]}
+        availableEditors={[]}
+        showOpenInPicker={false}
+        openInShortcutEnabled={false}
+      />
+    </SharedTooltipProvider>,
   );
 
-it("lists the Bot's work once per thread, active apart from finished", async () => {
+it("lists the Bot's work once per thread, with finished folded until opened", async () => {
   const projection = makeThreadProjectionFixture();
   const { updatedAt } = projection.thread;
   setup({
@@ -166,10 +170,14 @@ it("lists the Bot's work once per thread, active apart from finished", async () 
   const finished = screen.getByRole("region", { name: "Finished" });
   await expect.element(active.getByRole("heading")).toHaveTextContent("Active · 1");
   await expect.element(active.getByRole("button", { name: /Thread not loaded/ })).toBeVisible();
-  await expect.element(finished.getByRole("heading")).toHaveTextContent("Finished · 2");
+  const sazedTask = finished.getByRole("button", { name: /Sazed · Fix the login bug/ });
+  await expect.element(sazedTask).not.toBeInTheDocument();
+  await finished.getByRole("button", { name: "Finished · 2", expanded: false }).click();
+  await expect.element(sazedTask).toBeVisible();
+  await userEvent.hover(sazedTask);
   await expect
-    .element(finished.getByRole("button", { name: /Sazed · Fix the login bug/ }))
-    .toBeVisible();
+    .poll(() => document.querySelector('[data-slot="tooltip-popup"]')?.textContent)
+    .toBe("Sazed · Fix the login bug");
   await expect
     .element(finished.getByRole("button", { name: /gpt-6\.1 · Review the work list/ }))
     .toBeVisible();

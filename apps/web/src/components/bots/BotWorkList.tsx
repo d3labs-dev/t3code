@@ -26,6 +26,7 @@ import {
   useQuietThreadShell,
   useThreadRelationshipShells,
 } from "../../state/entities";
+import { ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadDetailsDisclosure } from "../chat/ThreadDetailsDisclosure";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons";
@@ -34,6 +35,9 @@ import { useOpenThreadInMode } from "./botActions";
 
 const ROW_CLASS =
   "flex h-8.5 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-studio hover:bg-black/[0.035] dark:hover:bg-white/[0.06] pointer-coarse:h-11";
+
+const WORK_HEADING_CLASS =
+  "px-2 pt-2.5 pb-1 text-2xs font-normal tracking-wide text-muted-foreground uppercase";
 
 export function BotWorkSection({ entry }: { readonly entry: ScopedBotEntry }) {
   return entry.bot.isPrimary ? <EveryBotWork entry={entry} /> : <OwnWork entry={entry} />;
@@ -73,20 +77,40 @@ function OwnWork({ entry }: { readonly entry: ScopedBotEntry }) {
   if (count === 0) return null;
   return (
     <WorkDisclosure count={count}>
-      {[
-        { label: gt`Active`, items: work.active },
-        { label: gt`Finished`, items: work.finished },
-      ].map(({ label, items }) =>
-        items.length === 0 ? null : (
-          <section key={label} aria-label={label}>
-            <h4 className="px-2 pt-2.5 pb-1 text-2xs font-normal tracking-wide text-muted-foreground uppercase">
-              {label} · {items.length}
-            </h4>
-            <WorkRows items={items} />
-          </section>
-        ),
+      {work.active.length === 0 ? null : (
+        <section aria-label={gt`Active`}>
+          <h4 className={WORK_HEADING_CLASS}>
+            {gt`Active`} · {work.active.length}
+          </h4>
+          <WorkRows items={work.active} />
+        </section>
       )}
+      {work.finished.length === 0 ? null : <FinishedWork items={work.finished} />}
     </WorkDisclosure>
+  );
+}
+
+function FinishedWork({ items }: { readonly items: ReadonlyArray<BotWorkItem> }) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  return (
+    <section aria-label={gt`Finished`}>
+      <h4 className={WORK_HEADING_CLASS}>
+        <button
+          type="button"
+          className="flex w-full cursor-pointer items-center gap-1 uppercase pointer-coarse:py-2"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {gt`Finished`} · {items.length}
+          <ChevronRightIcon
+            className={cn("size-3.5 transition-transform", open && "rotate-90")}
+            aria-hidden
+          />
+        </button>
+      </h4>
+      {open ? <WorkRows items={items} /> : null}
+    </section>
   );
 }
 
@@ -209,25 +233,30 @@ function WorkButton(props: {
   const active = isActiveWork(item);
   const exception = workExceptionLabel(item);
   const lead = item.lead ?? (item.kind === "peer" ? gt`Another Bot` : null);
+  const title = props.title ?? [lead, item.title].filter(Boolean).join(" · ");
   return (
-    <button
-      type="button"
-      className={ROW_CLASS}
-      disabled={threadId === null}
-      onClick={() =>
-        threadId !== null &&
-        openThread(item.kind === "thread" ? "threads" : "bots", item.environmentId, threadId)
+    <ThreadHoverCardTrigger
+      card={title}
+      side="left"
+      render={
+        <button
+          type="button"
+          className={ROW_CLASS}
+          disabled={threadId === null}
+          onClick={() =>
+            threadId !== null &&
+            openThread(item.kind === "thread" ? "threads" : "bots", item.environmentId, threadId)
+          }
+        />
       }
     >
       <StatusMark running={active} merged={props.merged ?? false} />
-      <WorkTitle active={active}>
-        {props.title ?? [lead, item.title].filter(Boolean).join(" · ")}
-      </WorkTitle>
+      <WorkTitle active={active}>{title}</WorkTitle>
       {exception === null ? null : (
         <span className="shrink-0 text-xs text-warning-foreground">{m(exception)}</span>
       )}
       <Age at={item.at} />
-    </button>
+    </ThreadHoverCardTrigger>
   );
 }
 
@@ -258,14 +287,20 @@ function ThreadWorkRow({
   return (
     <div className={cn("rounded-lg", open && "bg-black/[0.025] dark:bg-white/[0.035]")}>
       <div className={ROW_CLASS}>
-        <button
-          type="button"
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-          onClick={() => openThread("threads", item.environmentId, threadId)}
+        <ThreadHoverCardTrigger
+          card={title}
+          side="left"
+          render={
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+              onClick={() => openThread("threads", item.environmentId, threadId)}
+            />
+          }
         >
           <StatusMark running={active} merged={merged} />
           <WorkTitle active={active}>{title}</WorkTitle>
-        </button>
+        </ThreadHoverCardTrigger>
         {running > 0 ? (
           <span className="shrink-0 text-xs text-info-foreground">
             {gt`${{ count: running }} running`}
@@ -292,17 +327,23 @@ function ThreadWorkRow({
         <ul className="m-0 flex list-none flex-col gap-0.5 px-1.5 pb-1.5">
           {children.map((child) => (
             <li key={child.id}>
-              <button
-                type="button"
-                className={cn(ROW_CLASS, "h-7.5 gap-2.5 pl-2.5")}
-                onClick={() => openThread("threads", item.environmentId, child.id)}
+              <ThreadHoverCardTrigger
+                card={child.title}
+                side="left"
+                render={
+                  <button
+                    type="button"
+                    className={cn(ROW_CLASS, "h-7.5 gap-2.5 pl-2.5")}
+                    onClick={() => openThread("threads", item.environmentId, child.id)}
+                  />
+                }
               >
                 <StatusMark running={isLiveSubagentShell(child)} small />
                 <span className="min-w-0 flex-1 truncate text-xs text-foreground/80">
                   {child.title}
                 </span>
                 <Age at={DateTime.formatIso(child.createdAt)} />
-              </button>
+              </ThreadHoverCardTrigger>
             </li>
           ))}
         </ul>
