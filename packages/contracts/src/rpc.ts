@@ -477,6 +477,7 @@ import {
   ScheduledTaskListResult,
   ScheduledTaskRunNowInput,
   ScheduledTaskRotateWebhookTokenInput,
+  ScheduledTaskCompleteMcpEventSignInInput,
   ScheduledTaskStartMcpEventSignInInput,
   ScheduledTaskStartMcpEventSignInResult,
   ScheduledTaskListWebhookDeliveriesInput,
@@ -722,6 +723,7 @@ export const WS_METHODS = {
   scheduledTasksRunNow: "scheduledTasks.runNow",
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
   scheduledTasksStartMcpEventSignIn: "scheduledTasks.startMcpEventSignIn",
+  scheduledTasksCompleteMcpEventSignIn: "scheduledTasks.completeMcpEventSignIn",
   secretsAnswerRequest: "secrets.answerRequest",
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
   guestShareCreate: "guestShare.create",
@@ -2677,6 +2679,14 @@ const WsScheduledTasksStartMcpEventSignInRpc = Rpc.make(
   },
 );
 
+const WsScheduledTasksCompleteMcpEventSignInRpc = Rpc.make(
+  WS_METHODS.scheduledTasksCompleteMcpEventSignIn,
+  {
+    payload: ScheduledTaskCompleteMcpEventSignInInput,
+    error: Schema.Union([ScheduledTaskError, EnvironmentAuthorizationError]),
+  },
+);
+
 const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   payload: GuestShareCreateInput,
   success: GuestShareCreateResult,
@@ -2887,6 +2897,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksRunNowRpc,
   WsScheduledTasksRotateWebhookTokenRpc,
   WsScheduledTasksStartMcpEventSignInRpc,
+  WsScheduledTasksCompleteMcpEventSignInRpc,
   WsSecretsAnswerRequestRpc,
   WsAgentFeedbackAnswerRequestRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,

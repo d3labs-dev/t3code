@@ -23,16 +23,13 @@ export type McpEventSchedule = Extract<ScheduledTask["schedule"], { readonly typ
 
 /** An enabled event task, where its deliveries go and the secret that signs them. */
 export interface McpEventDesired {
-  readonly task: Pick<ScheduledTask, "id" | "createdAt" | "threadId"> & {
+  readonly task: Pick<ScheduledTask, "id" | "createdAt" | "projectId"> & {
     readonly schedule: McpEventSchedule;
   };
   /** Null while this server has no address to receive deliveries at. */
   readonly url: string | null;
   readonly secret: string;
 }
-
-/** Why a task holds no subscription: it is off for now and keeps its sign-in, or it is gone. */
-export type McpEventIdle = "paused" | "deleted";
 
 interface Entry {
   readonly createdAt: string;
@@ -120,32 +117,24 @@ export const make = Effect.fnUntraced(function* (input: {
       Effect.flatMap(Fiber.join),
     );
 
-  // A subscription may exist only while this succeeds: the Bot exists and is not archived, still
-  // lists the server, and the server is HTTP.
-  const resolve = (task: Pick<McpEventDesired["task"], "threadId" | "schedule">) =>
-    task.threadId === null
-      ? Effect.fail("An MCP event task needs a Bot's thread.")
-      : publisher
-          .resolve({ threadId: task.threadId, server: task.schedule.server })
-          .pipe(Effect.mapError((error) => error.message));
+  // A subscription may exist only while this succeeds: the project still has the server in
+  // Settings → Tools, switched on, and the server is HTTP.
+  const resolve = (task: Pick<McpEventDesired["task"], "projectId" | "schedule">) =>
+    publisher
+      .resolve({ projectId: task.projectId, server: task.schedule.server })
+      .pipe(Effect.mapError((error) => error.message));
 
-  const end = (id: ScheduledTaskId, entry: Entry) =>
+  const end = (entry: Entry) =>
     entry.server === null || entry.target === null
       ? Effect.void
-      : publisher
-          .unsubscribe({
-            task: { id, createdAt: entry.createdAt },
-            server: entry.server,
-            target: entry.target,
-          })
-          .pipe(
-            Effect.catch((error) =>
-              Effect.logWarning("Could not end an MCP event subscription.", {
-                event: entry.target?.event,
-                error: error.message,
-              }),
-            ),
-          );
+      : publisher.unsubscribe({ server: entry.server, target: entry.target }).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not end an MCP event subscription.", {
+              event: entry.target?.event,
+              error: error.message,
+            }),
+          ),
+        );
 
   // `ensure` and `drop` run only inside `sync`, which owns the span.
   const ensure = Effect.fnUntraced(function* (desired: McpEventDesired) {
@@ -161,15 +150,22 @@ export const make = Effect.fnUntraced(function* (input: {
       previous.serverName === task.schedule.server &&
       sameTarget(previous.target, target);
     if (previous !== undefined && !same) {
-      yield* end(task.id, previous);
-      // A task recreated under the id is another task: the earlier one's sign-in is not its own.
-      if (previous.createdAt !== task.createdAt) {
-        yield* publisher.signOut({ id: task.id, createdAt: previous.createdAt });
-      }
+      yield* end(previous);
       yield* setEntry(task.id, undefined);
     }
     const resolved = yield* Effect.result(resolve(task));
-    if (Result.isFailure(resolved) && same) yield* end(task.id, previous);
+    if (Result.isFailure(resolved) && same) yield* end(previous);
+    // The sign-in is the server's, shared with the gateway and every task on it: any of them,
+    // or Settings → Tools, can complete it. Until one does, the check reads only the store.
+    if (
+      same &&
+      previous.state.needsSignIn === true &&
+      Result.isSuccess(resolved) &&
+      !(yield* publisher.signedIn(resolved.success))
+    ) {
+      const now = yield* Clock.currentTimeMillis;
+      return yield* setEntry(task.id, { ...previous, nextAttemptAt: now + MIN_REFRESH_MS });
+    }
     const failed = (message: string) => Result.fail({ message, needsSignIn: false });
     const subscribed: Result.Result<
       { readonly id: string; readonly refreshBefore: string | null },
@@ -181,7 +177,6 @@ export const make = Effect.fnUntraced(function* (input: {
           ? failed(resolved.failure)
           : yield* publisher
               .subscribe({
-                task,
                 server: resolved.success,
                 target,
                 secret: desired.secret,
@@ -198,8 +193,7 @@ export const make = Effect.fnUntraced(function* (input: {
                 Effect.result,
               );
     // Read after the subscribe, which drops a sign-in the server no longer honors.
-    const signedIn =
-      Result.isSuccess(resolved) && (yield* publisher.signedIn({ task, server: resolved.success }));
+    const signedIn = Result.isSuccess(resolved) && (yield* publisher.signedIn(resolved.success));
     const now = yield* Clock.currentTimeMillis;
     const base = {
       createdAt: task.createdAt,
@@ -234,32 +228,18 @@ export const make = Effect.fnUntraced(function* (input: {
         ...(signedIn ? { signedIn } : {}),
       },
       failures,
-      // Only the user can end a needed sign-in, and completing one subscribes at once. Resolve
-      // never reaches the MCP server, so it rechecks without backing off.
-      nextAttemptAt: needsSignIn
-        ? now + MAX_REFRESH_MS
-        : Result.isFailure(resolved)
-          ? now + MIN_REFRESH_MS
-          : retryAt(now, failures),
+      // Neither a needed sign-in's recheck nor resolve reaches the MCP server, so neither backs off.
+      nextAttemptAt:
+        needsSignIn || Result.isFailure(resolved) ? now + MIN_REFRESH_MS : retryAt(now, failures),
     });
   });
 
-  const drop = Effect.fnUntraced(function* (id: ScheduledTaskId, idle: McpEventIdle) {
+  const drop = Effect.fnUntraced(function* (id: ScheduledTaskId) {
     const entry = (yield* Ref.get(entries)).get(id);
-    if (entry === undefined) {
-      // Nothing to end first, so the sign-in goes while the lock still holds off a new task.
-      if (idle === "deleted") yield* publisher.signOut({ id, createdAt: null });
-      return;
-    }
+    if (entry === undefined) return;
     yield* setEntry(id, undefined);
-    // Outside the task's lock, so a slow or unreachable server cannot hold up a delete. The
-    // sign-in goes last, as ending the subscription still needs it, and by then the id may
-    // belong to a new task: only this one's sign-in is removed.
-    yield* (
-      idle === "deleted"
-        ? Effect.andThen(end(id, entry), publisher.signOut({ id, createdAt: entry.createdAt }))
-        : end(id, entry)
-    ).pipe(Effect.forkIn(scope));
+    // Outside the task's lock, so a slow or unreachable server cannot hold up a delete.
+    yield* end(entry).pipe(Effect.forkIn(scope));
   });
 
   /**
@@ -268,13 +248,12 @@ export const make = Effect.fnUntraced(function* (input: {
    */
   const sync = Effect.fn("McpEventSubscriptions.sync")(function* <E>(
     id: ScheduledTaskId,
-    load: Effect.Effect<McpEventDesired | McpEventIdle, E>,
+    /** Null when the task should hold no subscription: it is off, or gone. */
+    load: Effect.Effect<McpEventDesired | null, E>,
   ) {
     yield* exclusive(
       id,
-      Effect.flatMap(load, (desired) =>
-        typeof desired === "string" ? drop(id, desired) : ensure(desired),
-      ),
+      Effect.flatMap(load, (desired) => (desired === null ? drop(id) : ensure(desired))),
     );
   });
 
@@ -298,8 +277,8 @@ export const make = Effect.fnUntraced(function* (input: {
   return {
     sync,
     terminated,
-    /** Why the task's Bot can no longer hold its subscription, or null while it can. */
-    unavailable: (task: Pick<McpEventDesired["task"], "threadId" | "schedule">) =>
+    /** Why the task can no longer hold its subscription, or null while it can. */
+    unavailable: (task: Pick<McpEventDesired["task"], "projectId" | "schedule">) =>
       resolve(task).pipe(Effect.match({ onFailure: (reason) => reason, onSuccess: () => null })),
     /** Tasks whose refresh or retry is due. */
     due: (now: number) =>

@@ -68,7 +68,7 @@ import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { tryOpenWebLink } from "../../lib/openExternalUrl";
+import { McpPasteBackSignInSheet } from "../threads/McpSignInSheet";
 import { usePreparedConnection } from "../../state/session";
 import { buildModelOptions } from "../../lib/modelOptions";
 import { withImplicitFastModeSelection } from "../../lib/providerOptions";
@@ -1611,7 +1611,14 @@ function EnvironmentTasks({
   const startSignIn = useAtomCommand(serverEnvironment.startScheduledTaskMcpEventSignIn, {
     label: "scheduled task sign-in",
     reportFailure: false,
+    reportDefect: false,
   });
+  const completeSignIn = useAtomCommand(serverEnvironment.completeScheduledTaskMcpEventSignIn, {
+    label: "scheduled task sign-in complete",
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const [signingIn, setSigningIn] = useState<ScheduledTask | null>(null);
   const selectDetail = useSelectWorkspaceDetail();
   const failure = (title: string, result: AtomCommandResult<unknown, unknown>) => {
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -1619,15 +1626,9 @@ function EnvironmentTasks({
     }
   };
 
-  /** The server finishes the sign-in when the browser returns to it; the list then follows. */
-  const signIn = async (task: ScheduledTask) => {
+  const signIn = (task: ScheduledTask) => {
     if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
-    const result = await startSignIn({ environmentId, input: { id: task.id } });
-    if (result._tag === "Failure") {
-      failure(gt`Could not start the sign-in`, result);
-    } else if (!(await tryOpenWebLink(result.value.authorizationUrl, "provider-auth"))) {
-      Dialog.alert(gt`Could not start the sign-in`, gt`Could not open the sign-in page.`);
-    }
+    setSigningIn(task);
   };
 
   const act = async (task: ScheduledTask, action: "run" | "toggle" | "delete") => {
@@ -1775,7 +1776,7 @@ function EnvironmentTasks({
                 } else if (action === "toggle" || action === "run") {
                   void act(task, action);
                 } else if (action === "sign-in") {
-                  void signIn(task);
+                  signIn(task);
                 }
               }}
             >
@@ -1795,6 +1796,16 @@ function EnvironmentTasks({
           </View>
         ))
       )}
+      {signingIn?.schedule.type === "mcp_event" ? (
+        <McpPasteBackSignInSheet
+          server={signingIn.schedule.server}
+          start={() => startSignIn({ environmentId, input: { id: signingIn.id } })}
+          complete={(callbackUrl) =>
+            completeSignIn({ environmentId, input: { id: signingIn.id, callbackUrl } })
+          }
+          onClose={() => setSigningIn(null)}
+        />
+      ) : null}
     </SettingsSection>
   );
 }

@@ -1,64 +1,50 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ScheduledTask } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { useRef, useState } from "react";
 
-import { isWebUrl } from "../browser/webUrl";
-import { stackedThreadToast, toastManager } from "../components/ui/toast";
-import { ensureLocalApi } from "../localApi";
+import { useMcpSignInDialog } from "../components/chat/McpSignInDialog";
+import { formatEnvironmentQueryError } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
 
 /**
- * Opens the page where the user signs an event task in to its MCP server. The server finishes
- * the sign-in when that page sends the browser back to it, and the task's list entry follows.
+ * Signs an event task's MCP server in through the paste-back dialog. The sign-in is T3's own,
+ * the one the MCP gateway uses, and the server subscribes the task once it completes.
  */
 export function useMcpEventSignIn(environmentId: EnvironmentId) {
-  const gt = useGT();
-  const m = useMessages();
   const start = useAtomCommand(serverEnvironment.startScheduledTaskMcpEventSignIn, {
-    label: "scheduled task sign-in",
+    reportFailure: false,
   });
-  return async (task: Pick<ScheduledTask, "id">) => {
-    const report = (description: string) =>
-      toastManager.add(
-        stackedThreadToast({ type: "error", title: gt`Could not start the sign-in`, description }),
-      );
-    // Reserve the tab before the request; browsers block a tab opened after it.
-    const tab = window.desktopBridge ? null : window.open("", "_blank");
-    if (!window.desktopBridge && tab === null) {
-      report(
-        gt`Your browser blocked the sign-in page. Allow pop-ups for this site, then try again.`,
-      );
-      return;
-    }
-    if (tab) tab.opener = null;
-    const failed = (description: string) => {
-      tab?.close();
-      report(description);
-    };
-    const result = await start({ environmentId, input: { id: task.id } });
-    if (result._tag === "Failure") {
-      if (isAtomCommandInterrupted(result)) tab?.close();
-      else {
-        const error = squashAtomCommandFailure(result);
-        failed(thrownErrorMessage(error, m) ?? String(error));
-      }
-      return;
-    }
-    const url = result.value.authorizationUrl;
-    if (!isWebUrl(url)) {
-      failed(gt`This sign-in link is not a web address, so it was not opened.`);
-      return;
-    }
-    try {
-      if (tab) tab.location.href = url;
-      else await ensureLocalApi().shell.openExternal(url);
-    } catch {
-      failed(gt`Could not open the sign-in page.`);
-    }
+  const complete = useAtomCommand(serverEnvironment.completeScheduledTaskMcpEventSignIn, {
+    reportFailure: false,
+  });
+  const [server, setServer] = useState("");
+  // The dialog starts within the click, before a state update could reach its callbacks.
+  const taskId = useRef<ScheduledTask["id"] | null>(null);
+  const { begin, dialog } = useMcpSignInDialog({
+    server,
+    start: async () => {
+      const result = await start({ environmentId, input: { id: taskId.current! } });
+      return result._tag === "Failure"
+        ? { ok: false, message: formatEnvironmentQueryError(result.cause) }
+        : { ok: true, value: result.value.authorizationUrl };
+    },
+    complete: async (callbackUrl) => {
+      const result = await complete({
+        environmentId,
+        input: { id: taskId.current!, callbackUrl },
+      });
+      return result._tag === "Failure"
+        ? { ok: false, message: formatEnvironmentQueryError(result.cause) }
+        : { ok: true, value: result.value };
+    },
+  });
+  return {
+    begin: (task: ScheduledTask) => {
+      if (task.schedule.type !== "mcp_event") return;
+      taskId.current = task.id;
+      setServer(task.schedule.server);
+      void begin();
+    },
+    dialog,
   };
 }

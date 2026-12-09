@@ -97,7 +97,7 @@ export function ThreadAutomationsPanel(props: {
   const runTaskNow = useAtomCommand(serverEnvironment.runScheduledTaskNow, {
     label: "thread automation run now",
   });
-  const startSignIn = useMcpEventSignIn(props.environmentId);
+  const mcpEventSignIn = useMcpEventSignIn(props.environmentId);
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const navigate = useNavigate();
   const gt = useGT();
@@ -154,15 +154,13 @@ export function ThreadAutomationsPanel(props: {
     }
   };
 
-  const signIn = async (task: ScheduledTask) => {
+  const signIn = (task: ScheduledTask) => {
     if (
       busyTaskId !== null ||
       !readEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope)
     )
       return;
-    setBusyTaskId(task.id);
-    await startSignIn(task);
-    setBusyTaskId(null);
+    mcpEventSignIn.begin(task);
   };
 
   return (
@@ -268,7 +266,7 @@ export function ThreadAutomationsPanel(props: {
                     part="icon"
                     aria-label={gt`Sign in for ${{ title: task.title }}`}
                     disabled={!canOperate || busyTaskId !== null}
-                    onClick={() => void signIn(task)}
+                    onClick={() => signIn(task)}
                   >
                     <LogInIcon className="size-3.5" />
                   </ThreadDetailsControl>
@@ -317,6 +315,7 @@ export function ThreadAutomationsPanel(props: {
           </li>
         ))}
       </ul>
+      {mcpEventSignIn.dialog}
       {/* Kept last: the details card treats a section whose last child is empty as empty. */}
       {tasksQuery.error !== null ? (
         <p className="px-2.5 py-1.5 text-2xs text-destructive">

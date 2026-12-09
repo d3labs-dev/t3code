@@ -136,6 +136,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.scheduledTasksRunNow]: "scheduledTasks",
   [WS_METHODS.scheduledTasksRotateWebhookToken]: "scheduledTasks",
   [WS_METHODS.scheduledTasksStartMcpEventSignIn]: "scheduledTasks",
+  [WS_METHODS.scheduledTasksCompleteMcpEventSignIn]: "scheduledTasks",
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: "scheduledTasks",
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: "scheduledTasks",
   [WS_METHODS.botsSubscribe]: "bots",
