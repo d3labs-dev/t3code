@@ -616,7 +616,7 @@ it.effect(
             yield* eventTaskInput({ id: "scheduled-task:unbound", threadMode: "new_thread" }),
           ),
         );
-        assert.include(unbound.message, "Bot's thread");
+        assert.include(unbound.message, "Create it from a thread");
       }),
     ),
 );

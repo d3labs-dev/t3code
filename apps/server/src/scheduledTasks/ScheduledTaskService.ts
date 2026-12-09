@@ -174,19 +174,19 @@ export class ScheduledTaskWebhookOrigin extends Context.Reference<Effect.Effect<
   },
 ) {}
 
-const noBots = () =>
+const unavailable = () =>
   Effect.fail(new McpEventRequestError({ message: "MCP event tasks are not available here." }));
 
-/** Reaches the MCP servers of the Bots whose threads event tasks run in. */
+/** Reaches the Settings → Tools MCP servers that event tasks subscribe at. */
 export class ScheduledTaskMcpEventPublisher extends Context.Reference<McpEventPublisher>(
   "t3/scheduledTasks/ScheduledTaskMcpEventPublisher",
   {
     defaultValue: () => ({
-      resolve: noBots,
-      subscribe: noBots,
-      unsubscribe: noBots,
-      startSignIn: noBots,
-      completeSignIn: noBots,
+      resolve: unavailable,
+      subscribe: unavailable,
+      unsubscribe: unavailable,
+      startSignIn: unavailable,
+      completeSignIn: unavailable,
       signedIn: () => Effect.succeed(false),
     }),
   },
@@ -1879,7 +1879,7 @@ export const layer = Layer.effect(
       if (input.schedule.type === "mcp_event") {
         if (threadId === null) {
           return yield* taskError(
-            "An MCP event task runs in a Bot's thread. Create it from that thread.",
+            "An MCP event task runs in the thread it was created from. Create it from a thread.",
             { taskId: id },
           );
         }
