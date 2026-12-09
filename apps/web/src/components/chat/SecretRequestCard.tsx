@@ -27,7 +27,15 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { ExternalLinkIcon, EyeIcon, EyeOffIcon, ShieldCheckIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ExternalLinkIcon,
+  EyeIcon,
+  EyeOffIcon,
+  LockIcon,
+  MinusIcon,
+  ShieldCheckIcon,
+} from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 
@@ -38,7 +46,8 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { SecretSourceSelect } from "../settings/SecretSourceInput";
-import { RequestCardFrame, RequestCardOutcome, useRuntimeRequest } from "./RequestCard";
+import { useRuntimeRequest } from "./RequestCard";
+import { WorkLogRow } from "./WorkLog";
 
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
@@ -49,23 +58,26 @@ export function SecretRequestCard(props: {
   const messages = useMessages();
   const request = useRuntimeRequest(props.environmentId, item.threadId, item.requestId);
   const display = secretRequestDisplay(item, request, props.visibility, messages);
-  return (
-    <RequestCardFrame
-      environmentId={props.environmentId}
-      threadId={item.threadId}
-      itemType={item.type}
-      title={item.label}
-      waiting={display.kind === "pending" ? true : null}
-    >
-      {display.kind === "pending" ? (
-        <PendingSecretRequestForm environmentId={props.environmentId} item={item} />
-      ) : (
-        <RequestCardOutcome answered={display.kind === "answered" && display.outcome === "saved"}>
-          {display.label}
-        </RequestCardOutcome>
-      )}
-    </RequestCardFrame>
-  );
+  if (display.kind === "answered" || display.kind === "pending-elsewhere") {
+    const Icon =
+      display.kind === "pending-elsewhere"
+        ? LockIcon
+        : display.outcome === "saved"
+          ? CheckIcon
+          : MinusIcon;
+    return (
+      <WorkLogRow
+        data-v2-item-type={item.type}
+        icon={<Icon className="size-3.5 text-icon-muted" aria-hidden />}
+        label={
+          <>
+            {item.label} · {display.label}
+          </>
+        }
+      />
+    );
+  }
+  return <PendingSecretRequestForm environmentId={props.environmentId} item={item} />;
 }
 
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
@@ -177,7 +189,8 @@ function PendingSecretRequestForm(props: {
 
   return (
     <form
-      className="flex min-w-0 flex-col gap-3"
+      data-v2-item-type={item.type}
+      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
       onSubmit={onSubmit}
       autoComplete="off"
       // On click, not pointerdown: the mousedown that follows a pointerdown
@@ -191,14 +204,18 @@ function PendingSecretRequestForm(props: {
         document.getElementById(inputId(Math.max(empty, 0)))?.focus();
       }}
     >
-      {multiple ? null : (
-        <label htmlFor={inputId(0)} className="sr-only">
-          {item.label}
-        </label>
-      )}
-      {item.reason.trim() ? (
-        <p className="text-sm wrap-anywhere text-muted-foreground">{item.reason}</p>
-      ) : null}
+      <div className="flex min-w-0 flex-col gap-1">
+        {multiple ? (
+          <p className="text-sm font-medium text-foreground">{item.label}</p>
+        ) : (
+          <label htmlFor={inputId(0)} className="text-sm font-medium text-foreground">
+            {item.label}
+          </label>
+        )}
+        {item.reason.trim() ? (
+          <p className="text-sm wrap-anywhere text-muted-foreground">{item.reason}</p>
+        ) : null}
+      </div>
       {link !== null ? (
         <div className="flex min-w-0 flex-col items-start gap-1.5">
           <Button
