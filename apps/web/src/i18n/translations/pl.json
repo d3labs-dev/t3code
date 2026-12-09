@@ -52,7 +52,6 @@
   "782f53e41d8cb118": "Pełny dostęp",
   "c64ab020a8d1c210": "Model",
   "3b5fea0c2f6a06a4": "Dostęp",
-  "66029954dc3532cb": "Serwery MCP",
   "596ebc25c5c1ea85": "nowy Bot",
   "d22d6e4b6137eed4": "Jego SOUL zostanie napisany na podstawie nazwy i roli.",
   "6d094f19f872ffda": "Narzędzia",
@@ -67,7 +66,6 @@
   "e3da0ad8959ecd91": "model",
   "02eb6ef5d2f85497": "dostęp",
   "3989efb93f922739": "narzędzia",
-  "154589b8c4687b8f": "Serwery MCP",
   "1ce2e387f5772ca1": "umiejętności",
   "0d918ee2a738131c": "prompt systemowy",
   "4e6d5d6cc559db54": "SOUL",
@@ -10552,19 +10550,9 @@
   "da538f16f19de0d3": "Wczytywanie…",
   "3b99c36db1d8bcaf": "Ścieżka folderu Bota",
   "bffc0568e5a8a02f": "Kopiuj ścieżkę folderu",
-  "ca2186d929e928bc": ["Usuń ", ["name"]],
-  "36026b55f0d8f118": "Nazwa własnego serwera MCP",
-  "1cafb563433a2c06": "Nazwa (np. whatsapp)",
-  "a7f183d3669f7438": "Transport własnego serwera MCP",
-  "d48d87f1120eeb8a": "URL własnego serwera MCP",
-  "fb326949362e8895": "Nagłówek Authorization",
-  "6282f3058053d154": "Nagłówek Authorization (opcjonalny)",
-  "f0fd8474d3246208": "Zaktualizuj",
   "62908c20a75825bc": "Inne narzędzia",
   "09f6e4314afc2f5a": "Dodaj narzędzie",
   "434cf520995472ff": ["Dodaj narzędzie, np. ", ["example"]],
-  "4cbc5dbb3754e23b": "Własne serwery MCP",
-  "a34920bc7d16d169": "Podłącz adresy URL serwerów MCP o ograniczonym zakresie bezpośrednio do tego Bota.",
   "97585565390197f6": "Odrzuć",
   "aba29e77e52bca46": "Usuń",
   "9b62f1427b7bc612": "Wspólne dla wszystkich Botów",
@@ -10581,17 +10569,6 @@
       "v": "v"
     }
   ],
-  "ee0f904e6c3f8132": "Zawiera własne nagłówki",
-  "64764c2486f1c51b": "Brak własnych serwerów MCP.",
-  "0d3367c6a0d51486": "Dodaj aplikację",
-  "db08bf5799e164d3": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " jest zarezerwowane dla wbudowanego serwera MCP T3 Code."
-  ],
-  "62c6fff87f8a6306": "Wpisz prawidłowy adres URL http:// lub https://.",
   "f94b108e02cc9706": [["on"], " on · ", ["total"], " in library"],
   "104e6fc8494769de": [
     "From ",
@@ -10659,18 +10636,6 @@
   "a04fb328cb112a3a": "Boty to agenci z duszą, pamięcią i własnym folderem. Przejmują zadania, uruchamiają wątki kodowania i pilnują ich w trakcie działania.",
   "dece91bf41b815e5": "Utwórz pierwszego Bota",
   "837261f60532688e": "Połącz środowisko, aby utworzyć Bota.",
-  "b6ef561d56443cb8": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " MCP"],
-        "few": [["count"], " MCP"],
-        "many": [["count"], " MCP"],
-        "other": [["count"], " MCP"]
-      }
-    ]
-  ],
   "1ac0a33e46c63241": "Nie udało się utworzyć Bota",
   "548fb106ffcc68f2": "Długowieczny agent z własnym folderem, pamięcią i wątkiem.",
   "2f8a7721f3da6d4b": "Losowy wygląd",
@@ -10691,11 +10656,6 @@
   "4fddbbd918aa6826": "Płaski",
   "ed08c98099067b99": "Szkło na tapecie",
   "9ccd9545e6fd231e": "Kontur",
-  "d662f112087c1f30": "Każdy bot ma ten serwer MCP. Zmienisz to w Ustawieniach, w sekcji Boty.",
-  "ba0bb4c5f6301aaa": "Wszystkie boty",
-  "e8e47aa47f3ed89f": "Nieskonfigurowany",
-  "6f6221308782fbdf": "Zawsze włączony",
-  "755223a22420d257": "W tym środowisku nie skonfigurowano innych serwerów MCP.",
   "4ece402ab42212cd": [["seconds"], "s"],
   "8e4c1631604e90ae": [["minutes"], "m ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "m"],
@@ -10911,6 +10871,7 @@
   "2b42c1091a72572f": "Załącznik szkicu może nie zostać zachowany",
   "92628396c558d315": "Przygotowywanie",
   "663b7ebb68c09c16": ["Ponów przesyłanie ", ["name"]],
+  "ca2186d929e928bc": ["Usuń ", ["name"]],
   "144142ac0ee6dd52": ["Odtwórz ", ["name"]],
   "d02690dfa6033e39": "Załącz ponownie",
   "96519fc477521468": "Usuń, aby wysłać",
@@ -17764,9 +17725,6 @@
   "253f24b0b5bc36cc": "Folder biblioteki skilli",
   "1d222d849456d1a1": "Każdy bot w tym środowisku ma włączone tutaj skille. Ustawienia danego bota dodają kolejne tylko dla niego.",
   "aac385fa2f2fe82a": "Wyłącz skille dla wszystkich botów",
-  "a64b47f756cf0918": "Każdy bot w tym środowisku ma włączone tutaj serwery MCP z globalnej konfiguracji Claude. Ustawienia każdego bota dodają kolejne dla tego bota.",
-  "5681cc931c5e50a2": [["on"], " włączone"],
-  "74f370b2465ee95c": "Wyłącz serwery MCP dla wszystkich botów",
   "b34243ed4871411f": "Połącz środowisko, aby zmienić ustawienia jego botów.",
   "bae41429fc844251": [
     "Zaktualizuj T3 Code na ",
@@ -22742,6 +22700,7 @@
   "101fae6e491fcc9e": "Dołączane do promptu przy nowych i ponownie generowanych tytułach wątków.",
   "c8d5543577ecec87": "Zresetuj instrukcje tytułów wątków do domyślnych",
   "4a1a459e284d0d3e": "Ograniczaj tytuły do kilku słów. Zaczynaj od głównego tematu.",
+  "66029954dc3532cb": "Serwery MCP",
   "c5f83d20a9dc96d6": "Serwery MCP dotyczą całego środowiska. Wybierz Wszystkie projekty, aby je zmienić.",
   "f0636125267e255b": ["Nie udało się wylogować z ", ["server"]],
   "7f29049c25857579": ["Wylogowano z ", ["server"]],
@@ -23160,8 +23119,6 @@
   "9ee69f50e0f95e40": "boty skille biblioteka folder agents claude ścieżka",
   "9a18d7e3ff10b1cb": "Skille dla wszystkich botów",
   "f477934469524bf5": "boty wspólne skille każdy bot domyślne",
-  "6499822bb4a320e8": "Serwery MCP dla wszystkich botów",
-  "52c90fb3930b3be7": "boty wspólne serwery mcp aplikacje każdy bot domyślne",
   "f144f369ccedfeb3": "worktree lokalizacja folder katalog ścieżka napęd zewnętrzny dysk",
   "4bd0a9f2670abf4d": "dysk pamięć usuwanie stare artefakty przeglądarki zrzuty ekranu przechwytywania rotowane logi czyszczenie przechowywanie",
   "86ec9e3898be8799": "Wartości domyślne projektu i nadpisania",

@@ -80,7 +80,6 @@ const BOT_PROFILE: BotHarnessProfile = {
   staticInstructions: "You are Scout.",
   dynamicContext: "Roster: scout, builder.",
   tools: [],
-  mcpServers: {},
   additionalDirectories: [],
 };
 const BOT_INSTRUCTIONS = "You are Scout.\n\nRoster: scout, builder.";

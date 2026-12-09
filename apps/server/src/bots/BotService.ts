@@ -525,12 +525,6 @@ const capToProposer = Effect.fn("BotService.capToProposer")(function* (
     modelSelection,
     runtimeMode,
     tools: yield* withinGrants("Tools", input.tools, BOT_DEFAULT_TOOLS, proposer.tools),
-    mcpServerNames: yield* withinGrants(
-      "MCP servers",
-      input.mcpServerNames,
-      [],
-      proposer.mcpServerNames,
-    ),
   } satisfies BotCreateInput;
 });
 
@@ -758,19 +752,18 @@ const make = Effect.gen(function* () {
 
   const list: BotService["Service"]["list"] = Effect.fn("BotService.list")(function* (input) {
     const includeArchived = input.includeArchived === true;
-    const [entries, availableMcpServers, projectId, codingThreads] = yield* Effect.all(
+    const [entries, projectId, codingThreads] = yield* Effect.all(
       [
         store.list({ includeArchived }).pipe(
           Effect.mapError(failed("Couldn't list Bots.")),
           Effect.flatMap((bots) => Effect.forEach(bots, rosterEntry, { concurrency: 4 })),
         ),
-        folders.listAvailableMcpServers,
         backingProjectId,
         listLiveCodingThreadLinks(includeArchived),
       ],
       { concurrency: "unbounded" },
     );
-    return { bots: entries, availableMcpServers, backingProjectId: projectId, codingThreads };
+    return { bots: entries, backingProjectId: projectId, codingThreads };
   });
 
   const subscribeList: BotService["Service"]["subscribeList"] = (input = {}) =>
@@ -869,8 +862,6 @@ const make = Effect.gen(function* () {
       modelSelection: input.modelSelection,
       runtimeMode,
       tools: input.tools ?? [...BOT_DEFAULT_TOOLS],
-      mcpServerNames: input.mcpServerNames ?? [],
-      customMcpServers: input.customMcpServers ?? {},
       skills: input.skills ?? [],
       systemPromptMode: input.systemPromptMode ?? "custom",
       muted: false,

@@ -737,7 +737,6 @@ describe("bot design cards", () => {
       role: "Watches CI",
       runtimeMode: "approval-required",
       tools: ["Read", "Grep"],
-      mcpServerNames: [],
       documents: { soul: "# Scout" },
     },
     changedFields: ["modelSelection", "role"],

@@ -298,7 +298,6 @@ export const buildBotHarnessProfile = (
       REPLY_SHAPE_SECTION,
     ].join("\n\n"),
     tools: bot.tools.filter((tool) => tool !== BOT_CODING_THREADS_TOOL),
-    mcpServers: input.mcpServers,
     ...(input.skillPlugin === undefined ? {} : { skillPlugin: input.skillPlugin }),
     additionalDirectories: [],
     ...(input.authSettings === undefined ? {} : { authSettings: input.authSettings }),
@@ -308,20 +307,16 @@ export const buildBotHarnessProfile = (
 const failed = (message: string) => (cause: unknown) =>
   new BotError({ code: "operation_failed", message, cause });
 
-/** The thread's Bot, holding every library skill and MCP server it has: its own, then the shared ones. */
+/** The thread's Bot, holding every library skill it has: its own, then the shared ones. */
 const findBot = Effect.fn("BotHarnessProfile.findBot")(function* (threadId: ThreadId) {
   const store = yield* BotStore.BotStore;
   const folders = yield* BotFolders.BotFolders;
   const found = yield* store.findByThreadId(threadId);
   if (Option.isNone(found)) return found;
-  const [sharedSkills, sharedMcpServers] = yield* Effect.all([
-    folders.sharedSkills,
-    folders.sharedMcpServers,
-  ]);
+  const sharedSkills = yield* folders.sharedSkills;
   return Option.some<BotRecord>({
     ...found.value,
     skills: [...new Set([...found.value.skills, ...sharedSkills])],
-    mcpServerNames: [...new Set([...found.value.mcpServerNames, ...sharedMcpServers])],
   });
 });
 
@@ -368,7 +363,7 @@ const readThreadTitles = Effect.fn("BotHarnessProfile.readThreadTitles")(functio
 const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: BotRecord) {
   const store = yield* BotStore.BotStore;
   const folders = yield* BotFolders.BotFolders;
-  const [documents, pageCount, bots, openTasks, mcpServers, authSettings] = yield* Effect.all(
+  const [documents, pageCount, bots, openTasks, authSettings] = yield* Effect.all(
     [
       store
         .readDocuments(bot.id)
@@ -378,7 +373,6 @@ const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: Bo
       store
         .listOpenTasksForBot(bot.id)
         .pipe(Effect.mapError(failed("Couldn't list the Bot's tasks."))),
-      folders.resolveMcpServers(bot.mcpServerNames, bot.customMcpServers),
       folders.readAuthSettings,
     ],
     { concurrency: "unbounded" },
@@ -392,7 +386,6 @@ const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: Bo
     peers: new Map(bots.map((peer) => [peer.id, peer] as const)),
     openTasks,
     threadTitles,
-    mcpServers,
     authSettings,
   };
 });

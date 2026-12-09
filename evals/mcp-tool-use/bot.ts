@@ -26,8 +26,6 @@ const fixtureBot = (fields: {
     modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-5-5" },
     runtimeMode: "full-access",
     tools: BOT_DEFAULT_TOOLS,
-    mcpServerNames: [],
-    customMcpServers: {},
     skills: [],
     systemPromptMode: "custom",
     muted: false,
@@ -84,7 +82,6 @@ export const botProfile = () =>
     peers: new Map([scout, ledger].map((bot) => [bot.id, bot] as const)),
     openTasks: { tasks: [], olderCount: 0 },
     threadTitles: {},
-    mcpServers: {},
     authSettings: undefined,
     skillPlugin: undefined,
   });

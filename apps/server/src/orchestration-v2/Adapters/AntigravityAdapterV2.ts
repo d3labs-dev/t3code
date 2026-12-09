@@ -1,7 +1,6 @@
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   type BotHarnessProfile,
-  type BotMcpServerConfig,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
@@ -20,7 +19,6 @@ import * as Path from "effect/Path";
 import * as Exit from "effect/Exit";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
-import type * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
@@ -87,50 +85,6 @@ function antigravityBotSessionSystemPromptAppend(profile: BotHarnessProfile): st
   return [PULL_REQUEST_LINKING_INSTRUCTIONS, BotHarnessResolver.botProfileInstructions(profile)]
     .filter((section) => section.length > 0)
     .join("\n\n");
-}
-
-function toAcpBotMcpServer(name: string, config: BotMcpServerConfig): EffectAcpSchema.McpServer {
-  switch (config.type) {
-    case "stdio":
-      return {
-        name,
-        command: config.command,
-        args: [...(config.args ?? [])],
-        env: Object.entries(config.env ?? {}).map(([envName, value]) => ({
-          name: envName,
-          value,
-        })),
-      };
-    case "http":
-      return {
-        type: "http",
-        name,
-        url: config.url,
-        headers: Object.entries(config.headers ?? {}).map(([headerName, value]) => ({
-          name: headerName,
-          value,
-        })),
-      };
-    case "sse":
-      return {
-        type: "sse",
-        name,
-        url: config.url,
-        headers: Object.entries(config.headers ?? {}).map(([headerName, value]) => ({
-          name: headerName,
-          value,
-        })),
-      };
-  }
-}
-
-function mergeAcpMcpServers(
-  base: ReadonlyArray<EffectAcpSchema.McpServer>,
-  extra: ReadonlyArray<EffectAcpSchema.McpServer>,
-): ReadonlyArray<EffectAcpSchema.McpServer> {
-  if (extra.length === 0) return base;
-  const existingNames = new Set(base.map((server) => server.name));
-  return [...base, ...extra.filter((server) => !existingNames.has(server.name))];
 }
 
 const AntigravityProviderCapabilitiesV2 = {
@@ -253,36 +207,6 @@ export function makeAntigravityAcpAdapterFlavor(
         onNone: () => [] as ReadonlyArray<string>,
         onSome: (profile) => profile.additionalDirectories,
       });
-      const botMcpServers = Option.match(botProfile, {
-        onNone: () => [] as ReadonlyArray<EffectAcpSchema.McpServer>,
-        onSome: (profile) =>
-          Object.entries(profile.mcpServers).map(([name, config]) =>
-            toAcpBotMcpServer(name, config),
-          ),
-      });
-      const withBotMcpServers = <
-        T extends {
-          readonly mcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
-          readonly acpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
-          readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
-        },
-      >(
-        target: T,
-      ): T =>
-        botMcpServers.length === 0
-          ? target
-          : {
-              ...target,
-              ...(target.mcpServers === undefined
-                ? {}
-                : { mcpServers: mergeAcpMcpServers(target.mcpServers, botMcpServers) }),
-              ...(target.acpMcpServers === undefined
-                ? {}
-                : { acpMcpServers: mergeAcpMcpServers(target.acpMcpServers, botMcpServers) }),
-              ...(target.httpMcpServers === undefined
-                ? {}
-                : { httpMcpServers: mergeAcpMcpServers(target.httpMcpServers, botMcpServers) }),
-            };
       const profileMcpLogFile =
         profileDirectory === undefined
           ? undefined
@@ -298,7 +222,7 @@ export function makeAntigravityAcpAdapterFlavor(
         .withProcess(
           Scope.close(scope, Exit.void),
           options.makeRuntime({
-            ...withBotMcpServers(input),
+            ...input,
             ...(profileMcpLogFile === undefined ? {} : { profileMcpLogFile }),
             clientFileReads: true,
             sessionSystemPromptAppend,
@@ -314,32 +238,6 @@ export function makeAntigravityAcpAdapterFlavor(
       let projectUpdate: Parameters<typeof runtime.handleSessionUpdate>[0] | undefined;
       return {
         ...runtime,
-        ...(botMcpServers.length === 0
-          ? {}
-          : {
-              loadSession: (sessionId, activationOptions) =>
-                runtime.loadSession(
-                  sessionId,
-                  activationOptions === undefined
-                    ? undefined
-                    : withBotMcpServers(activationOptions),
-                ),
-              resumeSession: (sessionId, activationOptions) =>
-                runtime.resumeSession(
-                  sessionId,
-                  activationOptions === undefined
-                    ? undefined
-                    : withBotMcpServers(activationOptions),
-                ),
-              forkSession: (sessionId, activationOptions, meta) =>
-                runtime.forkSession(
-                  sessionId,
-                  activationOptions === undefined
-                    ? undefined
-                    : withBotMcpServers(activationOptions),
-                  meta,
-                ),
-            }),
         handleReadTextFile: (handler) =>
           runtime.handleReadTextFile((request, context) =>
             (botAdditionalDirectories.length === 0

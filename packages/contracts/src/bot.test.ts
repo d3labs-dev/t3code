@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { BotListResult, BotMcpServerConfig, BotSlug, slugifyBotName } from "./bot.ts";
+import { BotListResult, BotSlug, slugifyBotName } from "./bot.ts";
 
 const decodeSlug = Schema.decodeUnknownSync(BotSlug);
-const decodeMcpServer = Schema.decodeUnknownSync(BotMcpServerConfig);
 const decodeListResult = Schema.decodeUnknownSync(BotListResult);
 
 describe("slugifyBotName", () => {
@@ -38,35 +37,6 @@ describe("BotSlug", () => {
   });
 });
 
-describe("BotMcpServerConfig", () => {
-  it("decodes each transport by its type", () => {
-    expect(
-      decodeMcpServer({
-        type: "stdio",
-        command: " npx ",
-        args: ["-y", "server"],
-        env: { TOKEN: "x" },
-      }),
-    ).toEqual({ type: "stdio", command: "npx", args: ["-y", "server"], env: { TOKEN: "x" } });
-    expect(decodeMcpServer({ type: "http", url: "https://mcp.test", headers: { a: "b" } })).toEqual(
-      { type: "http", url: "https://mcp.test", headers: { a: "b" } },
-    );
-    expect(decodeMcpServer({ type: "sse", url: "https://mcp.test/sse" })).toEqual({
-      type: "sse",
-      url: "https://mcp.test/sse",
-    });
-  });
-
-  it.each([
-    { type: "stdio", command: "  " },
-    { type: "stdio", url: "https://mcp.test" },
-    { type: "http" },
-    { type: "ws", url: "wss://mcp.test" },
-  ])("rejects %j", (config) => {
-    expect(() => decodeMcpServer(config)).toThrow();
-  });
-});
-
 describe("BotListResult", () => {
   const link = {
     botId: "bot-1",
@@ -79,7 +49,6 @@ describe("BotListResult", () => {
   it("drops coding-thread links a newer server sends with an unknown status", () => {
     const decoded = decodeListResult({
       bots: [],
-      availableMcpServers: [],
       backingProjectId: null,
       codingThreads: [link, { ...link, threadId: "thread-3", status: "paused" }],
     });
@@ -102,8 +71,6 @@ describe("BotListResult", () => {
             modelSelection: { instanceId: "claudeAgent", model: "claude-haiku" },
             runtimeMode: "full-access",
             tools: [],
-            mcpServerNames: [],
-            customMcpServers: {},
             skills: [],
             systemPromptMode: "custom",
             muted: false,
@@ -116,7 +83,6 @@ describe("BotListResult", () => {
           status: "working",
         },
       ],
-      availableMcpServers: [],
       backingProjectId: null,
       codingThreads: [],
     });

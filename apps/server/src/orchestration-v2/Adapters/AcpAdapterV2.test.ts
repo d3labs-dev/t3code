@@ -10268,7 +10268,6 @@ describe("AcpAdapterV2", () => {
     staticInstructions: "You are Scout.",
     dynamicContext: "Roster: scout, builder.",
     tools: [],
-    mcpServers: {},
     additionalDirectories: [],
   };
 

@@ -147,8 +147,6 @@ function bot(threadId: ThreadId, overrides: Partial<BotRecord> = {}): BotRecord 
     modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
     runtimeMode: "full-access",
     tools: [],
-    mcpServerNames: [],
-    customMcpServers: {},
     skills: [],
     systemPromptMode: "preset",
     muted: false,
@@ -256,7 +254,6 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
             Stream.fromQueue(botLists).pipe(
               Stream.map((list) => ({
                 bots: list.map((bot) => ({ bot, status: "idle" as const, since: 0 })),
-                availableMcpServers: [],
                 backingProjectId: null,
                 codingThreads: [],
               })),

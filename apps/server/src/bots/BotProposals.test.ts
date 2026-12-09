@@ -565,7 +565,6 @@ it.effect("a late outcome neither rewrites the proposal nor undoes a created Bot
             ...design("Imposter"),
             runtimeMode: "full-access",
             tools: [],
-            mcpServerNames: [],
           },
           botDesign,
         });

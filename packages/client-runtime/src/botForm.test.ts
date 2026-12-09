@@ -43,8 +43,6 @@ const bot = (
   modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku" },
   runtimeMode: "full-access",
   tools: ["Read"],
-  mcpServerNames: [],
-  customMcpServers: {},
   skills: [],
   systemPromptMode: "custom",
   muted: false,

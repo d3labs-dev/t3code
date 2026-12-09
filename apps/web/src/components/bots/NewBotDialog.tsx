@@ -8,7 +8,7 @@ import {
   type EnvironmentId,
   type ModelSelection,
 } from "@t3tools/contracts";
-import { T, useGT, plural, part } from "gt-react";
+import { T, useGT } from "gt-react";
 import { ChevronRightIcon, ShuffleIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -34,7 +34,6 @@ import {
 import {
   BotCapabilitySwitches,
   BotField,
-  BotMcpServerChecklist,
   BotModelPicker,
   useBotModelChoice,
 } from "./botFormControls";
@@ -49,7 +48,6 @@ interface NewBotDraft {
   readonly color: string;
   readonly model: ModelSelection | null;
   readonly tools: ReadonlyArray<string>;
-  readonly mcpServerNames: ReadonlyArray<string>;
   readonly soul: string;
 }
 
@@ -61,7 +59,6 @@ const EMPTY_DRAFT: NewBotDraft = {
   color: BOT_THEME_COLOR,
   model: null,
   tools: BOT_DEFAULT_TOOLS,
-  mcpServerNames: [],
   soul: "",
 };
 
@@ -118,19 +115,9 @@ function NewBotForm(props: {
     reportFailure: false,
   });
   const model = useBotModelChoice(environmentId, draft.model);
-  const availableMcpServers = index.availableMcpServersByEnvironment.get(environmentId) ?? [];
   const groupSuggestions = botGroupSuggestions(index.bots, environmentId);
   const name = draft.name.trim();
   const update = (patch: Partial<NewBotDraft>) => setDraft((current) => ({ ...current, ...patch }));
-  const mcpCount = draft.mcpServerNames.length;
-  const optionsSummary = [
-    model.label,
-    mcpCount === 0
-      ? null
-      : gt`${plural({ count: mcpCount }, { one: part`${{ count: mcpCount }} MCP`, other: part`${{ count: mcpCount }} MCPs` })}`,
-  ]
-    .filter((part) => part !== null)
-    .join(" · ");
 
   const randomize = () => update(shuffleBotIdentity(draft, Math.random));
 
@@ -152,7 +139,6 @@ function NewBotForm(props: {
       icon: draft.icon,
       color: draft.color,
       tools: draft.tools,
-      mcpServerNames: draft.mcpServerNames,
       ...(soul === "" ? {} : { documents: { soul: draft.soul } }),
     };
     submitting.current = true;
@@ -239,7 +225,7 @@ function NewBotForm(props: {
                 <T>Model, group & tools</T>
               </span>
               <span className="ms-auto min-w-0 truncate text-xs text-muted-foreground">
-                {optionsSummary}
+                {model.label}
               </span>
               <ChevronRightIcon
                 className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-panel-open/more:rotate-90 motion-reduce:transition-none"
@@ -311,14 +297,6 @@ function NewBotForm(props: {
                     tools={draft.tools}
                     disabled={saving}
                     onChange={(tools) => update({ tools })}
-                  />
-                </BotField>
-                <BotField label={gt`MCP servers`}>
-                  <BotMcpServerChecklist
-                    available={availableMcpServers}
-                    selected={draft.mcpServerNames}
-                    disabled={saving}
-                    onChange={(mcpServerNames) => update({ mcpServerNames })}
                   />
                 </BotField>
                 <BotField

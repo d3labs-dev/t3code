@@ -565,7 +565,6 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       const updates = yield* bots.subscribeList({}).pipe(Stream.toQueue({ capacity: "unbounded" }));
       assert.deepStrictEqual(yield* Queue.take(updates), {
         bots: [],
-        availableMcpServers: [],
         backingProjectId: null,
         codingThreads: [],
       });
@@ -1329,168 +1328,124 @@ it.effect(
     ),
 );
 
-it.effect(
-  "builds a harness profile only for bot threads, with the bot's tools, MCP servers and auth",
-  () =>
-    withBots((harness, bots) =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        yield* fileSystem.writeFileString(
-          path.join(harness.home, ".claude.json"),
-          JSON.stringify({
-            projects: { "/repo": { allowedTools: [] } },
-            mcpServers: {
-              github: {
-                command: "github-mcp",
-                args: ["serve"],
-                env: { GITHUB_TOKEN: "secret-token" },
-              },
-              linear: {
-                type: "http",
-                url: "https://mcp.linear.app",
-                headers: { Authorization: "Bearer secret-header" },
-              },
-              broken: { type: "stdio" },
-            },
-          }),
-        );
-        yield* fileSystem.writeFileString(
-          path.join(harness.home, ".claude", "settings.json"),
-          JSON.stringify({
-            apiKeyHelper: "/usr/local/bin/anthropic-key",
-            env: { ANTHROPIC_BASE_URL: "https://gateway.example.com" },
-          }),
-        );
-        const engineer = (yield* bots.create({
-          name: "Engineer",
-          role: "Ships code",
-          modelSelection,
-          tools: ["Read", "Bash"],
-          mcpServerNames: ["github", "linear"],
-          customMcpServers: { linear: { type: "sse", url: "https://linear.internal/sse" } },
-          documents: {
-            soul: "I ship small PRs.",
-            now: "- Waiting on review of PR 42.",
-            memory: "- The repo uses vp.",
-          },
-        })).bot;
-        yield* bots.update({
-          botId: engineer.id,
-          documents: { team: "- Review each other's PRs." },
-        });
-        yield* bots.create({ name: "Reviewer", role: "Reviews PRs", modelSelection });
-
-        const available = (yield* bots.list({})).availableMcpServers;
-        assert.deepStrictEqual(available, [
-          { name: "github", transport: "stdio" },
-          { name: "linear", transport: "http" },
-        ]);
-        assert.notInclude(JSON.stringify(available), "secret");
-
-        assert.isTrue(
-          Option.isNone(yield* resolveBotHarnessProfile(harness.addThread("Repo work"))),
-        );
-
-        const profile = Option.getOrThrow(yield* resolveBotHarnessProfile(engineer.threadId));
-        assert.strictEqual(profile.botId, engineer.id);
-        assert.strictEqual(profile.systemPromptMode, "custom");
-        assert.deepStrictEqual(profile.tools, ["Read", "Bash"]);
-        assert.deepStrictEqual(profile.mcpServers, {
-          github: {
-            type: "stdio",
-            command: "github-mcp",
-            args: ["serve"],
-            env: { GITHUB_TOKEN: "secret-token" },
-          },
-          linear: { type: "sse", url: "https://linear.internal/sse" },
-        });
-        assert.deepStrictEqual(profile.authSettings, {
+it.effect("builds a harness profile only for bot threads, with the bot's tools and auth", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* fileSystem.writeFileString(
+        path.join(harness.home, ".claude", "settings.json"),
+        JSON.stringify({
           apiKeyHelper: "/usr/local/bin/anthropic-key",
-          anthropicBaseUrl: "https://gateway.example.com",
-        });
-        assert.deepStrictEqual(profile.additionalDirectories, []);
-        for (const prompt of [profile.staticInstructions, profile.dynamicContext]) {
-          assert.notMatch(prompt, /shared folder|_shared/i);
-        }
-        assert.include(profile.staticInstructions, "bot_message");
-        assert.include(profile.staticInstructions, "[From Bot: ...]");
-        const codingWorkLines = (
-          profile.staticInstructions.split("## Coding work").at(1) ?? ""
-        ).split("\n");
-        const linesNaming = (tool: string) =>
-          codingWorkLines.filter((line) => line.includes(`\`${tool}\``));
-        const [threadRoute = "", ...otherThreadRoutes] = linesNaming("t3_thread_launch");
-        const [subagentRoute = "", ...otherSubagentRoutes] = linesNaming("delegate_task");
-        assert.isEmpty(otherThreadRoutes);
-        assert.isEmpty(otherSubagentRoutes);
-        assert.include(threadRoute, "`environmentId`");
-        assert.include(threadRoute, "`[Coding thread update: ...]`");
-        assert.include(
-          threadRoute,
-          "The user has asked you to launch one whenever your work needs it.",
-        );
-        assert.lengthOf(linesNaming("t3_thread_organize"), 1);
-        assert.include(subagentRoute, "in your folder");
-        assert.notInclude(codingWorkLines.join("\n"), "target.environmentId");
-        assert.notInclude(codingWorkLines.join("\n"), "git worktree");
-        assert.isTrue(
-          codingWorkLines.some(
-            (line) => line.includes("complete brief") && line.includes("end your turn"),
-          ),
-        );
-        assert.include(profile.dynamicContext, "notes/<topic>.md");
-        assert.include(profile.staticInstructions, "bot_search_history");
-        assert.include(profile.dynamicContext, `- Folder: ${engineer.folderPath}`);
-        const soulAt = profile.dynamicContext.indexOf("## SOUL\n\nI ship small PRs.");
-        const teamAt = profile.dynamicContext.indexOf(
-          "## TEAM [26/2,048 chars]\n\n- Review each other's PRs.",
-        );
-        const nowAt = profile.dynamicContext.indexOf(
-          "## NOW [29/2,048 chars]\n\n- Waiting on review of PR 42.",
-        );
-        const memoryAt = profile.dynamicContext.indexOf("- The repo uses vp.");
-        assert.isTrue(soulAt !== -1 && soulAt < teamAt && teamAt < nowAt && nowAt < memoryAt);
-        assert.include(
-          profile.dynamicContext,
-          "| engineer (you, primary) | Engineer | Ships code |",
-        );
-        assert.include(profile.dynamicContext, "| reviewer | Reviewer | Reviews PRs |");
+          env: { ANTHROPIC_BASE_URL: "https://gateway.example.com" },
+        }),
+      );
+      const engineer = (yield* bots.create({
+        name: "Engineer",
+        role: "Ships code",
+        modelSelection,
+        tools: ["Read", "Bash"],
+        documents: {
+          soul: "I ship small PRs.",
+          now: "- Waiting on review of PR 42.",
+          memory: "- The repo uses vp.",
+        },
+      })).bot;
+      yield* bots.update({
+        botId: engineer.id,
+        documents: { team: "- Review each other's PRs." },
+      });
+      yield* bots.create({ name: "Reviewer", role: "Reviews PRs", modelSelection });
 
-        const contextFor = (documents: { now?: string; memory?: string }) =>
-          bots.update({ botId: engineer.id, documents }).pipe(
-            Effect.andThen(resolveBotHarnessProfile(engineer.threadId)),
-            Effect.map((resolved) => Option.getOrThrow(resolved).dynamicContext),
-          );
-        // 1,000 code points: 1,500 UTF-16 units and 3,000 UTF-8 bytes.
-        const multibyte = yield* contextFor({ now: "🚀é".repeat(500), memory: "" });
-        assert.include(multibyte, `## NOW [1,000/2,048 chars]\n\n${"🚀é".repeat(500)}`);
-        assert.include(multibyte, "## MEMORY [0/4,096 chars]\n\n(empty)");
+      assert.isTrue(Option.isNone(yield* resolveBotHarnessProfile(harness.addThread("Repo work"))));
 
-        const writePages = (count: number) =>
-          Effect.forEach(
-            Array.from({ length: count }, (_, index) => index),
-            (index) =>
-              fileSystem.writeFileString(
-                path.join(engineer.folderPath, "pages", `page-${index}.html`),
-                "<h1>Page</h1>",
-              ),
-          );
-        yield* writePages(20);
-        yield* fileSystem.writeFileString(path.join(engineer.folderPath, "pages", "draft.md"), "");
-        assert.notInclude(yield* contextFor({}), "## pages/");
-        yield* writePages(21);
-        const pagesOverCap = yield* contextFor({});
-        assert.include(
-          pagesOverCap,
-          "## pages/ [21/20 pages]\n\nDelete pages for finished work that NOW and MEMORY don't link, oldest first",
+      const profile = Option.getOrThrow(yield* resolveBotHarnessProfile(engineer.threadId));
+      assert.strictEqual(profile.botId, engineer.id);
+      assert.strictEqual(profile.systemPromptMode, "custom");
+      assert.deepStrictEqual(profile.tools, ["Read", "Bash"]);
+      assert.deepStrictEqual(profile.authSettings, {
+        apiKeyHelper: "/usr/local/bin/anthropic-key",
+        anthropicBaseUrl: "https://gateway.example.com",
+      });
+      assert.deepStrictEqual(profile.additionalDirectories, []);
+      for (const prompt of [profile.staticInstructions, profile.dynamicContext]) {
+        assert.notMatch(prompt, /shared folder|_shared/i);
+      }
+      assert.include(profile.staticInstructions, "bot_message");
+      assert.include(profile.staticInstructions, "[From Bot: ...]");
+      const codingWorkLines = (
+        profile.staticInstructions.split("## Coding work").at(1) ?? ""
+      ).split("\n");
+      const linesNaming = (tool: string) =>
+        codingWorkLines.filter((line) => line.includes(`\`${tool}\``));
+      const [threadRoute = "", ...otherThreadRoutes] = linesNaming("t3_thread_launch");
+      const [subagentRoute = "", ...otherSubagentRoutes] = linesNaming("delegate_task");
+      assert.isEmpty(otherThreadRoutes);
+      assert.isEmpty(otherSubagentRoutes);
+      assert.include(threadRoute, "`environmentId`");
+      assert.include(threadRoute, "`[Coding thread update: ...]`");
+      assert.include(
+        threadRoute,
+        "The user has asked you to launch one whenever your work needs it.",
+      );
+      assert.lengthOf(linesNaming("t3_thread_organize"), 1);
+      assert.include(subagentRoute, "in your folder");
+      assert.notInclude(codingWorkLines.join("\n"), "target.environmentId");
+      assert.notInclude(codingWorkLines.join("\n"), "git worktree");
+      assert.isTrue(
+        codingWorkLines.some(
+          (line) => line.includes("complete brief") && line.includes("end your turn"),
+        ),
+      );
+      assert.include(profile.dynamicContext, "notes/<topic>.md");
+      assert.include(profile.staticInstructions, "bot_search_history");
+      assert.include(profile.dynamicContext, `- Folder: ${engineer.folderPath}`);
+      const soulAt = profile.dynamicContext.indexOf("## SOUL\n\nI ship small PRs.");
+      const teamAt = profile.dynamicContext.indexOf(
+        "## TEAM [26/2,048 chars]\n\n- Review each other's PRs.",
+      );
+      const nowAt = profile.dynamicContext.indexOf(
+        "## NOW [29/2,048 chars]\n\n- Waiting on review of PR 42.",
+      );
+      const memoryAt = profile.dynamicContext.indexOf("- The repo uses vp.");
+      assert.isTrue(soulAt !== -1 && soulAt < teamAt && teamAt < nowAt && nowAt < memoryAt);
+      assert.include(profile.dynamicContext, "| engineer (you, primary) | Engineer | Ships code |");
+      assert.include(profile.dynamicContext, "| reviewer | Reviewer | Reviews PRs |");
+
+      const contextFor = (documents: { now?: string; memory?: string }) =>
+        bots.update({ botId: engineer.id, documents }).pipe(
+          Effect.andThen(resolveBotHarnessProfile(engineer.threadId)),
+          Effect.map((resolved) => Option.getOrThrow(resolved).dynamicContext),
         );
-        assert.strictEqual(
-          pagesOverCap.lastIndexOf("\n## "),
-          pagesOverCap.indexOf("\n## Reply shape"),
+      // 1,000 code points: 1,500 UTF-16 units and 3,000 UTF-8 bytes.
+      const multibyte = yield* contextFor({ now: "🚀é".repeat(500), memory: "" });
+      assert.include(multibyte, `## NOW [1,000/2,048 chars]\n\n${"🚀é".repeat(500)}`);
+      assert.include(multibyte, "## MEMORY [0/4,096 chars]\n\n(empty)");
+
+      const writePages = (count: number) =>
+        Effect.forEach(
+          Array.from({ length: count }, (_, index) => index),
+          (index) =>
+            fileSystem.writeFileString(
+              path.join(engineer.folderPath, "pages", `page-${index}.html`),
+              "<h1>Page</h1>",
+            ),
         );
-      }),
-    ),
+      yield* writePages(20);
+      yield* fileSystem.writeFileString(path.join(engineer.folderPath, "pages", "draft.md"), "");
+      assert.notInclude(yield* contextFor({}), "## pages/");
+      yield* writePages(21);
+      const pagesOverCap = yield* contextFor({});
+      assert.include(
+        pagesOverCap,
+        "## pages/ [21/20 pages]\n\nDelete pages for finished work that NOW and MEMORY don't link, oldest first",
+      );
+      assert.strictEqual(
+        pagesOverCap.lastIndexOf("\n## "),
+        pagesOverCap.indexOf("\n## Reply shape"),
+      );
+    }),
+  ),
 );
 
 it.effect("gives only a custom-prompt Bot the Claude Code lines its prompt drops", () =>
@@ -1649,39 +1604,6 @@ it.effect(
         assert.include(afterUpgrade, "Save a change with `bot_update`");
         assert.strictEqual(yield* turn(Effect.void), "");
       }).pipe(Effect.provide(layerBotHarnessResolver)),
-    ),
-);
-
-it.effect(
-  "gives every Bot the shared MCP servers, under its own custom server of the same name",
-  () =>
-    withBots((harness, bots) =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const settings = yield* ServerSettings.ServerSettingsService;
-        yield* fileSystem.writeFileString(
-          path.join(harness.home, ".claude.json"),
-          JSON.stringify({
-            mcpServers: {
-              github: { command: "github-mcp" },
-              linear: { type: "http", url: "https://mcp.linear.app" },
-            },
-          }),
-        );
-        yield* settings.updateSettings({ botSharedMcpServers: ["github", "linear"] });
-        const engineer = (yield* bots.create({
-          name: "Engineer",
-          modelSelection,
-          customMcpServers: { linear: { type: "sse", url: "https://linear.internal/sse" } },
-        })).bot;
-
-        const profile = Option.getOrThrow(yield* resolveBotHarnessProfile(engineer.threadId));
-        assert.deepStrictEqual(profile.mcpServers, {
-          github: { type: "stdio", command: "github-mcp" },
-          linear: { type: "sse", url: "https://linear.internal/sse" },
-        });
-      }),
     ),
 );
 

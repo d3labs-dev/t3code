@@ -16,8 +16,6 @@ export const primaryBot: BotRecord = {
   },
   runtimeMode: "full-access",
   tools: [],
-  mcpServerNames: [],
-  customMcpServers: {},
   skills: [],
   systemPromptMode: "custom",
   muted: false,

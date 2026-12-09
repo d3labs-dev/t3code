@@ -2420,7 +2420,6 @@ describe("MessagesTimeline Bot proposals", () => {
           modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
           runtimeMode: "approval-required",
           tools: ["Read"],
-          mcpServerNames: [],
           documents: { soul },
         },
         updatedAt: DateTime.makeUnsafe(CREATED_AT),

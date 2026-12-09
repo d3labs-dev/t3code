@@ -10,9 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListRow } from "../../components/ui/ListRow";
-import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { useBotsIndex } from "../../state/bots";
 import { type EnvironmentPresentation, useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentsWithScope } from "../../state/session";
@@ -58,7 +56,7 @@ export function SettingsBotsRouteScreen() {
         ) : (
           supported.map((environment) => {
             const settings = environment.serverConfig?.settings;
-            return [
+            return (
               <SettingsSection
                 key={environment.environmentId}
                 title={
@@ -84,20 +82,8 @@ export function SettingsBotsRouteScreen() {
                     />
                   </>
                 ) : null}
-              </SettingsSection>,
-              environment.serverConfig?.environment.capabilities.botSharedMcpServers === true ? (
-                <SharedMcpServersSection
-                  key={`${environment.environmentId}:mcp`}
-                  environment={environment}
-                  title={
-                    supported.length === 1
-                      ? gt`MCP servers`
-                      : gt`MCP servers · ${{ label: environment.label }}`
-                  }
-                  editable={writable.has(environment.environmentId)}
-                />
-              ) : null,
-            ];
+              </SettingsSection>
+            );
           })
         )}
       </ScrollView>
@@ -158,57 +144,5 @@ function SkillsLibraryFolderField(props: {
         </Text>
       ) : null}
     </View>
-  );
-}
-
-function SharedMcpServersSection(props: {
-  readonly environment: EnvironmentPresentation;
-  readonly title: string;
-  readonly editable: boolean;
-}) {
-  const gt = useGT();
-  const { environmentId } = props.environment;
-  const saved = props.environment.serverConfig?.settings.botSharedMcpServers ?? [];
-  const available = useBotsIndex().availableMcpServersByEnvironment.get(environmentId) ?? [];
-  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
-    label: "botSharedMcpServers update",
-    reportFailure: true,
-  });
-  const names = [...new Set([...available.map((server) => server.name), ...saved])];
-
-  return (
-    <SettingsSection
-      title={props.title}
-      footer={gt`Every Bot on this environment has the MCP servers on here, from Claude's global config. Each Bot's own settings add more for that Bot.`}
-    >
-      {names.length === 0 ? (
-        <Text className="px-4 py-3 text-sm text-foreground-muted">
-          {gt`No other MCP servers are configured on this environment.`}
-        </Text>
-      ) : (
-        names.map((name, index) => (
-          <View key={name}>
-            {index > 0 ? <View className="ms-4 h-px bg-border-subtle" /> : null}
-            <ListToggleRow
-              label={name}
-              value={saved.includes(name)}
-              disabled={!props.editable}
-              onValueChange={(on) =>
-                void updateSettings({
-                  environmentId,
-                  input: {
-                    patch: {
-                      botSharedMcpServers: on
-                        ? [...saved.filter((entry) => entry !== name), name]
-                        : saved.filter((entry) => entry !== name),
-                    },
-                  },
-                })
-              }
-            />
-          </View>
-        ))
-      )}
-    </SettingsSection>
   );
 }

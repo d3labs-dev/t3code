@@ -55,7 +55,6 @@ import {
   getSessionMessages,
   getSubagentMessages,
   type HookCallback,
-  type McpServerConfig as ClaudeMcpServerConfig,
   type McpServerStatus as ClaudeMcpServerStatus,
   query,
   resolveSettings as resolveClaudeSettings,
@@ -108,7 +107,6 @@ import {
 import {
   type AgentFeedbackMode,
   type BotHarnessProfile,
-  type BotMcpServerConfig,
   type ChatAttachment,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ClaudeSettings,
@@ -2953,14 +2951,7 @@ function claudeBotQueryOptions(
 ): ClaudeAgentSdkQueryOptions {
   const policyTools = options.tools;
   const settings = claudeBotSettings(options.settings, profile.authSettings);
-  const mcpServers = {
-    ...Object.fromEntries(
-      Object.entries(profile.mcpServers).map(
-        ([name, config]) => [name, claudeBotMcpServer(config)] as const,
-      ),
-    ),
-    ...options.mcpServers,
-  };
+  const mcpServers = options.mcpServers ?? {};
   // A sandbox that narrowed the tool list keeps it narrowed for a bot.
   const grantedTools = Array.isArray(policyTools)
     ? profile.tools.filter((tool) => policyTools.includes(tool))
@@ -3021,25 +3012,6 @@ function claudeBotSystemPrompt(
           .filter((text) => text.length > 0)
           .join("\n\n"),
         snapshot: true,
-      };
-  }
-}
-
-function claudeBotMcpServer(config: BotMcpServerConfig): ClaudeMcpServerConfig {
-  switch (config.type) {
-    case "stdio":
-      return {
-        type: "stdio",
-        command: config.command,
-        ...(config.args === undefined ? {} : { args: [...config.args] }),
-        ...(config.env === undefined ? {} : { env: { ...config.env } }),
-      };
-    case "http":
-    case "sse":
-      return {
-        type: config.type,
-        url: config.url,
-        ...(config.headers === undefined ? {} : { headers: { ...config.headers } }),
       };
   }
 }
@@ -4533,7 +4505,6 @@ export function claudeEffectiveQueryPolicyKey(
         : {
             systemPromptMode: botProfile.systemPromptMode,
             tools: botProfile.tools,
-            mcpServers: botProfile.mcpServers,
             additionalDirectories: botProfile.additionalDirectories,
             authSettings: botProfile.authSettings,
           },
