@@ -1,6 +1,8 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { WS_METHODS } from "@t3tools/contracts";
 import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -12,10 +14,11 @@ import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
+  answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
   threadWithCard,
-  threadWithSavedSecret,
+  threadWithSecret,
   type FakeDriver,
   type FakeThread,
 } from "../../../test/fakeEnvironment";
@@ -198,7 +201,7 @@ it("collapses a docked card to its title line and expands it from there", async 
 });
 
 it("shows an answered secret request as upstream's one line: its label and outcome", async () => {
-  const thread = threadWithSavedSecret("secret-saved", "GitHub token");
+  const thread = threadWithSecret("secret-saved", "GitHub token", "resolved");
   using _environment = installFakeEnvironment([thread]);
   await using _app = await renderThread(thread);
 
@@ -206,4 +209,30 @@ it("shows an answered secret request as upstream's one line: its label and outco
   await expect
     .element(page.getByText("GitHub token · Saved securely and kept private"), { timeout: 1000 })
     .toBeVisible();
+});
+
+it("saves a secret from the composer dock without submitting the page", async () => {
+  const thread = threadWithSecret("secret-docked", "GitHub token", "pending");
+  using _environment = installFakeEnvironment([thread]);
+  const answers: unknown[] = [];
+  using _answer = answerRpc(WS_METHODS.secretsAnswerRequest, (input: unknown) => {
+    answers.push(input);
+    return Effect.void;
+  });
+  const submits: { readonly defaultPrevented: boolean }[] = [];
+  const onSubmit = (event: SubmitEvent) =>
+    submits.push({ defaultPrevented: event.defaultPrevented });
+  window.addEventListener("submit", onSubmit);
+  using _submits = { [Symbol.dispose]: () => window.removeEventListener("submit", onSubmit) };
+  await using _app = await renderThread(thread);
+
+  await userEvent.fill(page.getByLabelText("GitHub token"), "ghp_example");
+  await userEvent.click(page.getByRole("button", { name: "Save securely" }));
+
+  await vi.waitFor(() =>
+    expect(answers).toEqual([
+      expect.objectContaining({ answer: { type: "save", secret: "ghp_example" } }),
+    ]),
+  );
+  expect(submits.every((submit) => submit.defaultPrevented)).toBe(true);
 });

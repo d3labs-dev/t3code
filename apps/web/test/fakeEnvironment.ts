@@ -326,8 +326,12 @@ export function threadWithCard(
   };
 }
 
-/** A one-turn thread whose agent asked the user for a secret that was already saved. */
-export function threadWithSavedSecret(name: string, label: string): FakeThread {
+/** A one-turn thread whose agent asked the user for a secret, still open or already saved. */
+export function threadWithSecret(
+  name: string,
+  label: string,
+  status: "pending" | "resolved",
+): FakeThread {
   const thread = threadWithHistory(name, 1);
   const requestId = RuntimeRequestId.make(`${name}-secret`);
   return {
@@ -349,10 +353,10 @@ export function threadWithSavedSecret(name: string, label: string): FakeThread {
         providerTurnId: null,
         nativeRequestRef: null,
         kind: "secret",
-        status: "resolved",
+        status,
         responseCapability: { type: "message" },
         createdAt: AT,
-        resolvedAt: AT,
+        resolvedAt: status === "resolved" ? AT : null,
       },
     ],
   };
