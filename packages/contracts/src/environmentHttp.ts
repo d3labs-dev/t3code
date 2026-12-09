@@ -92,7 +92,6 @@ import {
 } from "./speech.ts";
 import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "./peerLink.ts";
 import { SecretReference } from "./secretReference.ts";
-import { SCHEDULED_TASK_MCP_EVENT_SIGN_IN_CALLBACK_PATH } from "./scheduledTask.ts";
 import {
   OrchestrationV2ShellHttpSnapshot,
   OrchestrationV2ShellResumable,
@@ -1247,14 +1246,6 @@ class EnvironmentWebhooksHttpApi extends HttpApiGroup.make("webhooks")
   .add(HttpApiEndpoint.get("webhookGet", WEBHOOK_PATH, webhookEndpoint))
   .annotate(HttpApi.RedactedNames, { params: ["token"] }) {}
 
-// The `state` in the query is the only credential: the browser that lands here has no session.
-class EnvironmentMcpEventSignInHttpApi extends HttpApiGroup.make("mcpEventSignIn").add(
-  HttpApiEndpoint.get("callback", SCHEDULED_TASK_MCP_EVENT_SIGN_IN_CALLBACK_PATH).annotate(
-    HttpApi.RedactedNames,
-    { query: ["code", "state"] },
-  ),
-) {}
-
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
@@ -1265,5 +1256,4 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi)
-  .add(EnvironmentMcpEventSignInHttpApi)
   .add(EnvironmentPeerLinkHttpApi) {}

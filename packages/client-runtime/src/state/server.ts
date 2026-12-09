@@ -2576,6 +2576,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:scheduled-task:start-mcp-event-sign-in",
       tag: WS_METHODS.scheduledTasksStartMcpEventSignIn,
     }),
+    completeScheduledTaskMcpEventSignIn: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:scheduled-task:complete-mcp-event-sign-in",
+      tag: WS_METHODS.scheduledTasksCompleteMcpEventSignIn,
+    }),
     answerWorkflowQuestion: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:workflows:answer",
       tag: WS_METHODS.workflowsAnswer,

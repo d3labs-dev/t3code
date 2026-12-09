@@ -391,9 +391,6 @@ export const ScheduledTaskRotateWebhookTokenInput = Schema.Struct({
 });
 export type ScheduledTaskRotateWebhookTokenInput = typeof ScheduledTaskRotateWebhookTokenInput.Type;
 
-/** Where an MCP server's authorization page sends the browser after a sign-in. */
-export const SCHEDULED_TASK_MCP_EVENT_SIGN_IN_CALLBACK_PATH = "/api/mcp-events/oauth/callback";
-
 export const ScheduledTaskStartMcpEventSignInInput = Schema.Struct({
   id: ScheduledTaskId,
 });
@@ -406,6 +403,14 @@ export const ScheduledTaskStartMcpEventSignInResult = Schema.Struct({
 });
 export type ScheduledTaskStartMcpEventSignInResult =
   typeof ScheduledTaskStartMcpEventSignInResult.Type;
+
+export const ScheduledTaskCompleteMcpEventSignInInput = Schema.Struct({
+  id: ScheduledTaskId,
+  /** The address the browser landed on after the user approved. */
+  callbackUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(16_384)),
+});
+export type ScheduledTaskCompleteMcpEventSignInInput =
+  typeof ScheduledTaskCompleteMcpEventSignInInput.Type;
 
 export const ScheduledTaskWebhookDeliveryId = TrimmedNonEmptyString.pipe(
   Schema.brand("ScheduledTaskWebhookDeliveryId"),

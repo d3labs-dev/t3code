@@ -8,7 +8,6 @@ import {
   ScheduledTaskId,
   ThreadId,
   ScheduledTaskWebhookDeliveryId,
-  SCHEDULED_TASK_MCP_EVENT_SIGN_IN_CALLBACK_PATH,
   type ScheduledTaskDeleteInput,
   type ScheduledTaskDeleteResult,
   type ScheduledTaskGetWebhookDeliveryInput,
@@ -23,6 +22,7 @@ import {
   type ScheduledTaskRunNowInput,
   type ScheduledTaskRunNowResult,
   type ScheduledTaskSetEnabledInput,
+  type ScheduledTaskCompleteMcpEventSignInInput,
   type ScheduledTaskStartMcpEventSignInInput,
   type ScheduledTaskStartMcpEventSignInResult,
   type ScheduledTaskThreadMode,
@@ -175,7 +175,7 @@ export class ScheduledTaskWebhookOrigin extends Context.Reference<Effect.Effect<
 ) {}
 
 const noBots = () =>
-  Effect.fail(new McpEventRequestError({ message: "MCP event tasks need a Bot's thread." }));
+  Effect.fail(new McpEventRequestError({ message: "MCP event tasks are not available here." }));
 
 /** Reaches the MCP servers of the Bots whose threads event tasks run in. */
 export class ScheduledTaskMcpEventPublisher extends Context.Reference<McpEventPublisher>(
@@ -188,7 +188,6 @@ export class ScheduledTaskMcpEventPublisher extends Context.Reference<McpEventPu
       startSignIn: noBots,
       completeSignIn: noBots,
       signedIn: () => Effect.succeed(false),
-      signOut: () => Effect.void,
     }),
   },
 ) {}
@@ -385,18 +384,14 @@ export class ScheduledTaskService extends Context.Service<
     readonly rotateWebhookToken: (
       input: ScheduledTaskRotateWebhookTokenInput,
     ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
-    /**
-     * The page where the user signs an event task in to its MCP server. `origin` is where that
-     * user's browser reaches this server, which the page sends it back to.
-     */
+    /** The page where the user approves T3's sign-in to an event task's MCP server. */
     readonly startMcpEventSignIn: (
-      input: ScheduledTaskStartMcpEventSignInInput & { readonly origin: string },
+      input: ScheduledTaskStartMcpEventSignInInput,
     ) => Effect.Effect<ScheduledTaskStartMcpEventSignInResult, ScheduledTaskError>;
-    /** Ends the sign-in `state` names and subscribes its task. A null code is a refusal. */
-    readonly completeMcpEventSignIn: (input: {
-      readonly state: string;
-      readonly code: string | null;
-    }) => Effect.Effect<void, ScheduledTaskError>;
+    /** Ends the sign-in with the address the browser landed on, then subscribes the task. */
+    readonly completeMcpEventSignIn: (
+      input: ScheduledTaskCompleteMcpEventSignInInput,
+    ) => Effect.Effect<void, ScheduledTaskError>;
     readonly listWebhookDeliveries: (
       input: ScheduledTaskListWebhookDeliveriesInput,
     ) => Effect.Effect<ScheduledTaskListWebhookDeliveriesResult, ScheduledTaskError>;
@@ -802,15 +797,15 @@ export const layer = Layer.effect(
           id,
           Effect.gen(function* () {
             const task = yield* findTask(id);
-            if (task === null || task.schedule.type !== "mcp_event") return "deleted";
-            if (!task.enabled || webhookPolicyBlock !== undefined) return "paused";
+            if (task === null || task.schedule.type !== "mcp_event") return null;
+            if (!task.enabled || webhookPolicyBlock !== undefined) return null;
             const credentials = yield* findWebhookCredentials(id);
-            if (credentials?.token == null || credentials.secret === null) return "paused";
+            if (credentials?.token == null || credentials.secret === null) return null;
             return {
               task: {
                 id: task.id,
                 createdAt: task.createdAt,
-                threadId: task.threadId,
+                projectId: task.projectId,
                 schedule: task.schedule,
               },
               url: mcpEventDeliveryUrl(id, credentials.token, yield* readWebhookOrigin),
@@ -1336,7 +1331,7 @@ export const layer = Layer.effect(
                     ? "The task was paused before this delivery ran."
                     : active.schedule.type === "mcp_event"
                       ? yield* mcpEvents.unavailable({
-                          threadId: active.threadId,
+                          projectId: active.projectId,
                           schedule: active.schedule,
                         })
                       : null;
@@ -1889,7 +1884,7 @@ export const layer = Layer.effect(
           );
         }
         yield* mcpEventPublisher
-          .resolve({ threadId, server: input.schedule.server })
+          .resolve({ projectId: input.projectId, server: input.schedule.server })
           .pipe(Effect.mapError((error) => taskError(error.message, { taskId: id })));
       }
       // Refused on save rather than at run time; a disabled task can still be saved, so one
@@ -2250,54 +2245,44 @@ export const layer = Layer.effect(
       return { task: yield* loadTask(input.id) };
     });
 
-    const startMcpEventSignIn: ScheduledTaskService["Service"]["startMcpEventSignIn"] = Effect.fn(
-      "ScheduledTaskService.startMcpEventSignIn",
-    )(function* (input) {
-      const task = yield* loadTask(input.id);
-      if (task.schedule.type !== "mcp_event" || task.threadId === null) {
-        return yield* taskError("Only MCP event tasks sign in to a server.", { taskId: input.id });
+    /** The MCP server an event task signs in to, when T3's sign-in is the one it uses. */
+    const mcpEventSignInServer = Effect.fnUntraced(function* (id: ScheduledTaskId) {
+      const task = yield* loadTask(id);
+      if (task.schedule.type !== "mcp_event") {
+        return yield* taskError("Only MCP event tasks sign in to a server.", { taskId: id });
       }
       if (webhookPolicyBlock !== undefined) {
-        return yield* taskError(webhookPolicyBlock, { taskId: input.id });
+        return yield* taskError(webhookPolicyBlock, { taskId: id });
       }
-      const origin = URL.canParse(input.origin) ? new URL(input.origin) : null;
-      if (
-        origin === null ||
-        (origin.protocol !== "http:" && origin.protocol !== "https:") ||
-        origin.origin !== input.origin
-      ) {
-        return yield* taskError("This connection has no address a browser can return to.", {
-          taskId: input.id,
-        });
-      }
-      const failed = (error: McpEventRequestError) =>
-        taskError(error.message, { taskId: input.id, cause: error.cause });
       const server = yield* mcpEventPublisher
-        .resolve({ threadId: task.threadId, server: task.schedule.server })
-        .pipe(Effect.mapError(failed));
+        .resolve({ projectId: task.projectId, server: task.schedule.server })
+        .pipe(Effect.mapError((error) => taskError(error.message, { taskId: id })));
       if (sendsAuthorization(server)) {
         return yield* taskError(
           `MCP server "${task.schedule.server}" sends its own Authorization header, so there is no sign-in to do.`,
-          { taskId: input.id },
+          { taskId: id },
         );
       }
+      return server;
+    });
+
+    const startMcpEventSignIn: ScheduledTaskService["Service"]["startMcpEventSignIn"] = Effect.fn(
+      "ScheduledTaskService.startMcpEventSignIn",
+    )(function* (input) {
+      const server = yield* mcpEventSignInServer(input.id);
       const authorizationUrl = yield* mcpEventPublisher
-        .startSignIn({
-          task,
-          server,
-          redirectUri: `${origin.origin}${SCHEDULED_TASK_MCP_EVENT_SIGN_IN_CALLBACK_PATH}`,
-        })
-        .pipe(Effect.mapError(failed));
+        .startSignIn(server)
+        .pipe(Effect.mapError((error) => taskError(error.message, { taskId: input.id })));
       return { authorizationUrl };
     });
 
     const completeMcpEventSignIn: ScheduledTaskService["Service"]["completeMcpEventSignIn"] =
       Effect.fn("ScheduledTaskService.completeMcpEventSignIn")(function* (input) {
-        const taskId = yield* mcpEventPublisher
-          .completeSignIn(input)
-          .pipe(Effect.mapError((error) => taskError(error.message, { cause: error.cause })));
-        yield* Effect.annotateCurrentSpan({ "scheduled_task.id": taskId });
-        yield* syncMcpEvents(taskId);
+        const server = yield* mcpEventSignInServer(input.id);
+        yield* mcpEventPublisher
+          .completeSignIn(server, input.callbackUrl)
+          .pipe(Effect.mapError((error) => taskError(error.message, { taskId: input.id })));
+        yield* syncMcpEvents(input.id);
       });
 
     const deliveryHeaders = (row: WebhookDeliveryRow): Readonly<Record<string, string>> =>

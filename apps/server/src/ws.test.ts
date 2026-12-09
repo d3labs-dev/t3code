@@ -2001,7 +2001,6 @@ it.effect.each([
             yield* ServerBrowser.ServerBrowser,
             () => Effect.void,
             { secretReferences: true },
-            "http://127.0.0.1:3773",
           ).pipe(Layer.provide(configRpcServices)),
         ),
       );
@@ -2224,7 +2223,6 @@ it.effect(
             yield* ServerBrowser.ServerBrowser,
             () => Effect.void,
             { secretReferences: true },
-            "http://127.0.0.1:3773",
           ).pipe(Layer.provide(configRpcServices)),
         ),
       );
@@ -2360,7 +2358,6 @@ it.effect("a scratch folder whose Git check recovers after the snapshot reaches 
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
-          "http://127.0.0.1:3773",
         ).pipe(Layer.provide(configRpcServices)),
       ),
     );
@@ -2434,7 +2431,6 @@ it.effect("access changes made while the snapshot loads reach the client after i
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
-          "http://127.0.0.1:3773",
         ).pipe(
           Layer.merge(RpcAuthorization.layer([AuthAccessReadScope])),
           Layer.provide(
@@ -2654,7 +2650,6 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
-          "http://127.0.0.1:3773",
         ).pipe(Layer.provide(configRpcServices)),
       ),
     );
@@ -3123,7 +3118,6 @@ it.effect(
             yield* ServerBrowser.ServerBrowser,
             () => Effect.void,
             { secretReferences: true },
-            "http://127.0.0.1:3773",
           ).pipe(Layer.provide(configRpcServices)),
         ),
       );
@@ -3324,7 +3318,6 @@ it.effect(
               browser,
               () => Effect.void,
               { secretReferences: true },
-              "http://127.0.0.1:3773",
             ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
           ),
         );
@@ -3416,7 +3409,6 @@ it.effect(
               browser,
               () => Effect.void,
               { secretReferences: true },
-              "http://127.0.0.1:3773",
             ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
           ),
         );
@@ -3502,7 +3494,6 @@ it.effect("a git action that fails partway still refreshes the repository status
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
-          "http://127.0.0.1:3773",
         ).pipe(
           Layer.provide(services),
           Layer.merge(RpcAuthorization.layer([AuthSourceControlWriteScope])),
@@ -4737,7 +4728,6 @@ it.effect("ACP session RPCs list a thread missing its history and repair it on i
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
-          "http://127.0.0.1:3773",
         ).pipe(
           Layer.provide(services),
           Layer.merge(
@@ -4921,7 +4911,6 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
         yield* ServerBrowser.ServerBrowser,
         () => Effect.void,
         { secretReferences: true },
-        "http://127.0.0.1:3773",
       ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
     ),
   );
@@ -4990,7 +4979,6 @@ const makeAcpRegistryClient = Effect.fn("test.makeAcpRegistryClient")(function* 
         yield* ServerBrowser.ServerBrowser,
         () => Effect.void,
         { secretReferences: true },
-        "http://127.0.0.1:3773",
       ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
     ),
   );
@@ -5217,7 +5205,6 @@ const makeOmittableShellWireCaller = Effect.fn("test.makeOmittableShellWireCalle
         yield* ServerBrowser.ServerBrowser,
         () => Effect.void,
         { secretReferences: true },
-        "http://127.0.0.1:3773",
       ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
     ),
     Effect.provideService(RpcServer.Protocol, protocol),
@@ -5657,7 +5644,6 @@ it.effect(
             yield* ServerBrowser.ServerBrowser,
             () => Effect.void,
             { secretReferences: true },
-            "http://127.0.0.1:3773",
           ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
         ),
       );
@@ -6029,7 +6015,6 @@ it.effect(
             yield* ServerBrowser.ServerBrowser,
             () => Effect.void,
             { secretReferences: true },
-            "http://127.0.0.1:3773",
           ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
         ),
       );
@@ -6538,7 +6523,6 @@ it.effect(
             yield* ServerBrowser.ServerBrowser,
             () => Effect.void,
             { secretReferences: true },
-            "http://127.0.0.1:3773",
           ).pipe(
             Layer.provide(services),
             Layer.merge(RpcAuthorization.layer([AuthOrchestrationReadScope])),
@@ -6870,7 +6854,6 @@ it.effect(
             yield* ServerBrowser.ServerBrowser,
             () => Effect.void,
             { secretReferences: true },
-            "http://127.0.0.1:3773",
           ).pipe(
             Layer.provide(services),
             Layer.merge(RpcAuthorization.layer([AuthOrchestrationReadScope])),
@@ -6991,7 +6974,6 @@ it.effect("vcs.refreshStatus omits the full status payload when omitResult is tr
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
-          "http://127.0.0.1:3773",
         ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
       ),
     );

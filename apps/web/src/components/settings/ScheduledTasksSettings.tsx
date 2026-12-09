@@ -814,13 +814,11 @@ function ScheduledTaskRow({
   const remove = useAtomCommand(serverEnvironment.deleteScheduledTask, {
     label: "scheduled task delete",
   });
-  const startSignIn = useMcpEventSignIn(environmentId);
+  const mcpEventSignIn = useMcpEventSignIn(environmentId);
   const needsSignIn = task.subscription?.needsSignIn === true;
-  const signIn = async () => {
+  const signIn = () => {
     if (busy || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
-    setBusy(true);
-    await startSignIn(task);
-    setBusy(false);
+    mcpEventSignIn.begin(task);
   };
   const act = async (action: "toggle" | "run" | "delete") => {
     if (busy || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
@@ -905,7 +903,7 @@ function ScheduledTaskRow({
               variant="outline"
               disabled={busy || !canOperate}
               aria-label={gt`Sign in for ${{ title: task.title }}`}
-              onClick={() => void signIn()}
+              onClick={signIn}
             >
               <T>Sign in</T>
             </Button>
@@ -937,7 +935,7 @@ function ScheduledTaskRow({
                 </MenuItem>
               ) : null}
               {task.subscription?.signedIn === true && !needsSignIn ? (
-                <MenuItem onClick={() => void signIn()}>
+                <MenuItem onClick={signIn}>
                   <LogInIcon />
                   <T>Sign in again</T>
                 </MenuItem>
@@ -967,6 +965,7 @@ function ScheduledTaskRow({
               onClose={() => setDeliveriesOpen(false)}
             />
           ) : null}
+          {mcpEventSignIn.dialog}
         </div>
       }
     />
