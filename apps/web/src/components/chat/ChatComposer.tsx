@@ -1266,6 +1266,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerEditorRef = useRef<ComposerPromptEditorHandle>(null);
   const pasteAsTextShortcutUntilRef = useRef(0);
   const composerFormRef = useRef<HTMLFormElement>(null);
+  const composerDockRef = useRef<HTMLDivElement>(null);
   const composerAttachInputRef = useRef<HTMLInputElement>(null);
   const composerSurfaceRef = useRef<HTMLDivElement>(null);
   const providerInputRejectedRef = useRef(false);
@@ -3775,6 +3776,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       const composerSurface = composerSurfaceRef.current;
       const composerForm = composerFormRef.current;
+      const composerDock = composerDockRef.current;
       const activeElement = document.activeElement;
       if (isInsideRestingComposerControlScope(activeElement)) {
         return;
@@ -3782,7 +3784,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (
         activeElement instanceof Node &&
         ((composerSurface && composerSurface.contains(activeElement)) ||
-          (composerForm && composerForm.contains(activeElement)))
+          (composerForm && composerForm.contains(activeElement)) ||
+          (composerDock && composerDock.contains(activeElement)))
       ) {
         return;
       }
@@ -4221,70 +4224,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
     },
   );
-  const composerForm = (
-    <form
-      ref={composerFormRef}
-      onSubmit={submitComposerStable}
-      onKeyDown={(event) => {
-        if (
-          event.key === "Escape" &&
-          composerSendHeld &&
-          !event.defaultPrevented &&
-          !event.nativeEvent.isComposing
-        ) {
-          event.preventDefault();
-          cancelHeldSend();
-        }
-      }}
-      onFocusCapture={(event) => {
-        const activeElement = event.target;
-        if (
-          activeElement instanceof Element &&
-          activeElement.closest('[data-testid="composer-editor"]')
-        ) {
-          onTypingGuardFocus();
-        }
-        if (composerControlsCollapsed && isInsideRestingComposerControlScope(activeElement)) {
-          return;
-        }
-        if (isInsideCollapsedComposerControls(activeElement)) {
-          return;
-        }
+  // Outside the form: a card's own <form> nested in it never gets its submit in Chromium.
+  const composerDock = (
+    <div
+      ref={composerDockRef}
+      className="mx-auto w-full min-w-0 max-w-(--chat-content-max-width)"
+      onFocusCapture={() => {
         if (composerBlurFrameRef.current !== null) {
           window.cancelAnimationFrame(composerBlurFrameRef.current);
           composerBlurFrameRef.current = null;
         }
         setIsComposerFocused(true);
       }}
-      onBlurCapture={(event) => {
-        if (
-          event.target instanceof Element &&
-          event.target.closest('[data-testid="composer-editor"]')
-        ) {
-          pendingPromptHistoryRef.current = null;
-          onTypingGuardBlur();
-        }
-        scheduleComposerCollapseCheck();
-      }}
-      onDragEnterCapture={(event) => {
-        if (isInsideRestingComposerControlScope(event.target)) return;
-        composerMentionDragHandlers.onDragEnter(event);
-      }}
-      onDragOverCapture={(event) => {
-        if (isInsideRestingComposerControlScope(event.target)) return;
-        composerMentionDragHandlers.onDragOver(event);
-      }}
-      onDragLeaveCapture={(event) => {
-        if (isInsideRestingComposerControlScope(event.target)) return;
-        onComposerMentionDragLeaveCapture(event);
-      }}
-      onDropCapture={(event) => {
-        if (isInsideRestingComposerControlScope(event.target)) return;
-        composerMentionDragHandlers.onDrop(event);
-      }}
-      className="mx-auto w-full min-w-0 max-w-(--chat-content-max-width)"
-      data-chat-composer-form="true"
-      {...threadContextDropTargetProps()}
+      onBlurCapture={scheduleComposerCollapseCheck}
     >
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
@@ -4352,6 +4304,73 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           onToggleMenu={toggleStashMenuStable}
         />
       </ComposerBanner.Dock>
+    </div>
+  );
+  const composerForm = (
+    <form
+      ref={composerFormRef}
+      onSubmit={submitComposerStable}
+      onKeyDown={(event) => {
+        if (
+          event.key === "Escape" &&
+          composerSendHeld &&
+          !event.defaultPrevented &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          cancelHeldSend();
+        }
+      }}
+      onFocusCapture={(event) => {
+        const activeElement = event.target;
+        if (
+          activeElement instanceof Element &&
+          activeElement.closest('[data-testid="composer-editor"]')
+        ) {
+          onTypingGuardFocus();
+        }
+        if (composerControlsCollapsed && isInsideRestingComposerControlScope(activeElement)) {
+          return;
+        }
+        if (isInsideCollapsedComposerControls(activeElement)) {
+          return;
+        }
+        if (composerBlurFrameRef.current !== null) {
+          window.cancelAnimationFrame(composerBlurFrameRef.current);
+          composerBlurFrameRef.current = null;
+        }
+        setIsComposerFocused(true);
+      }}
+      onBlurCapture={(event) => {
+        if (
+          event.target instanceof Element &&
+          event.target.closest('[data-testid="composer-editor"]')
+        ) {
+          pendingPromptHistoryRef.current = null;
+          onTypingGuardBlur();
+        }
+        scheduleComposerCollapseCheck();
+      }}
+      onDragEnterCapture={(event) => {
+        if (isInsideRestingComposerControlScope(event.target)) return;
+        composerMentionDragHandlers.onDragEnter(event);
+      }}
+      onDragOverCapture={(event) => {
+        if (isInsideRestingComposerControlScope(event.target)) return;
+        composerMentionDragHandlers.onDragOver(event);
+      }}
+      onDragLeaveCapture={(event) => {
+        if (isInsideRestingComposerControlScope(event.target)) return;
+        onComposerMentionDragLeaveCapture(event);
+      }}
+      onDropCapture={(event) => {
+        if (isInsideRestingComposerControlScope(event.target)) return;
+        composerMentionDragHandlers.onDrop(event);
+      }}
+      className="mx-auto w-full min-w-0 max-w-(--chat-content-max-width)"
+      data-chat-composer-form="true"
+      {...threadContextDropTargetProps()}
+    >
       {showComposerAttachAction ? (
         <ComposerAttachInput
           ref={composerAttachInputRef}
@@ -4820,6 +4839,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Outside the form: React events bubble through portals into the composer's form handlers.
   return (
     <>
+      {composerDock}
       {composerForm}
       {addProviderRequest ? (
         <Suspense fallback={null}>
