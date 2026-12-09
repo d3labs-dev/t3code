@@ -17,8 +17,6 @@ import {
 } from "../../../native/v5-workspace-context";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "../AdaptiveWorkspaceLayout";
-import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
-import { useOpenHiddenPullRequests } from "./navigation-tabs";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { shouldRestoreNativeSearch } from "./workspace-tabs-state";
 import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
@@ -57,7 +55,6 @@ export function WorkspaceToolbar(props: {
   const { panes } = useWorkspacePaneState();
   const searchRef = useRef<SearchBarCommands>(null);
   const settingsMenu = useSettingsEnvironmentMenu();
-  const openPullRequests = useOpenHiddenPullRequests();
   // The Settings list takes the selected tab's place, so search follows it.
   const selectedTab = workspace.settingsOpen ? "settings" : workspace.state.selectedTab;
   const tab = workspace.state.tabs[selectedTab];
@@ -254,13 +251,6 @@ export function WorkspaceToolbar(props: {
               onPress={focusSearch}
             />
           )}
-          {selectedTab === "threads" && openPullRequests ? (
-            <Toolbar.Button
-              accessibilityLabel={gt`Pull requests`}
-              icon={PullRequestGlyph.pullRequest}
-              onPress={openPullRequests}
-            />
-          ) : null}
         </Toolbar>
       )}
       <Toolbar placement="bottom">
