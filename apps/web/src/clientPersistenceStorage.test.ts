@@ -58,6 +58,7 @@ describe("clientPersistenceStorage", () => {
     },
   );
 
+  // Fork-only tests stay below so upstream syncs merge cleanly.
   it.each([{ enabled: false }, { enabled: true }])(
     "keeps background visibility after reload: %j",
     async ({ enabled }) => {

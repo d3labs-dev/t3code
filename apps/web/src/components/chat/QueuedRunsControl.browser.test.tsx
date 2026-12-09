@@ -106,43 +106,6 @@ async function renderQueue(props: Partial<ComponentProps<typeof QueuedRunsContro
   return renderUi(<QueuedRunsControl {...baseProps} {...props} />);
 }
 
-it("folds a coding thread's update to its title and status until expanded", async () => {
-  setup();
-  const text =
-    "[Coding thread update: Ship the queue fold (thread:coder), status: completed]\n\nOpened PR #12.\n\n## Verification\nAll checks pass.";
-  state.workflow = {
-    activeRun: { id: "run:active" },
-    queuedRuns: [
-      {
-        run: { id: "run:update", userMessageId: "message:update" },
-        text,
-        attachments: [],
-        message: {
-          id: "message:update",
-          role: "user",
-          createdAt: DateTime.makeUnsafe("2026-10-27T12:00:00.000Z"),
-          text,
-          createdBy: "agent",
-          creationSource: "server",
-          senderThreadId: "thread:coder",
-        },
-      },
-    ],
-  };
-
-  await using _screen = await renderQueue();
-
-  const fold = page.getByRole("button", { name: /^Ship the queue fold/ });
-  await expect.element(fold).toHaveAttribute("aria-expanded", "false");
-  await expect.element(page.getByText("Completed")).toBeVisible();
-  await expect.element(page.getByText("Sent by T3 Code")).not.toBeInTheDocument();
-  await expect.element(page.getByText("All checks pass.")).not.toBeInTheDocument();
-
-  await fold.click();
-  await expect.element(page.getByRole("heading", { name: "Verification" })).toBeVisible();
-  await expect.element(page.getByText("All checks pass.")).toBeVisible();
-});
-
 it("does not re-render while assistant text streams into the thread", async () => {
   setup();
   state.workflow = {
@@ -259,4 +222,42 @@ it("shows a queued code fragment with its first line's indentation", async () =>
   const bubble = page.getByText("retries: 3", { exact: false });
   await expect.element(bubble).toBeVisible();
   expect(bubble.element().textContent).toBe(fragment);
+});
+
+// Fork-only tests stay below so upstream syncs merge cleanly.
+it("folds a coding thread's update to its title and status until expanded", async () => {
+  setup();
+  const text =
+    "[Coding thread update: Ship the queue fold (thread:coder), status: completed]\n\nOpened PR #12.\n\n## Verification\nAll checks pass.";
+  state.workflow = {
+    activeRun: { id: "run:active" },
+    queuedRuns: [
+      {
+        run: { id: "run:update", userMessageId: "message:update" },
+        text,
+        attachments: [],
+        message: {
+          id: "message:update",
+          role: "user",
+          createdAt: DateTime.makeUnsafe("2026-10-27T12:00:00.000Z"),
+          text,
+          createdBy: "agent",
+          creationSource: "server",
+          senderThreadId: "thread:coder",
+        },
+      },
+    ],
+  };
+
+  await using _screen = await renderQueue();
+
+  const fold = page.getByRole("button", { name: /^Ship the queue fold/ });
+  await expect.element(fold).toHaveAttribute("aria-expanded", "false");
+  await expect.element(page.getByText("Completed")).toBeVisible();
+  await expect.element(page.getByText("Sent by T3 Code")).not.toBeInTheDocument();
+  await expect.element(page.getByText("All checks pass.")).not.toBeInTheDocument();
+
+  await fold.click();
+  await expect.element(page.getByRole("heading", { name: "Verification" })).toBeVisible();
+  await expect.element(page.getByText("All checks pass.")).toBeVisible();
 });

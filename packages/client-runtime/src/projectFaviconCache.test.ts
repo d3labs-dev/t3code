@@ -112,6 +112,7 @@ describe("persistent project favicon cache", () => {
   });
 });
 
+// Fork-only tests stay below so upstream syncs merge cleanly.
 describe("persistent Bot avatar cache", () => {
   it("downloads each avatar once per environment, whatever URL signs it", async () => {
     const { storage } = memoryStorage<BotAvatarEntry>();

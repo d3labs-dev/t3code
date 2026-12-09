@@ -24,18 +24,18 @@ import { PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
 import type { PiRpcRecord } from "./rpc.ts";
 
 const decodeJsonLine = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
-export const encodeJsonLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const encodeJsonLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
-export const PI_INSTANCE_ID = ProviderInstanceId.make("pi");
-export const THREAD_ID = ThreadId.make("thread-pi-test");
-export const SESSION_ID = ProviderSessionId.make("provider-session-pi-test");
-export const FAKE_SESSION_FILE = "/fake/.pi/agent/sessions/--workspace--/0001_abc.jsonl";
+const PI_INSTANCE_ID = ProviderInstanceId.make("pi");
+const THREAD_ID = ThreadId.make("thread-pi-test");
+const SESSION_ID = ProviderSessionId.make("provider-session-pi-test");
+const FAKE_SESSION_FILE = "/fake/.pi/agent/sessions/--workspace--/0001_abc.jsonl";
 /** Deliberately outside the valid pid range so a group-kill can never land. */
-export const FAKE_PID = 999_999_999;
+const FAKE_PID = 999_999_999;
 
-export const at = (seconds: number) => DateTime.makeUnsafe(seconds * 1000);
+const at = (seconds: number) => DateTime.makeUnsafe(seconds * 1000);
 
-export const sessionMessage = (
+const sessionMessage = (
   id: string,
   parentId: string | null,
   role: "user" | "assistant",
@@ -48,13 +48,13 @@ export const sessionMessage = (
   message: { role, content: [] },
 });
 
-export const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd: null,
 });
 
-export const modelSelection = (model: string): ModelSelection => ({
+const modelSelection = (model: string): ModelSelection => ({
   instanceId: PI_INSTANCE_ID,
   model,
 });
@@ -113,7 +113,7 @@ interface FakePi {
 }
 
 /** Pi omits `model` when none is selected and `sessionName` until one is set. */
-export const recordedIdleState = (sessionFile: string) => ({
+const recordedIdleState = (sessionFile: string) => ({
   thinkingLevel: "high",
   isStreaming: false,
   isCompacting: false,
@@ -127,10 +127,10 @@ export const recordedIdleState = (sessionFile: string) => ({
 });
 
 /** Pi 1.4.0 rejects every prompt while compaction runs, including steers. */
-export const PI_COMPACTING_PROMPT_ERROR =
+const PI_COMPACTING_PROMPT_ERROR =
   "Cannot submit a prompt while compaction is in progress. Wait for compaction to finish and retry.";
 
-export const makeFakePiWithResponses = Effect.fnUntraced(function* (
+const makeFakePiWithResponses = Effect.fnUntraced(function* (
   override?: (request: PiRpcRecord, response: PiRpcRecord) => Effect.Effect<PiRpcRecord>,
 ) {
   const stdout = yield* Queue.unbounded<Uint8Array, Cause.Done>();
@@ -454,7 +454,7 @@ export const makeFakePiWithResponses = Effect.fnUntraced(function* (
 
 export const makeFakePi: Effect.Effect<FakePi> = makeFakePiWithResponses();
 
-export const makeAdapter = Effect.fnUntraced(function* (
+const makeAdapter = Effect.fnUntraced(function* (
   fake: FakePi,
   launchArgs = "",
   forkFake?: FakePi,

@@ -2,8 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import { ScheduledTaskSchedule, ScheduledTaskUpsertSchedule } from "./scheduledTask.ts";
-
-const decodeSchedule = Schema.decodeUnknownSync(ScheduledTaskSchedule);
 const decodeUpsertSchedule = Schema.decodeUnknownSync(ScheduledTaskUpsertSchedule);
 
 describe("ScheduledTaskSchedule", () => {
@@ -24,6 +22,19 @@ describe("ScheduledTaskSchedule", () => {
   });
 });
 
+it.each(["literal", "{{body.bad", "{{unknown.field}}"])(
+  "rejects invalid dedupe template %s",
+  (replayKey) => {
+    expect(() => decodeUpsertSchedule({ type: "webhook", dedupe: { replayKey } })).toThrow();
+    expect(() =>
+      decodeUpsertSchedule({ type: "webhook", dedupe: { coalesceKey: replayKey } }),
+    ).toThrow();
+  },
+);
+
+// Fork-only tests stay below so upstream syncs merge cleanly.
+const decodeSchedule = Schema.decodeUnknownSync(ScheduledTaskSchedule);
+
 describe("MCP event schedules", () => {
   const schedule = { type: "mcp_event", server: "executor", event: "whatsapp.message.received" };
 
@@ -37,13 +48,3 @@ describe("MCP event schedules", () => {
     expect(() => decodeUpsertSchedule({ ...schedule, server: " " })).toThrow();
   });
 });
-
-it.each(["literal", "{{body.bad", "{{unknown.field}}"])(
-  "rejects invalid dedupe template %s",
-  (replayKey) => {
-    expect(() => decodeUpsertSchedule({ type: "webhook", dedupe: { replayKey } })).toThrow();
-    expect(() =>
-      decodeUpsertSchedule({ type: "webhook", dedupe: { coalesceKey: replayKey } }),
-    ).toThrow();
-  },
-);

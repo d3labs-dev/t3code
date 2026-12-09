@@ -1082,6 +1082,7 @@ describe("sidebar thread card layout", () => {
   });
 });
 
+// Fork-only tests stay below so upstream syncs merge cleanly.
 describe("sidebar Bots shelf", () => {
   it("lists a thread a Bot started in the Bots shelf, not in the main list", async () => {
     using stack = new DisposableStack();

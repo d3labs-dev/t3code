@@ -1299,111 +1299,6 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
-  it.effect("starts an idle compaction right after a run, while the run's capture is pending", () =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
-      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-idle-compact-" });
-      const threadId = ThreadId.make("runtime-layer-compact-after-run");
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make(`${threadId}:create`),
-        threadId,
-        projectId: ProjectId.make(`${threadId}:project`),
-        title: "Idle thread",
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: cwd,
-      });
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make(`${threadId}:turn`),
-        messageId: MessageId.make(`${threadId}:turn`),
-        threadId,
-        text: "Plan the release",
-        attachments: [],
-        createdBy: "user",
-        creationSource: "web",
-        dispatchMode: { type: "start_immediately" },
-      });
-      const turning = yield* orchestrator.getThreadProjection(threadId);
-      const turn = turning.runs[0]!;
-      const node = turning.nodes.find((candidate) => candidate.id === turn.rootNodeId)!;
-      // The provider completion is the fixture boundary; the capture runs as a real effect.
-      yield* outbox.cancelUnsettled({
-        threadId,
-        effectTypes: ["provider-turn.start"],
-        reason: "provider completion supplied by fixture",
-      });
-      const now = yield* DateTime.now;
-      const completeCommandId = CommandId.make(`${threadId}:turn-complete`);
-      yield* eventSink.writeWithEffects({
-        commandId: completeCommandId,
-        events: [
-          {
-            id: EventId.make(`${threadId}:turn-node`),
-            type: "node.updated",
-            threadId,
-            runId: turn.id,
-            nodeId: node.id,
-            occurredAt: now,
-            payload: { ...node, status: "completed", completedAt: now },
-          },
-          {
-            id: EventId.make(`${threadId}:turn-run`),
-            type: "run.updated",
-            threadId,
-            runId: turn.id,
-            occurredAt: now,
-            payload: { ...turn, status: "completed", startedAt: now, completedAt: now },
-          },
-        ],
-        effects: [
-          {
-            id: `effect:checkpoint.capture:${turn.id}`,
-            commandId: completeCommandId,
-            threadId,
-            request: {
-              type: "checkpoint.capture",
-              runId: turn.id,
-              scopeId: node.checkpointScopeId!,
-            },
-          },
-        ],
-      });
-
-      const compactMessageId = MessageId.make(`${threadId}:compact`);
-      const compact = yield* orchestrator
-        .dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make(`${threadId}:compact`),
-          messageId: compactMessageId,
-          threadId,
-          text: IDLE_COMPACTION_TEXT,
-          attachments: [],
-          createdBy: "agent",
-          creationSource: "server",
-          idleCompaction: "beforeCacheExpires",
-          dispatchMode: { type: "start_immediately" },
-        })
-        .pipe(Effect.forkChild({ startImmediately: true }));
-      yield* worker.drain(1);
-      yield* Fiber.join(compact);
-
-      const projection = yield* orchestrator.getThreadProjection(threadId);
-      const compactRun = projection.runs.find((run) => run.userMessageId === compactMessageId);
-      assert.isDefined(compactRun);
-      assert.notEqual(compactRun!.status, "queued");
-    }).pipe(Effect.provide(Layer.merge(Layer.fresh(layerTest), NodeServices.layer))),
-  );
-
   it.effect("captures and repeatedly rewinds non-Git conversations without losing run links", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -3431,6 +3326,112 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       assert.equal(transfer.basePoint?.runId, baseRunId);
       assert.isNull(transfer.error);
     }),
+  );
+
+  // Fork-only tests stay below so upstream syncs merge cleanly.
+  it.effect("starts an idle compaction right after a run, while the run's capture is pending", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-idle-compact-" });
+      const threadId = ThreadId.make("runtime-layer-compact-after-run");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId: ProjectId.make(`${threadId}:project`),
+        title: "Idle thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: cwd,
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`${threadId}:turn`),
+        messageId: MessageId.make(`${threadId}:turn`),
+        threadId,
+        text: "Plan the release",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const turning = yield* orchestrator.getThreadProjection(threadId);
+      const turn = turning.runs[0]!;
+      const node = turning.nodes.find((candidate) => candidate.id === turn.rootNodeId)!;
+      // The provider completion is the fixture boundary; the capture runs as a real effect.
+      yield* outbox.cancelUnsettled({
+        threadId,
+        effectTypes: ["provider-turn.start"],
+        reason: "provider completion supplied by fixture",
+      });
+      const now = yield* DateTime.now;
+      const completeCommandId = CommandId.make(`${threadId}:turn-complete`);
+      yield* eventSink.writeWithEffects({
+        commandId: completeCommandId,
+        events: [
+          {
+            id: EventId.make(`${threadId}:turn-node`),
+            type: "node.updated",
+            threadId,
+            runId: turn.id,
+            nodeId: node.id,
+            occurredAt: now,
+            payload: { ...node, status: "completed", completedAt: now },
+          },
+          {
+            id: EventId.make(`${threadId}:turn-run`),
+            type: "run.updated",
+            threadId,
+            runId: turn.id,
+            occurredAt: now,
+            payload: { ...turn, status: "completed", startedAt: now, completedAt: now },
+          },
+        ],
+        effects: [
+          {
+            id: `effect:checkpoint.capture:${turn.id}`,
+            commandId: completeCommandId,
+            threadId,
+            request: {
+              type: "checkpoint.capture",
+              runId: turn.id,
+              scopeId: node.checkpointScopeId!,
+            },
+          },
+        ],
+      });
+
+      const compactMessageId = MessageId.make(`${threadId}:compact`);
+      const compact = yield* orchestrator
+        .dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${threadId}:compact`),
+          messageId: compactMessageId,
+          threadId,
+          text: IDLE_COMPACTION_TEXT,
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "server",
+          idleCompaction: "beforeCacheExpires",
+          dispatchMode: { type: "start_immediately" },
+        })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* worker.drain(1);
+      yield* Fiber.join(compact);
+
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const compactRun = projection.runs.find((run) => run.userMessageId === compactMessageId);
+      assert.isDefined(compactRun);
+      assert.notEqual(compactRun!.status, "queued");
+    }).pipe(Effect.provide(Layer.merge(Layer.fresh(layerTest), NodeServices.layer))),
   );
 });
 
@@ -11423,6 +11424,8 @@ it.layer(layerTest)("snooze queued runs", (it) => {
         }
       }),
   );
+
+  // Fork-only tests stay below so upstream syncs merge cleanly.
   it.effect("drops an idle compaction that arrives after the user's message", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

@@ -70,6 +70,7 @@ describe("verifyWebhookSignature", () => {
   );
 });
 
+// Fork-only tests stay below so upstream syncs merge cleanly.
 describe("verifyStandardWebhook", () => {
   const key = Buffer.alloc(32, 1);
   const secret = `whsec_${key.toString("base64")}`;

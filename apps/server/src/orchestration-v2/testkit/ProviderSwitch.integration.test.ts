@@ -5929,6 +5929,7 @@ describe("orchestration v2 provider switching", () => {
     }),
   );
 
+  // Fork-only tests stay below so upstream syncs merge cleanly.
   it.live("tells a Bot once what others changed between turns, and not its own edits", () =>
     Effect.gen(function* () {
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);

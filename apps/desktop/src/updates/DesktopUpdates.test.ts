@@ -1,7 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE, DesktopUpdateStateSchema } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -36,27 +35,6 @@ const nextPublishedState = (emit: () => void) =>
   });
 
 describe("DesktopUpdates", () => {
-  it.effect("downloads an update as soon as a background check finds it", () => {
-    const harness: ReturnType<typeof makeHarness> = makeHarness({
-      checkForUpdates: Effect.suspend(() => {
-        harness.emit("update-available", { version: "1.2.4" });
-        return flushCallbacks;
-      }),
-    });
-
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const updates = yield* DesktopUpdates.DesktopUpdates;
-        yield* updates.configure;
-
-        yield* TestClock.adjust(Duration.millis(15_000));
-        assert.equal(harness.checkCount(), 1);
-        assert.equal(harness.downloadCount(), 1);
-        assert.equal((yield* updates.getState).status, "downloading");
-      }),
-    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-  });
-
   it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
     Effect.gen(function* () {
       const linuxState = (packageType: string | undefined) =>

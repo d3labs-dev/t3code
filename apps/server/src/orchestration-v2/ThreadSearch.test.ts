@@ -183,29 +183,6 @@ const message = (
 });
 
 it.layer(layerTest)("ThreadSearch", (it) => {
-  it.effect("reads a Bot's thread messages by thread instead of scanning every message", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const request = { substrings: "[]", shortSpellings: "[]", threadIds: '["thread:bot"]' };
-      for (const query of [
-        ThreadSearch.threadHandoffHitsQuery(sql, request),
-        ThreadSearch.threadIndexedHitsQuery(sql, { ...request, match: null }),
-      ]) {
-        const plan = (yield* sql<{ readonly detail: string }>`EXPLAIN QUERY PLAN ${query}`).map(
-          (row) => row.detail,
-        );
-        assert.isTrue(
-          plan.some((detail) => /^SEARCH messages USING INDEX \S+ \(thread_id=\?/.test(detail)),
-          plan.join("\n"),
-        );
-        assert.isFalse(
-          plan.some((detail) => detail.startsWith("SCAN messages")),
-          plan.join("\n"),
-        );
-      }
-    }),
-  );
-
   it.effect("reads the newest hits without sorting all of them", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -450,6 +427,30 @@ it.layer(layerTest)("ThreadSearch", (it) => {
         matches.map((m) => m.threadId),
         [regular, scheduled],
       );
+    }),
+  );
+
+  // Fork-only tests stay below so upstream syncs merge cleanly.
+  it.effect("reads a Bot's thread messages by thread instead of scanning every message", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const request = { substrings: "[]", shortSpellings: "[]", threadIds: '["thread:bot"]' };
+      for (const query of [
+        ThreadSearch.threadHandoffHitsQuery(sql, request),
+        ThreadSearch.threadIndexedHitsQuery(sql, { ...request, match: null }),
+      ]) {
+        const plan = (yield* sql<{ readonly detail: string }>`EXPLAIN QUERY PLAN ${query}`).map(
+          (row) => row.detail,
+        );
+        assert.isTrue(
+          plan.some((detail) => /^SEARCH messages USING INDEX \S+ \(thread_id=\?/.test(detail)),
+          plan.join("\n"),
+        );
+        assert.isFalse(
+          plan.some((detail) => detail.startsWith("SCAN messages")),
+          plan.join("\n"),
+        );
+      }
     }),
   );
 });
@@ -970,6 +971,7 @@ it.effect("searches on the reader worker while the writer is busy", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+// Fork-only tests stay below so upstream syncs merge cleanly.
 it.effect.each([true, false])(
   "ThreadSearch.searchThreadMessages recalls every match in a Bot's threads (indexed: %s)",
   (indexed) =>

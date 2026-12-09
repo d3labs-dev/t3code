@@ -23,7 +23,6 @@ import {
 } from "./settings.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
-const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
@@ -212,16 +211,6 @@ describe("provider enabled defaults", () => {
   });
 });
 
-describe("ServerSettings shared Bot skills", () => {
-  it("shares no skills in settings saved before the setting existed, and rejects a blank name", () => {
-    expect(decodeServerSettings({}).botSharedSkills).toEqual([]);
-    expect(decodeServerSettings({ botSharedSkills: [" grilling "] }).botSharedSkills).toEqual([
-      "grilling",
-    ]);
-    expect(() => decodeServerSettingsPatch({ botSharedSkills: [" "] })).toThrow();
-  });
-});
-
 describe("ServerSettings.sourceControlWritingStyle", () => {
   it.each([
     { legacy: "", mode: "repo_conventions", customInstructions: "" },
@@ -261,6 +250,110 @@ it("validates remote device hosts and rejects ambiguous host ids", () => {
     decodeDeviceHostSettings({ deviceHosts: [{ ...host, target: "-oProxyCommand=bad" }] }),
   ).toThrow();
   expect(() => decodeDeviceHostSettings({ deviceHosts: [{ ...host, port: 0 }] })).toThrow();
+});
+
+describe("ServerSettings project overrides across versions", () => {
+  it("sends back an override key from a newer server when an older client edits the entry", () => {
+    const projectId = ProjectId.make("project-a");
+    // As an older client reads a newer server's settings, with one key it does not know.
+    const entry = decodeServerSettings({
+      projectSettingsOverrides: {
+        [projectId]: { defaultAutoPull: true, addedByNewerServer: { mode: "kept" } },
+      },
+    }).projectSettingsOverrides[projectId];
+
+    const sent = encodeServerSettingsPatch({
+      projectSettingsOverrides: { [projectId]: { ...entry, defaultAutoPull: false } },
+    });
+
+    expect(decodeServerSettingsPatch(sent).projectSettingsOverrides?.[projectId]).toEqual({
+      defaultAutoPull: false,
+      addedByNewerServer: { mode: "kept" },
+    });
+  });
+});
+
+describe("resolveProjectProviderInstanceEnabled", () => {
+  const projectId = "project-a" as ProjectId;
+  const instanceId = ProviderInstanceId.make("codex_work");
+
+  it("lets a project disable an instance the machine enabled", () => {
+    const settings: ServerSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      providerInstances: {
+        [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+      },
+      projectSettingsOverrides: {
+        [projectId]: { providerInstances: { [instanceId]: { enabled: false } } },
+      },
+    };
+    expect(resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)).toBe(false);
+  });
+});
+
+describe("requiredScopesForProjectMutation", () => {
+  it("adds the settings scope only when a mutation carries scripts", () => {
+    const projectId = "project-1" as ProjectId;
+    const commandId = "command-1" as CommandId;
+    expect(
+      requiredScopesForProjectMutation({ type: "project.update", commandId, projectId }),
+    ).toEqual(["orchestration:operate"]);
+    expect(
+      requiredScopesForProjectMutation({
+        type: "project.update",
+        commandId,
+        projectId,
+        scripts: [],
+      }),
+    ).toEqual(["orchestration:operate", "settings:write"]);
+  });
+});
+
+describe("server model preferences", () => {
+  it("distinguishes unmigrated lists from deliberately cleared lists", () => {
+    expect(decodeServerSettings({})).toMatchObject({
+      favorites: null,
+      providerModelPreferences: null,
+    });
+    const input = { favorites: [], providerModelPreferences: {} };
+    expect(encodeServerSettings(decodeServerSettings(input))).toMatchObject(input);
+    expect(decodeServerSettingsPatch(input)).toEqual(input);
+  });
+});
+
+it.each(["chatgpt", "openai"])(
+  "disables retired %s read aloud without resetting other preferences",
+  (provider) => {
+    const settings = decodeClientSettings({
+      speechCorrectionWord: "correct",
+      readAloud: {
+        ...DEFAULT_READ_ALOUD_SETTINGS,
+        provider,
+        speed: 1.25,
+        backgroundPlayback: false,
+      },
+    });
+    expect(settings.readAloud).toEqual({
+      ...DEFAULT_READ_ALOUD_SETTINGS,
+      provider: "off",
+      speed: 1.25,
+      backgroundPlayback: false,
+    });
+    expect(settings.speechCorrectionWord).toBe("correct");
+  },
+);
+
+// Fork-only tests stay below so upstream syncs merge cleanly.
+const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
+
+describe("ServerSettings shared Bot skills", () => {
+  it("shares no skills in settings saved before the setting existed, and rejects a blank name", () => {
+    expect(decodeServerSettings({}).botSharedSkills).toEqual([]);
+    expect(decodeServerSettings({ botSharedSkills: [" grilling "] }).botSharedSkills).toEqual([
+      "grilling",
+    ]);
+    expect(() => decodeServerSettingsPatch({ botSharedSkills: [" "] })).toThrow();
+  });
 });
 
 describe("ClientSettings custom backgrounds", () => {
@@ -364,94 +457,3 @@ describe("ClientSettings custom backgrounds", () => {
     ).toThrow();
   });
 });
-
-describe("ServerSettings project overrides across versions", () => {
-  it("sends back an override key from a newer server when an older client edits the entry", () => {
-    const projectId = ProjectId.make("project-a");
-    // As an older client reads a newer server's settings, with one key it does not know.
-    const entry = decodeServerSettings({
-      projectSettingsOverrides: {
-        [projectId]: { defaultAutoPull: true, addedByNewerServer: { mode: "kept" } },
-      },
-    }).projectSettingsOverrides[projectId];
-
-    const sent = encodeServerSettingsPatch({
-      projectSettingsOverrides: { [projectId]: { ...entry, defaultAutoPull: false } },
-    });
-
-    expect(decodeServerSettingsPatch(sent).projectSettingsOverrides?.[projectId]).toEqual({
-      defaultAutoPull: false,
-      addedByNewerServer: { mode: "kept" },
-    });
-  });
-});
-
-describe("resolveProjectProviderInstanceEnabled", () => {
-  const projectId = "project-a" as ProjectId;
-  const instanceId = ProviderInstanceId.make("codex_work");
-
-  it("lets a project disable an instance the machine enabled", () => {
-    const settings: ServerSettings = {
-      ...DEFAULT_SERVER_SETTINGS,
-      providerInstances: {
-        [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
-      },
-      projectSettingsOverrides: {
-        [projectId]: { providerInstances: { [instanceId]: { enabled: false } } },
-      },
-    };
-    expect(resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)).toBe(false);
-  });
-});
-
-describe("requiredScopesForProjectMutation", () => {
-  it("adds the settings scope only when a mutation carries scripts", () => {
-    const projectId = "project-1" as ProjectId;
-    const commandId = "command-1" as CommandId;
-    expect(
-      requiredScopesForProjectMutation({ type: "project.update", commandId, projectId }),
-    ).toEqual(["orchestration:operate"]);
-    expect(
-      requiredScopesForProjectMutation({
-        type: "project.update",
-        commandId,
-        projectId,
-        scripts: [],
-      }),
-    ).toEqual(["orchestration:operate", "settings:write"]);
-  });
-});
-
-describe("server model preferences", () => {
-  it("distinguishes unmigrated lists from deliberately cleared lists", () => {
-    expect(decodeServerSettings({})).toMatchObject({
-      favorites: null,
-      providerModelPreferences: null,
-    });
-    const input = { favorites: [], providerModelPreferences: {} };
-    expect(encodeServerSettings(decodeServerSettings(input))).toMatchObject(input);
-    expect(decodeServerSettingsPatch(input)).toEqual(input);
-  });
-});
-
-it.each(["chatgpt", "openai"])(
-  "disables retired %s read aloud without resetting other preferences",
-  (provider) => {
-    const settings = decodeClientSettings({
-      speechCorrectionWord: "correct",
-      readAloud: {
-        ...DEFAULT_READ_ALOUD_SETTINGS,
-        provider,
-        speed: 1.25,
-        backgroundPlayback: false,
-      },
-    });
-    expect(settings.readAloud).toEqual({
-      ...DEFAULT_READ_ALOUD_SETTINGS,
-      provider: "off",
-      speed: 1.25,
-      backgroundPlayback: false,
-    });
-    expect(settings.speechCorrectionWord).toBe("correct");
-  },
-);

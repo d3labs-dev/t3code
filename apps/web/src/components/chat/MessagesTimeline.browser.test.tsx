@@ -1113,37 +1113,6 @@ const CITATION_REQUEST = {
   },
 } satisfies NonNullable<TimelineProps["citationRequest"]>;
 
-describe("MessagesTimeline shared pages", () => {
-  it("shows a Bot's share_page call as a card that opens the page beside the chat", async () => {
-    const path = "/home/user/.t3/userdata/bots/b1/pages/vendor-comparison.html";
-    const entries = deriveTimelineEntriesFromVisibleTurnItems({
-      visibleTurnItems: [
-        v2Item("dynamic_tool", {
-          toolName: "mcp__t3-code__share_page",
-          input: { path, title: "Vendor comparison" },
-          output: { shared: true },
-          updatedAt: DateTime.makeUnsafe(CREATED_AT),
-        }),
-      ],
-      optimisticMessages: [],
-    });
-    const props = baseProps();
-    await using screen = await renderElement(
-      <MessagesTimeline {...props} timelineEntries={entries} />,
-    );
-    await expect
-      .element(
-        page.getByRole("group", { name: "Vendor comparison" }).getByText("vendor-comparison.html"),
-      )
-      .toBeVisible();
-    await click(screen.button("Open Vendor comparison"));
-    const threadRef = parseScopedThreadKey(props.routeThreadKey)!;
-    expect(
-      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
-    ).toMatchObject({ kind: "file", relativePath: path });
-  });
-});
-
 describe("MessagesTimeline citations", () => {
   it("moves focus to the cited response so screen readers follow it", async () => {
     await using _screen = await renderTimeline(
@@ -2017,53 +1986,6 @@ it("shows an approval's characters that a screen would not draw, and the beginni
   ).toHaveLength(2);
 });
 
-it("shows a Bot's SOUL change as the Bot's card with a diff, and Approve answers it", async () => {
-  setup();
-  const fixture = makeStreamingTimelineFixture();
-  const respond = vi.fn(async () => {});
-  await using screen = await renderElement(
-    <ApprovalCards
-      pendingApprovals={[
-        {
-          requestId: RuntimeRequestId.make("soul"),
-          requestKind: "mcp-elicitation",
-          createdAt: fixture.time(6),
-          detail: 'Change the SOUL of the Bot "Navani" (@navani):',
-          botChange: {
-            bot: {
-              id: BotId.make("bot-navani"),
-              name: "Navani",
-              slug: "navani",
-              role: "Researcher",
-              icon: "squircle",
-              color: "#2563eb",
-            },
-            grants: [],
-            soul: [
-              [
-                { type: "kept", text: "# Navani" },
-                { type: "removed", text: "I guess." },
-                { type: "added", text: "I cite sources." },
-              ],
-            ],
-          },
-          responseCapability: "live",
-        },
-      ]}
-      canOperateThread
-      onRespondToApproval={respond}
-    />,
-  );
-  const card = screen.getByRole("group", { name: "Navani" });
-  await expect.element(card.getByText("Researcher")).toBeVisible();
-  await expect.element(card.getByText("Changed: SOUL")).toBeVisible();
-  await expect
-    .element(card.getByText(/I cite sources\./))
-    .toHaveAttribute("data-diff-line", "added");
-  await card.getByRole("button", { name: "Approve" }).click();
-  expect(respond).toHaveBeenCalledWith(RuntimeRequestId.make("soul"), "accept");
-});
-
 it("shows T3 Code's push hooks approval as its own question and another server's as before", async () => {
   setup();
   const fixture = makeStreamingTimelineFixture();
@@ -2401,6 +2323,85 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
     expect(row).not.toBeNull();
     expect(row?.textContent).toContain("git status");
   });
+});
+
+// Fork-only tests stay below so upstream syncs merge cleanly.
+describe("MessagesTimeline shared pages", () => {
+  it("shows a Bot's share_page call as a card that opens the page beside the chat", async () => {
+    const path = "/home/user/.t3/userdata/bots/b1/pages/vendor-comparison.html";
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [
+        v2Item("dynamic_tool", {
+          toolName: "mcp__t3-code__share_page",
+          input: { path, title: "Vendor comparison" },
+          output: { shared: true },
+          updatedAt: DateTime.makeUnsafe(CREATED_AT),
+        }),
+      ],
+      optimisticMessages: [],
+    });
+    const props = baseProps();
+    await using screen = await renderElement(
+      <MessagesTimeline {...props} timelineEntries={entries} />,
+    );
+    await expect
+      .element(
+        page.getByRole("group", { name: "Vendor comparison" }).getByText("vendor-comparison.html"),
+      )
+      .toBeVisible();
+    await click(screen.button("Open Vendor comparison"));
+    const threadRef = parseScopedThreadKey(props.routeThreadKey)!;
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
+    ).toMatchObject({ kind: "file", relativePath: path });
+  });
+});
+
+it("shows a Bot's SOUL change as the Bot's card with a diff, and Approve answers it", async () => {
+  setup();
+  const fixture = makeStreamingTimelineFixture();
+  const respond = vi.fn(async () => {});
+  await using screen = await renderElement(
+    <ApprovalCards
+      pendingApprovals={[
+        {
+          requestId: RuntimeRequestId.make("soul"),
+          requestKind: "mcp-elicitation",
+          createdAt: fixture.time(6),
+          detail: 'Change the SOUL of the Bot "Navani" (@navani):',
+          botChange: {
+            bot: {
+              id: BotId.make("bot-navani"),
+              name: "Navani",
+              slug: "navani",
+              role: "Researcher",
+              icon: "squircle",
+              color: "#2563eb",
+            },
+            grants: [],
+            soul: [
+              [
+                { type: "kept", text: "# Navani" },
+                { type: "removed", text: "I guess." },
+                { type: "added", text: "I cite sources." },
+              ],
+            ],
+          },
+          responseCapability: "live",
+        },
+      ]}
+      canOperateThread
+      onRespondToApproval={respond}
+    />,
+  );
+  const card = screen.getByRole("group", { name: "Navani" });
+  await expect.element(card.getByText("Researcher")).toBeVisible();
+  await expect.element(card.getByText("Changed: SOUL")).toBeVisible();
+  await expect
+    .element(card.getByText(/I cite sources\./))
+    .toHaveAttribute("data-diff-line", "added");
+  await card.getByRole("button", { name: "Approve" }).click();
+  expect(respond).toHaveBeenCalledWith(RuntimeRequestId.make("soul"), "accept");
 });
 
 describe("MessagesTimeline Bot proposals", () => {

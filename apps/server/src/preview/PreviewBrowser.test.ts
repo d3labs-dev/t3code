@@ -73,30 +73,15 @@ const browserArchive = makeZip([
   { name: `${ROOT}locales/en-US.pak`, data: "strings", mode: 0o100644 },
 ]);
 
-const BUNDLE_BUILD: PreviewBrowser.ChromeBuild = {
-  name: "bundle",
-  version: PreviewBrowser.FULL_CHROME.version,
-  archives: PreviewBrowser.FULL_CHROME.archives,
-  executable: () => "App.app/Contents/MacOS/App",
-};
-const BUNDLE_ROOT = "bundle-fixture/";
-const FRAMEWORK = `${BUNDLE_ROOT}App.app/Contents/Frameworks/F.framework/`;
-const bundleArchive = (linkTarget: string) =>
-  makeZip([
-    { name: `${FRAMEWORK}Versions/1/Resources/strings.pak`, data: "strings", mode: 0o100644 },
-    { name: `${FRAMEWORK}Versions/Current`, data: linkTarget, mode: 0o120755 },
-    { name: `${BUNDLE_ROOT}App.app/Contents/MacOS/App`, data: "#!/bin/sh\n", mode: 0o100755 },
-  ]);
-
 const makeHarness = Effect.fn("test.makePreviewBrowser")(function* (
   options: {
-    readonly build?: PreviewBrowser.ChromeBuild;
     readonly version?: string;
     readonly archive?: Buffer;
     readonly sha256?: string;
     readonly body?: Stream.Stream<Uint8Array>;
     readonly wait?: Duration.Input;
     readonly unsupported?: boolean;
+    readonly build?: PreviewBrowser.ChromeBuild;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -220,12 +205,28 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PreviewBrowser",
     }),
   );
 
+  // Fork-only tests stay below so upstream syncs merge cleanly.
+  const BUNDLE_BUILD: PreviewBrowser.ChromeBuild = {
+    name: "bundle",
+    version: PreviewBrowser.FULL_CHROME.version,
+    archives: PreviewBrowser.FULL_CHROME.archives,
+    executable: () => "App.app/Contents/MacOS/App",
+  };
+  const BUNDLE_ROOT = "bundle-fixture/";
+  const FRAMEWORK = `${BUNDLE_ROOT}App.app/Contents/Frameworks/F.framework/`;
+  const bundleArchive = (linkTarget: string) =>
+    makeZip([
+      { name: `${FRAMEWORK}Versions/1/Resources/strings.pak`, data: "strings", mode: 0o100644 },
+      { name: `${FRAMEWORK}Versions/Current`, data: linkTarget, mode: 0o120755 },
+      { name: `${BUNDLE_ROOT}App.app/Contents/MacOS/App`, data: "#!/bin/sh\n", mode: 0o100755 },
+    ]);
+
   it.effect("installs an app bundle whose framework links to its current version", () =>
     Effect.gen(function* () {
       if (hostPlatform === "win32") return;
       const { browser, fs, path, installRoot } = yield* makeHarness({
-        build: BUNDLE_BUILD,
         archive: bundleArchive("1"),
+        build: BUNDLE_BUILD,
       });
 
       const executable = yield* browser.executable;
@@ -244,8 +245,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PreviewBrowser",
     (linkTarget) =>
       Effect.gen(function* () {
         const { browser, fs, installRoot } = yield* makeHarness({
-          build: BUNDLE_BUILD,
           archive: bundleArchive(linkTarget),
+          build: BUNDLE_BUILD,
         });
 
         const error = yield* browser.executable.pipe(Effect.flip);

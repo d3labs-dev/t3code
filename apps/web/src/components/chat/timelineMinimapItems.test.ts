@@ -6,34 +6,7 @@ import {
   toComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 
-import { deriveTimelineMinimapItems, resolveTimelineMinimapPreview } from "./timelineMinimapItems";
-
-describe("deriveTimelineMinimapItems", () => {
-  it("labels a peer Bot's message with its body, not its envelope", () => {
-    const at = "2026-10-01T00:00:00Z";
-    const [item] = deriveTimelineMinimapItems([
-      {
-        kind: "message",
-        id: "peer",
-        createdAt: at,
-        showAssistantMeta: false,
-        showAssistantCopyButton: false,
-        assistantCopyStreaming: false,
-        message: {
-          id: MessageId.make("peer"),
-          role: "user",
-          text: "[From Bot: Navani (navani)]\n\nThanks. I'll take it to Diego.",
-          createdBy: "agent",
-          runId: null,
-          streaming: false,
-          createdAt: at,
-          updatedAt: at,
-        },
-      },
-    ]);
-    expect(item?.userText).toBe("Thanks. I'll take it to Diego.");
-  });
-});
+import { resolveTimelineMinimapPreview } from "./timelineMinimapItems";
 
 describe("resolveTimelineMinimapPreview", () => {
   it("previews a quote, a context chip and a file link in the user's message as their text", () => {

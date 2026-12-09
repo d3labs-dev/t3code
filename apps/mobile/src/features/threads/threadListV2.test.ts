@@ -57,8 +57,8 @@ import {
 
 import {
   botKey,
-  type BotsIndex,
   indexBotsAcrossEnvironments,
+  type BotsIndex,
 } from "@t3tools/client-runtime/state/bots";
 const NO_BOT_THREADS: BotsIndex["supervisorByCodingThreadKey"] = new Map();
 
@@ -1487,6 +1487,7 @@ describe("thread multi-select state and bulk action planning", () => {
   });
 });
 
+// Fork-only tests stay below so upstream syncs merge cleanly.
 describe("Bots shelf", () => {
   it("folds a collapsed Bot's block to its header and keeps the other Bots' threads", () => {
     const bot = (name: string) => ({

@@ -57,6 +57,7 @@ it("/model clears only its trigger and opens the model picker", async () => {
   act(() => root.unmount());
 });
 
+// Fork-only tests stay below so upstream syncs merge cleanly.
 it("@ offers a matching Bot and mentions it as a chip", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.mocked(getComposerDraftSnapshot).mockReturnValue({ context: undefined } as never);

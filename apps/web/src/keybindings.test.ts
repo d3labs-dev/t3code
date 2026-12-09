@@ -150,10 +150,6 @@ const DEFAULT_BINDINGS = compile([
     command: "themeEditor.toggle",
   },
   {
-    shortcut: modShortcut("b", { altKey: true, shiftKey: true }),
-    command: "backgroundEditor.toggle",
-  },
-  {
     shortcut: modShortcut("f"),
     command: "chat.find",
     whenAst: whenAnd(
@@ -345,11 +341,21 @@ describe("chat/editor shortcuts", () => {
     );
   });
 
+  // Fork-only tests stay below so upstream syncs merge cleanly.
   it("matches backgroundEditor.toggle on macOS and Windows", () => {
+    const bindings = [
+      ...DEFAULT_BINDINGS,
+      ...compile([
+        {
+          shortcut: modShortcut("b", { altKey: true, shiftKey: true }),
+          command: "backgroundEditor.toggle",
+        },
+      ]),
+    ];
     assert.strictEqual(
       resolveShortcutCommand(
         event({ key: "b", metaKey: true, altKey: true, shiftKey: true }),
-        DEFAULT_BINDINGS,
+        bindings,
         { platform: "MacIntel" },
       ),
       "backgroundEditor.toggle",
@@ -357,7 +363,7 @@ describe("chat/editor shortcuts", () => {
     assert.strictEqual(
       resolveShortcutCommand(
         event({ key: "b", ctrlKey: true, altKey: true, shiftKey: true }),
-        DEFAULT_BINDINGS,
+        bindings,
         { platform: "Win32" },
       ),
       "backgroundEditor.toggle",

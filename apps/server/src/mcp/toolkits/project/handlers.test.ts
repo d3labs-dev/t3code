@@ -445,52 +445,6 @@ it.effect("a worker launched by a thread starts with that thread's tool override
   }),
 );
 
-it.effect("a thread's launch in a linked environment is supervised as its own launch here", () =>
-  Effect.gen(function* () {
-    const mac = EnvironmentId.make("environment:mac");
-    const botThreadId = ThreadId.make("thread:bot");
-    const forwarded: Array<
-      Parameters<LinkedRunFollower.LinkedRunFollower["Service"]["forwarded"]>
-    > = [];
-    const { dependencies } = clientLaunchHarness({
-      runtimeModeCeiling: "full-access",
-      launched: [],
-      callerThread: McpToolAccessTestkit.liveThreadShell(botThreadId),
-    });
-    const linked = Layer.mergeAll(
-      dependencies,
-      Layer.mock(PeerForwarding.PeerForwarding)({
-        call: () =>
-          Effect.succeed({
-            threadId: ThreadId.make("thread:on-mac"),
-            projectId: ProjectId.make("project:on-mac"),
-            modelSelection: {
-              instanceId: ProviderInstanceId.make("claudeAgent"),
-              model: "claude-haiku",
-            },
-            runId: RunId.make("run:on-mac"),
-            status: "running",
-          } as never),
-      }),
-      Layer.mock(LinkedRunFollower.LinkedRunFollower)({
-        forwarded: (...args) => Effect.sync(() => void forwarded.push(args)),
-      }),
-    );
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(linked)),
-      ),
-    );
-    yield* toolkit
-      .handle("t3_thread_launch", { environmentId: mac, title: "Fix login", message: "Fix it" })
-      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(linked));
-
-    expect(
-      forwarded.map(([environmentId, { threadId, runId }]) => [environmentId, threadId, runId]),
-    ).toEqual([[mac, ThreadId.make("thread:on-mac"), RunId.make("run:on-mac")]]);
-  }),
-);
-
 it.effect("a launch with a model its provider does not advertise creates no thread", () =>
   Effect.gen(function* () {
     const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
@@ -1124,5 +1078,51 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
       code: "invalid_request",
       message: expect.stringMatching(/scratch|no project/i),
     });
+  }),
+);
+
+// Fork-only tests stay below so upstream syncs merge cleanly.
+it.effect("a thread's launch in a linked environment is supervised as its own launch here", () =>
+  Effect.gen(function* () {
+    const mac = EnvironmentId.make("environment:mac");
+    const forwarded: Array<
+      Parameters<LinkedRunFollower.LinkedRunFollower["Service"]["forwarded"]>
+    > = [];
+    const harness = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched: [],
+      callerThread: McpToolAccessTestkit.liveThreadShell(ThreadId.make("thread:bot")),
+    });
+    const linked = Layer.mergeAll(
+      harness.dependencies,
+      Layer.mock(PeerForwarding.PeerForwarding)({
+        call: () =>
+          Effect.succeed({
+            threadId: ThreadId.make("thread:on-mac"),
+            projectId: ProjectId.make("project:on-mac"),
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: "claude-haiku",
+            },
+            runId: RunId.make("run:on-mac"),
+            status: "running",
+          } as never),
+      }),
+      Layer.mock(LinkedRunFollower.LinkedRunFollower)({
+        forwarded: (...args) => Effect.sync(() => void forwarded.push(args)),
+      }),
+    );
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(linked)),
+      ),
+    );
+    yield* toolkit
+      .handle("t3_thread_launch", { environmentId: mac, title: "Fix login", message: "Fix it" })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(linked));
+
+    expect(
+      forwarded.map(([environmentId, { threadId, runId }]) => [environmentId, threadId, runId]),
+    ).toEqual([[mac, ThreadId.make("thread:on-mac"), RunId.make("run:on-mac")]]);
   }),
 );

@@ -23,11 +23,11 @@ import { OpenCodeSettings } from "../settings.ts";
 import { makeOpenCodeAdapterV2 } from "./adapter.ts";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 
-export const OPEN_CODE_TEST_SETTINGS = Schema.decodeSync(OpenCodeSettings)({
+const OPEN_CODE_TEST_SETTINGS = Schema.decodeSync(OpenCodeSettings)({
   serverUrl: "http://test.invalid",
 });
 
-export function promiseGate<A>() {
+function promiseGate<A>() {
   let resolve!: (value: A) => void;
   const promise = new Promise<A>((done) => {
     resolve = done;
@@ -73,7 +73,7 @@ export function asyncEventStream() {
   };
 }
 
-export function runtimePolicy(
+function runtimePolicy(
   runtimeMode: ProviderAdapter.ProviderAdapterV2RuntimePolicy["runtimeMode"],
   override: Partial<ProviderAdapter.ProviderAdapterV2RuntimePolicy> = {},
 ): ProviderAdapter.ProviderAdapterV2RuntimePolicy {
@@ -86,7 +86,7 @@ export function runtimePolicy(
 }
 
 // Turns reach orchestration only as `provider_turn.updated` events, so tests read them there.
-export function trackProviderTurns(
+function trackProviderTurns(
   runtime: Pick<ProviderAdapter.ProviderAdapterV2SessionRuntime, "events">,
 ) {
   const turns = new Map<string, OrchestrationV2ProviderTurn>();

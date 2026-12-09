@@ -5567,79 +5567,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
-  it.effect("sends a Bot's skill by its plugin name and leaves the user's own skills as text", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-bot-skills-" });
-      yield* fs.makeDirectory(path.join(homePath, "skills", "review"), { recursive: true });
-      yield* fs.writeFileString(
-        path.join(homePath, "skills", "review", "SKILL.md"),
-        "---\nname: review\n---\nFollow the review instructions.\n",
-      );
-      const pluginPath = path.join(homePath, "bot", ".linked-skills", "agents");
-      const harness = yield* makeWakeHarnessWithOptions({
-        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
-      }).pipe(
-        Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
-          resolve: () =>
-            Effect.succeedSome({
-              botId: BotId.make("bot-twin"),
-              slug: BotSlug.make("twin"),
-              name: "Twin",
-              systemPromptMode: "custom",
-              staticInstructions: "",
-              dynamicContext: "",
-              tools: [],
-              mcpServers: {},
-              skillPlugin: {
-                path: pluginPath,
-                skills: [
-                  {
-                    name: "agents:poteto-mode",
-                    path: path.join(pluginPath, "skills", "poteto-mode", "SKILL.md"),
-                    enabled: true,
-                    userInvocationOnly: true,
-                  },
-                ],
-                readRoots: [],
-              },
-              additionalDirectories: [],
-            }),
-          pendingUpdate: () => Effect.succeedNone,
-        }),
-      );
-      yield* harness.runtime.startTurn(
-        makeClaudeTestTurnInput({
-          threadId: harness.threadId,
-          providerThread: harness.providerThread,
-          now: yield* DateTime.now,
-          attemptId: RunAttemptId.make("bot-skill-dispatch"),
-          text: "$review then $poteto-mode fix the build",
-          attachments: [],
-          runtimePolicy: { ...CLAUDE_TEST_RUNTIME_POLICY, cwd: homePath },
-        }),
-      );
-
-      const content = harness.offeredMessages[0]?.message.content;
-      const blocks =
-        typeof content === "string"
-          ? [content]
-          : (content ?? []).map((block) => (block.type === "text" ? block.text : ""));
-      assert.equal(blocks.at(-1), "/agents:poteto-mode fix the build");
-      assert.include(blocks.join("\n"), "$review then /agents:poteto-mode");
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
-        ),
-      ),
-    ),
-  );
-
   // regression: #15475 MCP title arriving after the tool starts must survive to completion
   it.effect.each([{ isError: false, title: "Check weather" }])(
     "keeps late MCP display metadata with %j",
@@ -18005,186 +17932,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
-  it.effect("defers a Bot's skill change while background work runs, then resumes with it", () =>
-    Effect.gen(function* () {
-      const changes = yield* makeChangeSignal;
-      const SUBAGENT_TASK_ID = "task-bot-skill-change-running-subagent";
-      const SUBAGENT_TOOL_USE_ID = "toolu-bot-skill-change-running-subagent";
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const idAllocator = yield* IdAllocator.IdAllocatorV2;
-      const attachmentsDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "t3-claude-v2-bot-skill-change-",
-      });
-      const pluginPath = path.join(attachmentsDir, "bot", ".linked-skills", "agents");
-      const botSkill = (name: string) => ({
-        name: `agents:${name}`,
-        path: path.join(pluginPath, "skills", name, "SKILL.md"),
-        enabled: true,
-      });
-      let botSkills = [botSkill("grilling")];
-      const resumedFrom: Array<string | undefined> = [];
-      const processQueues: Array<Queue.Queue<SDKMessage>> = [];
-      const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
-      const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
-        instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
-        settings: DEFAULT_CLAUDE_SETTINGS,
-        environment: {},
-        attachmentsDir,
-        fileSystem,
-        path,
-        random: yield* SecureRandom.SecureRandom,
-        idAllocator,
-        continuationRequests: { offer: () => Effect.void },
-        queryRunner: {
-          allocateSessionId: Effect.succeed(WAKE_NATIVE_SESSION),
-          open: (input) =>
-            Effect.gen(function* () {
-              resumedFrom.push(input.options.resume);
-              const sdkMessages = yield* Queue.unbounded<SDKMessage>();
-              processQueues.push(sdkMessages);
-              return {
-                messages: Stream.fromQueue(sdkMessages),
-                offer: () => Effect.void,
-                setModel: () => Effect.void,
-                applyFlagSettings: () => Effect.void,
-                setPermissionMode: () => Effect.void,
-                renameSession: () => Effect.void,
-                backgroundTasks: () => Effect.succeed(false),
-                mcpServerStatus: Effect.succeed([]),
-                readMcpResource: () => Effect.die("unexpected MCP resource read"),
-                callMcpTool: () => Effect.die("unexpected MCP tool call"),
-                mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
-                mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
-                reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
-                listPermissionRules: Effect.die("unexpected permission rules read"),
-                stopTask: () => Effect.void,
-                interrupt: Effect.void,
-                close: Queue.shutdown(sdkMessages),
-              };
-            }),
-          forkSession: () => Effect.die("unused forkSession"),
-          subagentLaunchToolUseId: () => Effect.succeed(null),
-          subagentModel: () => Effect.succeed(null),
-          assertComplete: Effect.void,
-        },
-      }).pipe(
-        Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
-          resolve: () =>
-            Effect.sync(() =>
-              Option.some({
-                botId: BotId.make("bot-skill-change"),
-                slug: BotSlug.make("skill-change"),
-                name: "Skill Change",
-                systemPromptMode: "custom" as const,
-                staticInstructions: "",
-                dynamicContext: "",
-                tools: [],
-                mcpServers: {},
-                skillPlugin: { path: pluginPath, skills: botSkills, readRoots: [] },
-                additionalDirectories: [],
-              }),
-            ),
-          pendingUpdate: () => Effect.succeedNone,
-        }),
-      );
-      const threadId = ThreadId.make("thread-claude-bot-skill-change");
-      const runtime = yield* adapter.openSession({
-        threadId,
-        providerSessionId: ProviderSessionId.make("provider-session-claude-bot-skill-change"),
-        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
-        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
-      });
-      const providerThread = yield* runtime.ensureThread({
-        threadId,
-        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
-        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
-      });
-      yield* runtime.events.pipe(
-        Stream.runForEach((event) =>
-          Effect.sync(() => {
-            events.push(event);
-          }).pipe(Effect.andThen(changes.notify)),
-        ),
-        Effect.forkScoped,
-      );
-      const terminals = () => events.filter((event) => event.type === "turn.terminal");
-      const now = yield* DateTime.now;
-      const turn = (attempt: string, providerTurnOrdinal: number) =>
-        runtime.startTurn(
-          makeClaudeTestTurnInput({
-            threadId,
-            providerThread: { ...providerThread, status: "active" },
-            now,
-            attemptId: RunAttemptId.make(attempt),
-            text: "Carry on.",
-            attachments: [],
-            providerTurnOrdinal,
-          }),
-        );
-
-      yield* turn("attempt-bot-skill-change-a", 1);
-      yield* Queue.offer(
-        processQueues[0]!,
-        claudeSdkFrame({
-          type: "system",
-          subtype: "task_started",
-          task_id: SUBAGENT_TASK_ID,
-          tool_use_id: SUBAGENT_TOOL_USE_ID,
-          description: "Background research",
-          subagent_type: "general-purpose",
-          task_type: "local_agent",
-          prompt: "Research, then report.",
-          uuid: "00000000-0000-4000-8000-000000000a01",
-          session_id: WAKE_NATIVE_SESSION,
-        }),
-      );
-      yield* Queue.offer(
-        processQueues[0]!,
-        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000a02", result: "Spawned." }),
-      );
-      yield* changes.until(() => terminals().length === 1);
-
-      botSkills = [botSkill("grilling"), botSkill("house-style")];
-      yield* turn("attempt-bot-skill-change-b", 2);
-      assert.lengthOf(processQueues, 1);
-
-      yield* Queue.offer(
-        processQueues[0]!,
-        claudeSdkFrame({
-          type: "system",
-          subtype: "task_notification",
-          task_id: SUBAGENT_TASK_ID,
-          tool_use_id: SUBAGENT_TOOL_USE_ID,
-          status: "completed",
-          output_file: `/tmp/claude-replay/tasks/${SUBAGENT_TASK_ID}.output`,
-          summary: "Research done.",
-          uuid: "00000000-0000-4000-8000-000000000a03",
-          session_id: WAKE_NATIVE_SESSION,
-        }),
-      );
-      yield* Queue.offer(
-        processQueues[0]!,
-        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000a04", result: "Done." }),
-      );
-      yield* changes.until(() => terminals().length === 2);
-
-      yield* turn("attempt-bot-skill-change-c", 3);
-      assert.lengthOf(processQueues, 2);
-      assert.equal(resumedFrom[1], WAKE_NATIVE_SESSION);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
-        ),
-      ),
-    ),
-  );
-
   it.effect("refuses a thinking change that would kill a running background subagent", () =>
     Effect.gen(function* () {
       const changes = yield* makeChangeSignal;
@@ -19881,6 +19628,260 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
     );
   });
+
+  // Fork-only tests stay below so upstream syncs merge cleanly.
+  it.effect("sends a Bot's skill by its plugin name and leaves the user's own skills as text", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-bot-skills-" });
+      yield* fs.makeDirectory(path.join(homePath, "skills", "review"), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(homePath, "skills", "review", "SKILL.md"),
+        "---\nname: review\n---\nFollow the review instructions.\n",
+      );
+      const pluginPath = path.join(homePath, "bot", ".linked-skills", "agents");
+      const harness = yield* makeWakeHarnessWithOptions({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
+      }).pipe(
+        Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+          resolve: () =>
+            Effect.succeedSome({
+              botId: BotId.make("bot-twin"),
+              slug: BotSlug.make("twin"),
+              name: "Twin",
+              systemPromptMode: "custom",
+              staticInstructions: "",
+              dynamicContext: "",
+              tools: [],
+              mcpServers: {},
+              skillPlugin: {
+                path: pluginPath,
+                skills: [
+                  {
+                    name: "agents:poteto-mode",
+                    path: path.join(pluginPath, "skills", "poteto-mode", "SKILL.md"),
+                    enabled: true,
+                    userInvocationOnly: true,
+                  },
+                ],
+                readRoots: [],
+              },
+              additionalDirectories: [],
+            }),
+          pendingUpdate: () => Effect.succeedNone,
+        }),
+      );
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("bot-skill-dispatch"),
+          text: "$review then $poteto-mode fix the build",
+          attachments: [],
+          runtimePolicy: { ...CLAUDE_TEST_RUNTIME_POLICY, cwd: homePath },
+        }),
+      );
+
+      const content = harness.offeredMessages[0]?.message.content;
+      const blocks =
+        typeof content === "string"
+          ? [content]
+          : (content ?? []).map((block) => (block.type === "text" ? block.text : ""));
+      assert.equal(blocks.at(-1), "/agents:poteto-mode fix the build");
+      assert.include(blocks.join("\n"), "$review then /agents:poteto-mode");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("defers a Bot's skill change while background work runs, then resumes with it", () =>
+    Effect.gen(function* () {
+      const changes = yield* makeChangeSignal;
+      const SUBAGENT_TASK_ID = "task-bot-skill-change-running-subagent";
+      const SUBAGENT_TOOL_USE_ID = "toolu-bot-skill-change-running-subagent";
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const attachmentsDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-claude-v2-bot-skill-change-",
+      });
+      const pluginPath = path.join(attachmentsDir, "bot", ".linked-skills", "agents");
+      const botSkill = (name: string) => ({
+        name: `agents:${name}`,
+        path: path.join(pluginPath, "skills", name, "SKILL.md"),
+        enabled: true,
+      });
+      let botSkills = [botSkill("grilling")];
+      const resumedFrom: Array<string | undefined> = [];
+      const processQueues: Array<Queue.Queue<SDKMessage>> = [];
+      const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+      const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+        instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+        settings: DEFAULT_CLAUDE_SETTINGS,
+        environment: {},
+        attachmentsDir,
+        fileSystem,
+        path,
+        random: yield* SecureRandom.SecureRandom,
+        idAllocator,
+        continuationRequests: { offer: () => Effect.void },
+        queryRunner: {
+          allocateSessionId: Effect.succeed(WAKE_NATIVE_SESSION),
+          open: (input) =>
+            Effect.gen(function* () {
+              resumedFrom.push(input.options.resume);
+              const sdkMessages = yield* Queue.unbounded<SDKMessage>();
+              processQueues.push(sdkMessages);
+              return {
+                messages: Stream.fromQueue(sdkMessages),
+                offer: () => Effect.void,
+                setModel: () => Effect.void,
+                applyFlagSettings: () => Effect.void,
+                setPermissionMode: () => Effect.void,
+                renameSession: () => Effect.void,
+                backgroundTasks: () => Effect.succeed(false),
+                mcpServerStatus: Effect.succeed([]),
+                readMcpResource: () => Effect.die("unexpected MCP resource read"),
+                callMcpTool: () => Effect.die("unexpected MCP tool call"),
+                mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
+                mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
+                reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
+                listPermissionRules: Effect.die("unexpected permission rules read"),
+                stopTask: () => Effect.void,
+                interrupt: Effect.void,
+                close: Queue.shutdown(sdkMessages),
+              };
+            }),
+          forkSession: () => Effect.die("unused forkSession"),
+          subagentLaunchToolUseId: () => Effect.succeed(null),
+          subagentModel: () => Effect.succeed(null),
+          assertComplete: Effect.void,
+        },
+      }).pipe(
+        Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+          resolve: () =>
+            Effect.sync(() =>
+              Option.some({
+                botId: BotId.make("bot-skill-change"),
+                slug: BotSlug.make("skill-change"),
+                name: "Skill Change",
+                systemPromptMode: "custom" as const,
+                staticInstructions: "",
+                dynamicContext: "",
+                tools: [],
+                mcpServers: {},
+                skillPlugin: { path: pluginPath, skills: botSkills, readRoots: [] },
+                additionalDirectories: [],
+              }),
+            ),
+          pendingUpdate: () => Effect.succeedNone,
+        }),
+      );
+      const threadId = ThreadId.make("thread-claude-bot-skill-change");
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-claude-bot-skill-change"),
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+      });
+      yield* runtime.events.pipe(
+        Stream.runForEach((event) =>
+          Effect.sync(() => {
+            events.push(event);
+          }).pipe(Effect.andThen(changes.notify)),
+        ),
+        Effect.forkScoped,
+      );
+      const terminals = () => events.filter((event) => event.type === "turn.terminal");
+      const now = yield* DateTime.now;
+      const turn = (attempt: string, providerTurnOrdinal: number) =>
+        runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId,
+            providerThread: { ...providerThread, status: "active" },
+            now,
+            attemptId: RunAttemptId.make(attempt),
+            text: "Carry on.",
+            attachments: [],
+            providerTurnOrdinal,
+          }),
+        );
+
+      yield* turn("attempt-bot-skill-change-a", 1);
+      yield* Queue.offer(
+        processQueues[0]!,
+        claudeSdkFrame({
+          type: "system",
+          subtype: "task_started",
+          task_id: SUBAGENT_TASK_ID,
+          tool_use_id: SUBAGENT_TOOL_USE_ID,
+          description: "Background research",
+          subagent_type: "general-purpose",
+          task_type: "local_agent",
+          prompt: "Research, then report.",
+          uuid: "00000000-0000-4000-8000-000000000a01",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* Queue.offer(
+        processQueues[0]!,
+        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000a02", result: "Spawned." }),
+      );
+      yield* changes.until(() => terminals().length === 1);
+
+      botSkills = [botSkill("grilling"), botSkill("house-style")];
+      yield* turn("attempt-bot-skill-change-b", 2);
+      assert.lengthOf(processQueues, 1);
+
+      yield* Queue.offer(
+        processQueues[0]!,
+        claudeSdkFrame({
+          type: "system",
+          subtype: "task_notification",
+          task_id: SUBAGENT_TASK_ID,
+          tool_use_id: SUBAGENT_TOOL_USE_ID,
+          status: "completed",
+          output_file: `/tmp/claude-replay/tasks/${SUBAGENT_TASK_ID}.output`,
+          summary: "Research done.",
+          uuid: "00000000-0000-4000-8000-000000000a03",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* Queue.offer(
+        processQueues[0]!,
+        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000a04", result: "Done." }),
+      );
+      yield* changes.until(() => terminals().length === 2);
+
+      yield* turn("attempt-bot-skill-change-c", 3);
+      assert.lengthOf(processQueues, 2);
+      assert.equal(resumedFrom[1], WAKE_NATIVE_SESSION);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
 });
 
 describe("ClaudeAdapterV2 query message stream", () => {

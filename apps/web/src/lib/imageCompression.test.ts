@@ -421,6 +421,7 @@ describe("snapshot coordinates after compression", () => {
   );
 });
 
+// Fork-only tests stay below so upstream syncs merge cleanly.
 describe("background renditions", () => {
   const RENDITIONS = {
     full: { maxDimension: 4096, maxBytes: 8 * 1024 * 1024 },

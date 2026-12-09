@@ -1,0 +1,19 @@
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "@effect/vitest";
+
+import { requiredScopeForRpcMethod } from "./RpcAuthorization.ts";
+
+describe("RPC authorization scopes", () => {
+  it("lets readers see Bots but keeps changing them behind operate scope", () => {
+    for (const method of [WS_METHODS.botsSubscribe, WS_METHODS.botsGet, WS_METHODS.botsListTasks]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
+    }
+    for (const method of [WS_METHODS.botsCreate, WS_METHODS.botsUpdate, WS_METHODS.botsDelete]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+    }
+  });
+});
