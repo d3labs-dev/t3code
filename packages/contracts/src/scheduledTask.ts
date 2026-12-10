@@ -237,7 +237,7 @@ const ScheduledTaskUpsertMcpEventSchedule = Schema.Struct({
   }),
 }).annotate({
   description:
-    "Runs in this thread. Run per event from the MCP server. Prompt can use {{body.data.path}} and {{body}}.",
+    "Runs in this thread. Run per event from the MCP server. Each run gets the prompt, then the data of every event it covers.",
 });
 
 /** Accept legacy sub-minute schedules so users can still manage them. */

@@ -51,7 +51,7 @@ const eventTaskInput = (overrides: Record<string, unknown> = {}) =>
   decodeUpsertInput({
     id: "scheduled-task:events",
     title: "Group messages",
-    prompt: "New message: {{body.data.text}}",
+    prompt: "Answer the new group messages.",
     enabled: true,
     schedule: {
       type: "mcp_event",
@@ -806,8 +806,10 @@ it.effect("folds the events that arrive during a turn into the next turn, in ord
 it.effect("holds events for the task's coalesce window and runs them as one turn", () =>
   withService(({ service, server, sends, dispatchDue }) =>
     Effect.gen(function* () {
+      const prompt = "Sweep the chats that got new messages.";
       yield* service.upsert(
         yield* eventTaskInput({
+          prompt,
           schedule: {
             type: "mcp_event",
             server: "events",
@@ -829,7 +831,9 @@ it.effect("holds events for the task's coalesce window and runs them as one turn
 
       yield* TestClock.adjust("1 second");
       yield* dispatchDue;
-      assert.match((yield* Queue.take(sends)).text, /one[\s\S]*two[\s\S]*three/);
+      const { text } = yield* Queue.take(sends);
+      assert.equal(text.split(prompt).length - 1, 1);
+      assert.match(text, /"text": "one"[\s\S]*"text": "two"[\s\S]*"text": "three"/);
       assert.equal(yield* Queue.size(sends), 0);
     }),
   ),
