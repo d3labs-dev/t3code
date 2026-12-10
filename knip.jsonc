@@ -4,6 +4,8 @@
   "rules": { "types": "off", "nsTypes": "off" },
   // These executables are supplied by the OS or installed separately from npm.
   "ignoreBinaries": ["eas", "file", "mkfifo", "pkill", "pkg-config", "plutil", "sips"],
+  // Fork-only: upstream's i18n check, kept so syncs merge cleanly; scripts/i18n-fork-overlay.ts replaces it.
+  "ignore": ["scripts/i18n-check.ts"],
   "workspaces": {
     ".": {
       // Keep vendored reference repositories outside the root project.
