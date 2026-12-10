@@ -61,7 +61,6 @@
   "e3da0ad8959ecd91": "Modell",
   "02eb6ef5d2f85497": "Zugriff",
   "3989efb93f922739": "Werkzeuge",
-  "154589b8c4687b8f": "MCP-Server",
   "1ce2e387f5772ca1": "Skills",
   "0d918ee2a738131c": "Systemprompt",
   "4e6d5d6cc559db54": "SOUL",
@@ -91,9 +90,6 @@
   "d29a010d71f100fd": "Zu Threads wechseln",
   "1dfffe143de09145": "Zu Bots wechseln",
   "3a1e3ea77940f516": "Neuer Bot",
-  "b7dba7405298738a": "Die Anmeldung konnte nicht gestartet werden",
-  "f393e2ed2a5db31a": "Dein Browser hat die Anmeldeseite blockiert. Erlaube Pop-ups für diese Website und versuche es dann erneut.",
-  "46537f0d9f731ba8": "Die Anmeldeseite konnte nicht geöffnet werden.",
   "1625f237da10ab56": "Inaktiv",
   "1a7372f01d606ce1": "Arbeitet",
   "f43f8d741277193a": "Wartet",
@@ -209,18 +205,9 @@
   "442e4698238f0f82": [["used"], " / ", ["limit"], " Zeichen"],
   "3b99c36db1d8bcaf": "Bot-Ordnerpfad",
   "bffc0568e5a8a02f": "Ordnerpfad kopieren",
-  "36026b55f0d8f118": "Name des eigenen MCP-Servers",
-  "1cafb563433a2c06": "Name (z. B. whatsapp)",
-  "a7f183d3669f7438": "Transport des eigenen MCP-Servers",
-  "d48d87f1120eeb8a": "URL des eigenen MCP-Servers",
-  "fb326949362e8895": "Authorization-Header",
-  "6282f3058053d154": "Authorization-Header (optional)",
-  "f0fd8474d3246208": "Aktualisieren",
   "62908c20a75825bc": "Weitere Tools",
   "09f6e4314afc2f5a": "Tool hinzufügen",
   "434cf520995472ff": ["Tool hinzufügen, z. B. ", ["example"]],
-  "4cbc5dbb3754e23b": "Eigene MCP-Server",
-  "a34920bc7d16d169": "Bereichsbezogene MCP-Server-URLs direkt an diesen Bot anhängen.",
   "aba29e77e52bca46": "Löschen",
   "9b62f1427b7bc612": "Für alle Bots gleich",
   "e09a36ef3ffd9115": "Nicht gespeichert",
@@ -235,17 +222,6 @@
       "v": "v"
     }
   ],
-  "ee0f904e6c3f8132": "Enthält eigene Header",
-  "64764c2486f1c51b": "Noch keine eigenen MCP-Server.",
-  "0d3367c6a0d51486": "App hinzufügen",
-  "db08bf5799e164d3": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ist für den integrierten MCP-Server von T3 Code reserviert."
-  ],
-  "62c6fff87f8a6306": "Gib eine gültige http://- oder https://-URL ein.",
   "f94b108e02cc9706": [["on"], " on · ", ["total"], " in library"],
   "104e6fc8494769de": [
     "From ",
@@ -311,16 +287,6 @@
   "a04fb328cb112a3a": "Bots sind Agenten mit einer Seele, einem Gedächtnis und einem eigenen Ordner. Sie übernehmen Aufgaben, starten Coding-Threads und behalten sie im Blick, solange sie laufen.",
   "dece91bf41b815e5": "Ersten Bot erstellen",
   "837261f60532688e": "Verbinde eine Umgebung, um einen Bot zu erstellen.",
-  "b6ef561d56443cb8": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " MCP"],
-        "other": [["count"], " MCPs"]
-      }
-    ]
-  ],
   "1ac0a33e46c63241": "Bot konnte nicht erstellt werden",
   "548fb106ffcc68f2": "Ein langlebiger Agent mit eigenem Ordner, Gedächtnis und Thread.",
   "2f8a7721f3da6d4b": "Aussehen zufällig wählen",
@@ -340,11 +306,6 @@
   "4fddbbd918aa6826": "Flach",
   "ed08c98099067b99": "Glas über Hintergrundbild",
   "9ccd9545e6fd231e": "Umriss",
-  "d662f112087c1f30": "Jeder Bot hat diesen MCP-Server. Das änderst du in den Einstellungen unter Bots.",
-  "ba0bb4c5f6301aaa": "Alle Bots",
-  "e8e47aa47f3ed89f": "Nicht konfiguriert",
-  "6f6221308782fbdf": "Immer an",
-  "755223a22420d257": "In dieser Umgebung sind keine anderen MCP-Server konfiguriert.",
   "abab9a160e3eb61c": "Seite",
   "fd519610d7264524": "Deine Antwort konnte nicht gesendet werden.",
   "81fa7db74d67e256": "Ausblenden",
@@ -366,9 +327,6 @@
   "253f24b0b5bc36cc": "Skill-Bibliotheksordner",
   "1d222d849456d1a1": "Jeder Bot in dieser Umgebung hat die hier aktivierten Skills. Die Einstellungen eines Bots fügen weitere für diesen Bot hinzu.",
   "aac385fa2f2fe82a": "Skills für alle Bots ausschalten",
-  "a64b47f756cf0918": "Jeder Bot in dieser Umgebung hat die hier aktivierten MCP-Server aus Claudes globaler Konfiguration. Die Einstellungen eines Bots fügen weitere für diesen Bot hinzu.",
-  "5681cc931c5e50a2": [["on"], " aktiv"],
-  "74f370b2465ee95c": "MCP-Server für alle Bots ausschalten",
   "b34243ed4871411f": "Verbinde eine Umgebung, um die Einstellungen ihrer Bots zu ändern.",
   "bae41429fc844251": [
     "Aktualisiere T3 Code auf ",
@@ -384,8 +342,6 @@
   "9ee69f50e0f95e40": "bots skills bibliothek ordner agents claude pfad",
   "9a18d7e3ff10b1cb": "Skills für alle Bots",
   "f477934469524bf5": "bots geteilte skills jeder bot gemeinsam standard",
-  "6499822bb4a320e8": "MCP-Server für alle Bots",
-  "52c90fb3930b3be7": "bots gemeinsame mcp server apps jeder bot standard",
   "920eed47f4a3d6ba": "bild hintergrundbild dithering foto shader filter rotation diashow anpassen umschalten anzeigen ausblenden",
   "7dfd5382ceb6ade8": "Design aus Bildfarben",
   "36249e1c24765287": "design aus bild farben material you dynamische farbe hintergrundbild palette akzent tönung hintergrund",

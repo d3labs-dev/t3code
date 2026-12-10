@@ -60,7 +60,6 @@
   "e3da0ad8959ecd91": "modell",
   "02eb6ef5d2f85497": "åtkomst",
   "3989efb93f922739": "verktyg",
-  "154589b8c4687b8f": "MCP-servrar",
   "1ce2e387f5772ca1": "färdigheter",
   "0d918ee2a738131c": "systemprompt",
   "4e6d5d6cc559db54": "SOUL",
@@ -90,9 +89,6 @@
   "d29a010d71f100fd": "Byt till trådar",
   "1dfffe143de09145": "Byt till Bots",
   "3a1e3ea77940f516": "Ny Bot",
-  "b7dba7405298738a": "Kunde inte starta inloggningen",
-  "f393e2ed2a5db31a": "Webbläsaren blockerade inloggningssidan. Tillåt popup-fönster för den här webbplatsen och försök sedan igen.",
-  "46537f0d9f731ba8": "Kunde inte öppna inloggningssidan.",
   "1625f237da10ab56": "Inaktiv",
   "1a7372f01d606ce1": "Arbetar",
   "f43f8d741277193a": "Väntar",
@@ -209,18 +205,9 @@
   "442e4698238f0f82": [["used"], " / ", ["limit"], " tecken"],
   "3b99c36db1d8bcaf": "Sökväg till Bot-mappen",
   "bffc0568e5a8a02f": "Kopiera mappsökväg",
-  "36026b55f0d8f118": "Namn på egen MCP-server",
-  "1cafb563433a2c06": "Namn (t.ex. whatsapp)",
-  "a7f183d3669f7438": "Transport för egen MCP-server",
-  "d48d87f1120eeb8a": "URL för egen MCP-server",
-  "fb326949362e8895": "Authorization-header",
-  "6282f3058053d154": "Authorization-header (valfritt)",
-  "f0fd8474d3246208": "Uppdatera",
   "62908c20a75825bc": "Andra verktyg",
   "09f6e4314afc2f5a": "Lägg till verktyg",
   "434cf520995472ff": ["Lägg till ett verktyg, till exempel ", ["example"]],
-  "4cbc5dbb3754e23b": "Egna MCP-servrar",
-  "a34920bc7d16d169": "Koppla avgränsade MCP-server-URL:er direkt till den här Boten.",
   "aba29e77e52bca46": "Ta bort",
   "9b62f1427b7bc612": "Delas av alla bottar",
   "e09a36ef3ffd9115": "Osparad",
@@ -236,17 +223,6 @@
       "v": "v"
     }
   ],
-  "ee0f904e6c3f8132": "Innehåller egna headers",
-  "64764c2486f1c51b": "Inga egna MCP-servrar än.",
-  "0d3367c6a0d51486": "Lägg till app",
-  "db08bf5799e164d3": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " är reserverat för T3 Codes inbyggda MCP-server."
-  ],
-  "62c6fff87f8a6306": "Ange en giltig http://- eller https://-URL.",
   "f94b108e02cc9706": [["on"], " on · ", ["total"], " in library"],
   "104e6fc8494769de": [
     "From ",
@@ -312,16 +288,6 @@
   "a04fb328cb112a3a": "Bots är agenter med en själ, ett minne och en egen mapp. De tar sig an arbete, startar kodtrådar och håller koll på dem medan de körs.",
   "dece91bf41b815e5": "Skapa din första Bot",
   "837261f60532688e": "Anslut en miljö för att skapa en Bot.",
-  "b6ef561d56443cb8": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " MCP"],
-        "other": [["count"], " MCP:er"]
-      }
-    ]
-  ],
   "1ac0a33e46c63241": "Kunde inte skapa Bot",
   "548fb106ffcc68f2": "En långlivad agent med egen mapp, eget minne och egen tråd.",
   "2f8a7721f3da6d4b": "Slumpa utseende",
@@ -341,11 +307,6 @@
   "4fddbbd918aa6826": "Platt",
   "ed08c98099067b99": "Glas över bakgrundsbild",
   "9ccd9545e6fd231e": "Kontur",
-  "d662f112087c1f30": "Alla botar har den här MCP-servern. Ändra det i Inställningar, under Botar.",
-  "ba0bb4c5f6301aaa": "Alla botar",
-  "e8e47aa47f3ed89f": "Inte konfigurerad",
-  "6f6221308782fbdf": "Alltid på",
-  "755223a22420d257": "Inga andra MCP-servrar är konfigurerade i den här miljön.",
   "abab9a160e3eb61c": "Sida",
   "fd519610d7264524": "Det gick inte att skicka ditt svar.",
   "81fa7db74d67e256": "Dölj",
@@ -367,9 +328,6 @@
   "253f24b0b5bc36cc": "Mapp för skill-biblioteket",
   "1d222d849456d1a1": "Alla bottar i den här miljön har de skills som är på här. Varje bots egna inställningar lägger till fler för den botten.",
   "aac385fa2f2fe82a": "Stäng av skills för alla bottar",
-  "a64b47f756cf0918": "Alla botar i den här miljön har MCP-servrarna som är på här, från Claudes globala konfiguration. Varje bots egna inställningar lägger till fler för just den boten.",
-  "5681cc931c5e50a2": [["on"], " på"],
-  "74f370b2465ee95c": "Stäng av MCP-servrarna för alla botar",
   "b34243ed4871411f": "Anslut en miljö för att ändra inställningarna för dess bottar.",
   "bae41429fc844251": [
     "Uppdatera T3 Code på ",
@@ -385,8 +343,6 @@
   "9ee69f50e0f95e40": "bottar skills bibliotek mapp agents claude sökväg",
   "9a18d7e3ff10b1cb": "Skills för alla bottar",
   "f477934469524bf5": "bottar delade skills alla bottar gemensamma standard",
-  "6499822bb4a320e8": "MCP-servrar för alla botar",
-  "52c90fb3930b3be7": "botar delade mcp servrar appar alla botar standard",
   "920eed47f4a3d6ba": "bild bakgrundsbild dithering foto shader filter rotation bildspel anpassa växla visa dölj",
   "7dfd5382ceb6ade8": "Tema från bildens färger",
   "36249e1c24765287": "tema från bild färger material you dynamisk färg bakgrundsbild palett accent nyans bakgrund",
