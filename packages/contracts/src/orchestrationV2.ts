@@ -4355,7 +4355,6 @@ export const OrchestrationV2Command = Schema.Union([
     feedback: Schema.optional(Schema.String),
     answers: Schema.optional(ProviderUserInputAnswers),
     attachmentsByQuestionId: Schema.optional(UserInputAttachments),
-    card: Schema.optional(OrchestrationV2CardAnswer),
     botDesign: Schema.optional(Schema.Struct({ action: Schema.Literal("create") })),
     /** Who answered, stamped by the server. Absent when the responder is unknown. */
     createdBy: Schema.optional(OrchestrationV2Actor),

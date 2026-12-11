@@ -3,11 +3,10 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import type { ReactNode } from "react";
-import { Pressable, View, type ColorValue } from "react-native";
+import { View, type ColorValue } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { cn } from "../../lib/cn";
 import { useBotsIndex } from "../../state/bots";
 import { environmentThreadDetails } from "../../state/threads";
 import { BotAvatar } from "../bots/BotAvatar";
@@ -34,53 +33,24 @@ export function useAskingBot(environmentId: EnvironmentId, threadId: ThreadId) {
   );
 }
 
-/**
- * The look every request card shares. `waiting` says whether the asker holds for the answer; a
- * closed card passes null and shows its outcome instead of controls.
- */
+/** The look every request card shares: who asked, the title, then the card's own content. */
 export function RequestCardFrame(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly title: string;
-  readonly waiting: boolean | null;
-  readonly iconColor: ColorValue;
-  readonly onHide?: (() => void) | undefined;
-  readonly hideDisabled?: boolean;
   readonly children?: ReactNode;
 }) {
   const gt = useGT();
   const asker = useAskingBot(props.environmentId, props.threadId);
-  const name = asker?.bot.name ?? gt`Agent`;
   return (
-    <View
-      className={cn(
-        "mb-3 gap-3 rounded-[20px] border bg-card-alt p-4",
-        props.waiting === true ? "border-warning" : "border-border",
-      )}
-    >
+    <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
       <View className="flex-row items-center gap-1.5">
         {asker !== null ? (
           <BotAvatar icon={asker.bot.icon} color={asker.bot.color} owner={asker} size="xs" />
         ) : null}
         <Text className="shrink font-sans text-xs text-foreground-muted" numberOfLines={1}>
-          {props.waiting === null
-            ? name
-            : `${name} · ${
-                props.waiting ? gt`${{ name }} is waiting for this` : gt`${{ name }} keeps working`
-              }`}
+          {asker?.bot.name ?? gt`Agent`}
         </Text>
-        {props.onHide !== undefined ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt({ context: "verb, hides a card the agent asked" })`Hide`}
-            disabled={props.hideDisabled}
-            hitSlop={12}
-            className="ml-auto"
-            onPress={props.onHide}
-          >
-            <SymbolView name="xmark" size={13} tintColor={props.iconColor} type="monochrome" />
-          </Pressable>
-        ) : null}
       </View>
       <Text className="font-t3-bold text-base text-foreground" selectable>
         {props.title}

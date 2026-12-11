@@ -2,14 +2,12 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { CheckIcon, XIcon } from "lucide-react";
+import { CheckIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { cn } from "~/lib/utils";
 import { useBotsIndex } from "../../state/bots";
 import { environmentThreadDetails } from "../../state/threads";
 import { BotAvatar } from "../bots/BotAvatar";
-import { Button } from "../ui/button";
 
 /** The record a request card shows; null until the thread's detail has loaded it. */
 export function useRuntimeRequest(
@@ -33,58 +31,26 @@ export function useAskingBot(environmentId: EnvironmentId, threadId: ThreadId) {
   );
 }
 
-/**
- * The look every request card shares. `waiting` says whether the asker holds for the answer; a
- * closed card passes null and shows its outcome instead of controls.
- */
+/** The look every request card shares: who asked, the title, then the card's own content. */
 export function RequestCardFrame(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly itemType: string;
   readonly title: ReactNode;
-  readonly waiting: boolean | null;
-  readonly onHide?: (() => void) | undefined;
-  readonly hideDisabled?: boolean;
   readonly children?: ReactNode;
 }) {
   const gt = useGT();
   const asker = useAskingBot(props.environmentId, props.threadId);
-  const name = asker?.bot.name ?? gt`Agent`;
   return (
     <section
       data-v2-item-type={props.itemType}
-      data-request-card-state={props.waiting === null ? "closed" : "open"}
-      className={cn(
-        "flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4",
-        props.waiting === true ? "border-warning/50" : "border-border/60",
-      )}
+      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
     >
       <header className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         {asker !== null ? (
           <BotAvatar icon={asker.bot.icon} color={asker.bot.color} owner={asker} size="xs" />
         ) : null}
-        <span className="truncate">{name}</span>
-        {props.waiting !== null ? (
-          <>
-            <span aria-hidden>·</span>
-            <span className={cn("truncate", props.waiting && "text-warning-foreground")}>
-              {props.waiting ? gt`${{ name }} is waiting for this` : gt`${{ name }} keeps working`}
-            </span>
-          </>
-        ) : null}
-        {props.onHide !== undefined ? (
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost-muted"
-            className="ms-auto"
-            aria-label={gt({ context: "verb, hides a card the agent asked" })`Hide`}
-            disabled={props.hideDisabled}
-            onClick={props.onHide}
-          >
-            <XIcon aria-hidden />
-          </Button>
-        ) : null}
+        <span className="truncate">{asker?.bot.name ?? gt`Agent`}</span>
       </header>
       <p className="text-sm font-semibold wrap-anywhere text-foreground">{props.title}</p>
       {props.children}
