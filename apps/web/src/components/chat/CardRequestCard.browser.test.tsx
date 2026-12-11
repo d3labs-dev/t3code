@@ -17,6 +17,7 @@ import {
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
+  threadWithApproval,
   threadWithCard,
   threadWithSecret,
   type FakeDriver,
@@ -122,6 +123,29 @@ it("gives the composer back to chat while a docked card is collapsed", async () 
   await expect
     .element(page.getByRole("button", { name: /^Merge the pricing page\?/, expanded: false }))
     .toBeVisible();
+});
+
+it("docks a waiting approval as one card the user answers, with nothing to fold it away", async () => {
+  const thread = threadWithApproval("approval-docked", "pnpm install --frozen-lockfile");
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await renderThread(thread);
+
+  const card = page.getByRole("group", { name: "Command approval" });
+  await expect.element(card.getByText("pnpm install --frozen-lockfile")).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Collapse the card" }))
+    .not.toBeInTheDocument();
+
+  await card.getByRole("button", { name: "Approve" }).click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "runtime-request.respond",
+        requestId: "approval-docked-approval",
+        decision: "accept",
+      }),
+    ),
+  );
 });
 
 it("opens a file link in the card's body in the side panel", async () => {
