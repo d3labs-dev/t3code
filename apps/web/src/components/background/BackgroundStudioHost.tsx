@@ -13,11 +13,9 @@ import {
 import { useThemeEditorStore } from "../settings/themeEditorStore";
 
 /**
- * The studio's cross-route behaviour, mounted above the router because the
- * background it edits is only visible on chat surfaces: opening it from
- * Settings walks back to the last thread, and navigating to a page that hides
- * the background closes it. The controls themselves live in the sidebar, which
- * is where `AppSidebarLayout` renders them.
+ * Mounted above the router because the background is only visible on chat
+ * surfaces: opening the studio from Settings walks back to the last thread,
+ * and navigating to a page that hides the background closes it.
  */
 export function BackgroundStudioHost() {
   const open = useBackgroundStudioOpen();
@@ -32,6 +30,7 @@ export function BackgroundStudioHost() {
   const returning = useRef(false);
   const dismiss = isBackgroundStudioDismissPath(pathname);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the studio in step with the router: opening off a chat navigates back to one, leaving for a page that hides the background closes it
   useEffect(() => {
     if (chatPath !== null) lastChat.current = chatPath;
     const action = backgroundStudioNavAction({
@@ -52,6 +51,7 @@ export function BackgroundStudioHost() {
     wasOpen.current = open;
   }, [chatPath, dismiss, navigate, open, pathname]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- upstream's theme editor opens without knowing the studio shares its sidebar slot, so the studio closes itself when a theme session starts
   useEffect(() => {
     if (themeSession !== null) closeBackgroundStudio();
   }, [themeSession]);

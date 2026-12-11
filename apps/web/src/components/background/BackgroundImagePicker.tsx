@@ -60,6 +60,7 @@ export const backgroundPickerDeleteRevealClass =
 
 function useStoredBackgroundImages(): ReadonlyArray<StoredBackgroundImage> | null {
   const [images, setImages] = useState<ReadonlyArray<StoredBackgroundImage> | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the IndexedDB image store while mounted; its async reads have no sync snapshot for useSyncExternalStore
   useEffect(() => {
     let cancelled = false;
     const refresh = () => {

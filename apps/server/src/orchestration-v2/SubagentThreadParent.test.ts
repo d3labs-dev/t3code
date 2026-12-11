@@ -83,12 +83,10 @@ it.layer(layerTest)("SubagentThreadParent", (it) => {
         createThread(child, projectId).pipe(
           Effect.provideService(SubagentThreadParent, parent),
           Effect.flip,
-          Effect.flatMap((error) =>
-            Effect.map(projections.findThread(child), (created) => ({
-              error: error._tag,
-              created,
-            })),
-          ),
+          Effect.zipWith(projections.findThread(child), (error, created) => ({
+            error: error._tag,
+            created,
+          })),
         );
       const refusal = { error: "OrchestratorDispatchError", created: null } as const;
       assert.deepStrictEqual(

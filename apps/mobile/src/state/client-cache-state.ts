@@ -73,12 +73,13 @@ export const clientCacheSummaryAtom = clientCacheRuntime
 
 export const clearClientCacheAtom = clientCacheRuntime
   .fn((scope: ClientCacheClearScope, get) =>
-    Effect.promise(() =>
-      Promise.all(
-        [projectFaviconDatabaseCache, botAvatarDatabaseCache].map((cache) =>
+    Effect.forEach(
+      [projectFaviconDatabaseCache, botAvatarDatabaseCache],
+      (cache) =>
+        Effect.promise(() =>
           scope.type === "all" ? cache.clearAll() : cache.clearEnvironment(scope.environmentId),
         ),
-      ),
+      { concurrency: "unbounded", discard: true },
     ).pipe(
       Effect.andThen(MobileDatabase.MobileDatabase),
       Effect.flatMap((database) =>

@@ -28,6 +28,7 @@ export function useRotatingBackgroundImage(source: CustomBackgroundSource) {
   const now = useRotationStore((state) => state.now);
   const offset = useRotationStore((state) => state.offset);
   const wakeAt = nextBackgroundRotationAt(source, now);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- arms the timer that advances the shared rotation clock at the next picture boundary
   useEffect(() => {
     if (wakeAt === null) return;
     // Timers run on the monotonic clock while slots follow Date.now(), and the

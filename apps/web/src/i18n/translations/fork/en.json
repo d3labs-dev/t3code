@@ -204,7 +204,6 @@
   "695d7c3fd6a42183": "Deletes its chat and stops its watches. Its folder stays on disk.",
   "442e4698238f0f82": [["used"], " / ", ["limit"], " characters"],
   "3b99c36db1d8bcaf": "Bot folder path",
-  "bffc0568e5a8a02f": "Copy folder path",
   "62908c20a75825bc": "Other tools",
   "09f6e4314afc2f5a": "Add tool",
   "434cf520995472ff": ["Add a tool, like ", ["example"]],
