@@ -80,7 +80,6 @@ import {
   redactHeaders,
   redactQuery,
   renderWebhookPrompt,
-  renderWebhookPrompts,
   type WebhookRequest,
 } from "./webhookTemplate.ts";
 import {
@@ -90,6 +89,7 @@ import {
   decodePendingTask,
   encodePendingTask,
   decodePendingRequests,
+  renderPendingPrompt,
   dedupeError,
   webhookDedupe,
 } from "./webhookDedupe.ts";
@@ -3150,7 +3150,7 @@ export const layer = Layer.effect(
             return {
               task,
               taskJson: task === snapshot ? null : yield* encodePendingTask(task),
-              rendered: renderWebhookPrompts(task.prompt, requests, frameId),
+              rendered: renderPendingPrompt(task, requests, frameId),
             };
           }).pipe(Effect.exit);
           if (Exit.isFailure(prepared)) {

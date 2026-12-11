@@ -5,12 +5,13 @@ import {
   ScheduledTask,
   ScheduledTaskError,
 } from "@t3tools/contracts";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
+  renderMcpEventPrompt,
   renderWebhookPrompt,
-  renderWebhookPrompts,
   type WebhookRequest,
 } from "./webhookTemplate.ts";
 
@@ -100,7 +101,7 @@ export const acceptWebhookDedupe = Effect.fn("ScheduledTaskService.acceptWebhook
     WHERE task_id = ${task.id} AND coalesce_key = ${coalesceKey} AND state = 'pending'`;
   const joins =
     open !== undefined &&
-    (folds ? yield* foldFits(task.prompt, open.request_json, request) : open.due_at > now);
+    (folds ? yield* foldFits(task, open.request_json, request) : open.due_at > now);
   if (!joins) {
     yield* checkCapacity;
     yield* reserve;
@@ -165,20 +166,31 @@ const decodeStoredRequests = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Union([PendingRequest, Schema.NonEmptyArray(PendingRequest)])),
 );
 export const decodePendingRequests = (json: string) =>
-  decodeStoredRequests(json).pipe(Effect.map((stored) => ("method" in stored ? [stored] : stored)));
+  decodeStoredRequests(json).pipe(
+    Effect.map((stored) => ("method" in stored ? Arr.of(stored) : stored)),
+  );
 
 /** Whether one more event still fits the waiting delivery's turn. */
-const foldFits = (template: string, stored: string, request: WebhookRequest) =>
+const foldFits = (task: ScheduledTask, stored: string, request: WebhookRequest) =>
   decodePendingRequests(stored).pipe(
     Effect.map((requests) => {
-      const folded = [...requests, request];
+      const folded = Arr.append(requests, request);
       return (
         folded.length <= MAX_FOLDED_EVENTS &&
-        renderWebhookPrompts(template, folded, SAMPLE_FRAME_ID).prompt.trim().length <=
+        renderPendingPrompt(task, folded, SAMPLE_FRAME_ID).prompt.trim().length <=
           PROVIDER_SEND_TURN_MAX_INPUT_CHARS
       );
     }),
     Effect.orElseSucceed(() => false),
   );
+
+export const renderPendingPrompt = (
+  task: Pick<ScheduledTask, "prompt" | "schedule">,
+  requests: Arr.NonEmptyReadonlyArray<WebhookRequest>,
+  frameId: string,
+) =>
+  task.schedule.type === "mcp_event"
+    ? renderMcpEventPrompt(task.prompt, task.schedule, requests, frameId)
+    : renderWebhookPrompt(task.prompt, requests[0], frameId);
 export const dedupeError = (cause: unknown) =>
   new ScheduledTaskError({ message: "Could not persist webhook dedupe state.", cause });
