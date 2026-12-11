@@ -3373,7 +3373,11 @@ it.effect(
             yield* Queue.offer(harness.events, runUpdated(rizinId, runId, "completed"));
             return yield* harness.sentUntilFlushed(scribe!);
           });
-        const botAnswers = (runId: RunId, text: string) =>
+        const botAnswers = (
+          runId: RunId,
+          text: string,
+          status: OrchestrationV2Run["status"] = "completed",
+        ) =>
           Effect.gen(function* () {
             dm.messages.push(
               message({
@@ -3385,7 +3389,7 @@ it.effect(
                 createdBy: "agent",
               }),
             );
-            yield* Queue.offer(harness.events, runUpdated(rushu!.threadId, runId, "completed"));
+            yield* Queue.offer(harness.events, runUpdated(rushu!.threadId, runId, status));
             return yield* harness.sentUntilFlushed(scribe!);
           });
         const runOf = (sent: ThreadManagement.ThreadManagementSendInput) =>
@@ -3402,7 +3406,7 @@ it.effect(
         const [reask] = yield* botAnswers(runOf(wake!), "NO_REPLY");
         assert.strictEqual(
           reask!.text,
-          `[You haven't told the user about your coding thread yet: RIZIN (${rizinId}). Text the user now in one or two sentences: what's ready and its link.]`,
+          `[You haven't told the user about your coding thread yet: RIZIN (${rizinId}). Text the user now in one or two sentences: what's ready and its link.]\n\nLinks: https://github.com/acme/rizin/pull/88 https://rizin.example.com/lobby`,
         );
         assert.deepStrictEqual(yield* botAnswers(runOf(wake!), "NO_REPLY"), []);
         assert.deepStrictEqual(yield* botAnswers(runOf(reask!), "**NO_REPLY**."), []);
@@ -3413,6 +3417,9 @@ it.effect(
           yield* botAnswers(runOf(nextWake!), "Rankings are live in PR #88."),
           [],
         );
+
+        const [stoppedWake] = yield* finishRound("Add chat.", "Chat is live.");
+        assert.deepStrictEqual(yield* botAnswers(runOf(stoppedWake!), "", "interrupted"), []);
       }),
     ),
 );

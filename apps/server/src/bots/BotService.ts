@@ -1787,20 +1787,28 @@ const make = Effect.gen(function* () {
     const reply = latestMessage(
       messages.filter((message) => message.role === "assistant" && message.runId === run.id),
     );
-    const texted = reply !== undefined && !isBotNoReplyMessage(reply.text);
+    // A run that was stopped or failed isn't the Bot staying quiet, and asking again would
+    // restart work the user just stopped.
+    const answered =
+      run.status !== "completed" || (reply !== undefined && !isBotNoReplyMessage(reply.text));
     for (const { task, outcomeKey, reasked } of owed) {
       const settled = { taskId: task.id, runId: run.id };
-      if (texted || reasked) {
+      if (answered || reasked) {
         yield* store.settleOwed(settled);
         continue;
       }
       const title =
         (yield* threads.getThreadTitles([task.targetThreadId]))[task.targetThreadId] ??
         "Coding thread";
+      const wakeId = MessageId.make(`${BOT_WORK_WAKE_PREFIX.outcome}${task.id}:${outcomeKey}`);
+      const { messages: wakes } = yield* threads.getThreadRecords(run.threadId, ["messages"], {
+        messageIds: [wakeId],
+      });
+      const links = wakes[0]?.text.split("\n").find((line) => line.startsWith("Links: "));
       const reaskRunId = yield* wakeRequester(task, {
         key: `${BOT_WORK_WAKE_PREFIX.reask}${task.id}:${outcomeKey}`,
         from: threadSender(task, title),
-        text: `[You haven't told the user about your coding thread yet: ${title} (${task.targetThreadId}). ${TEXT_THE_USER} what's ready and its link.]`,
+        text: `[You haven't told the user about your coding thread yet: ${title} (${task.targetThreadId}). ${TEXT_THE_USER} what's ready and its link.]${links === undefined ? "" : `\n\n${links}`}`,
       });
       if (reaskRunId === null) yield* store.settleOwed(settled);
       else yield* store.moveOwedToReask({ ...settled, fromRunId: run.id, toRunId: reaskRunId });
