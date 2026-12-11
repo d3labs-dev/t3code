@@ -1,6 +1,6 @@
 import type { ThreadPendingApproval, ThreadPendingUserInput } from "../state/threadRequests.ts";
 import { botBackgroundRuns } from "../botBackgroundRuns.ts";
-import { isBotNoReplyAnswer } from "@t3tools/shared/botPrompts";
+import { isBotNoReplyAnswer, isBotWorkWake } from "@t3tools/shared/botPrompts";
 import { linkRequestTargetName } from "../linkRequest.ts";
 import {
   selectRetainedTurnFoldAssistantIds,
@@ -2195,7 +2195,12 @@ export function deriveThreadFeedPresentation(
       lastEntryByRun.set(runId, index);
     }
     const zenHere = index >= zenFrom;
-    if (botThread && entry.type === "message" && isBotNoReplyAnswer(entry.message)) continue;
+    if (
+      botThread &&
+      entry.type === "message" &&
+      (isBotNoReplyAnswer(entry.message) || isBotWorkWake(entry.message))
+    )
+      continue;
     if (entry.type === "activity-group" && (zenHere || toolCallVisibility !== "showAll")) {
       const shown = activityGroupForVisibility(entry, zenHere ? "zen" : toolCallVisibility);
       if (shown === null) continue;

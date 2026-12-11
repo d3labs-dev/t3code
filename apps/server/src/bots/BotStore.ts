@@ -87,6 +87,16 @@ const StoredTask = Schema.Union([
 export type StoredTask = typeof StoredTask.Type;
 export type ThreadTask = Extract<StoredTask, { readonly kind: "thread" }>;
 
+/**
+ * An outcome the user hasn't heard about: `owedRunId` is the run in the owner Bot's thread that
+ * must text them, and `reasked` is true once the server asked that Bot a second time.
+ */
+export interface OwedOutcome {
+  readonly task: ThreadTask;
+  readonly outcomeKey: string;
+  readonly reasked: boolean;
+}
+
 /** A coding-thread task watching a run in a linked environment. */
 export type LinkedThreadTask = ThreadTask & {
   readonly watchedEnvironmentId: EnvironmentId;
@@ -242,6 +252,30 @@ export class BotStore extends Context.Service<
       readonly result: string | null;
       readonly closedAt: IsoDateTime;
     }) => Effect.Effect<boolean, BotStoreError>;
+    /** Records the run in the Bot's thread that now owes the user a text about the task's outcome. */
+    readonly recordOwedRun: (input: {
+      readonly taskId: BotTaskId;
+      readonly outcomeKey: string;
+      readonly runId: RunId;
+    }) => Effect.Effect<void, BotStoreError>;
+    /** Tasks whose outcome the run owes the user a text about. */
+    readonly findOwedByRun: (
+      runId: RunId,
+    ) => Effect.Effect<ReadonlyArray<OwedOutcome>, BotStoreError>;
+    /**
+     * Moves an owed outcome from `fromRunId` to `toRunId`, the run re-asking for it, once per
+     * outcome. False when the outcome was already re-asked or another run owes it.
+     */
+    readonly moveOwedToReask: (input: {
+      readonly taskId: BotTaskId;
+      readonly fromRunId: RunId;
+      readonly toRunId: RunId;
+    }) => Effect.Effect<boolean, BotStoreError>;
+    /** Nothing is owed once the run texted the user, or stayed quiet after the re-ask. */
+    readonly settleOwed: (input: {
+      readonly taskId: BotTaskId;
+      readonly runId: RunId;
+    }) => Effect.Effect<void, BotStoreError>;
     readonly getTask: (taskId: BotTaskId) => Effect.Effect<Option.Option<BotTask>, BotStoreError>;
     /** Returns the task only when it moved from one of `from`, so each close acts once. */
     readonly closeTask: (input: {
@@ -350,6 +384,10 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
       }
       if (!(yield* hasColumn(sql, "bot_tasks", "outcome_key"))) {
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN outcome_key TEXT`;
+      }
+      if (!(yield* hasColumn(sql, "bot_tasks", "outcome_run_id"))) {
+        yield* sql`ALTER TABLE bot_tasks ADD COLUMN outcome_run_id TEXT`;
+        yield* sql`ALTER TABLE bot_tasks ADD COLUMN reasked_key TEXT`;
       }
       yield* collapseThreadRuns(sql);
       // MCP servers come from Settings → Tools; a Bot's own lists are dropped.
@@ -502,6 +540,8 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       watched_run_id TEXT,
       watched_environment_id TEXT,
       outcome_key TEXT,
+      outcome_run_id TEXT,
+      reasked_key TEXT,
       created_at TEXT NOT NULL,
       closed_at TEXT,
       stale_at TEXT,
@@ -1086,6 +1126,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
         created_at = excluded.created_at,
         closed_at = NULL,
         outcome_key = NULL,
+        outcome_run_id = NULL,
         stale_at = excluded.stale_at,
         stale_woken_at = NULL
       WHERE bot_tasks.watched_run_id IS NOT excluded.watched_run_id
@@ -1113,6 +1154,65 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     `;
     return claimed.length > 0;
   }, mapError("claimThreadOutcome"));
+
+  const recordOwedRun: BotStore["Service"]["recordOwedRun"] = Effect.fn("BotStore.recordOwedRun")(
+    function* (input) {
+      yield* sql`
+        UPDATE bot_tasks SET outcome_run_id = ${input.runId}
+        WHERE task_id = ${input.taskId} AND outcome_key = ${input.outcomeKey}
+      `;
+    },
+    mapError("recordOwedRun"),
+  );
+
+  const decodeOwed = Schema.decodeUnknownEffect(
+    Schema.Array(
+      Schema.Struct({ task: StoredTask, outcomeKey: Schema.String, reasked: Schema.Boolean }),
+    ),
+  );
+
+  const findOwedByRun: BotStore["Service"]["findOwedByRun"] = Effect.fn("BotStore.findOwedByRun")(
+    function* (runId) {
+      const rows = yield* sql<Record<string, unknown>>`
+        SELECT ${sql.literal(STORED_TASK_COLUMNS)}, outcome_key AS "outcomeKey",
+          reasked_key IS outcome_key AS "reasked"
+        FROM bot_tasks
+        WHERE outcome_run_id = ${runId} AND kind = 'thread' AND outcome_key IS NOT NULL
+      `;
+      const owed = yield* decodeOwed(
+        rows.map(({ outcomeKey, reasked, ...task }) => ({
+          task,
+          outcomeKey,
+          reasked: reasked === 1,
+        })),
+      );
+      return owed.flatMap((row) =>
+        row.task.kind === "thread" ? [{ ...row, task: row.task }] : [],
+      );
+    },
+    mapError("findOwedByRun"),
+  );
+
+  const moveOwedToReask: BotStore["Service"]["moveOwedToReask"] = Effect.fn(
+    "BotStore.moveOwedToReask",
+  )(function* (input) {
+    const moved = yield* sql`
+      UPDATE bot_tasks SET outcome_run_id = ${input.toRunId}, reasked_key = outcome_key
+      WHERE task_id = ${input.taskId} AND outcome_run_id = ${input.fromRunId}
+        AND reasked_key IS NOT outcome_key
+      RETURNING task_id
+    `;
+    return moved.length > 0;
+  }, mapError("moveOwedToReask"));
+
+  const settleOwed: BotStore["Service"]["settleOwed"] = Effect.fn("BotStore.settleOwed")(function* (
+    input,
+  ) {
+    yield* sql`
+        UPDATE bot_tasks SET outcome_run_id = NULL
+        WHERE task_id = ${input.taskId} AND outcome_run_id = ${input.runId}
+      `;
+  }, mapError("settleOwed"));
 
   const selectStaleTasks = SqlSchema.findAll({
     Request: Schema.String,
@@ -1339,6 +1439,10 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     insertTask,
     openThreadTask,
     claimThreadOutcome,
+    recordOwedRun,
+    findOwedByRun,
+    moveOwedToReask,
+    settleOwed,
     listStaleTasks,
     markStaleWoken,
     moveThread,

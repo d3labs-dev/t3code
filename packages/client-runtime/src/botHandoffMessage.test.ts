@@ -1,11 +1,6 @@
-import { ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  botHandoffPreviewLine,
-  botHandoffStatusLabel,
-  parseBotHandoffMessage,
-} from "./botHandoffMessage.ts";
+import { botHandoffPreviewLine, parseBotHandoffMessage } from "./botHandoffMessage.ts";
 
 describe("parseBotHandoffMessage", () => {
   it("ignores human-authored messages even when they look like handoff envelopes", () => {
@@ -17,35 +12,7 @@ describe("parseBotHandoffMessage", () => {
     ).toBeNull();
   });
 
-  it("parses coding-thread updates and mentions", () => {
-    expect(
-      parseBotHandoffMessage({
-        createdBy: "agent",
-        text: "[Coding thread update: git status (mcp:abc-123), status: completed]\n\nWorking tree is clean.\n\nBranch is main.",
-      }),
-    ).toEqual({
-      kind: "coding_thread_update",
-      title: "git status",
-      threadId: "mcp:abc-123",
-      environmentId: null,
-      status: "completed",
-      body: "Working tree is clean.\n\nBranch is main.",
-    });
-
-    expect(
-      parseBotHandoffMessage({
-        createdBy: "agent",
-        text: "[Coding thread update: Prado: review UI wording (PR A) (mcp:launch:1b6c in environment efe74989-224a), status: completed]\n\nOpened PR #12.",
-      }),
-    ).toEqual({
-      kind: "coding_thread_update",
-      title: "Prado: review UI wording (PR A)",
-      threadId: "mcp:launch:1b6c",
-      environmentId: "efe74989-224a",
-      status: "completed",
-      body: "Opened PR #12.",
-    });
-
+  it("parses mentions", () => {
     expect(
       parseBotHandoffMessage({
         createdBy: "agent",
@@ -59,7 +26,7 @@ describe("parseBotHandoffMessage", () => {
     });
   });
 
-  it("parses the task briefs, task updates and messages Bots send now", () => {
+  it("parses the task briefs and messages Bots send now", () => {
     expect(
       parseBotHandoffMessage({
         createdBy: "agent",
@@ -82,38 +49,10 @@ describe("parseBotHandoffMessage", () => {
       botSlug: "kelsier",
       body: "Review the login fix.",
     });
-    expect(
-      parseBotHandoffMessage({
-        createdBy: "agent",
-        text: "[Task update from Bot: Navani (navani), task task-42, status: blocked]\n\nI need the staging password.",
-      }),
-    ).toEqual({
-      kind: "bot_reply",
-      botName: "Navani",
-      botSlug: "navani",
-      status: "blocked",
-      body: "I need the staging password.",
-    });
   });
 
   it("extracts the first non-empty preview line", () => {
     expect(botHandoffPreviewLine("\n\n  First line  \nSecond line")).toBe("First line");
     expect(botHandoffPreviewLine("   ")).toBe("");
-  });
-
-  it("labels only the statuses worth showing", () => {
-    const reply = { kind: "bot_reply", botName: "Navani", botSlug: "navani", body: "" } as const;
-    const update = {
-      kind: "coding_thread_update",
-      title: "git status",
-      threadId: ThreadId.make("thread-1"),
-      environmentId: null,
-      body: "",
-    } as const;
-    expect(botHandoffStatusLabel({ ...reply, status: "done" })).toBeNull();
-    expect(botHandoffStatusLabel({ ...reply, status: "blocked" })).toBe("Blocked");
-    expect(botHandoffStatusLabel({ ...reply, status: "waiting" })).toBe("Needs input");
-    expect(botHandoffStatusLabel({ ...update, status: "completed" })).toBe("Completed");
-    expect(botHandoffStatusLabel({ ...update, status: "paused" })).toBe("paused");
   });
 });

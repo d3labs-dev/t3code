@@ -70,6 +70,8 @@ import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentPro
 import {
   BOT_MENTION_NOTICE_PREFIX,
   BOT_NO_REPLY_TOKEN,
+  BOT_WORK_WAKE_PREFIX,
+  isBotNoReplyMessage,
   isHumanInput,
 } from "@t3tools/shared/botPrompts";
 import {
@@ -417,6 +419,20 @@ const taskMessageId = (taskId: BotTaskId) => MessageId.make(`${TASK_MESSAGE_PREF
 // A woken peer message's id carries its wake depth, so the turn it starts can read how deep it is.
 const wokenMessageId = (depth: number, id: string) => MessageId.make(`bot-msg:${depth}:${id}`);
 const WOKEN_MESSAGE_DEPTH = /^bot-msg:(\d+):/;
+
+const TEXT_THE_USER = "Text the user now in one or two sentences:";
+
+// The PR first, then any page or preview the thread's final message names.
+const outcomeLinks = (outcome: CodingThreadOutcome) => [
+  ...new Set(
+    [
+      outcome.pullRequest,
+      ...(outcome.finalMessage?.match(/https?:\/\/[^\s<>()"'`\]]+/g) ?? []).map((url) =>
+        url.replace(/[.,;:!?]+$/, ""),
+      ),
+    ].filter((link) => link !== null),
+  ),
+];
 
 const botLabel = (bot: Pick<BotRecord, "name" | "slug">) => `${bot.name} (${bot.slug})`;
 
@@ -1373,8 +1389,8 @@ const make = Effect.gen(function* () {
   ) {
     const requester = yield* store.get(task.requesterBotId);
     // An archived Bot reads the update in its next prompt's news if it comes back.
-    if (Option.isNone(requester) || requester.value.archivedAt !== null) return;
-    yield* sendToBotThread({
+    if (Option.isNone(requester) || requester.value.archivedAt !== null) return null;
+    const delivered = yield* sendToBotThread({
       bot: requester.value,
       commandId: CommandId.make(wake.key),
       messageId: MessageId.make(wake.key),
@@ -1382,6 +1398,7 @@ const make = Effect.gen(function* () {
       text: wake.text,
       creationSource: "server",
     });
+    return delivered.run.id;
   });
 
   /** Wakes a stale task's owner Bot and its requester once each; a coding thread can't take a nudge. */
@@ -1578,7 +1595,7 @@ const make = Effect.gen(function* () {
     if (input.notify === "requester") {
       // The task is closed either way; a requester that misses this wake reads it next turn.
       yield* wakeRequester(task, {
-        key: `bot-task-update:${task.id}:done`,
+        key: `${BOT_WORK_WAKE_PREFIX.taskUpdate}${task.id}:done`,
         text: taskUpdate(target, task.id, "done", truncate(input.result)),
       }).pipe(
         Effect.catch((cause) =>
@@ -1712,37 +1729,91 @@ const make = Effect.gen(function* () {
 
   type Outcome = CodingThreadOutcome;
 
-  const outcomeBody = (outcome: Outcome, emptyText: string) =>
-    [
-      outcome.finalMessage ?? emptyText,
+  const outcomeBody = (outcome: Outcome) => {
+    const links = outcomeLinks(outcome);
+    return [
+      links.length === 0 ? null : `Links: ${links.join(" ")}`,
+      outcome.finalMessage ?? "(No final message.)",
       outcome.error === null ? null : `Error: ${outcome.error}`,
       outcome.waitingOn,
-      outcome.pullRequest === null ? null : `Pull request: ${outcome.pullRequest}`,
     ]
       .filter((line) => line !== null)
       .join("\n\n");
+  };
 
-  /** Wakes a coding-thread task's requester as if the thread itself spoke, wherever it runs. */
+  const threadSender = (task: Extract<BotTask, { readonly kind: "thread" }>, title: string) =>
+    task.watchedEnvironmentId === null
+      ? { senderThreadId: task.targetThreadId }
+      : {
+          linkedSender: {
+            environmentId: task.watchedEnvironmentId,
+            threadId: task.targetThreadId,
+            title,
+          },
+        };
+
+  /** Wakes a coding-thread task's Bot as if the thread itself spoke, wherever it runs. */
   const wakeForThreadTask = (
     task: Extract<BotTask, { readonly kind: "thread" }>,
     key: string,
     status: string,
     outcome: Outcome,
-  ) =>
-    wakeRequester(task, {
+  ) => {
+    const ref = `${outcome.title} (${task.targetThreadId}${task.watchedEnvironmentId === null ? "" : ` in environment ${task.watchedEnvironmentId}`})`;
+    const header =
+      status === "waiting"
+        ? `[Your coding thread is waiting: ${ref}. Answer it with t3_pending_request if you can; otherwise text the user what it needs.]`
+        : status === "completed"
+          ? `[Your coding thread is ready: ${ref}. ${TEXT_THE_USER} what's ready and its link.]`
+          : `[Your coding thread stopped (${status}): ${ref}. ${TEXT_THE_USER} what happened and its link.]`;
+    return wakeRequester(task, {
       key,
-      from:
-        task.watchedEnvironmentId === null
-          ? { senderThreadId: task.targetThreadId }
-          : {
-              linkedSender: {
-                environmentId: task.watchedEnvironmentId,
-                threadId: task.targetThreadId,
-                title: outcome.title,
-              },
-            },
-      text: `[Coding thread update: ${outcome.title} (${task.targetThreadId}${task.watchedEnvironmentId === null ? "" : ` in environment ${task.watchedEnvironmentId}`}), status: ${status}]\n\n${outcomeBody(outcome, "(No final message.)")}`,
+      from: threadSender(task, outcome.title),
+      text: `${header}\n\n${outcomeBody(outcome)}`,
     });
+  };
+
+  /**
+   * The Bot owes the user a text about each outcome its run carries. A quiet run is asked once
+   * more; after a second silence nothing is owed, so it can never loop.
+   */
+  const reaskIfQuiet = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
+    const owed = yield* store.findOwedByRun(run.id);
+    if (owed.length === 0) return;
+    const { messages } = yield* threads.getThreadRecords(run.threadId, ["messages"], {
+      messageRunIds: [run.id],
+      messageRoles: ["assistant"],
+    });
+    const reply = latestMessage(
+      messages.filter((message) => message.role === "assistant" && message.runId === run.id),
+    );
+    // A run that was stopped or failed isn't the Bot staying quiet, and asking again would
+    // restart work the user just stopped.
+    const answered =
+      run.status !== "completed" || (reply !== undefined && !isBotNoReplyMessage(reply.text));
+    for (const { task, outcomeKey, reasked } of owed) {
+      const settled = { taskId: task.id, runId: run.id };
+      if (answered || reasked) {
+        yield* store.settleOwed(settled);
+        continue;
+      }
+      const title =
+        (yield* threads.getThreadTitles([task.targetThreadId]))[task.targetThreadId] ??
+        "Coding thread";
+      const wakeId = MessageId.make(`${BOT_WORK_WAKE_PREFIX.outcome}${task.id}:${outcomeKey}`);
+      const { messages: wakes } = yield* threads.getThreadRecords(run.threadId, ["messages"], {
+        messageIds: [wakeId],
+      });
+      const links = wakes[0]?.text.split("\n").find((line) => line.startsWith("Links: "));
+      const reaskRunId = yield* wakeRequester(task, {
+        key: `${BOT_WORK_WAKE_PREFIX.reask}${task.id}:${outcomeKey}`,
+        from: threadSender(task, title),
+        text: `[You haven't told the user about your coding thread yet: ${title} (${task.targetThreadId}). ${TEXT_THE_USER} what's ready and its link.]${links === undefined ? "" : `\n\n${links}`}`,
+      });
+      if (reaskRunId === null) yield* store.settleOwed(settled);
+      else yield* store.moveOwedToReask({ ...settled, fromRunId: run.id, toRunId: reaskRunId });
+    }
+  });
 
   /** The run each Bot task's brief went out in; a steer moves a brief to another run. */
   const loadBriefRunIds = Effect.fnUntraced(function* (
@@ -1790,7 +1861,7 @@ const make = Effect.gen(function* () {
     if (Option.isNone(closed) || Option.isNone(target)) return;
     yield* notifyChanged;
     yield* wakeRequester(task, {
-      key: `bot-task-update:${task.id}:blocked`,
+      key: `${BOT_WORK_WAKE_PREFIX.taskUpdate}${task.id}:blocked`,
       text: taskUpdate(target.value, task.id, "blocked", body),
     });
   });
@@ -1811,7 +1882,15 @@ const make = Effect.gen(function* () {
     });
     if (!claimed) return;
     yield* notifyChanged;
-    yield* wakeForThreadTask(task, `bot-wake:${task.id}:${claim.outcomeKey}`, status, outcome);
+    const runId = yield* wakeForThreadTask(
+      task,
+      `${BOT_WORK_WAKE_PREFIX.outcome}${task.id}:${claim.outcomeKey}`,
+      status,
+      outcome,
+    );
+    if (runId !== null) {
+      yield* store.recordOwedRun({ taskId: task.id, outcomeKey: claim.outcomeKey, runId });
+    }
   });
 
   /**
@@ -1894,18 +1973,19 @@ const make = Effect.gen(function* () {
       waitingOn: asked.text,
     };
     if (task.kind === "thread") {
-      return yield* wakeForThreadTask(
+      yield* wakeForThreadTask(
         task,
-        `bot-wake:${task.id}:${asked.requestId}`,
+        `${BOT_WORK_WAKE_PREFIX.outcome}${task.id}:${asked.requestId}`,
         "waiting",
         outcome,
       );
+      return;
     }
     const target = yield* store.get(task.targetBotId);
     if (Option.isNone(target)) return;
     yield* wakeRequester(task, {
-      key: `bot-task-update:${task.id}:${asked.requestId}`,
-      text: taskUpdate(target.value, task.id, "waiting", outcomeBody(outcome, "(No reply text.)")),
+      key: `${BOT_WORK_WAKE_PREFIX.taskUpdate}${task.id}:${asked.requestId}`,
+      text: taskUpdate(target.value, task.id, "waiting", outcomeBody(outcome)),
     });
   });
 
@@ -1922,8 +2002,8 @@ const make = Effect.gen(function* () {
     if (Option.isNone(bot)) return;
     yield* sendToBotThread({
       bot: bot.value,
-      commandId: CommandId.make(`bot-wake:${threadId}:${asked.requestId}`),
-      messageId: MessageId.make(`bot-wake:${threadId}:${asked.requestId}`),
+      commandId: CommandId.make(`${BOT_WORK_WAKE_PREFIX.outcome}${threadId}:${asked.requestId}`),
+      messageId: MessageId.make(`${BOT_WORK_WAKE_PREFIX.outcome}${threadId}:${asked.requestId}`),
       from: { senderThreadId: threadId },
       text: `[Delegated task update: ${shell.title} (${threadId}), status: waiting]\n\n${asked.text}`,
       creationSource: "server",
@@ -2125,19 +2205,21 @@ const make = Effect.gen(function* () {
     function* (task, wake) {
       const outcome = truncated(wake.outcome);
       // A linked thread is followed one run at a time, and only its latest run settles the task.
-      return wake.type === "ended"
-        ? yield* settleThreadTask(
-            task,
-            { outcomeKey: `run:${task.watchedRunId}`, watchedRunId: task.watchedRunId },
-            wake.status,
-            outcome,
-          )
-        : yield* wakeForThreadTask(
-            task,
-            `bot-wake:${task.id}:${wake.requestKey}`,
-            "waiting",
-            outcome,
-          );
+      if (wake.type === "ended") {
+        yield* settleThreadTask(
+          task,
+          { outcomeKey: `run:${task.watchedRunId}`, watchedRunId: task.watchedRunId },
+          wake.status,
+          outcome,
+        );
+      } else {
+        yield* wakeForThreadTask(
+          task,
+          `${BOT_WORK_WAKE_PREFIX.outcome}${task.id}:${wake.requestKey}`,
+          "waiting",
+          outcome,
+        );
+      }
     },
     Effect.mapError(failed("Couldn't wake the Bot for its linked run.")),
   );
@@ -2162,6 +2244,7 @@ const make = Effect.gen(function* () {
               nextWorkStreak(workStreaks.get(run.threadId), run, event.occurredAt),
             );
             yield* notifyChanged;
+            if (WAKING_RUN_STATUSES.has(run.status)) yield* reaskIfQuiet(run);
           }
           if (WAKING_RUN_STATUSES.has(run.status)) yield* onRunEnded(run);
           return;

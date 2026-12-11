@@ -10,6 +10,26 @@ const NO_REPLY_MARKS = new RegExp(
 /** Starts the notice the server posts in a Bot's thread when a person mentions the Bot. */
 export const BOT_MENTION_NOTICE_PREFIX = "[Mention from the user in thread:";
 
+/** Message id prefixes of the server's wakes about a Bot's work; the Bot's reply is the update. */
+export const BOT_WORK_WAKE_PREFIX = {
+  outcome: "bot-wake:",
+  reask: "bot-reask:",
+  taskUpdate: "bot-task-update:",
+} as const;
+
+/** A wake the server sent a Bot about its work, which the Bot's chat hides behind its reply. */
+export function isBotWorkWake(message: {
+  readonly id: string;
+  readonly role: string;
+  readonly createdBy?: string | undefined;
+}): boolean {
+  return (
+    message.role === "user" &&
+    message.createdBy === "agent" &&
+    Object.values(BOT_WORK_WAKE_PREFIX).some((prefix) => message.id.startsWith(prefix))
+  );
+}
+
 type PromptMessage = {
   readonly role: string;
   readonly text: string;

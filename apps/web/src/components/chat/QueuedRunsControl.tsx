@@ -24,7 +24,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
-import { parseBotHandoffMessage } from "@t3tools/client-runtime/bot-handoff-message";
+import { isBotWorkWake } from "@t3tools/shared/botPrompts";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowUpIcon,
@@ -58,7 +58,6 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { AssistantCitationChip } from "./AssistantCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
-import { BotHandoffCard } from "../bots/BotHandoffMessageCard";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -110,7 +109,6 @@ export function QueuedRunsControl({
   readonly onEditQueuedRun: (request: EditQueuedRunRequest) => void;
   readonly onCancelEdit: () => void;
   readonly timestampFormat: TimestampFormat;
-  readonly markdownCwd: string | undefined;
   readonly onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
   readonly onImageExpand: (preview: ExpandedImagePreview) => void;
 }) {
@@ -156,28 +154,31 @@ export function QueuedRunsControl({
     (message) => message.inputIntent === "queued_turn" && !acknowledgedMessageIds.has(message.id),
   );
   const items = [
-    ...queued.map(({ run, text, attachments, context, message }, serverIndex) => ({
-      key: run.id,
-      message,
-      runId: run.id,
-      messageId: run.userMessageId,
-      startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
-      stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
-      serverIndex,
-      text,
-      // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
-      editable: context?.guest === undefined,
-      attachments,
-      thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
-        const previewUrl = queuedImageUrlById.get(attachment.id);
-        return {
-          ...attachment,
-          type: "image",
-          ...(previewUrl ? { previewUrl } : {}),
-        };
-      }),
-      pending: false,
-    })),
+    ...queued
+      .map(({ run, text, attachments, context, message }, serverIndex) => ({
+        key: run.id,
+        message,
+        runId: run.id,
+        messageId: run.userMessageId,
+        startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
+        stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
+        serverIndex,
+        text,
+        // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
+        editable: context?.guest === undefined,
+        attachments,
+        thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
+          const previewUrl = queuedImageUrlById.get(attachment.id);
+          return {
+            ...attachment,
+            type: "image",
+            ...(previewUrl ? { previewUrl } : {}),
+          };
+        }),
+        pending: false,
+      }))
+      // A Bot's reply is the update, so the wake it will answer stays out of its chat.
+      .filter((item) => item.message === undefined || !isBotWorkWake(item.message)),
     ...optimisticQueued.map((message) => ({
       key: message.id,
       message: undefined,
@@ -332,7 +333,6 @@ export function QueuedRunsControl({
                 thumbnails={item.thumbnails}
                 isEditing={isEditing}
                 timestampFormat={props.timestampFormat}
-                markdownCwd={props.markdownCwd}
                 onOpenThread={props.onOpenThread}
                 onImageExpand={props.onImageExpand}
               >
@@ -532,7 +532,6 @@ function QueuedMessage(props: {
   readonly thumbnails: ReadonlyArray<ChatImageAttachment>;
   readonly isEditing: boolean;
   readonly timestampFormat: TimestampFormat;
-  readonly markdownCwd: string | undefined;
   readonly onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
   readonly children: ReactNode;
   readonly onImageExpand: (preview: ExpandedImagePreview) => void;
@@ -576,27 +575,6 @@ function QueuedMessage(props: {
           }
         : null;
   const bodyVisible = fold === null || expanded;
-
-  const threadUpdate = props.message ? parseBotHandoffMessage(props.message) : null;
-  if (props.message && threadUpdate?.kind === "coding_thread_update") {
-    return (
-      <>
-        <div className="w-full">
-          <BotHandoffCard
-            handoff={threadUpdate}
-            createdAt={DateTime.formatIso(props.message.createdAt)}
-            environmentId={props.environmentId}
-            timestampFormat={props.timestampFormat}
-            markdownCwd={props.markdownCwd}
-            queued
-          />
-        </div>
-        <div className="flex items-center gap-0.5 pe-1 text-xs text-muted-foreground">
-          {props.children}
-        </div>
-      </>
-    );
-  }
 
   return (
     <>

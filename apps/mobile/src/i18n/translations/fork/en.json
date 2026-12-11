@@ -283,9 +283,7 @@
   "58584edb7224ea11": "Open",
   "75dce4d8be3c28ea": ["From ", ["name"]],
   "f85d1855651c0ba7": ["To ", ["name"]],
-  "542905ae8dc5835c": ["Reply from ", ["name"]],
   "7890769a804864ce": ["Mentioned in ", ["title"]],
-  "85cdd1e667f823e4": "Coding thread",
   "a903c1e21517748f": [
     "Say hello to ",
     ["name"],

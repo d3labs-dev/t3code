@@ -1409,7 +1409,7 @@ it.effect("builds a harness profile only for bot threads, with the bot's tools a
       assert.isEmpty(otherThreadRoutes);
       assert.isEmpty(otherSubagentRoutes);
       assert.include(threadRoute, "`environmentId`");
-      assert.include(threadRoute, "`[Coding thread update: ...]`");
+      assert.include(threadRoute, "it wakes you once it's at rest");
       assert.include(
         threadRoute,
         "The user has asked you to launch one whenever your work needs it.",
@@ -2022,7 +2022,7 @@ it.effect(
           codingUpdates.map(({ threadId, text }) => [
             threadId,
             text.startsWith(
-              `[Coding thread update: Fix login (${codingThreadId}), status: completed]`,
+              `[Your coding thread is ready: Fix login (${codingThreadId}). Text the user now in one or two sentences: what's ready and its link.]`,
             ),
           ]),
           [[engineer!.threadId, true]],
@@ -2285,7 +2285,7 @@ it.effect("settles on start the tasks whose runs ended while no reactor ran, wak
           ],
           [
             engineer!.threadId,
-            `[Coding thread update: Fix login (${codingThreadId}), status: completed`,
+            `[Your coding thread is ready: Fix login (${codingThreadId}). Text the user now in one or two sentences: what's ready and its link.`,
           ],
         ].toSorted(),
       );
@@ -2602,7 +2602,7 @@ it.effect(
         assert.strictEqual(completed.mode, "queue");
         assert.strictEqual(
           completed.text,
-          `[Coding thread update: Fix login (${fix.threadId}), status: completed]\n\nFixed the redirect and opened a PR.\n\nPull request: https://github.com/acme/app/pull/7`,
+          `[Your coding thread is ready: Fix login (${fix.threadId}). Text the user now in one or two sentences: what's ready and its link.]\n\nLinks: https://github.com/acme/app/pull/7\n\nFixed the redirect and opened a PR.`,
         );
         assert.deepStrictEqual(yield* nextLinks((links) => links[0]?.status === "done"), [
           [engineer.id, fix.threadId, "done"],
@@ -2614,7 +2614,7 @@ it.effect(
         assert.strictEqual(failure.threadId, engineer.threadId);
         assert.isTrue(
           failure.text.startsWith(
-            `[Coding thread update: Flaky test (${flaky.threadId}), status: failed]`,
+            `[Your coding thread stopped (failed): Flaky test (${flaky.threadId}). Text the user now in one or two sentences: what happened and its link.]`,
           ),
         );
 
@@ -2808,7 +2808,10 @@ it.effect(
           [engineer.threadId, engineer.threadId],
         );
         assert.include(wakes[0]!.text, "pnpm test");
-        assert.include(wakes[1]!.text, `Fix login (${codingThreadId}), status: waiting`);
+        assert.include(
+          wakes[1]!.text,
+          `[Your coding thread is waiting: Fix login (${codingThreadId}).`,
+        );
         assert.include(wakes[1]!.text, "Which database should the session store use?");
         assert.include(wakes[1]!.text, "Postgres");
         assert.include(wakes[1]!.text, "Redis");
@@ -2968,7 +2971,7 @@ it.effect(
         assert.strictEqual(wake.threadId, engineer.threadId);
         assert.strictEqual(
           wake.text,
-          `[Coding thread update: Fix login on the Mac (${threadId} in environment ${mac}), status: completed]\n\nFixed it.`,
+          `[Your coding thread is ready: Fix login on the Mac (${threadId} in environment ${mac}). Text the user now in one or two sentences: what's ready and its link.]\n\nFixed it.`,
         );
         assert.deepStrictEqual(wake.linkedSender, {
           environmentId: mac,
@@ -3021,7 +3024,7 @@ it.effect.each([
         const asked = yield* Queue.take(harness.sent);
         assert.include(
           asked.text,
-          `[Coding thread update: Pick a database (${threadId} in environment ${mac}), status: waiting]`,
+          `[Your coding thread is waiting: Pick a database (${threadId} in environment ${mac}). Answer it with t3_pending_request if you can; otherwise text the user what it needs.]`,
         );
         assert.include(asked.text, `t3_pending_request, environmentId ${mac}`);
         if (showsCard) assert.include(asked.text, "Which database should the session store use?");
@@ -3030,7 +3033,7 @@ it.effect.each([
         const ended = yield* Queue.take(harness.sent);
         assert.strictEqual(
           ended.text,
-          `[Coding thread update: Pick a database (${threadId} in environment ${mac}), status: completed]\n\nUsed Postgres.`,
+          `[Your coding thread is ready: Pick a database (${threadId} in environment ${mac}). Text the user now in one or two sentences: what's ready and its link.]\n\nUsed Postgres.`,
         );
         yield* harness.flushReactor(engineer);
       }),
@@ -3056,7 +3059,7 @@ it.effect("wakes a Bot once with its linked run unavailable when the thread ther
       const wake = yield* Queue.take(harness.sent);
       assert.strictEqual(
         wake.text,
-        `[Coding thread update: Unreadable thread (${threadId} in environment ${mac}), status: unavailable]\n\n(No final message.)\n\nError: Thread thread:deleted-on-mac was not found.`,
+        `[Your coding thread stopped (unavailable): Unreadable thread (${threadId} in environment ${mac}). Text the user now in one or two sentences: what happened and its link.]\n\n(No final message.)\n\nError: Thread thread:deleted-on-mac was not found.`,
       );
       assert.deepStrictEqual(
         (yield* store.listTasksForBot(engineer.id)).map(({ targetThreadId, status }) => [
@@ -3316,7 +3319,7 @@ it.effect(
           [
             [
               rushu!.threadId,
-              `[Coding thread update: RIZIN (${rizinId}), status: completed]\n\nLobby and rankings are live on build 8fd5f34.`,
+              `[Your coding thread is ready: RIZIN (${rizinId}). Text the user now in one or two sentences: what's ready and its link.]\n\nLobby and rankings are live on build 8fd5f34.`,
             ],
           ],
         );
@@ -3325,6 +3328,98 @@ it.effect(
           tasks.map(({ targetThreadId, status }) => [targetThreadId, status]),
           [[rizinId, "done"]],
         );
+      }),
+    ),
+);
+
+it.effect(
+  "asks a Bot that stays quiet about its finished coding thread once more, then stops",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.start();
+        const [rushu, scribe] = yield* createBots(bots, ["Rushu", "Scribe"]);
+        const rizinId = harness.addThread("RIZIN");
+        const rizin = harness.threads.get(rizinId)!;
+        rizin.pullRequestUrl = "https://github.com/acme/rizin/pull/88";
+        const dm = harness.threads.get(rushu!.threadId)!;
+        const finishRound = (brief: string, finalMessage: string) =>
+          Effect.gen(function* () {
+            const runId = RunId.make(harness.nextId("run"));
+            yield* Queue.offer(
+              harness.events,
+              messageUpdated(
+                message({
+                  id: harness.nextId("message"),
+                  threadId: rizinId,
+                  runId,
+                  role: "user",
+                  text: brief,
+                  createdBy: "agent",
+                  senderThreadId: rushu!.threadId,
+                }),
+              ),
+            );
+            rizin.messages.push(
+              message({
+                id: harness.nextId("message"),
+                threadId: rizinId,
+                runId,
+                role: "assistant",
+                text: finalMessage,
+                createdBy: "agent",
+              }),
+            );
+            yield* Queue.offer(harness.events, runUpdated(rizinId, runId, "completed"));
+            return yield* harness.sentUntilFlushed(scribe!);
+          });
+        const botAnswers = (
+          runId: RunId,
+          text: string,
+          status: OrchestrationV2Run["status"] = "completed",
+        ) =>
+          Effect.gen(function* () {
+            dm.messages.push(
+              message({
+                id: harness.nextId("message"),
+                threadId: rushu!.threadId,
+                runId,
+                role: "assistant",
+                text,
+                createdBy: "agent",
+              }),
+            );
+            yield* Queue.offer(harness.events, runUpdated(rushu!.threadId, runId, status));
+            return yield* harness.sentUntilFlushed(scribe!);
+          });
+        const runOf = (sent: ThreadManagement.ThreadManagementSendInput) =>
+          dm.messages.find(({ id }) => id === sent.messageId)!.runId!;
+
+        const [wake] = yield* finishRound(
+          "Ship the lobby.",
+          "Lobby is live at https://rizin.example.com/lobby.",
+        );
+        assert.strictEqual(
+          wake!.text,
+          `[Your coding thread is ready: RIZIN (${rizinId}). Text the user now in one or two sentences: what's ready and its link.]\n\nLinks: https://github.com/acme/rizin/pull/88 https://rizin.example.com/lobby\n\nLobby is live at https://rizin.example.com/lobby.`,
+        );
+        const [reask] = yield* botAnswers(runOf(wake!), "NO_REPLY");
+        assert.strictEqual(
+          reask!.text,
+          `[You haven't told the user about your coding thread yet: RIZIN (${rizinId}). Text the user now in one or two sentences: what's ready and its link.]\n\nLinks: https://github.com/acme/rizin/pull/88 https://rizin.example.com/lobby`,
+        );
+        assert.deepStrictEqual(yield* botAnswers(runOf(wake!), "NO_REPLY"), []);
+        assert.deepStrictEqual(yield* botAnswers(runOf(reask!), "**NO_REPLY**."), []);
+        assert.deepStrictEqual(yield* botAnswers(runOf(reask!), ""), []);
+
+        const [nextWake] = yield* finishRound("Add rankings.", "Rankings are live.");
+        assert.deepStrictEqual(
+          yield* botAnswers(runOf(nextWake!), "Rankings are live in PR #88."),
+          [],
+        );
+
+        const [stoppedWake] = yield* finishRound("Add chat.", "Chat is live.");
+        assert.deepStrictEqual(yield* botAnswers(runOf(stoppedWake!), "", "interrupted"), []);
       }),
     ),
 );
