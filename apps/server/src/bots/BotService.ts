@@ -1405,7 +1405,7 @@ const make = Effect.gen(function* () {
     },
   ) {
     const requester = yield* store.get(task.requesterBotId);
-    // An archived Bot reads the update in its next prompt's news if it comes back.
+    // An archived Bot isn't woken.
     if (Option.isNone(requester) || requester.value.archivedAt !== null) return null;
     const delivered = yield* sendToBotThread({
       bot: requester.value,
@@ -1619,18 +1619,33 @@ const make = Effect.gen(function* () {
         input.result.length <= HELP_RESULT_LIMIT
           ? input.result
           : `${input.result.slice(0, HELP_RESULT_LIMIT).trimEnd()} [cut]`;
+      // A requester that is itself helping reports to its own requester, never to the user.
+      const parent =
+        task.parentTaskId === null
+          ? undefined
+          : Option.getOrUndefined(
+              yield* store
+                .getTask(task.parentTaskId)
+                .pipe(Effect.mapError(failed("Couldn't read the task."))),
+            );
+      const servedHelpId = parent?.kind === "bot" && parent.mode === "help" ? parent.id : null;
       yield* wakeRequester(task, {
-        key: `${BOT_WORK_WAKE_PREFIX.taskUpdate}${task.id}:${HELP_OUTCOME_KEY}`,
+        key:
+          servedHelpId === null
+            ? `${BOT_WORK_WAKE_PREFIX.taskUpdate}${task.id}:${HELP_OUTCOME_KEY}`
+            : `${BOT_HELP_MESSAGE_PREFIX}${servedHelpId}:result:${task.id}`,
         text: helpUpdate(
           target,
           task.id,
           "done",
-          `${TEXT_THE_USER} what's ready and its link.`,
+          servedHelpId === null
+            ? `${TEXT_THE_USER} what's ready and its link.`
+            : `It serves help task ${servedHelpId}: use it to close that task with bot_done, and don't text the user.`,
           input.link === undefined ? result : `Links: ${input.link}\n\n${result}`,
         ),
       }).pipe(
         Effect.flatMap((runId) =>
-          runId === null
+          runId === null || servedHelpId !== null
             ? Effect.void
             : store.recordOwedRun({ taskId: task.id, outcomeKey: HELP_OUTCOME_KEY, runId }),
         ),

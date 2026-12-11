@@ -1223,11 +1223,35 @@ it.effect("shows a Bot unread only for a reply its chat still shows", () =>
         ProjectionStore.ProjectionStoreV2,
       );
       const minute = (minutes: number) => DateTime.add(at, { minutes });
-      const reply = (ordinal: number, status: "completed" | "rolled_back", text: string) => {
+      const reply = (
+        ordinal: number,
+        status: "completed" | "rolled_back",
+        text: string,
+        promptId = `message:${ordinal}:prompt`,
+      ) => {
         const runId = RunId.make(`run:${ordinal}`);
         const base = { threadId: bot.threadId, occurredAt: minute(ordinal * 10) };
         return Effect.forEach(
           [
+            {
+              ...base,
+              id: EventId.make(`event:${ordinal}:prompt`),
+              type: "message.updated",
+              payload: {
+                id: MessageId.make(promptId),
+                threadId: bot.threadId,
+                runId,
+                nodeId: null,
+                attachments: [],
+                streaming: false,
+                role: "user",
+                text: "[Task from Bot: Navani (navani), task task-9]\n\nDesign the lobby.",
+                createdBy: "agent",
+                creationSource: "mcp",
+                createdAt: base.occurredAt,
+                updatedAt: base.occurredAt,
+              },
+            },
             {
               ...base,
               id: EventId.make(`event:${ordinal}:run`),
@@ -1243,7 +1267,7 @@ it.effect("shows a Bot unread only for a reply its chat still shows", () =>
                 modelSelection,
                 providerInstanceId: modelSelection.instanceId,
                 providerThreadId: null,
-                userMessageId: MessageId.make(`message:${ordinal}:prompt`),
+                userMessageId: MessageId.make(promptId),
                 rootNodeId: null,
                 activeAttemptId: null,
                 checkpointId: null,
@@ -1286,7 +1310,9 @@ it.effect("shows a Bot unread only for a reply its chat still shows", () =>
       assert.isFalse(yield* unread, "a NO_REPLY run after the visit");
       yield* reply(3, "rolled_back", "An answer the user undid.");
       assert.isFalse(yield* unread, "a rolled-back reply after the visit");
-      yield* reply(4, "completed", "Disk use is back down.");
+      yield* reply(4, "completed", "The lobby design is ready.", "bot-help:task-9");
+      assert.isFalse(yield* unread, "a reply on a help task after the visit");
+      yield* reply(5, "completed", "Disk use is back down.");
       assert.isTrue(yield* unread, "a shown reply after the visit");
     }),
   ),

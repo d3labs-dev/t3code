@@ -13,7 +13,7 @@ import {
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { isBotNoReplyMessage } from "@t3tools/shared/botPrompts";
+import { isBotHelpMessage, isBotNoReplyMessage } from "@t3tools/shared/botPrompts";
 import type {
   RelayAgentActivityAggregateState,
   RelayAgentActivityState,
@@ -312,18 +312,16 @@ export const make = Effect.gen(function* () {
   const findBot = (threadId: ThreadId) =>
     Option.isNone(botStore) ? Effect.succeedNone : botStore.value.findByThreadId(threadId);
 
-  // Null when the run ended without a reply, undefined when it could not be read, so the alert
-  // falls back to the status line.
+  // Null when the run ended without a reply or answered a help task, whose requester tells the
+  // user; undefined when it could not be read, so the alert falls back to the status line.
   const readBotReply = (shell: OrchestrationV2ThreadShell) =>
     shell.latestRunId === null
       ? Effect.undefined
       : threads
-          .getThreadRecords(shell.id, ["messages"], {
-            messageRunIds: [shell.latestRunId],
-            messageRoles: ["assistant"],
-          })
+          .getThreadRecords(shell.id, ["messages"], { messageRunIds: [shell.latestRunId] })
           .pipe(
             Effect.map((records) => {
+              if (records.messages.some(isBotHelpMessage)) return null;
               const reply = records.messages.findLast(
                 (message) => message.role === "assistant" && !message.streaming,
               );

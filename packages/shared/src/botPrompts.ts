@@ -34,8 +34,9 @@ export function isBotWorkWake(message: {
 export const BOT_HELP_MESSAGE_PREFIX = "bot-help:";
 
 /**
- * A help brief, or a wake about work done for one. The helper's run on it never reaches the user.
- * ProjectionStore's shell SQL mirrors this; change both together.
+ * A help brief, or a wake about work done for one. The helper's run on it never reaches the user:
+ * its chat hides it once it ends, and it raises no unread or push.
+ * ProjectionStore's unread SQL mirrors this; change both together.
  */
 export function isBotHelpMessage(message: {
   readonly id: string;
@@ -68,7 +69,7 @@ export function isBotMentionNotice(message: PromptMessage): boolean {
 
 /**
  * A Bot reply that stays quiet: empty, or NO_REPLY wrapped in markdown marks.
- * ProjectionStore's shell SQL mirrors this; change both together.
+ * ProjectionStore's unread SQL mirrors this; change both together.
  */
 export function isBotNoReplyMessage(text: string): boolean {
   const trimmed = text.trim();
