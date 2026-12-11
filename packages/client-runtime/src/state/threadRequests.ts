@@ -1,4 +1,4 @@
-import { cardQuestions, isUserRequestKind } from "@t3tools/contracts";
+import { cardQuestion, isUserRequestKind } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   ScopedThreadRef,
@@ -558,7 +558,7 @@ export function derivePendingThreadRequests(
       userInputs.push({
         requestId: request.id,
         createdAt: DateTime.formatIso(request.createdAt),
-        questions: cardQuestions(item),
+        questions: [cardQuestion(item)],
         responseCapability,
         dismissible: true,
         takesFiles: false,

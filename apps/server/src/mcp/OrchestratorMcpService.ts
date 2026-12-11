@@ -2034,6 +2034,27 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  /** The title of the card that `requestId` withdrew, if it replaced one on its topic. */
+  const readReplacedCardTitle = (threadId: ThreadId, requestId: RuntimeRequestId) =>
+    threadManagement
+      .getThreadRecords(threadId, ["turnItems", "runtimeRequests"], {
+        turnItemTypes: ["card_request"],
+        turnItemStatuses: ["cancelled"],
+        messageRoles: [],
+      })
+      .pipe(
+        Effect.map(({ turnItems, runtimeRequests }) => {
+          const replaced = runtimeRequests.find((request) => request.replacedBy === requestId);
+          const item = turnItems.find(
+            (candidate) => "requestId" in candidate && candidate.requestId === replaced?.id,
+          );
+          return item?.title ?? undefined;
+        }),
+        Effect.mapError((error) =>
+          failure("orchestration_error", `Unable to read the cards: ${errorMessage(error)}`),
+        ),
+      );
+
   /**
    * Holds a tool call until the user answers its request. Ends with the answered record, with
    * `ended` once the run ends or a steer replaces its root (the request belonged to that attempt),
@@ -3051,10 +3072,15 @@ const make = Effect.gen(function* () {
           "Asking the user requires an active run owned by this MCP provider session.",
         );
       }
-      const names = (input.fields ?? []).map((field) => field.name);
       const actionIds = input.actions.map((action) => action.id);
-      if (new Set(names).size !== names.length || new Set(actionIds).size !== actionIds.length) {
-        return yield* failure("invalid_request", "Field names and button ids must be unique.");
+      if (new Set(actionIds).size !== actionIds.length) {
+        return yield* failure("invalid_request", "Button ids must be unique.");
+      }
+      if (input.field !== undefined && input.actions.length !== 1) {
+        return yield* failure(
+          "invalid_request",
+          "A card asks one question: with a field, give one button that submits it.",
+        );
       }
       const runId = run.id;
       const nodeId = run.rootNodeId;
@@ -3079,21 +3105,30 @@ const make = Effect.gen(function* () {
         nodeId,
         turnItemId,
         title: input.title,
-        ...(input.body === undefined ? {} : { body: input.body }),
-        ...(input.fields === undefined ? {} : { fields: input.fields }),
+        body: input.body,
+        topic: input.topic,
+        ...(input.field === undefined ? {} : { field: input.field }),
         actions: input.actions,
         held: input.blocking === true,
       });
-      const pending = { status: "pending" as const };
+      const replaced = yield* readReplacedCardTitle(threadId, requestId);
+      const replacedPart = replaced === undefined ? {} : { replaced };
+      const pending = { status: "pending" as const, ...replacedPart };
       if (input.blocking !== true) return pending;
 
       const outcome = (
         request: OrchestrationV2RuntimeRequest | undefined,
       ): OrchestratorMcpAskUserResult | undefined => {
         if (request === undefined || request.status === "pending") return undefined;
+        if (request.replacedBy !== undefined) return { status: "replaced" };
         return request.card === undefined
           ? { status: "hidden" }
-          : { status: "answered", actionId: request.card.actionId, values: request.card.values };
+          : {
+              status: "answered",
+              actionId: request.card.actionId,
+              values: request.card.values,
+              ...replacedPart,
+            };
       };
       // Once this call stops waiting, a later answer reaches the agent as a message.
       const release = dispatch({
