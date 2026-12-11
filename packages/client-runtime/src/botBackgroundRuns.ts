@@ -1,5 +1,5 @@
 import type { MessageId, RunId } from "@t3tools/contracts";
-import { isBotNoReplyMessage } from "@t3tools/shared/botPrompts";
+import { isBotNoReplyMessage, isBotWorkWake } from "@t3tools/shared/botPrompts";
 
 import { parseBotHandoffMessage } from "./botHandoffMessage.ts";
 
@@ -11,8 +11,8 @@ type BotRunMessage = Parameters<typeof parseBotHandoffMessage>[0] & {
 };
 
 /**
- * A mention the Bot answered quietly leaves the Bot's chat once its run ends. A run that also
- * carries someone's message is a conversation.
+ * A mention or work wake the Bot answered quietly leaves the Bot's chat once its run ends. A run
+ * that also carries someone's message is a conversation.
  */
 export function botBackgroundRuns(
   messagesInOrder: Iterable<BotRunMessage>,
@@ -26,8 +26,9 @@ export function botBackgroundRuns(
     if (runId === null) continue;
     if (message.role === "assistant") lastReplyByRun.set(runId, message);
     if (message.role !== "user") continue;
-    if (parseBotHandoffMessage(message)?.kind === "mention") quietWakeRunIds.add(runId);
-    else conversationRunIds.add(runId);
+    if (parseBotHandoffMessage(message)?.kind === "mention" || isBotWorkWake(message)) {
+      quietWakeRunIds.add(runId);
+    } else conversationRunIds.add(runId);
   }
   const backgroundRunIds = new Set<RunId>();
   for (const runId of quietWakeRunIds) {

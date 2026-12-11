@@ -97,7 +97,6 @@ const baseProps = {
   onEditQueuedRun: () => undefined,
   onCancelEdit: () => undefined,
   timestampFormat: "locale",
-  markdownCwd: undefined,
   onOpenThread: () => undefined,
   onImageExpand: () => undefined,
 } satisfies ComponentProps<typeof QueuedRunsControl>;
@@ -225,19 +224,19 @@ it("shows a queued code fragment with its first line's indentation", async () =>
 });
 
 // Fork-only tests stay below so upstream syncs merge cleanly.
-it("folds a coding thread's update to its title and status until expanded", async () => {
+it("keeps a Bot's queued work wake out of its chat", async () => {
   setup();
   const text =
-    "[Coding thread update: Ship the queue fold (thread:coder), status: completed]\n\nOpened PR #12.\n\n## Verification\nAll checks pass.";
+    "[Your coding thread is ready: Ship the queue fold (thread:coder).]\n\nOpened PR #12.";
   state.workflow = {
     activeRun: { id: "run:active" },
     queuedRuns: [
       {
-        run: { id: "run:update", userMessageId: "message:update" },
+        run: { id: "run:update", userMessageId: "bot-wake:task-1:rest:run:9" },
         text,
         attachments: [],
         message: {
-          id: "message:update",
+          id: "bot-wake:task-1:rest:run:9",
           role: "user",
           createdAt: DateTime.makeUnsafe("2026-10-27T12:00:00.000Z"),
           text,
@@ -251,13 +250,6 @@ it("folds a coding thread's update to its title and status until expanded", asyn
 
   await using _screen = await renderQueue();
 
-  const fold = page.getByRole("button", { name: /^Ship the queue fold/ });
-  await expect.element(fold).toHaveAttribute("aria-expanded", "false");
-  await expect.element(page.getByText("Completed")).toBeVisible();
-  await expect.element(page.getByText("Sent by T3 Code")).not.toBeInTheDocument();
-  await expect.element(page.getByText("All checks pass.")).not.toBeInTheDocument();
-
-  await fold.click();
-  await expect.element(page.getByRole("heading", { name: "Verification" })).toBeVisible();
-  await expect.element(page.getByText("All checks pass.")).toBeVisible();
+  await expect.element(page.getByText("Opened PR #12.")).not.toBeInTheDocument();
+  await expect.element(page.getByText(/queued/)).not.toBeInTheDocument();
 });

@@ -78,7 +78,7 @@ import {
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
-import { isBotNoReplyAnswer } from "@t3tools/shared/botPrompts";
+import { isBotNoReplyAnswer, isBotWorkWake } from "@t3tools/shared/botPrompts";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
@@ -1768,11 +1768,16 @@ function entryStaysFromBackgroundRun(entry: TimelineEntry): boolean {
   );
 }
 
-export function withoutBotNoReplyAnswers(
+/** A Bot's chat shows neither its NO_REPLY answers nor the wakes its reply answers. */
+export function withoutBotQuietMessages(
   entries: ReadonlyArray<TimelineEntry>,
 ): ReadonlyArray<TimelineEntry> {
   return entries.filter(
-    (entry) => !(entry.kind === "message" && isBotNoReplyAnswer(entry.message)),
+    (entry) =>
+      !(
+        entry.kind === "message" &&
+        (isBotNoReplyAnswer(entry.message) || isBotWorkWake(entry.message))
+      ),
   );
 }
 
@@ -1809,7 +1814,7 @@ function timelineRowEntries(
   >,
 ) {
   const visibility = input.toolCallVisibility ?? "showAll";
-  // Background-run detection reads NO_REPLY answers, so they leave only after it.
+  // Background-run detection reads NO_REPLY answers and wakes, so they leave only after it.
   const foregroundEntries = withoutBotBackgroundRuns(
     withoutSupersededBlankReplies(input.timelineEntries),
     input.isWorking
@@ -1817,7 +1822,7 @@ function timelineRowEntries(
       : null,
   );
   const entries =
-    input.botThread === true ? withoutBotNoReplyAnswers(foregroundEntries) : foregroundEntries;
+    input.botThread === true ? withoutBotQuietMessages(foregroundEntries) : foregroundEntries;
   let shown = entries;
   const unsettledRunId = deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null);
   const answering =
