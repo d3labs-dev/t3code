@@ -2081,8 +2081,9 @@ export function threadShellFromProjection(
         (left, right) =>
           DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
       )[0] ?? null;
-  // T3 Code's own idle compactions and quietly answered Bot mentions stay out of the shell unless
-  // they fail, so thread lists, notifications and the relay keep presenting the user's last turn.
+  // T3 Code's own idle compactions, quietly answered Bot mentions and a helper's turns on a help
+  // task stay out of the shell unless they fail, so thread lists, notifications and the relay
+  // keep presenting the user's last turn.
   const runs = projection.runs.filter((run) => !isSilentRunForShell(run, projection));
   const latestRun =
     usageLimitRunPresentedAsLatest(
@@ -2090,8 +2091,10 @@ export function threadShellFromProjection(
       projection.turnItems,
       providerSession?.lastError ?? null,
     ) ?? latestUnheldRun(runs);
+  // A help run stays the active run: MCP access needs it live to let the helper call bot_done.
   const activeRun =
-    runs
+    projection.runs
+      .filter((run) => !isSilentRunForShell(run, projection) || isHelpRunForShell(run, projection))
       .filter(isInterruptibleRunForShell)
       .toSorted((left, right) => right.ordinal - left.ordinal)[0] ?? null;
   const activityRun =
@@ -2289,6 +2292,19 @@ function isAnsweredRun(
   return reply !== undefined && !isBotNoReplyMessage(reply.text);
 }
 
+/** A helper's run on a help task, which its requester reports, unless the user joined it. */
+function isHelpRunForShell(
+  run: OrchestrationV2ThreadProjection["runs"][number],
+  projection: Pick<OrchestrationV2ThreadProjection, "messages">,
+): boolean {
+  const prompt = projection.messages.find((message) => message.id === run.userMessageId);
+  return (
+    prompt !== undefined &&
+    isBotHelpMessage(prompt) &&
+    !projection.messages.some((message) => message.runId === run.id && message.createdBy === "user")
+  );
+}
+
 function isSilentRunForShell(
   run: OrchestrationV2ThreadProjection["runs"][number],
   projection: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems">,
@@ -2297,8 +2313,9 @@ function isSilentRunForShell(
   return (
     run.status !== "failed" &&
     prompt !== undefined &&
-    isSilentShellPrompt(prompt) &&
-    !(isBotMentionNotice(prompt) && isAnsweredRun(run, projection.messages)) &&
+    (isHelpRunForShell(run, projection) ||
+      (isSilentShellPrompt(prompt) &&
+        !(isBotMentionNotice(prompt) && isAnsweredRun(run, projection.messages)))) &&
     !projection.turnItems.some(
       (item) => item.runId === run.id && item.type === "compaction" && item.status === "failed",
     )
@@ -2313,13 +2330,10 @@ function isBackgroundWakeRunForShell(
 ): boolean {
   const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
   return (
-    message !== undefined &&
-    // A helper's run on a help task is the requester's to report.
-    (isBotHelpMessage(message) ||
-      (message.delegatedCompletion === undefined &&
-        // Only progress wakes; a terminal one ("Command … finished") is the work reporting its end.
-        message.notification?.outcome === "updated" &&
-        BACKGROUND_WAKE_SOURCE_KINDS.has(message.notification.source.kind))) &&
+    message?.delegatedCompletion === undefined &&
+    // Only progress wakes; a terminal one ("Command … finished") is the work reporting its end.
+    message?.notification?.outcome === "updated" &&
+    BACKGROUND_WAKE_SOURCE_KINDS.has(message.notification.source.kind) &&
     // A follow-up the user steered into the wake makes the run theirs.
     !projection.messages.some(
       (candidate) => candidate.runId === run.id && candidate.createdBy === "user",
@@ -10435,12 +10449,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ) = ${BOT_MENTION_NOTICE_PREFIX}
       )`;
     };
-    // Mirrors isBotHelpMessage: a helper's reply on a help task is the requester's to tell.
-    const isHelpMessage = (alias: string) => sql`(
-      ${sql.literal(`${alias}.role`)} = 'user'
-      AND json_extract(${sql.literal(`${alias}.payload_json`)}, '$.createdBy') = 'agent'
-      AND substr(${sql.literal(`${alias}.message_id`)}, 1, ${BOT_HELP_MESSAGE_PREFIX.length}) = ${BOT_HELP_MESSAGE_PREFIX}
-    )`;
+    // Mirrors isHelpRunForShell.
+    const isHelpShellRun = (alias: string) => {
+      const run = sql.literal(alias);
+      return sql`(
+        EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_messages help
+          WHERE help.message_id = json_extract(${run}.payload_json, '$.userMessageId')
+            AND help.role = 'user'
+            AND json_extract(help.payload_json, '$.createdBy') = 'agent'
+            AND substr(help.message_id, 1, ${BOT_HELP_MESSAGE_PREFIX.length}) = ${BOT_HELP_MESSAGE_PREFIX}
+        ) AND NOT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_messages steer
+          WHERE steer.run_id = ${run}.run_id
+            AND json_extract(steer.payload_json, '$.createdBy') = 'user'
+        )
+      )`;
+    };
     // Mirrors isSilentShellPrompt.
     const isSilentShellMessage = (alias: string) => sql`(
       ${isIdleCompactionMessage(alias)}
@@ -10484,11 +10509,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const run = sql.literal(alias);
       return sql`(
         ${run}.status <> 'failed'
-        AND EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_messages prompt
-          WHERE prompt.message_id = json_extract(${run}.payload_json, '$.userMessageId')
-            AND ${isSilentShellMessage("prompt")}
-        ) AND NOT ${isAnsweredShellRun(alias)}
+        AND (
+          ${isHelpShellRun(alias)}
+          OR (
+            EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_messages prompt
+              WHERE prompt.message_id = json_extract(${run}.payload_json, '$.userMessageId')
+                AND ${isSilentShellMessage("prompt")}
+            ) AND NOT ${isAnsweredShellRun(alias)}
+          )
+        )
         AND NOT EXISTS (
           SELECT 1 FROM orchestration_v2_projection_turn_items compaction
           WHERE compaction.thread_id = ${run}.thread_id AND compaction.run_id = ${run}.run_id
@@ -10534,16 +10564,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return sql`EXISTS (
         SELECT 1 FROM orchestration_v2_projection_messages wake
         WHERE wake.message_id = json_extract(${run}.payload_json, '$.userMessageId')
-          AND (
-            ${isHelpMessage("wake")}
-            OR (
-              json_extract(wake.payload_json, '$.notification.source.kind')
-                IN ('background_task', 'background_command', 'command', 'monitor')
-              AND json_extract(wake.payload_json, '$.notification.source.work') IS NULL
-              AND json_extract(wake.payload_json, '$.notification.outcome') = 'updated'
-              AND json_extract(wake.payload_json, '$.delegatedCompletion') IS NULL
-            )
-          )
+          AND json_extract(wake.payload_json, '$.notification.source.kind')
+            IN ('background_task', 'background_command', 'command', 'monitor')
+          AND json_extract(wake.payload_json, '$.notification.source.work') IS NULL
+          AND json_extract(wake.payload_json, '$.notification.outcome') = 'updated'
+          AND json_extract(wake.payload_json, '$.delegatedCompletion') IS NULL
       ) AND NOT EXISTS (
         SELECT 1 FROM orchestration_v2_projection_messages steer
         WHERE steer.run_id = ${run}.run_id
@@ -10704,7 +10729,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 INDEXED BY orchestration_v2_projection_runs_thread_status_idx
               WHERE r.thread_id = t.thread_id
                 AND r.status IN ('preparing', 'starting', 'running')
-                AND NOT ${isSilentShellRun("r")}
+                AND (NOT ${isSilentShellRun("r")} OR ${isHelpShellRun("r")})
               ORDER BY r.ordinal DESC, r.run_id DESC
               LIMIT 1
             )
@@ -12055,17 +12080,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND run.completed_at IS NOT NULL
           AND run.status <> 'rolled_back'
           AND ${isShownReply("reply")}
-          AND NOT (
-            EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_messages prompt
-              WHERE prompt.run_id = run.run_id AND ${isHelpMessage("prompt")}
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_messages steer
-              WHERE steer.run_id = run.run_id
-                AND json_extract(steer.payload_json, '$.createdBy') = 'user'
-            )
-          )
+          AND NOT ${isHelpShellRun("run")}
         ORDER BY reply.created_at DESC, reply.message_id DESC
         LIMIT 1
       `;
