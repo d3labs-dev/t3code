@@ -30,6 +30,26 @@ export function isBotWorkWake(message: {
   );
 }
 
+/** Prefixes every message that serves a help task, so the helper's turns on it stay quiet. */
+export const BOT_HELP_MESSAGE_PREFIX = "bot-help:";
+
+/**
+ * A help brief, or a wake about work done for one. The helper's run on it is the requester's to
+ * report: its chat hides it once it ends, and the thread shell (so unread, notifications and push)
+ * leaves it out. ProjectionStore's shell SQL mirrors this; change them together.
+ */
+export function isBotHelpMessage(message: {
+  readonly id: string;
+  readonly role: string;
+  readonly createdBy?: string | undefined;
+}): boolean {
+  return (
+    message.role === "user" &&
+    message.createdBy === "agent" &&
+    message.id.startsWith(BOT_HELP_MESSAGE_PREFIX)
+  );
+}
+
 type PromptMessage = {
   readonly role: string;
   readonly text: string;
@@ -49,7 +69,7 @@ export function isBotMentionNotice(message: PromptMessage): boolean {
 
 /**
  * A Bot reply that stays quiet: empty, or NO_REPLY wrapped in markdown marks.
- * ProjectionStore's shell SQL mirrors this; change both together.
+ * ProjectionStore's unread SQL mirrors this; change both together.
  */
 export function isBotNoReplyMessage(text: string): boolean {
   const trimmed = text.trim();

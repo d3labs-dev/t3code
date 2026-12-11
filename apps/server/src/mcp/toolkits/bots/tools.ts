@@ -98,7 +98,7 @@ const BotListTool = Tool.make("bot_list", {
 const BotTaskTool = Tool.make("bot_task", {
   ...shared,
   description:
-    "Hand a peer Bot work, as this Bot. Wakes it with `brief` and opens a task that stays open until it calls `bot_done`. Its result arrives later as a message here, so end your turn. Pass `parentTaskId` when this serves a task you received. A task still unfinished after `staleAfterMinutes` wakes you both once.",
+    "Hand a peer Bot work, as this Bot. Wakes it with `brief` and opens a task that stays open until it calls `bot_done`. With `mode: help` (default) its result arrives later as a message here and you tell the user, so end your turn. With `mode: handover` the peer owns the goal and tells the user itself. Pass `parentTaskId` when this serves a task you received. A task still unfinished after `staleAfterMinutes` wakes you both once.",
   parameters: Schema.Struct(Struct.omit(BotTaskInput.fields, ["fromBotId"])),
   success: Schema.Struct({
     taskId: BotTask.members[0].fields.id,
@@ -117,7 +117,7 @@ const BotTaskTool = Tool.make("bot_task", {
 const BotDoneTool = Tool.make("bot_done", {
   ...shared,
   description:
-    "Close a task you received, once: with its result, a question that blocks it, or why you stopped. `notify: requester` wakes the Bot that asked; `none` leaves it for that Bot's next turn.",
+    "Close a task you received, once: with its result, a question that blocks it, or why you stopped. A help task wakes the Bot that asked with `result` (cut at 1,000 characters) and `link`, and that Bot tells the user. A handover wakes nobody; tell the user yourself.",
   parameters: Schema.Struct(Struct.omit(BotDoneInput.fields, ["fromBotId"])),
   success: Schema.Struct({ taskId: BotDoneInput.fields.taskId, status: BotTaskStatus }),
 })
