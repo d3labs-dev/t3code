@@ -64,14 +64,17 @@ export function createImageCache<
 
   const hydrate = () =>
     (hydration ??= (async () => {
-      try {
-        for (const record of await input.storage.list()) {
-          const entry = input.decodeEntry(record);
-          if (Option.isSome(entry)) entries.set(input.keyFor(entry.value), entry.value);
-        }
-        trim();
-      } catch {}
-    })());
+      const records = await input.storage.list();
+      const loaded = [...entries];
+      for (const record of records) {
+        const entry = input.decodeEntry(record);
+        if (Option.isSome(entry)) entries.set(input.keyFor(entry.value), entry.value);
+      }
+      // Images loaded while storage was failing are newer than their saved copies.
+      for (const [key] of loaded) entries.delete(key);
+      for (const [key, entry] of loaded) entries.set(key, entry);
+      trim();
+    })().catch(() => (hydration = undefined)));
 
   const peek = (target: Target) => entries.get(input.keyFor(target))?.dataUrl ?? null;
 

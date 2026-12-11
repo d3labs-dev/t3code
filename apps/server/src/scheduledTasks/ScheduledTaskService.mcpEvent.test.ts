@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Node's HMAC signs as an outside MCP server would.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Node's HMAC signs as an outside MCP server would.
 import * as NodeCrypto from "node:crypto";
 
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
@@ -475,6 +475,7 @@ const withService = <A, E>(
             Layer.provide(
               Layer.mergeAll(
                 NodePlatformCrypto.layer,
+                FetchHttpClient.layer,
                 Layer.mock(ServerSecretStore.ServerSecretStore)({
                   get: (name) => Effect.sync(() => Option.fromUndefinedOr(secrets.get(name))),
                   set: (name, value) => Effect.sync(() => void secrets.set(name, value)),

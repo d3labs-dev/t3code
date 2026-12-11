@@ -204,7 +204,6 @@
   "695d7c3fd6a42183": "Supprime sa conversation et arrête ses surveillances. Son dossier reste sur le disque.",
   "442e4698238f0f82": [["used"], " / ", ["limit"], " caractères"],
   "3b99c36db1d8bcaf": "Chemin du dossier du Bot",
-  "bffc0568e5a8a02f": "Copier le chemin du dossier",
   "62908c20a75825bc": "Autres outils",
   "09f6e4314afc2f5a": "Ajouter un outil",
   "434cf520995472ff": ["Ajoutez un outil, par exemple ", ["example"]],

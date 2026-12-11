@@ -95,13 +95,12 @@ const ACP_REGISTRY_SETTINGS = Schema.decodeSync(AcpRegistrySettings)({
 
 const layerProbe = Layer.mergeAll(
   NodeServices.layer,
-  NodeCrypto.layer,
   IdAllocator.layer,
   McpProviderSessions.layer,
   TestProviderHost.layer().pipe(
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   ),
-);
+).pipe(Layer.provideMerge(NodeCrypto.layer));
 
 /**
  * The Bot instructions an adapter sent a new thread before the model's first reply, without the

@@ -107,7 +107,7 @@ export function createBotsEnvironmentAtoms<R, E>(
           rules,
           state,
           sinceMs: entry.since * 1000,
-          // @effect-diagnostics-next-line globalDate:off
+          // oxlint-disable-next-line effecttsgo/global-date -- botIconAt compares against the live clock to schedule its next refresh.
           serverNowMs: toServerClock(environmentId, Date.now()),
         });
         if (nextChangeAtMs !== null) {
