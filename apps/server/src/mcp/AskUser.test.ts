@@ -299,7 +299,7 @@ const respond = (
 /** Lets a held call record its card and reach its first wait. */
 const settle = TestClock.adjust(Duration.millis(1));
 
-it.effect("a blocking card returns the action and values the user submits", () =>
+it.effect("a blocking card returns the action and values the user submits, Other as a list", () =>
   Effect.gen(function* () {
     yield* seedRunningThread;
     const service = yield* mcpService;
@@ -307,12 +307,12 @@ it.effect("a blocking card returns the action and values the user submits", () =
     yield* settle;
     const request = (yield* cardRequest)!;
     assert.deepEqual(request.responseCapability, { type: "held" });
-    yield* respond(request.id, "send", { day: "Thu, Dec 3", who: ["Navani", "Shallan"] });
+    yield* respond(request.id, "send", { day: "Thu, Dec 3", who: "Kaladin" });
     yield* TestClock.adjust(Duration.seconds(1));
     assert.deepEqual(yield* Fiber.join(call), {
       status: "answered",
       actionId: "send",
-      values: { day: "Thu, Dec 3", who: ["Navani", "Shallan"] },
+      values: { day: "Thu, Dec 3", who: ["Kaladin"] },
     });
   }).pipe(Effect.provide(orchestration)),
 );

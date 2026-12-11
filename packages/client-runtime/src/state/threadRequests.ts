@@ -356,6 +356,8 @@ export interface ThreadPendingUserInput {
   readonly responseCapability: OrchestrationV2RuntimeRequest["responseCapability"]["type"];
   readonly responseMode?: "message";
   readonly dismissible: boolean;
+  /** False for an `ask_user` card, which can't carry files. */
+  readonly takesFiles?: false;
 }
 
 /** A question a Bot asks, with the Bot's name leading its header. */
@@ -559,6 +561,7 @@ export function derivePendingThreadRequests(
         questions: cardQuestions(item),
         responseCapability,
         dismissible: true,
+        takesFiles: false,
         ...(responseCapability === "message" ? { responseMode: "message" as const } : {}),
       });
       continue;

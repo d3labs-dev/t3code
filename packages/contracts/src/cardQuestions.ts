@@ -5,7 +5,7 @@ import type {
   OrchestrationV2UserInputQuestion,
 } from "./orchestrationV2.ts";
 
-/** The question that picks a card's action; field names can't collide with it. */
+/** The question that picks a card's action. A field given this name would shadow it. */
 export const CARD_ACTION_QUESTION_ID = "card:action";
 
 type CardQuestionSource = {
@@ -67,7 +67,8 @@ export function cardAnswerFromQuestions(
   const values: Record<string, string | ReadonlyArray<string>> = {};
   for (const field of card.fields ?? []) {
     const value = answers[field.name];
-    if (typeof value === "string" && value.trim() !== "") values[field.name] = value;
+    if (typeof value === "string" && value.trim() !== "")
+      values[field.name] = field.type === "choice" && field.multiple === true ? [value] : value;
     if (Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === "string"))
       values[field.name] = value;
   }

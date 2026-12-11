@@ -707,7 +707,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canOperateThread,
     attachmentUploadsCapabilityKnown,
     supportsAttachmentUploads,
-    supportsQuestionAttachments,
+    supportsQuestionAttachments: environmentTakesQuestionFiles,
     maxFileAttachmentBytes,
     routeKind,
     routeThreadRef,
@@ -795,6 +795,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canMoveEditingQueuedMessageToStash,
     onMoveEditingQueuedMessageToStash,
   } = props;
+  const supportsQuestionAttachments =
+    environmentTakesQuestionFiles && incomingPendingUserInputs[0]?.takesFiles !== false;
   const {
     activePendingProgress: incomingPendingProgress,
     activePendingResolvedAnswers,
