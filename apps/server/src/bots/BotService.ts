@@ -45,6 +45,7 @@ import {
   MessageId,
   type OrchestrationV2BotDesignField,
   type OrchestrationV2ConversationMessage,
+  isOrchestrationV2WorkActive,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2LinkedSender,
   type OrchestrationV2Run,
@@ -65,6 +66,7 @@ import {
   slugifyBotName,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 import {
   BOT_MENTION_NOTICE_PREFIX,
   BOT_NO_REPLY_TOKEN,
@@ -75,7 +77,8 @@ import {
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
-import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { latestRootProviderFailure, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -424,7 +427,13 @@ const taskUpdate = (
   body: string,
 ) => `[Task update from Bot: ${botLabel(target)}, task ${taskId}, status: ${status}]\n\n${body}`;
 
-type ThreadTask = Extract<BotTask, { readonly kind: "thread" }>;
+type ThreadTask = BotStore.ThreadTask;
+type PeerTask = Extract<BotStore.StoredTask, { readonly kind: "bot" }>;
+
+const byKind = (tasks: ReadonlyArray<BotStore.StoredTask>) => ({
+  threadTasks: tasks.filter((task): task is ThreadTask => task.kind === "thread"),
+  peerTasks: tasks.filter((task): task is PeerTask => task.kind === "bot"),
+});
 
 const truncated = (outcome: CodingThreadOutcome): CodingThreadOutcome => ({
   ...outcome,
@@ -1714,7 +1723,12 @@ const make = Effect.gen(function* () {
       .join("\n\n");
 
   /** Wakes a coding-thread task's requester as if the thread itself spoke, wherever it runs. */
-  const wakeForThreadTask = (task: ThreadTask, key: string, status: string, outcome: Outcome) =>
+  const wakeForThreadTask = (
+    task: Extract<BotTask, { readonly kind: "thread" }>,
+    key: string,
+    status: string,
+    outcome: Outcome,
+  ) =>
     wakeRequester(task, {
       key,
       from:
@@ -1743,19 +1757,14 @@ const make = Effect.gen(function* () {
     return new Map(messages.map((message) => [message.id, message.runId] as const));
   });
 
-  /**
-   * Whether a run in the task's target thread decides it: the run a coding-thread task watches, or
-   * for a Bot task the run carrying its brief or any run its target started after receiving it.
-   */
+  /** A Bot task's run: the one carrying its brief, or any its target started after receiving it. */
   const runDecides = (
-    task: BotStore.StoredTask,
+    task: PeerTask,
     briefRunIds: ReadonlyMap<MessageId, RunId | null>,
     run: Pick<OrchestrationV2Run, "id" | "startedAt">,
   ) =>
-    task.kind === "thread"
-      ? task.watchedRunId === run.id
-      : briefRunIds.get(taskMessageId(task.id)) === run.id ||
-        (run.startedAt !== null && DateTime.formatIso(run.startedAt) > task.createdAt);
+    briefRunIds.get(taskMessageId(task.id)) === run.id ||
+    (run.startedAt !== null && DateTime.formatIso(run.startedAt) > task.createdAt);
 
   // The target can't speak once its run stops short, so its task is blocked for it.
   const blockTask = Effect.fnUntraced(function* (
@@ -1786,22 +1795,92 @@ const make = Effect.gen(function* () {
     });
   });
 
-  /** Closes the task first, so however many ends report its run, the Bot wakes once. */
-  const closeThreadTask = Effect.fnUntraced(function* (
+  /** Claims the outcome first, so however often it is seen, the Bot wakes once. */
+  const settleThreadTask = Effect.fnUntraced(function* (
     task: ThreadTask,
+    claim: { readonly outcomeKey: string; readonly watchedRunId: RunId | null },
     status: string,
     outcome: Outcome,
   ) {
-    const closed = yield* store.closeTask({
+    const claimed = yield* store.claimThreadOutcome({
       taskId: task.id,
-      from: ["open"],
+      ...claim,
       status: status === "completed" ? "done" : "blocked",
       result: outcome.finalMessage,
       closedAt: yield* nowIso,
     });
-    if (Option.isNone(closed)) return;
+    if (!claimed) return;
     yield* notifyChanged;
-    yield* wakeForThreadTask(task, `bot-wake:${task.id}`, status, outcome);
+    yield* wakeForThreadTask(task, `bot-wake:${task.id}:${claim.outcomeKey}`, status, outcome);
+  });
+
+  /**
+   * A coding thread's work is done when upstream would hand a delegated task's result back: no
+   * run active, and no subagent or awaited background job still holding it.
+   */
+  const settleThreadAtRest = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    tasks: ReadonlyArray<ThreadTask>,
+  ) {
+    if (tasks.length === 0) return;
+    const records = yield* threads.getThreadRecords(
+      threadId,
+      ["runs", "messages", "subagents", "providerThreads"],
+      { messageRoles: ["user"], delegatedTaskMessagesOnly: true, omitSettledSubagents: true },
+    );
+    // Progress tells a held wake from a held message someone wrote by the run's message.
+    const heldRunIds = records.runs.flatMap((run) =>
+      run.status === "queued" && run.queueHeld === true ? [run.id] : [],
+    );
+    const held =
+      heldRunIds.length === 0
+        ? []
+        : (yield* threads.getThreadRecords(threadId, ["messages"], {
+            messageRoles: ["user"],
+            messageRunIds: heldRunIds,
+          })).messages;
+    const progress = delegatedTaskProgress({
+      ...records,
+      messages: [...records.messages, ...held],
+    });
+    if (progress.state !== "result_available" || progress.resultRun === undefined) return;
+    const resultRun = progress.resultRun;
+    const runsById = new Map(records.runs.map((run) => [run.id, run]));
+    // The result answers a task only from the run its latest message went to, unless that run
+    // never ran; an earlier result is not the work the Bot last asked for.
+    const answers = (task: ThreadTask) => {
+      const sent = runsById.get(task.watchedRunId);
+      return (
+        sent === undefined ||
+        sent.id === resultRun.id ||
+        runRanAfter(resultRun, sent) ||
+        sent.status === "rolled_back" ||
+        (ThreadManagementService.isTerminalRunStatus(sent.status) && sent.startedAt === null)
+      );
+    };
+    const answered = tasks.filter(answers);
+    if (answered.length === 0) return;
+    const outcome = yield* readOutcome(threadId, resultRun.id, resultRun);
+    for (const task of answered) {
+      yield* settleThreadTask(
+        task,
+        { outcomeKey: `rest:${resultRun.id}`, watchedRunId: null },
+        resultRun.status,
+        outcome,
+      );
+    }
+  });
+
+  const endPeerTasks = Effect.fnUntraced(function* (
+    run: OrchestrationV2Run,
+    tasks: ReadonlyArray<PeerTask>,
+  ) {
+    if (run.status === "completed" || tasks.length === 0) return;
+    const briefRunIds = yield* loadBriefRunIds(run.threadId, tasks);
+    for (const task of tasks) {
+      // Finishing a turn is not finishing the task: only the target's bot_done closes it.
+      if (runDecides(task, briefRunIds, run)) yield* blockTask(task, run);
+    }
   });
 
   // The run keeps going once the user answers, so its task stays open for the run's end.
@@ -1910,7 +1989,7 @@ const make = Effect.gen(function* () {
     // delegate_task wakes its parent when the child ends, so a watch here would wake the bot twice.
     const shell = yield* threads.getThreadShell(message.threadId);
     if (shell?.lineage.relationshipToParent === "subagent") return;
-    const inserted = yield* store.insertTask({
+    const opened = yield* store.openThreadTask({
       kind: "thread",
       id: BotTaskId.make(yield* randomUuidV4),
       requesterBotId: sender.value.id,
@@ -1923,7 +2002,7 @@ const make = Effect.gen(function* () {
       createdAt: yield* nowIso,
       closedAt: null,
     });
-    if (inserted) yield* notifyChanged;
+    if (Option.isSome(opened)) yield* notifyChanged;
   });
 
   const notifyIfBotThread = Effect.fnUntraced(function* (threadId: ThreadId) {
@@ -1935,51 +2014,70 @@ const make = Effect.gen(function* () {
     if (links.some((link) => link.threadId === threadId)) yield* notifyChanged;
   });
 
-  const onRunEnded = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
-    const open = yield* store.findOpenTasksByTargetThread(run.threadId);
-    if (open.length === 0) return;
-    const briefRunIds = yield* loadBriefRunIds(run.threadId, open);
-    for (const task of open) {
-      if (!runDecides(task, briefRunIds, run)) continue;
-      if (task.kind === "thread") {
-        yield* closeThreadTask(task, run.status, yield* readOutcome(run.threadId, run.id, run));
-      }
-      // Finishing a turn is not finishing the task: only the target's bot_done closes it.
-      else if (run.status !== "completed") yield* blockTask(task, run);
-    }
+  // Child work can settle with no run ending, so its end is a chance to come to rest too.
+  const holdingTaskIdsByProviderThread = new Map<string, ReadonlySet<string>>();
+  const settlesChildWork = (event: OrchestrationV2DomainEvent) => {
+    if (event.type === "subagent.updated")
+      return !isOrchestrationV2WorkActive(event.payload.status);
+    if (event.type !== "provider-thread.updated") return false;
+    const holding = new Set(
+      (event.payload.pendingBackgroundTasks ?? [])
+        .filter((task) => backgroundWorkHoldsCompletion([task]))
+        .map((task) => task.taskId),
+    );
+    const previous = holdingTaskIdsByProviderThread.get(event.payload.id);
+    if (holding.size > 0) holdingTaskIdsByProviderThread.set(event.payload.id, holding);
+    else holdingTaskIdsByProviderThread.delete(event.payload.id);
+    return previous !== undefined && [...previous].some((taskId) => !holding.has(taskId));
+  };
+
+  const onChildWorkSettled = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const { threadTasks } = byKind(yield* store.findOpenTasksByTargetThread(threadId));
+    yield* settleThreadAtRest(threadId, threadTasks);
   });
 
-  /** Passes each run an open task waits on, and that ended while no reactor ran, through its end. */
+  const onRunEnded = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
+    const { threadTasks, peerTasks } = byKind(
+      yield* store.findOpenTasksByTargetThread(run.threadId),
+    );
+    yield* settleThreadAtRest(run.threadId, threadTasks);
+    yield* endPeerTasks(run, peerTasks);
+  });
+
+  /** Settles the open tasks whose threads came to rest, or whose runs ended, while no reactor ran. */
   const reconcileOpenTasks = Effect.fn("BotService.reconcileOpenTasks")(function* () {
     const open = yield* store.listOpenTasks();
-    const byThread = Map.groupBy(open, (task) => task.targetThreadId);
-    for (const [threadId, tasks] of byThread) {
-      const briefRunIds = yield* loadBriefRunIds(threadId, tasks);
+    for (const [threadId, tasks] of Map.groupBy(open, (task) => task.targetThreadId)) {
+      const { threadTasks, peerTasks } = byKind(tasks);
+      yield* settleThreadAtRest(threadId, threadTasks);
+      if (peerTasks.length === 0) continue;
+      const briefRunIds = yield* loadBriefRunIds(threadId, peerTasks);
       const runIds = new Set(
-        tasks.flatMap((task) => {
-          const runId =
-            task.kind === "thread" ? task.watchedRunId : briefRunIds.get(taskMessageId(task.id));
+        peerTasks.flatMap((task) => {
+          const runId = briefRunIds.get(taskMessageId(task.id));
           return runId === undefined || runId === null ? [] : [runId];
         }),
       );
       if (runIds.size === 0) continue;
       const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [...runIds] });
       for (const run of runs) {
-        if (WAKING_RUN_STATUSES.has(run.status)) yield* onRunEnded(run);
+        if (WAKING_RUN_STATUSES.has(run.status)) yield* endPeerTasks(run, peerTasks);
       }
     }
   });
 
+  // A coding thread's task waits on the whole thread, so any request in it needs its Bot.
   const onRequestPending = Effect.fnUntraced(function* (asked: AskedRequest) {
     const { threadId, runId } = asked;
     if (runId === null) return;
-    const open = yield* store.findOpenTasksByTargetThread(threadId);
-    if (open.length === 0) return;
+    const { threadTasks, peerTasks } = byKind(yield* store.findOpenTasksByTargetThread(threadId));
+    for (const task of threadTasks) yield* wakeForRequest(task, runId, asked);
+    if (peerTasks.length === 0) return;
     const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
     const [run] = runs;
     if (run === undefined) return;
-    const briefRunIds = yield* loadBriefRunIds(threadId, open);
-    for (const task of open) {
+    const briefRunIds = yield* loadBriefRunIds(threadId, peerTasks);
+    for (const task of peerTasks) {
       if (runDecides(task, briefRunIds, run)) yield* wakeForRequest(task, runId, asked);
     }
   });
@@ -2000,7 +2098,8 @@ const make = Effect.gen(function* () {
         )
       )
         return Option.none();
-      const task: BotStore.LinkedThreadTask = {
+      // A retried call returns the same run, which is already watched.
+      const opened = yield* store.openThreadTask({
         kind: "thread",
         id: BotTaskId.make(yield* randomUuidV4),
         requesterBotId: bot.value.id,
@@ -2012,11 +2111,10 @@ const make = Effect.gen(function* () {
         watchedRunId: input.runId,
         createdAt: yield* nowIso,
         closedAt: null,
-      };
-      // A retried call returns the same run, which is already watched.
-      if (!(yield* store.insertTask(task))) return Option.none();
+      });
+      if (Option.isNone(opened)) return Option.none();
       yield* notifyChanged;
-      return Option.some(task);
+      return Option.some({ ...opened.value, watchedEnvironmentId: input.environmentId });
     },
     Effect.mapError(failed("Couldn't record the Bot's linked run.")),
   );
@@ -2026,8 +2124,14 @@ const make = Effect.gen(function* () {
   )(
     function* (task, wake) {
       const outcome = truncated(wake.outcome);
+      // A linked thread is followed one run at a time, and only its latest run settles the task.
       return wake.type === "ended"
-        ? yield* closeThreadTask(task, wake.status, outcome)
+        ? yield* settleThreadTask(
+            task,
+            { outcomeKey: `run:${task.watchedRunId}`, watchedRunId: task.watchedRunId },
+            wake.status,
+            outcome,
+          )
         : yield* wakeForThreadTask(
             task,
             `bot-wake:${task.id}:${wake.requestKey}`,
@@ -2094,6 +2198,10 @@ const make = Effect.gen(function* () {
           return;
         case "thread.deleted":
           yield* notifyIfCodingThread(event.threadId);
+          return;
+        case "subagent.updated":
+        case "provider-thread.updated":
+          if (settlesChildWork(event)) yield* onChildWorkSettled(event.threadId);
           return;
       }
     },

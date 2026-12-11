@@ -177,7 +177,8 @@ const BotTaskFields = {
 
 /**
  * Work a Bot waits on. A peer Bot closes a `bot` task with `bot_done`; a supervised coding
- * thread can't speak, so its `thread` task closes when the watched run ends.
+ * thread can't speak, so its one `thread` task per Bot closes when the thread comes to rest and
+ * reopens when the Bot sends it more work.
  */
 export const BotTask = Schema.Union([
   Schema.Struct({
@@ -308,7 +309,7 @@ export const BotListInput = Schema.Struct({
 });
 export type BotListInput = typeof BotListInput.Type;
 
-/** The latest task through which a Bot supervises a coding thread it messaged. */
+/** The task through which a Bot supervises a coding thread it messaged. */
 export const BotCodingThreadLink = Schema.Struct({
   botId: BotId,
   threadId: ThreadId,

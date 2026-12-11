@@ -19,8 +19,10 @@ import {
   type OrchestrationV2Actor,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
+  type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadWaitResult,
@@ -103,6 +105,9 @@ interface FakeThread {
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;
   }>;
+  /** Subagents and background jobs that can hold the thread's result. */
+  subagents: Array<Pick<OrchestrationV2Subagent, "status" | "completionDelivery">>;
+  pendingBackgroundTasks: Array<OrchestrationV2PendingBackgroundTask>;
 }
 
 const message = (input: {
@@ -289,6 +294,8 @@ const makeHarness = Effect.gen(function* () {
       shownReplyRunCompletedAt: null,
       replies: null,
       remoteChildren: [],
+      subagents: [],
+      pendingBackgroundTasks: [],
     });
     return threadId;
   };
@@ -328,9 +335,12 @@ const makeHarness = Effect.gen(function* () {
     getThreadRecords: (threadId, _fields, filter) =>
       Effect.sync(() => {
         const thread = threads.get(threadId)!;
-        const { messageIds, messageRunIds, messageRoles, runIds = [] } = filter ?? {};
+        const { messageIds, messageRunIds, messageRoles, runIds } = filter ?? {};
         return {
-          runs: runIds.map((runId) => runs.get(runId) ?? runRecord(threadId, runId, "running")),
+          runs:
+            runIds === undefined
+              ? [...runs.values()].filter((run) => run.threadId === threadId)
+              : runIds.map((runId) => runs.get(runId) ?? runRecord(threadId, runId, "running")),
           thread: {
             title: thread.title,
             linkedPullRequest:
@@ -345,7 +355,11 @@ const makeHarness = Effect.gen(function* () {
           ),
           turnItems: [],
           runtimeRequests: [],
-          subagents: thread.remoteChildren.map((remoteChild) => ({ remoteChild })),
+          subagents: [
+            ...thread.remoteChildren.map((remoteChild) => ({ remoteChild })),
+            ...thread.subagents,
+          ],
+          providerThreads: [{ pendingBackgroundTasks: thread.pendingBackgroundTasks }],
         } as never;
       }),
     // Like the server's command receipts, a repeated command id replays its first result.
@@ -385,7 +399,19 @@ const makeHarness = Effect.gen(function* () {
         }
         return {} as never;
       }),
-    streamDomainEvents: Stream.fromQueue(events),
+    // The projection holds a run's latest state before its event reaches subscribers.
+    streamDomainEvents: Stream.fromQueue(events).pipe(
+      Stream.tap((event) =>
+        Effect.sync(() => {
+          if (event.type !== "run.updated") return;
+          const run = event.payload;
+          const ordinal =
+            runs.get(run.id)?.ordinal ??
+            [...runs.values()].filter(({ threadId }) => threadId === run.threadId).length + 1;
+          runs.set(run.id, { ...run, ordinal });
+        }),
+      ),
+    ),
   });
 
   const launchLayer = Layer.mock(ThreadLaunch.ThreadLaunchService)({
@@ -2592,6 +2618,8 @@ it.effect(
           ),
         );
 
+        // A second round reopens the thread's one task rather than adding another.
+        yield* TestClock.adjust("1 second");
         const rerun = yield* messageCodingThread(fix.threadId);
         assert.deepStrictEqual(yield* nextLinks((links) => links[0]?.threadId === fix.threadId), [
           [engineer.id, fix.threadId, "open"],
@@ -2611,7 +2639,6 @@ it.effect(
           [
             ["thread", fix.threadId, "Fix the login redirect.", "done"],
             ["thread", flaky.threadId, "Fix the login redirect.", "blocked"],
-            ["thread", fix.threadId, "Fix the login redirect.", "done"],
           ],
         );
         assert.deepStrictEqual(
@@ -3226,4 +3253,78 @@ it.effect("ignores mentions of an archived Bot, of a Bot in its own thread, and 
       assert.deepStrictEqual(harness.threads.get(retired.threadId)!.messages, []);
     }),
   ),
+);
+
+it.effect(
+  "wakes a Bot once when its coding thread comes to rest, not while a subagent or awaited job still holds it",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.start();
+        const [rushu, scribe] = yield* createBots(bots, ["Rushu", "Scribe"]);
+        const rizinId = harness.addThread("RIZIN");
+        const rizin = harness.threads.get(rizinId)!;
+        const briefRunId = RunId.make(harness.nextId("run"));
+        yield* Queue.offer(
+          harness.events,
+          messageUpdated(
+            message({
+              id: harness.nextId("message"),
+              threadId: rizinId,
+              runId: briefRunId,
+              role: "user",
+              text: "Build the lobby and the rankings.",
+              createdBy: "agent",
+              senderThreadId: rushu!.threadId,
+            }),
+          ),
+        );
+        const endRun = (runId: RunId, finalMessage: string) => {
+          rizin.messages.push(
+            message({
+              id: harness.nextId("message"),
+              threadId: rizinId,
+              runId,
+              role: "assistant",
+              text: finalMessage,
+              createdBy: "agent",
+            }),
+          );
+          return Queue.offer(harness.events, runUpdated(rizinId, runId, "completed"));
+        };
+
+        rizin.subagents.push({ status: "running" });
+        rizin.pendingBackgroundTasks.push({ kind: "command", taskId: "bash-1", awaited: true });
+        yield* endRun(briefRunId, "Lobby committed; rankings are still with the implementer.");
+        assert.deepStrictEqual(yield* harness.sentUntilFlushed(scribe!), []);
+
+        const subagentRunId = RunId.make(harness.nextId("run"));
+        rizin.subagents[0] = {
+          status: "completed",
+          completionDelivery: { state: "acknowledged", observedByRunId: subagentRunId },
+        };
+        yield* endRun(subagentRunId, "Rankings are in; waiting on the deploy.");
+        assert.deepStrictEqual(yield* harness.sentUntilFlushed(scribe!), []);
+
+        const deployRunId = RunId.make(harness.nextId("run"));
+        rizin.pendingBackgroundTasks.length = 0;
+        yield* endRun(deployRunId, "Lobby and rankings are live on build 8fd5f34.");
+        yield* Queue.offer(harness.events, runUpdated(rizinId, deployRunId, "completed"));
+        const wakes = yield* harness.sentUntilFlushed(scribe!);
+        assert.deepStrictEqual(
+          wakes.map(({ threadId, text }) => [threadId, text]),
+          [
+            [
+              rushu!.threadId,
+              `[Coding thread update: RIZIN (${rizinId}), status: completed]\n\nLobby and rankings are live on build 8fd5f34.`,
+            ],
+          ],
+        );
+        const { tasks } = yield* bots.listTasks({ botId: rushu!.id });
+        assert.deepStrictEqual(
+          tasks.map(({ targetThreadId, status }) => [targetThreadId, status]),
+          [[rizinId, "done"]],
+        );
+      }),
+    ),
 );

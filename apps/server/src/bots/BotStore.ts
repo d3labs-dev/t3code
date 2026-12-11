@@ -79,15 +79,16 @@ export interface QueuedPeerMessage {
 
 const [BotPeerTask, BotThreadTask] = BotTask.members;
 
-/** A task as the reactor reads it: a coding-thread task also names the run it watches. */
+/** A task as the reactor reads it: a coding-thread task also names the latest run it was sent. */
 const StoredTask = Schema.Union([
   BotPeerTask,
   Schema.Struct({ ...BotThreadTask.fields, watchedRunId: RunId }),
 ]);
 export type StoredTask = typeof StoredTask.Type;
+export type ThreadTask = Extract<StoredTask, { readonly kind: "thread" }>;
 
 /** A coding-thread task watching a run in a linked environment. */
-export type LinkedThreadTask = Extract<StoredTask, { readonly kind: "thread" }> & {
+export type LinkedThreadTask = ThreadTask & {
   readonly watchedEnvironmentId: EnvironmentId;
 };
 
@@ -149,6 +150,9 @@ const UNFINISHED_TASK = "(status = 'open' OR (status = 'blocked' AND kind = 'bot
 
 const STORED_TASK_COLUMNS = `${TASK_COLUMNS}, watched_run_id AS "watchedRunId"`;
 
+const staleAtFor = (createdAt: IsoDateTime, staleAfterMinutes: number) =>
+  DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(createdAt), { minutes: staleAfterMinutes }));
+
 const RECENT_TASK_LIMIT = 50;
 const CODING_THREAD_LINK_LIMIT = 200;
 const INBOX_LIMIT = 20;
@@ -199,8 +203,8 @@ export class BotStore extends Context.Service<
       readonly includeArchived: boolean;
     }) => Effect.Effect<ReadonlyArray<BotRecord>, BotStoreError>;
     /**
-     * False when a task with the same id, or a watch of the same coding-thread run, exists. The
-     * task goes stale `staleAfterMinutes` after it was created.
+     * False when a task with the same id, or a coding-thread task for the same Bot and thread,
+     * exists. The task goes stale `staleAfterMinutes` after it was created.
      */
     readonly insertTask: (
       task: StoredTask,
@@ -217,6 +221,26 @@ export class BotStore extends Context.Service<
     readonly markStaleWoken: (input: {
       readonly taskId: BotTaskId;
       readonly at: IsoDateTime;
+    }) => Effect.Effect<boolean, BotStoreError>;
+    /**
+     * Opens the Bot's one task on the thread, or reopens it for a run it doesn't watch yet, as a
+     * new round from `createdAt`. None when the task already watches that run.
+     */
+    readonly openThreadTask: (
+      task: ThreadTask,
+    ) => Effect.Effect<Option.Option<ThreadTask>, BotStoreError>;
+    /**
+     * Closes an open coding-thread task with the outcome `outcomeKey` names. False when the task
+     * isn't open, already closed with that outcome this round, or, given `watchedRunId`, watches another run, so
+     * each outcome closes it once however often it is seen.
+     */
+    readonly claimThreadOutcome: (input: {
+      readonly taskId: BotTaskId;
+      readonly outcomeKey: string;
+      readonly watchedRunId: RunId | null;
+      readonly status: Extract<BotTaskStatus, "done" | "blocked">;
+      readonly result: string | null;
+      readonly closedAt: IsoDateTime;
     }) => Effect.Effect<boolean, BotStoreError>;
     readonly getTask: (taskId: BotTaskId) => Effect.Effect<Option.Option<BotTask>, BotStoreError>;
     /** Returns the task only when it moved from one of `from`, so each close acts once. */
@@ -270,7 +294,7 @@ export class BotStore extends Context.Service<
       readonly seenAt: IsoDateTime;
     }) => Effect.Effect<void, BotStoreError>;
     readonly insertPeerMessage: (message: QueuedPeerMessage) => Effect.Effect<void, BotStoreError>;
-    /** The latest coding-thread task per Bot and thread, newest first. */
+    /** Each Bot's coding-thread task per thread, newest round first. */
     readonly listCodingThreadLinks: (options: {
       readonly includeArchived: boolean;
     }) => Effect.Effect<ReadonlyArray<BotCodingThreadLink>, BotStoreError>;
@@ -324,6 +348,10 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
       if (!(yield* hasColumn(sql, "bots", "icon_rules_json"))) {
         yield* sql`ALTER TABLE bots ADD COLUMN icon_rules_json TEXT`;
       }
+      if (!(yield* hasColumn(sql, "bot_tasks", "outcome_key"))) {
+        yield* sql`ALTER TABLE bot_tasks ADD COLUMN outcome_key TEXT`;
+      }
+      yield* collapseThreadRuns(sql);
       // MCP servers come from Settings → Tools; a Bot's own lists are dropped.
       if (yield* hasColumn(sql, "bots", "mcp_server_names_json")) {
         yield* sql`ALTER TABLE bots DROP COLUMN mcp_server_names_json`;
@@ -333,6 +361,33 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
       }
     }),
   );
+});
+
+/**
+ * Coding-thread tasks were one per run. Each Bot keeps one per thread: an open one if any, else
+ * the newest. Its outcome stays unset, so no outcome that already closed it wakes the Bot again.
+ */
+const collapseThreadRuns = Effect.fn("BotStore.collapseThreadRuns")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  const perRun =
+    yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'bot_tasks_thread_run'`;
+  if (perRun.length === 0) return;
+  yield* sql`
+    DELETE FROM bot_tasks
+    WHERE kind = 'thread' AND rowid NOT IN (
+      SELECT rowid FROM (
+        SELECT rowid, ROW_NUMBER() OVER (
+          PARTITION BY requester_bot_id, target_thread_id
+          ORDER BY status = 'open' DESC, created_at DESC, rowid DESC
+        ) AS rank
+        FROM bot_tasks
+        WHERE kind = 'thread'
+      )
+      WHERE rank = 1
+    )
+  `;
+  yield* sql`DROP INDEX bot_tasks_thread_run`;
 });
 
 /** Exchanges become tasks once. Mentions were notices, so they are dropped. */
@@ -446,6 +501,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       result TEXT,
       watched_run_id TEXT,
       watched_environment_id TEXT,
+      outcome_key TEXT,
       created_at TEXT NOT NULL,
       closed_at TEXT,
       stale_at TEXT,
@@ -457,13 +513,13 @@ const setup = Effect.fn("BotStore.setup")(function* () {
   `;
   yield* sql`CREATE INDEX IF NOT EXISTS bot_tasks_requester ON bot_tasks (requester_bot_id)`;
   yield* sql`CREATE INDEX IF NOT EXISTS bot_tasks_target_bot ON bot_tasks (target_bot_id)`;
-  // message.updated repeats for one message; a coding thread's run is watched once per Bot.
+  yield* migrateColumns(sql);
+  // A Bot follows a coding thread through one task, reopened each round it sends more work.
   yield* sql`
-    CREATE UNIQUE INDEX IF NOT EXISTS bot_tasks_thread_run
-    ON bot_tasks (requester_bot_id, target_thread_id, watched_run_id)
+    CREATE UNIQUE INDEX IF NOT EXISTS bot_tasks_thread
+    ON bot_tasks (requester_bot_id, target_thread_id)
     WHERE kind = 'thread'
   `;
-  yield* migrateColumns(sql);
   yield* sql`
     CREATE INDEX IF NOT EXISTS bot_tasks_stale ON bot_tasks (stale_at) WHERE stale_woken_at IS NULL
   `;
@@ -764,29 +820,19 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     Result: BotCodingThreadLink,
     execute: (request) => sql`
       SELECT
-        latest.requester_bot_id AS "botId",
-        latest.target_thread_id AS "threadId",
-        latest.watched_environment_id AS "environmentId",
-        latest.status,
-        latest.created_at AS "createdAt",
-        latest.closed_at AS "closedAt"
-      FROM (
-        SELECT
-          task.*,
-          task.rowid AS insertion_order,
-          ROW_NUMBER() OVER (
-            PARTITION BY task.requester_bot_id, task.target_thread_id
-            ORDER BY task.created_at DESC, task.rowid DESC
-          ) AS recency
-        FROM bot_tasks AS task
-        JOIN bots ON bots.bot_id = task.requester_bot_id
-        WHERE ${sql.and([
-          sql`task.kind = 'thread'`,
-          ...(request.includeArchived ? [] : [sql`bots.archived_at IS NULL`]),
-        ])}
-      ) AS latest
-      WHERE latest.recency = 1
-      ORDER BY latest.created_at DESC, latest.insertion_order DESC
+        task.requester_bot_id AS "botId",
+        task.target_thread_id AS "threadId",
+        task.watched_environment_id AS "environmentId",
+        task.status,
+        task.created_at AS "createdAt",
+        task.closed_at AS "closedAt"
+      FROM bot_tasks AS task
+      JOIN bots ON bots.bot_id = task.requester_bot_id
+      WHERE ${sql.and([
+        sql`task.kind = 'thread'`,
+        ...(request.includeArchived ? [] : [sql`bots.archived_at IS NULL`]),
+      ])}
+      ORDER BY task.created_at DESC, task.rowid DESC
       LIMIT ${CODING_THREAD_LINK_LIMIT}
     `,
   });
@@ -989,9 +1035,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     task,
     staleAfterMinutes = BOT_TASK_DEFAULT_STALE_AFTER_MINUTES,
   ) {
-    const staleAt = DateTime.formatIso(
-      DateTime.add(DateTime.makeUnsafe(task.createdAt), { minutes: staleAfterMinutes }),
-    );
+    const staleAt = staleAtFor(task.createdAt, staleAfterMinutes);
     const inserted = yield* sql`
         INSERT INTO bot_tasks ${sql.insert({
           task_id: task.id,
@@ -1014,6 +1058,61 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
       `;
     return inserted.length > 0;
   }, mapError("insertTask"));
+
+  const decodeStoredTasks = Schema.decodeUnknownEffect(Schema.Array(StoredTask));
+
+  const openThreadTask: BotStore["Service"]["openThreadTask"] = Effect.fn(
+    "BotStore.openThreadTask",
+  )(function* (task) {
+    const rows = yield* sql`
+      INSERT INTO bot_tasks ${sql.insert({
+        task_id: task.id,
+        kind: "thread",
+        requester_bot_id: task.requesterBotId,
+        target_thread_id: task.targetThreadId,
+        brief: task.brief,
+        status: "open",
+        watched_run_id: task.watchedRunId,
+        watched_environment_id: task.watchedEnvironmentId,
+        created_at: task.createdAt,
+        stale_at: staleAtFor(task.createdAt, BOT_TASK_DEFAULT_STALE_AFTER_MINUTES),
+      })}
+      ON CONFLICT (requester_bot_id, target_thread_id) WHERE kind = 'thread' DO UPDATE SET
+        status = 'open',
+        brief = excluded.brief,
+        result = NULL,
+        watched_run_id = excluded.watched_run_id,
+        watched_environment_id = excluded.watched_environment_id,
+        created_at = excluded.created_at,
+        closed_at = NULL,
+        outcome_key = NULL,
+        stale_at = excluded.stale_at,
+        stale_woken_at = NULL
+      WHERE bot_tasks.watched_run_id IS NOT excluded.watched_run_id
+      RETURNING ${sql.literal(STORED_TASK_COLUMNS)}
+    `;
+    const [row] = yield* decodeStoredTasks(rows);
+    return row?.kind === "thread" ? Option.some(row) : Option.none();
+  }, mapError("openThreadTask"));
+
+  const claimThreadOutcome: BotStore["Service"]["claimThreadOutcome"] = Effect.fn(
+    "BotStore.claimThreadOutcome",
+  )(function* (input) {
+    const claimed = yield* sql`
+      UPDATE bot_tasks
+      SET outcome_key = ${input.outcomeKey}, status = ${input.status}, result = ${input.result},
+        closed_at = ${input.closedAt}
+      WHERE ${sql.and([
+        sql`task_id = ${input.taskId}`,
+        sql`kind = 'thread'`,
+        sql`status = 'open'`,
+        sql`outcome_key IS NOT ${input.outcomeKey}`,
+        ...(input.watchedRunId === null ? [] : [sql`watched_run_id = ${input.watchedRunId}`]),
+      ])}
+      RETURNING task_id
+    `;
+    return claimed.length > 0;
+  }, mapError("claimThreadOutcome"));
 
   const selectStaleTasks = SqlSchema.findAll({
     Request: Schema.String,
@@ -1238,6 +1337,8 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     findByThreadId,
     list,
     insertTask,
+    openThreadTask,
+    claimThreadOutcome,
     listStaleTasks,
     markStaleWoken,
     moveThread,
