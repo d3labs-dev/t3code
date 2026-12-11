@@ -829,10 +829,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     incomingPendingApproval && !heldRequestIds.has(incomingPendingApproval.requestId)
       ? incomingPendingApproval
       : null;
+  // A collapsed question gives the composer back to chat until it is expanded again.
+  const [collapsedQuestionId, setCollapsedQuestionId] = useState<RuntimeRequestId | null>(null);
+  const questionCollapsed =
+    incomingPendingUserInputs[0] !== undefined &&
+    incomingPendingUserInputs[0].requestId === collapsedQuestionId;
   const holdingUserInput = incomingPendingUserInputs[0]
-    ? heldRequestIds.has(incomingPendingUserInputs[0].requestId)
+    ? questionCollapsed || heldRequestIds.has(incomingPendingUserInputs[0].requestId)
     : false;
   const pendingUserInputs = holdingUserInput ? [] : incomingPendingUserInputs;
+  const shownUserInputs = questionCollapsed ? incomingPendingUserInputs : pendingUserInputs;
+  const shownQuestionId = shownUserInputs[0]?.requestId ?? null;
   const activePendingProgress = holdingUserInput ? null : incomingPendingProgress;
   const activePendingIsResponding = !holdingUserInput && incomingPendingIsResponding;
   const isLiteralPendingAnswer = activePendingProgress?.activeQuestion?.initialAnswer !== undefined;
@@ -1511,7 +1518,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const dockedThreadId = waitingCard?.item.threadId ?? activeThreadId;
   const askingBotName = useAskingBot(environmentId, routeThreadRef.threadId)?.bot.name;
   const showComposerTopDrawer =
-    pendingUserInputs.length > 0 ||
+    shownUserInputs.length > 0 ||
     (dockedThreadId !== null && (activePendingApproval !== null || waitingCard !== null));
   const showCollapsedMobilePromptRow = isComposerCollapsedMobile;
   const showComposerAttachAction =
@@ -4497,10 +4504,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           <ReadAloudBar />
           {showComposerTopDrawer ? (
             <ComposerBanner.Attachment>
-              {pendingUserInputs.length > 0 ? (
-                <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
+              {shownQuestionId !== null ? (
+                <ComposerBanner.Root
+                  data-chat-composer-top-drawer="true"
+                  variant="info"
+                  onClick={(event) => {
+                    const toggle =
+                      event.target instanceof Element
+                        ? event.target.closest<HTMLElement>("[data-pending-user-input-toggle]")
+                        : null;
+                    if (toggle === null) return;
+                    // The panel toggles itself; this reads which way it went.
+                    setCollapsedQuestionId(
+                      toggle.dataset.pendingUserInputToggle === "expanded" ? shownQuestionId : null,
+                    );
+                  }}
+                >
                   <ComposerPendingUserInputPanel
-                    pendingUserInputs={pendingUserInputs.map((input) =>
+                    pendingUserInputs={shownUserInputs.map((input) =>
                       askedByBot(input, askingBotName),
                     )}
                     cwd={gitCwd ?? undefined}

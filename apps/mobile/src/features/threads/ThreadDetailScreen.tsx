@@ -1123,8 +1123,12 @@ function ThreadDetailBody(
   const waitingCard = dockedCards[0] ?? null;
   const askingBotName = useAskingBot(props.environmentId, props.selectedThread.id)?.bot.name;
   const questionInFlow = Platform.OS === "android" && activeUserInputRequestId !== null;
+  const userInputToggled =
+    userInputToggle !== null && userInputToggle.requestId === activeUserInputRequestId;
+  const userInputCollapsed = userInputToggled && userInputToggle.collapsed;
+  // A collapsed question gives the composer back to chat until it is expanded again.
   const composerSlotHidden =
-    activeUserInputRequestId !== null ||
+    (activeUserInputRequestId !== null && !userInputCollapsed) ||
     props.creationState?.kind === "failed" ||
     threadHandoffClosesComposer(props.selectedThread.handoff);
   const pendingMessageEditBlocked =
@@ -1174,9 +1178,6 @@ function ThreadDetailBody(
     setUsageLimitsPanel((current) =>
       current !== null && current.threadKey === threadKey ? null : current,
     );
-  const userInputToggled =
-    userInputToggle !== null && userInputToggle.requestId === activeUserInputRequestId;
-  const userInputCollapsed = userInputToggled && userInputToggle.collapsed;
   // A height React sets from keyboard state lags the sticky translation by a Yoga pass and
   // flashes over the nav header on the way up, so the usage panel reserves the keyboard instead.
   const [lastKnownKeyboardHeight, setLastKnownKeyboardHeight] = useState(0);

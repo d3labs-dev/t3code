@@ -98,6 +98,37 @@ it("turns the composer into the answer box while a card waits, then sends the an
   );
 });
 
+it("gives the composer back to chat while a docked card is collapsed", async () => {
+  const thread = threadWithCard("card-collapsed", {
+    title: "Merge the pricing page?",
+    fields: [],
+    actions: [
+      { id: "merge", label: "Merge" },
+      { id: "wait", label: "Not yet" },
+    ],
+  });
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await renderThread(thread);
+
+  await userEvent.click(
+    page.getByRole("button", { name: /^Merge the pricing page\?/, expanded: true }),
+  );
+  await userEvent.fill(page.getByRole("textbox", { name: /^Message/ }), "One question first");
+  await userEvent.keyboard("{Enter}");
+
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "message.dispatch", text: "One question first" }),
+    ),
+  );
+  expect(dispatchedCommands().map((command) => command.type)).not.toContain(
+    "runtime-request.respond",
+  );
+  await expect
+    .element(page.getByRole("button", { name: /^Merge the pricing page\?/, expanded: false }))
+    .toBeVisible();
+});
+
 it("opens a file link in the card's body in the side panel", async () => {
   await page.viewport(1280, 800);
   const thread = threadWithCard("card-file-link", {
