@@ -71,6 +71,7 @@ import {
   type CodexArtifactTemplate,
 } from "@t3tools/shared/codexArtifactTemplates";
 import {
+  askedByBot,
   declinePendingApprovals,
   pendingRuntimeRequestIds,
   waitingCards,
@@ -80,6 +81,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-requests";
 import { useDeadlinePassed } from "../../lib/clock";
 import { useQuietThreadStructure } from "../../state/use-thread-detail";
+import { useAskingBot } from "./RequestCard";
 import { WaitingRequestCard } from "./threadRequestCard";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
@@ -1119,6 +1121,7 @@ function ThreadDetailBody(
     pendingRuntimeRequestIds(threadStructure?.runtimeRequests ?? []),
   );
   const waitingCard = dockedCards[0] ?? null;
+  const askingBotName = useAskingBot(props.environmentId, props.selectedThread.id)?.bot.name;
   const questionInFlow = Platform.OS === "android" && activeUserInputRequestId !== null;
   const composerSlotHidden =
     activeUserInputRequestId !== null ||
@@ -2062,7 +2065,10 @@ function ThreadDetailBody(
                             threadId={props.selectedThread.id}
                             workspaceRoot={props.threadCwd}
                             canOperateThread={props.canOperateThread}
-                            pendingUserInput={props.activePendingUserInput}
+                            pendingUserInput={askedByBot(
+                              props.activePendingUserInput,
+                              askingBotName,
+                            )}
                             maxHeight={pendingUserInputMaxHeight}
                             collapsed={userInputCollapsed}
                             onToggleCollapsed={handleToggleUserInputCollapsed}

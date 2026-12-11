@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  CARD_ACTION_QUESTION_ID,
   CommandId,
   EventId,
   MessageId,
@@ -291,7 +292,7 @@ const respond = (
       commandId: CommandId.make(`answer-card:${n}`),
       threadId,
       requestId,
-      card: { actionId, values },
+      answers: { ...values, [CARD_ACTION_QUESTION_ID]: actionId },
     });
   });
 
@@ -390,7 +391,6 @@ it.effect("rejects an answer with an unknown action or a missing required field"
     const answers: ReadonlyArray<readonly [string, OrchestrationV2CardValues]> = [
       ["approve", { day: "Friday" }],
       ["send", { who: ["Navani"] }],
-      ["send", { day: "Friday", who: ["Kaladin"] }],
     ];
     for (const [index, [actionId, values]] of answers.entries()) {
       const failure = yield* respond(request.id, actionId, values, index).pipe(Effect.flip);

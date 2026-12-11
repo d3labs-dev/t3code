@@ -72,6 +72,7 @@ import {
   type OrchestrationV2BotDesignOutcome,
   type OrchestrationV2CardAnswer,
   RuntimeRequestId,
+  cardAnswerFromQuestions,
   cardAnswerProblem,
   cardChoices,
   isUserRequestKind,
@@ -13106,11 +13107,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause,
       });
-    if (request.kind !== "card" || command.card === undefined) {
+    if (request.kind !== "card" || command.answers === undefined) {
       return yield* fail("Answer this request in its own card.");
     }
-    const answer = command.card;
+    if (command.attachmentsByQuestionId !== undefined) return yield* fail("A card takes no files.");
     const item = yield* loadRequestItem(command, request, "card_request");
+    const answer = cardAnswerFromQuestions(item, command.answers);
     const problem = cardAnswerProblem(item, answer);
     if (problem !== undefined) return yield* fail(problem);
     const now = yield* DateTime.now;

@@ -1,4 +1,4 @@
-import { isUserRequestKind } from "@t3tools/contracts";
+import { cardQuestions, isUserRequestKind } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   ScopedThreadRef,
@@ -358,6 +358,21 @@ export interface ThreadPendingUserInput {
   readonly dismissible: boolean;
 }
 
+/** A question a Bot asks, with the Bot's name leading its header. */
+export function askedByBot(
+  input: ThreadPendingUserInput,
+  botName: string | undefined,
+): ThreadPendingUserInput {
+  if (botName === undefined) return input;
+  return {
+    ...input,
+    questions: input.questions.map((question) => ({
+      ...question,
+      header: question.header === "" ? botName : `${botName} · ${question.header}`,
+    })),
+  };
+}
+
 export interface PendingThreadRequests {
   readonly approvals: ReadonlyArray<ThreadPendingApproval>;
   readonly userInputs: ReadonlyArray<ThreadPendingUserInput>;
@@ -533,8 +548,23 @@ export function derivePendingThreadRequests(
       });
       continue;
     }
+    if (request.kind === "card") {
+      const item = projection.turnItems.findLast(
+        (candidate) => candidate.type === "card_request" && candidate.requestId === request.id,
+      );
+      if (item === undefined || item.type !== "card_request") continue;
+      userInputs.push({
+        requestId: request.id,
+        createdAt: DateTime.formatIso(request.createdAt),
+        questions: cardQuestions(item),
+        responseCapability,
+        dismissible: true,
+        ...(responseCapability === "message" ? { responseMode: "message" as const } : {}),
+      });
+      continue;
+    }
 
-    // Cards T3 Code asks for are answered in the timeline, not the composer.
+    // Other cards T3 Code asks for are answered in the timeline, not the composer.
     if (
       request.kind === "auth_refresh" ||
       request.kind === "dynamic_tool_call" ||
@@ -702,13 +732,16 @@ export function turnItemAwaitsAnswer(
   return "requestId" in item && pendingRequestIds.has(item.requestId);
 }
 
-/** Cards waiting on the user, oldest first; the composer slot shows the first. Approvals have their own slot. */
+/** Cards waiting on the user, oldest first; the composer slot shows the first. Approvals and questions have their own slots. */
 export function waitingCards<Row extends WaitingCardRow>(
   rows: ReadonlyArray<Row>,
   pendingRequestIds: ReadonlySet<RuntimeRequestId>,
 ): ReadonlyArray<Row> {
   return rows.filter(
-    (row) => row.item.type !== "approval_request" && turnItemAwaitsAnswer(row, pendingRequestIds),
+    (row) =>
+      row.item.type !== "approval_request" &&
+      row.item.type !== "card_request" &&
+      turnItemAwaitsAnswer(row, pendingRequestIds),
   );
 }
 

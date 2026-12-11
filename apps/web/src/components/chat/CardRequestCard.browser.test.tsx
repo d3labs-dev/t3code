@@ -50,8 +50,8 @@ async function renderThread(thread: FakeThread) {
   return render(<AppRoot router={router} />, { router: false });
 }
 
-it("offers Other on every choice and sends the answer typed there", async () => {
-  const thread = threadWithCard("card-other", {
+it("turns the composer into the answer box while a card waits, then sends the answer", async () => {
+  const thread = threadWithCard("card-composer", {
     title: "Which plan fits?",
     fields: [
       {
@@ -64,89 +64,35 @@ it("offers Other on every choice and sends the answer typed there", async () => 
         ],
       },
     ],
-    actions: [{ id: "send", label: "Send", primary: true }],
+    actions: [
+      { id: "later", label: "Not now" },
+      { id: "send", label: "Send", primary: true },
+    ],
   });
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await renderThread(thread);
 
   await expect.element(page.getByText("Five seats and priority support")).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: /^Basic/ }));
+  // The question is already on screen, so the composer has no reason to wait.
   await expect
-    .element(page.getByRole("button", { name: /^Basic/ }))
-    .toHaveAttribute("aria-pressed", "true");
-  await userEvent.fill(page.getByRole("textbox", { name: "Other" }), "Team of twelve");
-  await expect
-    .element(page.getByRole("button", { name: /^Basic/ }))
-    .toHaveAttribute("aria-pressed", "false");
-  await userEvent.click(page.getByRole("button", { name: "Send" }));
+    .element(
+      page.getByText("Type your own answer, or leave this blank to use the selected option"),
+      {
+        timeout: 2_000,
+      },
+    )
+    .toBeVisible();
+  await userEvent.fill(page.getByRole("textbox", { name: /^Message/ }), "Team of twelve");
+  await userEvent.keyboard("{Enter}");
+
+  await expect.element(page.getByText("Choose an option above")).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: /^Send/ }));
 
   await vi.waitFor(() =>
     expect(dispatchedCommands()).toContainEqual(
       expect.objectContaining({
         type: "runtime-request.respond",
-        card: { actionId: "send", values: { plan: "Team of twelve" } },
-      }),
-    ),
-  );
-});
-
-it("asks a card's fields one at a time, and typed Other answers a required page", async () => {
-  const thread = threadWithCard("card-steps", {
-    title: "Set up the project",
-    fields: [
-      {
-        type: "choice",
-        name: "plan",
-        label: "Plan",
-        options: [{ label: "Basic" }, { label: "Pro" }],
-        required: true,
-      },
-      { type: "text", name: "team", label: "Team name" },
-      {
-        type: "choice",
-        name: "region",
-        label: "Region",
-        options: [{ label: "EU" }, { label: "US" }],
-        required: true,
-      },
-    ],
-    actions: [{ id: "send", label: "Send", primary: true }],
-  });
-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
-  await using _app = await renderThread(thread);
-
-  await expect.element(page.getByText("1/3")).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Next" })).toBeDisabled();
-  await expect.element(page.getByRole("button", { name: "Send" })).not.toBeInTheDocument();
-  await userEvent.click(page.getByRole("button", { name: /^Pro/ }));
-
-  await expect.element(page.getByText("2/3")).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: "Previous" }));
-  await expect
-    .element(page.getByRole("button", { name: /^Pro/ }))
-    .toHaveAttribute("aria-pressed", "true");
-  await userEvent.fill(page.getByRole("textbox", { name: "Other" }), "Team of twelve");
-  await expect
-    .element(page.getByRole("button", { name: /^Pro/ }))
-    .toHaveAttribute("aria-pressed", "false");
-  await userEvent.click(page.getByRole("button", { name: "Next" }));
-
-  await userEvent.fill(page.getByRole("textbox", { name: "Team name" }), "Platform");
-  await userEvent.click(page.getByRole("button", { name: "Next" }));
-
-  await expect.element(page.getByText("3/3")).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Send" })).toBeDisabled();
-  await userEvent.fill(page.getByRole("textbox", { name: "Other" }), "APAC");
-  await userEvent.click(page.getByRole("button", { name: "Send" }));
-
-  await vi.waitFor(() =>
-    expect(dispatchedCommands()).toContainEqual(
-      expect.objectContaining({
-        type: "runtime-request.respond",
-        card: {
-          actionId: "send",
-          values: { plan: "Team of twelve", team: "Platform", region: "APAC" },
-        },
+        answers: { plan: "Team of twelve", "card:action": "send" },
       }),
     ),
   );
@@ -166,38 +112,6 @@ it("opens a file link in the card's body in the side panel", async () => {
   await userEvent.click(page.getByRole("link", { name: "notes.md" }));
 
   await expect.element(page.getByRole("button", { name: "notes.md", exact: true })).toBeVisible();
-});
-
-it("collapses a docked card to its title line and expands it from there", async () => {
-  const thread = threadWithCard("card-collapse", {
-    title: "What goes in the follow-up?",
-    body: "Seven smaller items came up while I was there.",
-    fields: [
-      {
-        type: "choice",
-        name: "items",
-        label: "Items",
-        multiple: true,
-        options: [{ label: "Banner copy" }, { label: "Footer links" }],
-      },
-    ],
-    actions: [{ id: "go", label: "Go", primary: true }],
-  });
-  using _environment = installFakeEnvironment([thread]);
-  await using _app = await renderThread(thread);
-  const body = page.getByText("Seven smaller items came up while I was there.");
-  await expect.element(body).toBeVisible();
-
-  const collapse = page.getByRole("button", { name: "Collapse the card" });
-  // The card is already on screen, so its collapse control has no reason to wait.
-  await expect.element(collapse, { timeout: 2_000 }).toBeVisible();
-  await userEvent.click(collapse);
-  await expect.element(body).not.toBeInTheDocument();
-
-  await userEvent.click(
-    page.getByRole("button", { name: /What goes in the follow-up\?/, expanded: false }),
-  );
-  await expect.element(body).toBeVisible();
 });
 
 it("shows an answered secret request as upstream's one line: its label and outcome", async () => {

@@ -3055,7 +3055,7 @@ describe("linked timeline resources", () => {
     const card: Extract<TimelineEntry, { kind: "event" }> = {
       ...event("card", "thread_created"),
       projectedItem: {
-        item: { id: "card", type: "card_request", runId, requestId },
+        item: { id: "card", type: "secret_request", runId, requestId },
         visibility: "local",
       } as OrchestrationV2ProjectedTurnItem,
     };

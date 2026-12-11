@@ -271,7 +271,8 @@ import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { turnRequestCard } from "./turnRequestCard";
 import { DockedCard } from "./DockedCard";
-import { waitingCardTitle } from "@t3tools/client-runtime/state/thread-requests";
+import { useAskingBot } from "./RequestCard";
+import { askedByBot, waitingCardTitle } from "@t3tools/client-runtime/state/thread-requests";
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
@@ -1506,6 +1507,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const isChoiceOnlyPendingQuestion =
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
   const dockedThreadId = waitingCard?.item.threadId ?? activeThreadId;
+  const askingBotName = useAskingBot(environmentId, routeThreadRef.threadId)?.bot.name;
   const showComposerTopDrawer =
     pendingUserInputs.length > 0 ||
     (dockedThreadId !== null && (activePendingApproval !== null || waitingCard !== null));
@@ -4496,7 +4498,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               {pendingUserInputs.length > 0 ? (
                 <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
                   <ComposerPendingUserInputPanel
-                    pendingUserInputs={pendingUserInputs}
+                    pendingUserInputs={pendingUserInputs.map((input) =>
+                      askedByBot(input, askingBotName),
+                    )}
                     cwd={gitCwd ?? undefined}
                     threadRef={routeThreadRef}
                     disabled={!canOperateThread}

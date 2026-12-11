@@ -56,7 +56,6 @@ import {
   linkThreadIssue,
   respondToThreadApproval,
   respondToThreadUserInput,
-  answerThreadCard,
   createProposedBot,
   dismissThreadRequest,
   revertThreadCheckpoint,
@@ -476,12 +475,6 @@ export function createThreadEnvironmentAtoms<R, E>(
     dismissRequest: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:dismiss-request",
       execute: dismissThreadRequest,
-      scheduler,
-      concurrency,
-    }),
-    answerCard: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:answer-card",
-      execute: answerThreadCard,
       scheduler,
       concurrency,
     }),
