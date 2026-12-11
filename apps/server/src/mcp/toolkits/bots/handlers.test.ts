@@ -378,6 +378,7 @@ it.effect("searches a Bot's own thread and the coding threads it messaged, only 
         status: "open",
         result: null,
         watchedRunId: RunId.make("run:coding"),
+        parentTaskId: null,
         createdAt: "2026-11-26T00:00:00.000Z",
         closedAt: null,
       });
