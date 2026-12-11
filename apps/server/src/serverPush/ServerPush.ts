@@ -321,7 +321,10 @@ export const make = Effect.gen(function* () {
           .getThreadRecords(shell.id, ["messages"], { messageRunIds: [shell.latestRunId] })
           .pipe(
             Effect.map((records) => {
-              if (records.messages.some(isBotHelpMessage)) return null;
+              const helpOnly =
+                records.messages.some(isBotHelpMessage) &&
+                !records.messages.some((message) => message.createdBy === "user");
+              if (helpOnly) return null;
               const reply = records.messages.findLast(
                 (message) => message.role === "assistant" && !message.streaming,
               );

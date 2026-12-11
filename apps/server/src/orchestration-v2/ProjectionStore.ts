@@ -17,6 +17,7 @@ import {
   BOT_NO_REPLY_LEADING_MARKS,
   BOT_NO_REPLY_TOKEN,
   BOT_NO_REPLY_TRAILING_MARKS,
+  isBotHelpMessage,
   isBotMentionNotice,
   isBotNoReplyMessage,
 } from "@t3tools/shared/botPrompts";
@@ -2312,10 +2313,13 @@ function isBackgroundWakeRunForShell(
 ): boolean {
   const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
   return (
-    message?.delegatedCompletion === undefined &&
-    // Only progress wakes; a terminal one ("Command … finished") is the work reporting its end.
-    message?.notification?.outcome === "updated" &&
-    BACKGROUND_WAKE_SOURCE_KINDS.has(message.notification.source.kind) &&
+    message !== undefined &&
+    // A helper's run on a help task is the requester's to report.
+    (isBotHelpMessage(message) ||
+      (message.delegatedCompletion === undefined &&
+        // Only progress wakes; a terminal one ("Command … finished") is the work reporting its end.
+        message.notification?.outcome === "updated" &&
+        BACKGROUND_WAKE_SOURCE_KINDS.has(message.notification.source.kind))) &&
     // A follow-up the user steered into the wake makes the run theirs.
     !projection.messages.some(
       (candidate) => candidate.runId === run.id && candidate.createdBy === "user",
@@ -10530,11 +10534,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return sql`EXISTS (
         SELECT 1 FROM orchestration_v2_projection_messages wake
         WHERE wake.message_id = json_extract(${run}.payload_json, '$.userMessageId')
-          AND json_extract(wake.payload_json, '$.notification.source.kind')
-            IN ('background_task', 'background_command', 'command', 'monitor')
-          AND json_extract(wake.payload_json, '$.notification.source.work') IS NULL
-          AND json_extract(wake.payload_json, '$.notification.outcome') = 'updated'
-          AND json_extract(wake.payload_json, '$.delegatedCompletion') IS NULL
+          AND (
+            ${isHelpMessage("wake")}
+            OR (
+              json_extract(wake.payload_json, '$.notification.source.kind')
+                IN ('background_task', 'background_command', 'command', 'monitor')
+              AND json_extract(wake.payload_json, '$.notification.source.work') IS NULL
+              AND json_extract(wake.payload_json, '$.notification.outcome') = 'updated'
+              AND json_extract(wake.payload_json, '$.delegatedCompletion') IS NULL
+            )
+          )
       ) AND NOT EXISTS (
         SELECT 1 FROM orchestration_v2_projection_messages steer
         WHERE steer.run_id = ${run}.run_id
@@ -12046,9 +12055,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND run.completed_at IS NOT NULL
           AND run.status <> 'rolled_back'
           AND ${isShownReply("reply")}
-          AND NOT EXISTS (
-            SELECT 1 FROM orchestration_v2_projection_messages prompt
-            WHERE prompt.run_id = run.run_id AND ${isHelpMessage("prompt")}
+          AND NOT (
+            EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_messages prompt
+              WHERE prompt.run_id = run.run_id AND ${isHelpMessage("prompt")}
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_messages steer
+              WHERE steer.run_id = run.run_id
+                AND json_extract(steer.payload_json, '$.createdBy') = 'user'
+            )
           )
         ORDER BY reply.created_at DESC, reply.message_id DESC
         LIMIT 1
