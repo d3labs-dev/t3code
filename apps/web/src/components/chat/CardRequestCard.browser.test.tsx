@@ -1,6 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { WS_METHODS } from "@t3tools/contracts";
+import { CARD_QUESTION_ID, WS_METHODS } from "@t3tools/contracts";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
@@ -53,21 +53,18 @@ async function renderThread(thread: FakeThread) {
 it("turns the composer into the answer box while a card waits, then sends the answer", async () => {
   const thread = threadWithCard("card-composer", {
     title: "Which plan fits?",
-    fields: [
-      {
-        type: "choice",
-        name: "plan",
-        label: "Plan",
-        options: [
-          { label: "Basic", description: "One seat, community support" },
-          { label: "Pro", description: "Five seats and priority support" },
-        ],
-      },
-    ],
-    actions: [
-      { id: "later", label: "Not now" },
-      { id: "send", label: "Send", primary: true },
-    ],
+    body: "The trial ends Friday.",
+    topic: "plan",
+    field: {
+      type: "choice",
+      name: "plan",
+      label: "Plan",
+      options: [
+        { label: "Basic", description: "One seat, community support" },
+        { label: "Pro", description: "Five seats and priority support" },
+      ],
+    },
+    actions: [{ id: "send", label: "Send", primary: true }],
   });
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await renderThread(thread);
@@ -85,14 +82,11 @@ it("turns the composer into the answer box while a card waits, then sends the an
   await userEvent.fill(page.getByRole("textbox", { name: /^Message/ }), "Team of twelve");
   await userEvent.keyboard("{Enter}");
 
-  await expect.element(page.getByText("Choose an option above")).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: /^Send/ }));
-
   await vi.waitFor(() =>
     expect(dispatchedCommands()).toContainEqual(
       expect.objectContaining({
         type: "runtime-request.respond",
-        answers: { plan: "Team of twelve", "card:action": "send" },
+        answers: { [CARD_QUESTION_ID]: "Team of twelve" },
       }),
     ),
   );
@@ -101,7 +95,8 @@ it("turns the composer into the answer box while a card waits, then sends the an
 it("gives the composer back to chat while a docked card is collapsed", async () => {
   const thread = threadWithCard("card-collapsed", {
     title: "Merge the pricing page?",
-    fields: [],
+    body: "The pricing PR is green and reviewed.",
+    topic: "merge-pricing",
     actions: [
       { id: "merge", label: "Merge" },
       { id: "wait", label: "Not yet" },
@@ -134,7 +129,7 @@ it("opens a file link in the card's body in the side panel", async () => {
   const thread = threadWithCard("card-file-link", {
     title: "Merge it?",
     body: "Proof: [notes.md](./notes.md)",
-    fields: [],
+    topic: "merge",
     actions: [{ id: "merge", label: "Merge", primary: true }],
   });
   using _environment = installFakeEnvironment([thread]);

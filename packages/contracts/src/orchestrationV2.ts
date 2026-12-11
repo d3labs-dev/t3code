@@ -1544,7 +1544,7 @@ const CardChoiceField = Schema.Struct({
   required: Schema.optional(Schema.Boolean),
 });
 
-/** One input of a card. A choice with `multiple` answers with a list. */
+/** The one input a card can ask for. A choice with `multiple` answers with a list. */
 export const OrchestrationV2CardField = Schema.Union([CardTextField, CardChoiceField]);
 export type OrchestrationV2CardField = typeof OrchestrationV2CardField.Type;
 
@@ -1579,10 +1579,10 @@ export const cardChoices = (
         : [value.trim()]
       : value;
 
-/** Why `answer` does not answer a card with these fields and actions, or undefined when it does. */
+/** Why `answer` does not answer a card with this field and actions, or undefined when it does. */
 export function cardAnswerProblem(
   card: {
-    readonly fields?: ReadonlyArray<OrchestrationV2CardField> | undefined;
+    readonly field?: OrchestrationV2CardField | undefined;
     readonly actions: ReadonlyArray<OrchestrationV2CardAction>;
   },
   answer: OrchestrationV2CardAnswer,
@@ -1590,19 +1590,17 @@ export function cardAnswerProblem(
   if (!card.actions.some((action) => action.id === answer.actionId)) {
     return `The card has no action "${answer.actionId}".`;
   }
-  const fields = card.fields ?? [];
-  const unknown = Object.keys(answer.values).find(
-    (name) => !fields.some((field) => field.name === name),
-  );
+  const { field } = card;
+  const unknown = Object.keys(answer.values).find((name) => name !== field?.name);
   if (unknown !== undefined) return `The card has no field "${unknown}".`;
-  for (const field of fields) {
-    const value = answer.values[field.name];
-    const chosen = cardChoices(value);
-    if (field.required === true && chosen.length === 0) return `"${field.label}" is required.`;
-    if (field.type === "text" && Array.isArray(value)) return `"${field.label}" takes text.`;
-    if (field.type === "choice" && field.multiple !== true && Array.isArray(value)) {
-      return `"${field.label}" takes one choice.`;
-    }
+  if (field === undefined) return undefined;
+  const value = answer.values[field.name];
+  if (field.required === true && cardChoices(value).length === 0) {
+    return `"${field.label}" is required.`;
+  }
+  if (field.type === "text" && Array.isArray(value)) return `"${field.label}" takes text.`;
+  if (field.type === "choice" && field.multiple !== true && Array.isArray(value)) {
+    return `"${field.label}" takes one choice.`;
   }
   return undefined;
 }
@@ -1681,6 +1679,8 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   answers: Schema.optional(ProviderUserInputAnswers),
   link: Schema.optional(OrchestrationV2LinkOutcome),
   card: Schema.optional(OrchestrationV2CardAnswer),
+  /** The newer card on the same topic that withdrew this one. */
+  replacedBy: Schema.optional(RuntimeRequestId),
   botDesign: Schema.optional(OrchestrationV2BotDesignOutcome),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
@@ -2242,12 +2242,16 @@ const OrchestrationV2FeedbackRequestFields = {
   requestId: RuntimeRequestId,
 } as const;
 
-/** A card an agent put in front of the user: Markdown, optional inputs, and its buttons. */
+/**
+ * A card an agent put in front of the user: one question, its context in Markdown, at most one
+ * input, and its buttons. A newer card on the same `topic` in the thread withdraws it.
+ */
 const OrchestrationV2CardRequestFields = {
   type: Schema.Literal("card_request"),
   requestId: RuntimeRequestId,
   body: Schema.optional(Schema.String),
-  fields: Schema.optional(Schema.Array(OrchestrationV2CardField)),
+  topic: Schema.optional(TrimmedNonEmptyString),
+  field: Schema.optional(OrchestrationV2CardField),
   actions: Schema.Array(OrchestrationV2CardAction).check(Schema.isMinLength(1)),
 } as const;
 
@@ -4766,8 +4770,9 @@ const OrchestrationV2InternalCommand = Schema.Union([
     nodeId: NodeId,
     turnItemId: TurnItemId,
     title: TrimmedNonEmptyString,
-    body: OrchestrationV2CardRequestFields.body,
-    fields: OrchestrationV2CardRequestFields.fields,
+    body: TrimmedNonEmptyString,
+    topic: TrimmedNonEmptyString,
+    field: OrchestrationV2CardRequestFields.field,
     actions: OrchestrationV2CardRequestFields.actions,
     /** The agent's tool call waits on the answer. */
     held: Schema.Boolean,

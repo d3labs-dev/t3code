@@ -292,7 +292,7 @@ type CardRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "card_r
 /** A one-turn thread whose agent asked the user with an `ask_user` card that is still open. */
 export function threadWithCard(
   name: string,
-  card: Pick<CardRequestItem, "title" | "fields" | "actions"> &
+  card: Pick<CardRequestItem, "title" | "topic" | "field" | "actions"> &
     Partial<Pick<CardRequestItem, "body">>,
 ): FakeThread {
   const thread = threadWithHistory(name, 1);

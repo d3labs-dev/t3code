@@ -5,75 +5,75 @@ import type {
   OrchestrationV2UserInputQuestion,
 } from "./orchestrationV2.ts";
 
-/** The question that picks a card's action. A field given this name would shadow it. */
-export const CARD_ACTION_QUESTION_ID = "card:action";
+/** The id of the one question a card asks. */
+export const CARD_QUESTION_ID = "card";
 
 type CardQuestionSource = {
   readonly title: string | null;
   readonly body?: string | undefined;
-  readonly fields?: ReadonlyArray<OrchestrationV2CardField> | undefined;
+  readonly field?: OrchestrationV2CardField | undefined;
   readonly actions: ReadonlyArray<OrchestrationV2CardAction>;
 };
 
-/**
- * A card asked the way a provider asks: a question per field, then one picking the action when
- * there is a choice of actions or nothing else to answer.
- */
-export function cardQuestions(
+/** A card asked the way a provider asks: its field when it has one, otherwise its buttons. */
+export function cardQuestion(
   card: CardQuestionSource,
-): Array<OrchestrationV2UserInputQuestion & { readonly multiSelect: boolean }> {
+): OrchestrationV2UserInputQuestion & { readonly multiSelect: boolean } {
   const header = card.title ?? "";
-  const fields = card.fields ?? [];
-  const withBody = (text: string, index: number) =>
-    index === 0 && card.body !== undefined ? `${card.body}\n\n${text}` : text;
-  const questions = fields.map((field, index) => ({
-    id: field.name,
-    header,
-    question: withBody(field.label, index),
-    options:
-      field.type === "choice"
-        ? field.options.map((option) => ({
-            label: option.label,
-            description: option.description ?? option.label,
-          }))
-        : [],
-    multiSelect: field.type === "choice" && field.multiple === true,
-    required: field.required === true,
-  }));
-  if (fields.length > 0 && card.actions.length === 1) return questions;
-  return [
-    ...questions,
-    {
-      id: CARD_ACTION_QUESTION_ID,
+  const { field } = card;
+  const question = (text: string) => (card.body === undefined ? text : `${card.body}\n\n${text}`);
+  if (field !== undefined) {
+    return {
+      id: CARD_QUESTION_ID,
       header,
-      question: withBody(header, questions.length),
-      options: card.actions.map((action) => ({
-        label: action.label,
-        description: action.label,
-        value: action.id,
-      })),
-      multiSelect: false,
-      allowCustomAnswer: false,
-    },
-  ];
+      question: question(field.label),
+      options:
+        field.type === "choice"
+          ? field.options.map((option) => ({
+              label: option.label,
+              description: option.description ?? option.label,
+            }))
+          : [],
+      multiSelect: field.type === "choice" && field.multiple === true,
+      required: field.required === true,
+    };
+  }
+  return {
+    id: CARD_QUESTION_ID,
+    header,
+    question: question(header),
+    options: card.actions.map((action) => ({
+      label: action.label,
+      description: action.label,
+      value: action.id,
+    })),
+    multiSelect: false,
+    allowCustomAnswer: false,
+  };
 }
 
-/** The card answer that `cardQuestions` answers stand for. */
-export function cardAnswerFromQuestions(
+/** The card answer that the answer to `cardQuestion` stands for. */
+export function cardAnswer(
   card: CardQuestionSource,
   answers: Readonly<Record<string, unknown>>,
 ): OrchestrationV2CardAnswer {
-  const picked = answers[CARD_ACTION_QUESTION_ID];
-  const values: Record<string, string | ReadonlyArray<string>> = {};
-  for (const field of card.fields ?? []) {
-    const value = answers[field.name];
-    if (typeof value === "string" && value.trim() !== "")
-      values[field.name] = field.type === "choice" && field.multiple === true ? [value] : value;
-    if (Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === "string"))
-      values[field.name] = value;
+  const answer = answers[CARD_QUESTION_ID];
+  const firstAction = card.actions[0]?.id ?? "";
+  const { field } = card;
+  if (field === undefined) {
+    return { actionId: typeof answer === "string" ? answer : firstAction, values: {} };
   }
+  const multiple = field.type === "choice" && field.multiple === true;
+  const value =
+    typeof answer === "string" && answer.trim() !== ""
+      ? multiple
+        ? [answer]
+        : answer
+      : Array.isArray(answer) && answer.length > 0 && answer.every((v) => typeof v === "string")
+        ? answer
+        : undefined;
   return {
-    actionId: typeof picked === "string" ? picked : (card.actions[0]?.id ?? ""),
-    values,
+    actionId: firstAction,
+    values: value === undefined ? {} : { [field.name]: value },
   };
 }

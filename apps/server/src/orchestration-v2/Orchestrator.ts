@@ -72,7 +72,7 @@ import {
   type OrchestrationV2BotDesignOutcome,
   type OrchestrationV2CardAnswer,
   RuntimeRequestId,
-  cardAnswerFromQuestions,
+  cardAnswer,
   cardAnswerProblem,
   cardChoices,
   isUserRequestKind,
@@ -962,13 +962,13 @@ type BotDesignRequestItem = Extract<
 /** The message that brings a later answer to the agent that asked without waiting. */
 function cardAnswerText(card: CardRequestItem, answer: OrchestrationV2CardAnswer): string {
   const action = card.actions.find((candidate) => candidate.id === answer.actionId);
-  const lines = (card.fields ?? []).flatMap((field) => {
-    const chosen = cardChoices(answer.values[field.name]);
-    return chosen.length === 0 ? [] : [`- ${field.label} (${field.name}): ${chosen.join(", ")}`];
-  });
+  const { field } = card;
+  const chosen = field === undefined ? [] : cardChoices(answer.values[field.name]);
   return [
     `The user answered your card "${card.title}": ${action?.label ?? answer.actionId} (${answer.actionId}).`,
-    ...lines,
+    ...(field === undefined || chosen.length === 0
+      ? []
+      : [`- ${field.label} (${field.name}): ${chosen.join(", ")}`]),
   ].join("\n");
 }
 
@@ -12828,6 +12828,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly status: OrchestrationV2RuntimeRequest["status"];
     readonly now: DateTime.Utc;
     readonly card?: OrchestrationV2CardAnswer;
+    readonly replacedBy?: RuntimeRequestId;
     readonly botDesign?: OrchestrationV2BotDesignOutcome;
   }) {
     for (const item of input.items) {
@@ -12866,6 +12867,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           status: input.status,
           resolvedAt: input.now,
           ...(input.card === undefined ? {} : { card: input.card }),
+          ...(input.replacedBy === undefined ? {} : { replacedBy: input.replacedBy }),
           ...(input.botDesign === undefined ? {} : { botDesign: input.botDesign }),
         },
       });
@@ -12884,6 +12886,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const { run, existing } = yield* userRequestTarget(command, projection, "card_request");
       // A retry finds its card as it was asked.
       if (existing !== undefined) return;
+      const now = yield* DateTime.now;
+      const waiting = yield* projectionStore
+        .getThreadRecords(command.threadId, ["turnItems", "runtimeRequests"], {
+          turnItemTypes: ["card_request"],
+          turnItemStatuses: ["waiting"],
+          messageRoles: [],
+        })
+        .pipe(mapDispatchError(command));
+      yield* settleUserRequests({
+        command,
+        events,
+        threadId: command.threadId,
+        items: waiting.turnItems.filter(
+          (item) => item.type === "card_request" && item.topic === command.topic,
+        ),
+        records: waiting.runtimeRequests,
+        status: "cancelled",
+        now,
+        replacedBy: RuntimeRequestId.make(command.turnItemId),
+      });
       yield* recordUserRequest({
         command,
         events,
@@ -12891,7 +12913,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         run,
         existing: undefined,
         unchanged: false,
-        now: yield* DateTime.now,
+        now,
         kind: "card",
         status: "pending",
         held: command.held,
@@ -12899,8 +12921,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...frame,
           title: command.title,
           type: "card_request",
-          ...(command.body === undefined ? {} : { body: command.body }),
-          ...(command.fields === undefined ? {} : { fields: command.fields }),
+          body: command.body,
+          topic: command.topic,
+          ...(command.field === undefined ? {} : { field: command.field }),
           actions: command.actions,
         }),
       });
@@ -13112,7 +13135,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     if (command.attachmentsByQuestionId !== undefined) return yield* fail("A card takes no files.");
     const item = yield* loadRequestItem(command, request, "card_request");
-    const answer = cardAnswerFromQuestions(item, command.answers);
+    const answer = cardAnswer(item, command.answers);
     const problem = cardAnswerProblem(item, answer);
     if (problem !== undefined) return yield* fail(problem);
     const now = yield* DateTime.now;
