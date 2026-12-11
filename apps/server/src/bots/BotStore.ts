@@ -10,7 +10,7 @@ import {
   BotRecord,
   BotSlug,
   BotTask,
-  type BotTaskId,
+  BotTaskId,
   type BotTaskStatus,
   type EnvironmentId,
   IsoDateTime,
@@ -82,7 +82,12 @@ const [BotPeerTask, BotThreadTask] = BotTask.members;
 /** A task as the reactor reads it: a coding-thread task also names the latest run it was sent. */
 const StoredTask = Schema.Union([
   BotPeerTask,
-  Schema.Struct({ ...BotThreadTask.fields, watchedRunId: RunId }),
+  Schema.Struct({
+    ...BotThreadTask.fields,
+    watchedRunId: RunId,
+    /** The help task the Bot was serving when it sent the thread work, if any. */
+    parentTaskId: Schema.NullOr(BotTaskId),
+  }),
 ]);
 export type StoredTask = typeof StoredTask.Type;
 export type ThreadTask = Extract<StoredTask, { readonly kind: "thread" }>;
@@ -92,7 +97,7 @@ export type ThreadTask = Extract<StoredTask, { readonly kind: "thread" }>;
  * must text them, and `reasked` is true once the server asked that Bot a second time.
  */
 export interface OwedOutcome {
-  readonly task: ThreadTask;
+  readonly task: StoredTask;
   readonly outcomeKey: string;
   readonly reasked: boolean;
 }
@@ -108,15 +113,12 @@ const QuietMessageRow = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
-/** What reached a Bot without waking it: closed tasks it asked for and quiet messages. */
-export type BotInboxItem =
-  | { readonly kind: "task"; readonly at: IsoDateTime; readonly task: BotTask }
-  | {
-      readonly kind: "message";
-      readonly at: IsoDateTime;
-      readonly fromBotId: BotId;
-      readonly text: string;
-    };
+/** A message a peer Bot sent without waking this one. */
+export interface BotInboxItem {
+  readonly at: IsoDateTime;
+  readonly fromBotId: BotId;
+  readonly text: string;
+}
 
 const BOT_COLUMNS = `
   bot_id AS "id",
@@ -145,6 +147,7 @@ const TASK_COLUMNS = `
   kind,
   requester_bot_id AS "requesterBotId",
   target_bot_id AS "targetBotId",
+  mode,
   target_thread_id AS "targetThreadId",
   parent_task_id AS "parentTaskId",
   brief,
@@ -385,6 +388,9 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
       if (!(yield* hasColumn(sql, "bot_tasks", "outcome_key"))) {
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN outcome_key TEXT`;
       }
+      if (!(yield* hasColumn(sql, "bot_tasks", "mode"))) {
+        yield* sql`ALTER TABLE bot_tasks ADD COLUMN mode TEXT NOT NULL DEFAULT 'help'`;
+      }
       if (!(yield* hasColumn(sql, "bot_tasks", "outcome_run_id"))) {
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN outcome_run_id TEXT`;
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN reasked_key TEXT`;
@@ -532,6 +538,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       kind TEXT NOT NULL,
       requester_bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
       target_bot_id TEXT,
+      mode TEXT NOT NULL DEFAULT 'help',
       target_thread_id TEXT NOT NULL,
       parent_task_id TEXT,
       brief TEXT NOT NULL,
@@ -818,18 +825,6 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     execute: (botId) => sql`SELECT COUNT(*) AS "count" FROM bot_tasks WHERE ${openForBot(botId)}`,
   });
 
-  const selectInboxTasks = SqlSchema.findAll({
-    Request: Schema.Struct({ botId: BotId, seenAt: Schema.String }),
-    Result: BotTask,
-    execute: ({ botId, seenAt }) => sql`
-      SELECT ${sql.literal(TASK_COLUMNS)}
-      FROM bot_tasks
-      WHERE requester_bot_id = ${botId} AND status != 'open' AND closed_at > ${seenAt}
-      ORDER BY closed_at DESC, rowid DESC
-      LIMIT ${INBOX_LIMIT}
-    `,
-  });
-
   const selectQuietMessages = SqlSchema.findAll({
     Request: Schema.Struct({ botId: BotId, seenAt: Schema.String }),
     Result: QuietMessageRow,
@@ -846,12 +841,8 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     Request: Schema.Struct({ botId: BotId, seenAt: Schema.String }),
     Result: Schema.Struct({ count: Schema.Number }),
     execute: ({ botId, seenAt }) => sql`
-      SELECT
-        (SELECT COUNT(*) FROM bot_tasks
-          WHERE requester_bot_id = ${botId} AND status != 'open' AND closed_at > ${seenAt})
-        + (SELECT COUNT(*) FROM bot_messages
-          WHERE to_bot_id = ${botId} AND created_at > ${seenAt})
-        AS "count"
+      SELECT COUNT(*) AS "count" FROM bot_messages
+      WHERE to_bot_id = ${botId} AND created_at > ${seenAt}
     `,
   });
 
@@ -1082,6 +1073,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
           kind: task.kind,
           requester_bot_id: task.requesterBotId,
           target_bot_id: task.kind === "bot" ? task.targetBotId : null,
+          mode: task.kind === "bot" ? task.mode : "help",
           target_thread_id: task.targetThreadId,
           parent_task_id: task.kind === "bot" ? task.parentTaskId : null,
           brief: task.brief,
@@ -1110,6 +1102,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
         kind: "thread",
         requester_bot_id: task.requesterBotId,
         target_thread_id: task.targetThreadId,
+        parent_task_id: task.parentTaskId,
         brief: task.brief,
         status: "open",
         watched_run_id: task.watchedRunId,
@@ -1119,6 +1112,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
       })}
       ON CONFLICT (requester_bot_id, target_thread_id) WHERE kind = 'thread' DO UPDATE SET
         status = 'open',
+        parent_task_id = excluded.parent_task_id,
         brief = excluded.brief,
         result = NULL,
         watched_run_id = excluded.watched_run_id,
@@ -1158,8 +1152,8 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
   const recordOwedRun: BotStore["Service"]["recordOwedRun"] = Effect.fn("BotStore.recordOwedRun")(
     function* (input) {
       yield* sql`
-        UPDATE bot_tasks SET outcome_run_id = ${input.runId}
-        WHERE task_id = ${input.taskId} AND outcome_key = ${input.outcomeKey}
+        UPDATE bot_tasks SET outcome_key = ${input.outcomeKey}, outcome_run_id = ${input.runId}
+        WHERE task_id = ${input.taskId} AND coalesce(outcome_key, ${input.outcomeKey}) = ${input.outcomeKey}
       `;
     },
     mapError("recordOwedRun"),
@@ -1177,17 +1171,14 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
         SELECT ${sql.literal(STORED_TASK_COLUMNS)}, outcome_key AS "outcomeKey",
           reasked_key IS outcome_key AS "reasked"
         FROM bot_tasks
-        WHERE outcome_run_id = ${runId} AND kind = 'thread' AND outcome_key IS NOT NULL
+        WHERE outcome_run_id = ${runId} AND outcome_key IS NOT NULL
       `;
-      const owed = yield* decodeOwed(
+      return yield* decodeOwed(
         rows.map(({ outcomeKey, reasked, ...task }) => ({
           task,
           outcomeKey,
           reasked: reasked === 1,
         })),
-      );
-      return owed.flatMap((row) =>
-        row.task.kind === "thread" ? [{ ...row, task: row.task }] : [],
       );
     },
     mapError("findOwedByRun"),
@@ -1302,25 +1293,12 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
         SELECT inbox_seen_at AS "seenAt" FROM bots WHERE bot_id = ${botId}
       `.pipe(NodeSqliteClient.readOnly);
     const request = { botId, seenAt: row?.seenAt ?? "" };
-    const [tasks, messages, total] = yield* Effect.all([
-      selectInboxTasks(request),
+    const [messages, total] = yield* Effect.all([
       selectQuietMessages(request),
       selectInboxCount(request),
     ]).pipe(NodeSqliteClient.readOnly);
-    const items = [
-      ...tasks.map((task): BotInboxItem => ({
-        kind: "task",
-        at: task.closedAt ?? task.createdAt,
-        task,
-      })),
-      ...messages.map(({ createdAt, ...message }): BotInboxItem => ({
-        kind: "message",
-        at: createdAt,
-        ...message,
-      })),
-    ]
-      .toSorted((left, right) => (left.at < right.at ? 1 : left.at > right.at ? -1 : 0))
-      .slice(0, INBOX_LIMIT)
+    const items = messages
+      .map(({ createdAt, ...message }): BotInboxItem => ({ at: createdAt, ...message }))
       .toReversed();
     return { items, olderCount: total.count - items.length };
   }, mapError("readInbox"));

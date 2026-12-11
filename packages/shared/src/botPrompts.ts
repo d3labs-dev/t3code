@@ -30,6 +30,25 @@ export function isBotWorkWake(message: {
   );
 }
 
+/** Prefixes every message that serves a help task, so the helper's turns on it stay quiet. */
+export const BOT_HELP_MESSAGE_PREFIX = "bot-help:";
+
+/**
+ * A help brief, or a wake about work done for one. The helper's run on it never reaches the user.
+ * ProjectionStore's shell SQL mirrors this; change both together.
+ */
+export function isBotHelpMessage(message: {
+  readonly id: string;
+  readonly role: string;
+  readonly createdBy?: string | undefined;
+}): boolean {
+  return (
+    message.role === "user" &&
+    message.createdBy === "agent" &&
+    message.id.startsWith(BOT_HELP_MESSAGE_PREFIX)
+  );
+}
+
 type PromptMessage = {
   readonly role: string;
   readonly text: string;

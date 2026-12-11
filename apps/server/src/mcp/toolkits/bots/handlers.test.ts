@@ -309,7 +309,7 @@ it.effect("lists a Bot and updates it by slug", () =>
 );
 
 it.effect(
-  "hands a peer a task and closes it only as a Bot, and messages it without waking it",
+  "hands a peer a task, returns its result to the asker, and messages it without waking it",
   () =>
     withBotTools(({ toolkit, bots, sent }) =>
       Effect.gen(function* () {
@@ -343,7 +343,7 @@ it.effect(
         );
         expect(
           yield* toolkit
-            .handle("bot_done", { taskId, result: "Approved.", notify: "none" })
+            .handle("bot_done", { taskId, result: "Approved." })
             .pipe(lastResult, asCaller(beta.threadId)),
         ).toEqual({ taskId, status: "done" });
 
@@ -357,7 +357,8 @@ it.effect(
           delivered: "next_turn",
           note: "Stored for beta's next turn; nothing woke it.",
         });
-        expect(sent).toHaveLength(1);
+        // The help result went back to alpha; the quiet message woke nobody.
+        expect(sent.map(({ threadId }) => threadId)).toEqual([beta.threadId, alpha.threadId]);
       }),
     ),
 );

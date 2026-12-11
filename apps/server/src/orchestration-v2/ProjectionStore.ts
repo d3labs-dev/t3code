@@ -12,10 +12,12 @@ import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import {
+  BOT_HELP_MESSAGE_PREFIX,
   BOT_MENTION_NOTICE_PREFIX,
   BOT_NO_REPLY_LEADING_MARKS,
   BOT_NO_REPLY_TOKEN,
   BOT_NO_REPLY_TRAILING_MARKS,
+  isBotHelpMessage,
   isBotMentionNotice,
   isBotNoReplyMessage,
 } from "@t3tools/shared/botPrompts";
@@ -2079,8 +2081,9 @@ export function threadShellFromProjection(
         (left, right) =>
           DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
       )[0] ?? null;
-  // T3 Code's own idle compactions and quietly answered Bot mentions stay out of the shell unless
-  // they fail, so thread lists, notifications and the relay keep presenting the user's last turn.
+  // T3 Code's own idle compactions, quietly answered Bot mentions and a helper's turns on a help
+  // task stay out of the shell unless they fail, so thread lists, notifications and the relay
+  // keep presenting the user's last turn.
   const runs = projection.runs.filter((run) => !isSilentRunForShell(run, projection));
   const latestRun =
     usageLimitRunPresentedAsLatest(
@@ -2267,7 +2270,11 @@ function activeProviderGoalForShell(
 }
 
 function isSilentShellPrompt(message: OrchestrationV2ThreadProjection["messages"][number]) {
-  return idleCompactionOf(message) !== undefined || isBotMentionNotice(message);
+  return (
+    idleCompactionOf(message) !== undefined ||
+    isBotMentionNotice(message) ||
+    isBotHelpMessage(message)
+  );
 }
 
 /** A mention the Bot answered with a real message reaches the user like any reply. */
@@ -10430,10 +10437,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ) = ${BOT_MENTION_NOTICE_PREFIX}
       )`;
     };
+    // Mirrors isBotHelpMessage.
+    const isHelpMessage = (alias: string) => sql`(
+      ${sql.literal(`${alias}.role`)} = 'user'
+      AND json_extract(${sql.literal(`${alias}.payload_json`)}, '$.createdBy') = 'agent'
+      AND substr(${sql.literal(`${alias}.message_id`)}, 1, ${BOT_HELP_MESSAGE_PREFIX.length}) = ${BOT_HELP_MESSAGE_PREFIX}
+    )`;
     // Mirrors isSilentShellPrompt.
     const isSilentShellMessage = (alias: string) => sql`(
       ${isIdleCompactionMessage(alias)}
       OR ${isMentionNoticeMessage(alias)}
+      OR ${isHelpMessage(alias)}
     )`;
     const isShownReply = (alias: string) => {
       const text = sql`trim(json_extract(${sql.literal(`${alias}.payload_json`)}, '$.text'), ${whitespace})`;
