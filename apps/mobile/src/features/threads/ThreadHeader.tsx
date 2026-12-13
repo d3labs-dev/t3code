@@ -41,8 +41,6 @@ export function ThreadHeader(props: {
   readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
-  readonly hasSubagents?: boolean;
-  readonly onOpenAgentsInspector?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -61,7 +59,6 @@ export function ThreadHeader(props: {
   const displaySubtitle = botEntry
     ? props.subtitle || botEntry.bot.role.trim() || gt`Bot`
     : props.subtitle;
-  const agentsVisible = props.inspectorMode === "agents" && panes.auxiliaryPaneVisible;
   const actions: AppBarAction[] = [];
   if (botEntry && props.onOpenBotSettings) {
     actions.push({
@@ -69,15 +66,6 @@ export function ThreadHeader(props: {
       icon: "slider.horizontal.3",
       separateBackground: false,
       onPress: props.onOpenBotSettings,
-    });
-  }
-  if (props.hasSubagents && props.onOpenAgentsInspector) {
-    actions.push({
-      accessibilityLabel: gt`Agents`,
-      icon: "person.2",
-      selected: agentsVisible,
-      separateBackground: false,
-      onPress: agentsVisible ? toggleAuxiliaryPane : props.onOpenAgentsInspector,
     });
   }
   if (props.hasThreadCwd) {
