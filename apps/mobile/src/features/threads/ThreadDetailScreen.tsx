@@ -71,6 +71,7 @@ import {
   type CodexArtifactTemplate,
 } from "@t3tools/shared/codexArtifactTemplates";
 import {
+  askedByBot,
   declinePendingApprovals,
   pendingRuntimeRequestIds,
   waitingCards,
@@ -80,6 +81,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-requests";
 import { useDeadlinePassed } from "../../lib/clock";
 import { useQuietThreadStructure } from "../../state/use-thread-detail";
+import { useAskingBot } from "./RequestCard";
 import { WaitingRequestCard } from "./threadRequestCard";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
@@ -275,6 +277,7 @@ export interface ThreadDetailScreenProps {
   readonly selectedThread: EnvironmentThreadShell;
   /** Use this for detail reads; it stays null until queued creation reaches the server. */
   readonly selectedThreadDetailRef: ScopedThreadRef | null;
+  readonly onOpenAgentsInspector?: () => void;
   readonly contentPresentation: ThreadContentPresentation;
   /** The thread's cached messages are checking in; see `ThreadFeedProps.syncing`. */
   readonly syncing?: boolean;
@@ -323,6 +326,8 @@ export interface ThreadDetailScreenProps {
   readonly projectWorkspaceRoot: string | null;
   readonly threadCwd: string | null;
   readonly selectedThreadQueueCount: number;
+  /** The provider's predicted next prompt, offered while the composer is empty. */
+  readonly promptSuggestion?: string | null;
   readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
   readonly dispatchingMessageId: MessageId | null;
   readonly serverConfig: T3ServerConfig | null;
@@ -1116,9 +1121,14 @@ function ThreadDetailBody(
     pendingRuntimeRequestIds(threadStructure?.runtimeRequests ?? []),
   );
   const waitingCard = dockedCards[0] ?? null;
+  const askingBotName = useAskingBot(props.environmentId, props.selectedThread.id)?.bot.name;
   const questionInFlow = Platform.OS === "android" && activeUserInputRequestId !== null;
+  const userInputToggled =
+    userInputToggle !== null && userInputToggle.requestId === activeUserInputRequestId;
+  const userInputCollapsed = userInputToggled && userInputToggle.collapsed;
+  // A collapsed question gives the composer back to chat until it is expanded again.
   const composerSlotHidden =
-    activeUserInputRequestId !== null ||
+    (activeUserInputRequestId !== null && !userInputCollapsed) ||
     props.creationState?.kind === "failed" ||
     threadHandoffClosesComposer(props.selectedThread.handoff);
   const pendingMessageEditBlocked =
@@ -1168,9 +1178,6 @@ function ThreadDetailBody(
     setUsageLimitsPanel((current) =>
       current !== null && current.threadKey === threadKey ? null : current,
     );
-  const userInputToggled =
-    userInputToggle !== null && userInputToggle.requestId === activeUserInputRequestId;
-  const userInputCollapsed = userInputToggled && userInputToggle.collapsed;
   // A height React sets from keyboard state lags the sticky translation by a Yoga pass and
   // flashes over the nav header on the way up, so the usage panel reserves the keyboard instead.
   const [lastKnownKeyboardHeight, setLastKnownKeyboardHeight] = useState(0);
@@ -1878,6 +1885,10 @@ function ThreadDetailBody(
                     agents={agentsSegment}
                     onOpenAgents={() => {
                       Keyboard.dismiss();
+                      if (props.onOpenAgentsInspector) {
+                        props.onOpenAgentsInspector();
+                        return;
+                      }
                       navigation.navigate("ThreadAgents", {
                         environmentId: props.environmentId,
                         threadId: props.selectedThread.id,
@@ -2055,7 +2066,10 @@ function ThreadDetailBody(
                             threadId={props.selectedThread.id}
                             workspaceRoot={props.threadCwd}
                             canOperateThread={props.canOperateThread}
-                            pendingUserInput={props.activePendingUserInput}
+                            pendingUserInput={askedByBot(
+                              props.activePendingUserInput,
+                              askingBotName,
+                            )}
                             maxHeight={pendingUserInputMaxHeight}
                             collapsed={userInputCollapsed}
                             onToggleCollapsed={handleToggleUserInputCollapsed}
@@ -2139,6 +2153,14 @@ function ThreadDetailBody(
                         canOperateThread={props.canOperateThread}
                         reportedModelSelection={reportedModelSelection}
                         editorRef={composerEditorRef}
+                        promptSuggestion={
+                          props.draftMode ||
+                          !props.canOperateThread ||
+                          props.activePendingApproval !== null ||
+                          props.activePendingUserInput !== null
+                            ? null
+                            : (props.promptSuggestion ?? null)
+                        }
                         placeholder={
                           props.activePendingApproval
                             ? props.activePendingApproval.supportsFeedback

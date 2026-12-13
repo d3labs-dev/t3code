@@ -7,7 +7,7 @@ import {
   customBackgroundFilterControls,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { type CSSProperties, type ReactNode, useId, useMemo } from "react";
+import { type CSSProperties, type ReactNode, useId } from "react";
 
 import { cn } from "~/lib/utils";
 import { ThemeColorPicker } from "../settings/ThemeColorPicker";
@@ -186,10 +186,7 @@ export function BackgroundControls({
   onChange: (filter: CustomBackgroundFilter) => void;
   className?: string;
 }) {
-  const controls = useMemo(
-    () => (filter.kind === "none" ? {} : customBackgroundFilterControls(filter.kind)),
-    [filter.kind],
-  );
+  const controls = filter.kind === "none" ? {} : customBackgroundFilterControls(filter.kind);
   const entries = Object.entries(controls);
   const colorEntries = entries.filter(([, spec]) => isColorSpec(spec));
   const otherEntries = entries.filter(([, spec]) => !isColorSpec(spec));

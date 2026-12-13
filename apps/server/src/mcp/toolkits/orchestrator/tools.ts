@@ -234,7 +234,7 @@ const RequestSecretTool = Tool.make("request_secret", {
 
 const AskUserTool = Tool.make("ask_user", {
   description:
-    "Ask the user with a card: a question, optional fields, and up to 4 buttons. For a choice, use a choice field whose options each carry a short description. Default: keep working; the answer arrives as a message. `blocking: true` waits for it. Hidden means no. Secrets: request_secret.",
+    "Ask the user one question on a card that holds the context to answer it: buttons, or one field and its submit button. For a choice with explained options, use a choice field whose options each carry a short description. A new card on the same `topic` replaces your pending one. Default: keep working; the answer arrives as a message. `blocking: true` waits for it. Hidden means no. Secrets: request_secret.",
   parameters: OrchestratorMcpAskUserInput,
   success: OrchestratorMcpAskUserResult,
   failure: OrchestratorMcpFailure,
@@ -311,7 +311,7 @@ const ThreadUpdateTool = Tool.make("t3_thread_update", {
 
 const ThreadSendTool = Tool.make("t3_thread_send", {
   description:
-    "Send a message to any thread. The target cannot run with broader modes than yours. `mode:'auto'` starts an idle thread, steers a running turn, or queues. `queue`: new turn. `steer`: mid-turn update. `restart`: interrupt and restart. A send to a finished child thread starts a fresh task and returns its `taskId`. In your reply, name it as its `link` verbatim.",
+    "Message a thread whose modes are within yours; if `readOnly`, message its parent. `mode:'auto'` starts an idle thread, steers a running turn, or queues. `queue`: new turn. `steer`: read between tool calls. `restart`: interrupt, restart. A send to a finished child thread starts a new task; returns its `taskId`. In your reply, name it as its `link` verbatim.",
   parameters: OrchestratorMcpThreadSendInput,
   success: OrchestratorMcpThreadSendResult,
   failure: OrchestratorMcpFailure,

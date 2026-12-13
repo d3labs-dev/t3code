@@ -699,9 +699,10 @@ export const isDelegatedAppThread = (
   thread.lineage.relationshipToParent === "subagent" || thread.delegatedFrom != null;
 
 /** Provider-native children cannot receive messages; T3 delegate_task children can. */
-export function isProviderNativeSubagentThread(
-  thread: Pick<OrchestrationV2AppThread, "lineage" | "creationSource">,
-): boolean {
+export function isProviderNativeSubagentThread(thread: {
+  readonly lineage: Pick<OrchestrationV2AppThreadLineage, "relationshipToParent">;
+  readonly creationSource: OrchestrationV2AppThread["creationSource"];
+}): boolean {
   return thread.lineage.relationshipToParent === "subagent" && thread.creationSource === "provider";
 }
 
@@ -1543,7 +1544,7 @@ const CardChoiceField = Schema.Struct({
   required: Schema.optional(Schema.Boolean),
 });
 
-/** One input of a card. A choice with `multiple` answers with a list. */
+/** The one input a card can ask for. A choice with `multiple` answers with a list. */
 export const OrchestrationV2CardField = Schema.Union([CardTextField, CardChoiceField]);
 export type OrchestrationV2CardField = typeof OrchestrationV2CardField.Type;
 
@@ -1578,10 +1579,10 @@ export const cardChoices = (
         : [value.trim()]
       : value;
 
-/** Why `answer` does not answer a card with these fields and actions, or undefined when it does. */
+/** Why `answer` does not answer a card with this field and actions, or undefined when it does. */
 export function cardAnswerProblem(
   card: {
-    readonly fields?: ReadonlyArray<OrchestrationV2CardField> | undefined;
+    readonly field?: OrchestrationV2CardField | undefined;
     readonly actions: ReadonlyArray<OrchestrationV2CardAction>;
   },
   answer: OrchestrationV2CardAnswer,
@@ -1589,19 +1590,17 @@ export function cardAnswerProblem(
   if (!card.actions.some((action) => action.id === answer.actionId)) {
     return `The card has no action "${answer.actionId}".`;
   }
-  const fields = card.fields ?? [];
-  const unknown = Object.keys(answer.values).find(
-    (name) => !fields.some((field) => field.name === name),
-  );
+  const { field } = card;
+  const unknown = Object.keys(answer.values).find((name) => name !== field?.name);
   if (unknown !== undefined) return `The card has no field "${unknown}".`;
-  for (const field of fields) {
-    const value = answer.values[field.name];
-    const chosen = cardChoices(value);
-    if (field.required === true && chosen.length === 0) return `"${field.label}" is required.`;
-    if (field.type === "text" && Array.isArray(value)) return `"${field.label}" takes text.`;
-    if (field.type === "choice" && field.multiple !== true && Array.isArray(value)) {
-      return `"${field.label}" takes one choice.`;
-    }
+  if (field === undefined) return undefined;
+  const value = answer.values[field.name];
+  if (field.required === true && cardChoices(value).length === 0) {
+    return `"${field.label}" is required.`;
+  }
+  if (field.type === "text" && Array.isArray(value)) return `"${field.label}" takes text.`;
+  if (field.type === "choice" && field.multiple !== true && Array.isArray(value)) {
+    return `"${field.label}" takes one choice.`;
   }
   return undefined;
 }
@@ -1680,6 +1679,8 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   answers: Schema.optional(ProviderUserInputAnswers),
   link: Schema.optional(OrchestrationV2LinkOutcome),
   card: Schema.optional(OrchestrationV2CardAnswer),
+  /** The newer card on the same topic that withdrew this one. */
+  replacedBy: Schema.optional(RuntimeRequestId),
   botDesign: Schema.optional(OrchestrationV2BotDesignOutcome),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
@@ -1697,6 +1698,24 @@ export const isUserRequestKind = (
 export const isBlockingRequest = (
   request: Pick<OrchestrationV2RuntimeRequest, "responseCapability">,
 ): boolean => request.responseCapability.type !== "message";
+/** Live questions a running provider turn waits on. A message steered into that turn never reaches them. */
+export function liveQuestionRequestIds(projection: {
+  readonly runtimeRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>;
+  readonly providerTurns: ReadonlyArray<Pick<OrchestrationV2ProviderTurn, "id" | "status">>;
+}): Array<RuntimeRequestId> {
+  const running = new Set(
+    projection.providerTurns.flatMap((turn) => (turn.status === "running" ? [turn.id] : [])),
+  );
+  return projection.runtimeRequests.flatMap((request) =>
+    request.status === "pending" &&
+    request.kind === "user_input" &&
+    request.responseCapability.type === "live" &&
+    request.providerTurnId !== null &&
+    running.has(request.providerTurnId)
+      ? [request.id]
+      : [],
+  );
+}
 
 const SubagentNotificationSource = Schema.Struct({
   kind: Schema.Literal("subagent"),
@@ -2201,6 +2220,13 @@ const OrchestrationV2HandoffRequestFields = {
   handoffStatus: OrchestrationV2HandoffRequestStatus,
   acceptedEnvironmentId: Schema.optional(EnvironmentId),
   acceptedLabel: Schema.optional(Schema.String),
+  /** The move accepting started, so its failure reaches this card. */
+  acceptedHandoffId: Schema.optional(TrimmedNonEmptyString),
+  /**
+   * Why the accepted move failed. The status stays `accepted`, the user's answer: a new
+   * status value would be rejected by clients that predate it.
+   */
+  failure: Schema.optional(Schema.String),
 } as const;
 
 /**
@@ -2216,12 +2242,16 @@ const OrchestrationV2FeedbackRequestFields = {
   requestId: RuntimeRequestId,
 } as const;
 
-/** A card an agent put in front of the user: Markdown, optional inputs, and its buttons. */
+/**
+ * A card an agent put in front of the user: one question, its context in Markdown, at most one
+ * input, and its buttons. A newer card on the same `topic` in the thread withdraws it.
+ */
 const OrchestrationV2CardRequestFields = {
   type: Schema.Literal("card_request"),
   requestId: RuntimeRequestId,
   body: Schema.optional(Schema.String),
-  fields: Schema.optional(Schema.Array(OrchestrationV2CardField)),
+  topic: Schema.optional(TrimmedNonEmptyString),
+  field: Schema.optional(OrchestrationV2CardField),
   actions: Schema.Array(OrchestrationV2CardAction).check(Schema.isMinLength(1)),
 } as const;
 
@@ -2536,6 +2566,9 @@ const OrchestrationV2EventBase = Schema.Struct({
   driver: Schema.optional(ProviderDriverKind),
   providerInstanceId: Schema.optional(ProviderInstanceId),
   rawEventId: Schema.optional(RawEventId),
+  // Ends runtime state no work is driving (restart recovery, Stop on something stale): the
+  // records change, the thread's activity time does not.
+  cleanup: Schema.optional(Schema.Literal(true)),
   occurredAt: Schema.DateTimeUtc,
 });
 
@@ -4326,8 +4359,10 @@ export const OrchestrationV2Command = Schema.Union([
     feedback: Schema.optional(Schema.String),
     answers: Schema.optional(ProviderUserInputAnswers),
     attachmentsByQuestionId: Schema.optional(UserInputAttachments),
-    card: Schema.optional(OrchestrationV2CardAnswer),
     botDesign: Schema.optional(Schema.Struct({ action: Schema.Literal("create") })),
+    /** Who answered, stamped by the server. Absent when the responder is unknown. */
+    createdBy: Schema.optional(OrchestrationV2Actor),
+    creationSource: Schema.optional(OrchestrationV2CreationSource),
   }),
   Schema.Struct({
     type: Schema.Literal("runtime-request.dismiss"),
@@ -4735,8 +4770,9 @@ const OrchestrationV2InternalCommand = Schema.Union([
     nodeId: NodeId,
     turnItemId: TurnItemId,
     title: TrimmedNonEmptyString,
-    body: OrchestrationV2CardRequestFields.body,
-    fields: OrchestrationV2CardRequestFields.fields,
+    body: TrimmedNonEmptyString,
+    topic: TrimmedNonEmptyString,
+    field: OrchestrationV2CardRequestFields.field,
     actions: OrchestrationV2CardRequestFields.actions,
     /** The agent's tool call waits on the answer. */
     held: Schema.Boolean,
@@ -5072,7 +5108,7 @@ export const OrchestrationV2OlderSettledThreadsPage = withCompactShellWire(
 export type OrchestrationV2OlderSettledThreadsPage =
   typeof OrchestrationV2OlderSettledThreadsPage.Type;
 
-/** Active and archived threads on a worktree path, including subagent children a shell may leave out. */
+/** Active and archived threads on a worktree path or in a folder inside it, including subagent children a shell may leave out. */
 export const OrchestrationV2WorktreeThreadIds = Schema.Struct({
   threadIds: Schema.Array(ThreadId),
 });
@@ -5527,7 +5563,21 @@ export const OrchestrationV2SearchThreadInput = Schema.Struct({
   index: Schema.optionalKey(NonNegativeInt),
   offset: Schema.optionalKey(Schema.Int),
   start: Schema.optionalKey(
-    Schema.Struct({ entryId: TrimmedNonEmptyString, occurrence: NonNegativeInt }),
+    Schema.Struct({
+      entryId: TrimmedNonEmptyString,
+      occurrence: NonNegativeInt,
+      /**
+       * The text around the hit to start at, as a message search snippet shows
+       * it. Find starts at the entry's hit that reads most like it instead of
+       * at `occurrence`, which older servers still use.
+       */
+      near: Schema.optionalKey(
+        Schema.Struct({
+          before: Schema.String.check(Schema.isMaxLength(256)),
+          after: Schema.String.check(Schema.isMaxLength(256)),
+        }),
+      ),
+    }),
   ),
 });
 export type OrchestrationV2SearchThreadInput = typeof OrchestrationV2SearchThreadInput.Type;

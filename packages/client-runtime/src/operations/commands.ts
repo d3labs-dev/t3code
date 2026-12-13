@@ -2,7 +2,6 @@ import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import {
-  type OrchestrationV2CardAnswer,
   type ThreadLinkedPullRequest,
   CommandId,
   CheckpointId,
@@ -269,11 +268,6 @@ export interface DismissThreadRequestInput extends ThreadCommandInput {
 
 export interface CreateProposedBotInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
-}
-
-export interface AnswerThreadCardInput extends ThreadCommandInput {
-  readonly requestId: RuntimeRequestId;
-  readonly answer: OrchestrationV2CardAnswer;
 }
 
 export interface RevertThreadCheckpointInput extends ThreadCommandInput {
@@ -1152,18 +1146,6 @@ export const dismissThreadRequest = Effect.fn("EnvironmentCommands.dismissThread
     });
   },
 );
-
-export const answerThreadCard = Effect.fn("EnvironmentCommands.answerThreadCard")(function* (
-  input: AnswerThreadCardInput,
-) {
-  return yield* dispatch({
-    type: "runtime-request.respond",
-    commandId: yield* allocateCommandId(input),
-    threadId: input.threadId,
-    requestId: input.requestId,
-    card: input.answer,
-  });
-});
 
 /** Creates the Bot a `bot_create` card proposed; the record update carries the new Bot's id. */
 export const createProposedBot = Effect.fn("EnvironmentCommands.createProposedBot")(function* (

@@ -59,7 +59,7 @@ export const ThreadActivityAnnouncer = memo(function ThreadActivityAnnouncer({
   /** See isDetailBehindShell. */
   readonly detailBehind: boolean;
   readonly level: ScreenReaderAnnouncements;
-  /** The thread's entries before folds hide any, less a Bot's NO_REPLY answers; unread at "status". */
+  /** The thread's entries before folds hide any, less a Bot's NO_REPLY answers and wakes; unread at "status". */
   readonly entries: ReadonlyArray<TimelineEntry>;
   readonly workspaceRoot: string | undefined;
   readonly windowsHost?: boolean;

@@ -29,14 +29,7 @@ export function turnRequestCard(
         <FeedbackRequestCard environmentId={environmentId} item={item} visibility={visibility} />
       );
     case "card_request":
-      return (
-        <CardRequestCard
-          environmentId={environmentId}
-          cwd={cwd}
-          item={item}
-          visibility={visibility}
-        />
-      );
+      return <CardRequestCard environmentId={environmentId} cwd={cwd} item={item} />;
     case "bot_design_request":
       return (
         <BotProposalCards

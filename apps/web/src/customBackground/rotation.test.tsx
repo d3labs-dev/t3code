@@ -1,3 +1,4 @@
+// oxlint-disable t3code/require-disposable-render -- a react-test-renderer unit test: each case needs a fresh module from vi.resetModules, which browser mode ignores
 import type { CustomBackgroundImageSource } from "@t3tools/contracts";
 import { act } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";

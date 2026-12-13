@@ -1,0 +1,38 @@
+{
+  "mockSoup": [
+    "apps/server/src/bots/BotConversationReset.test.ts",
+    "apps/server/src/bots/BotFeatureRetirement.test.ts",
+    "apps/server/src/bots/BotHarnessProfile.test.ts",
+    "apps/server/src/bots/BotProposals.test.ts",
+    "apps/server/src/bots/BotService.test.ts",
+    "apps/server/src/mcp/AskUser.test.ts",
+    "apps/server/src/mcp/toolkits/bots/handlers.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/BotProfileInjection.test.ts",
+    "apps/server/src/scheduledTasks/ScheduledTaskService.mcpEvent.test.ts",
+    "apps/server/src/serverPush/ServerPush.test.ts",
+    "apps/web/src/components/CustomBackground.browser.test.tsx",
+    "apps/web/src/components/background/BackgroundStudioPanel.test.tsx",
+    "apps/web/src/components/bots/BotDetailsPanel.browser.test.tsx",
+    "apps/web/src/components/chat/CardRequestCard.browser.test.tsx",
+    "apps/web/src/components/settings/BotsSettings.scope.browser.test.tsx",
+    "apps/web/src/customBackground/folderSync.test.ts",
+    "apps/web/src/customBackground/imageStore.test.tsx"
+  ],
+  "untranslatedCopy": [
+    "apps/mobile/src/features/phone-background/PhoneBackgroundControls.tsx",
+    "apps/mobile/src/features/phone-background/PhoneBackgroundFolders.tsx",
+    "apps/mobile/src/features/phone-background/PhoneBackgroundQuickAdjust.tsx",
+    "apps/mobile/src/features/phone-background/PhoneBackgroundRouteScreen.tsx",
+    "apps/mobile/src/features/phone-background/PhoneBackgroundSection.tsx",
+    "apps/mobile/src/features/phone-background/PhoneThemeGrid.tsx",
+    "apps/mobile/src/features/updates/ApkUpdateRow.tsx",
+    "apps/mobile/src/features/updates/apk-updates.ts",
+    "apps/web/src/components/background/BackgroundControls.tsx",
+    "apps/web/src/components/background/BackgroundImagePicker.tsx",
+    "apps/web/src/components/background/BackgroundStudioPanel.tsx",
+    "apps/web/src/components/background/BackgroundStudioSidebar.tsx",
+    "apps/web/src/components/settings/CustomBackgroundSettings.tsx",
+    "apps/web/src/components/sidebar/SidebarFooterExtras.tsx",
+    "apps/web/src/customBackground/dynamicTheme.ts"
+  ]
+}

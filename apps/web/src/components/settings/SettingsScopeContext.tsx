@@ -7,11 +7,8 @@ import { createContext, type ReactNode, useContext } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { useBotsIndex } from "../../state/bots";
-import {
-  type EnvironmentPresentation,
-  useEnvironments,
-  usePrimaryEnvironmentId,
-} from "../../state/environments";
+import { type EnvironmentPresentation, useEnvironments } from "../../state/environments";
+import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { botsSettingsEnvironmentId } from "./BotsSettings.logic";
 import { getProjectFileQueryAtom, optimisticFileAtom } from "../files/projectFilesQueryState";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
@@ -87,7 +84,7 @@ function useResolvedSettingsScope(
     catalogOrderedEnvironments.length === orderedEnvironments.length
       ? catalogOrderedEnvironments
       : orderedEnvironments;
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
   const { bots } = useBotsIndex();
   const m = useMessages();
   const search = singleEnvironment
@@ -95,9 +92,8 @@ function useResolvedSettingsScope(
         rawSearch,
         resolveSettingsScope(rawSearch, groups, availableEnvironments, m),
         availableEnvironments,
-        (preferEnvironmentWithBots
-          ? botsSettingsEnvironmentId(bots, primaryEnvironmentId)
-          : null) ?? primaryEnvironmentId,
+        (preferEnvironmentWithBots ? botsSettingsEnvironmentId(bots, localEnvironmentId) : null) ??
+          localEnvironmentId,
       )
     : rawSearch;
   const scope = resolveSettingsScope(search, groups, availableEnvironments, m);
@@ -106,7 +102,7 @@ function useResolvedSettingsScope(
   const selected = selectScopedSettingsEnvironments(
     scope,
     availableEnvironments,
-    primaryEnvironmentId,
+    localEnvironmentId,
   );
   const targets = resolveScopedSettingsTargets(
     scope,

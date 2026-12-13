@@ -10,7 +10,7 @@ import {
   BotRecord,
   BotSlug,
   BotTask,
-  type BotTaskId,
+  BotTaskId,
   type BotTaskStatus,
   type EnvironmentId,
   IsoDateTime,
@@ -82,10 +82,25 @@ const [BotPeerTask, BotThreadTask] = BotTask.members;
 /** A task as the reactor reads it: a coding-thread task also names the latest run it was sent. */
 const StoredTask = Schema.Union([
   BotPeerTask,
-  Schema.Struct({ ...BotThreadTask.fields, watchedRunId: RunId }),
+  Schema.Struct({
+    ...BotThreadTask.fields,
+    watchedRunId: RunId,
+    /** The help task the Bot was serving when it sent the thread work, if any. */
+    parentTaskId: Schema.NullOr(BotTaskId),
+  }),
 ]);
 export type StoredTask = typeof StoredTask.Type;
 export type ThreadTask = Extract<StoredTask, { readonly kind: "thread" }>;
+
+/**
+ * An outcome the user hasn't heard about: `owedRunId` is the run in the owner Bot's thread that
+ * must text them, and `reasked` is true once the server asked that Bot a second time.
+ */
+export interface OwedOutcome {
+  readonly task: StoredTask;
+  readonly outcomeKey: string;
+  readonly reasked: boolean;
+}
 
 /** A coding-thread task watching a run in a linked environment. */
 export type LinkedThreadTask = ThreadTask & {
@@ -98,15 +113,12 @@ const QuietMessageRow = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
-/** What reached a Bot without waking it: closed tasks it asked for and quiet messages. */
-export type BotInboxItem =
-  | { readonly kind: "task"; readonly at: IsoDateTime; readonly task: BotTask }
-  | {
-      readonly kind: "message";
-      readonly at: IsoDateTime;
-      readonly fromBotId: BotId;
-      readonly text: string;
-    };
+/** A message a peer Bot sent without waking this one. */
+export interface BotInboxItem {
+  readonly at: IsoDateTime;
+  readonly fromBotId: BotId;
+  readonly text: string;
+}
 
 const BOT_COLUMNS = `
   bot_id AS "id",
@@ -135,6 +147,7 @@ const TASK_COLUMNS = `
   kind,
   requester_bot_id AS "requesterBotId",
   target_bot_id AS "targetBotId",
+  mode,
   target_thread_id AS "targetThreadId",
   parent_task_id AS "parentTaskId",
   brief,
@@ -242,6 +255,30 @@ export class BotStore extends Context.Service<
       readonly result: string | null;
       readonly closedAt: IsoDateTime;
     }) => Effect.Effect<boolean, BotStoreError>;
+    /** Records the run in the Bot's thread that now owes the user a text about the task's outcome. */
+    readonly recordOwedRun: (input: {
+      readonly taskId: BotTaskId;
+      readonly outcomeKey: string;
+      readonly runId: RunId;
+    }) => Effect.Effect<void, BotStoreError>;
+    /** Tasks whose outcome the run owes the user a text about. */
+    readonly findOwedByRun: (
+      runId: RunId,
+    ) => Effect.Effect<ReadonlyArray<OwedOutcome>, BotStoreError>;
+    /**
+     * Moves an owed outcome from `fromRunId` to `toRunId`, the run re-asking for it, once per
+     * outcome. False when the outcome was already re-asked or another run owes it.
+     */
+    readonly moveOwedToReask: (input: {
+      readonly taskId: BotTaskId;
+      readonly fromRunId: RunId;
+      readonly toRunId: RunId;
+    }) => Effect.Effect<boolean, BotStoreError>;
+    /** Nothing is owed once the run texted the user, or stayed quiet after the re-ask. */
+    readonly settleOwed: (input: {
+      readonly taskId: BotTaskId;
+      readonly runId: RunId;
+    }) => Effect.Effect<void, BotStoreError>;
     readonly getTask: (taskId: BotTaskId) => Effect.Effect<Option.Option<BotTask>, BotStoreError>;
     /** Returns the task only when it moved from one of `from`, so each close acts once. */
     readonly closeTask: (input: {
@@ -350,6 +387,13 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
       }
       if (!(yield* hasColumn(sql, "bot_tasks", "outcome_key"))) {
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN outcome_key TEXT`;
+      }
+      if (!(yield* hasColumn(sql, "bot_tasks", "mode"))) {
+        yield* sql`ALTER TABLE bot_tasks ADD COLUMN mode TEXT NOT NULL DEFAULT 'help'`;
+      }
+      if (!(yield* hasColumn(sql, "bot_tasks", "outcome_run_id"))) {
+        yield* sql`ALTER TABLE bot_tasks ADD COLUMN outcome_run_id TEXT`;
+        yield* sql`ALTER TABLE bot_tasks ADD COLUMN reasked_key TEXT`;
       }
       yield* collapseThreadRuns(sql);
       // MCP servers come from Settings → Tools; a Bot's own lists are dropped.
@@ -494,6 +538,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       kind TEXT NOT NULL,
       requester_bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
       target_bot_id TEXT,
+      mode TEXT NOT NULL DEFAULT 'help',
       target_thread_id TEXT NOT NULL,
       parent_task_id TEXT,
       brief TEXT NOT NULL,
@@ -502,6 +547,8 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       watched_run_id TEXT,
       watched_environment_id TEXT,
       outcome_key TEXT,
+      outcome_run_id TEXT,
+      reasked_key TEXT,
       created_at TEXT NOT NULL,
       closed_at TEXT,
       stale_at TEXT,
@@ -778,18 +825,6 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     execute: (botId) => sql`SELECT COUNT(*) AS "count" FROM bot_tasks WHERE ${openForBot(botId)}`,
   });
 
-  const selectInboxTasks = SqlSchema.findAll({
-    Request: Schema.Struct({ botId: BotId, seenAt: Schema.String }),
-    Result: BotTask,
-    execute: ({ botId, seenAt }) => sql`
-      SELECT ${sql.literal(TASK_COLUMNS)}
-      FROM bot_tasks
-      WHERE requester_bot_id = ${botId} AND status != 'open' AND closed_at > ${seenAt}
-      ORDER BY closed_at DESC, rowid DESC
-      LIMIT ${INBOX_LIMIT}
-    `,
-  });
-
   const selectQuietMessages = SqlSchema.findAll({
     Request: Schema.Struct({ botId: BotId, seenAt: Schema.String }),
     Result: QuietMessageRow,
@@ -806,12 +841,8 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     Request: Schema.Struct({ botId: BotId, seenAt: Schema.String }),
     Result: Schema.Struct({ count: Schema.Number }),
     execute: ({ botId, seenAt }) => sql`
-      SELECT
-        (SELECT COUNT(*) FROM bot_tasks
-          WHERE requester_bot_id = ${botId} AND status != 'open' AND closed_at > ${seenAt})
-        + (SELECT COUNT(*) FROM bot_messages
-          WHERE to_bot_id = ${botId} AND created_at > ${seenAt})
-        AS "count"
+      SELECT COUNT(*) AS "count" FROM bot_messages
+      WHERE to_bot_id = ${botId} AND created_at > ${seenAt}
     `,
   });
 
@@ -1042,6 +1073,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
           kind: task.kind,
           requester_bot_id: task.requesterBotId,
           target_bot_id: task.kind === "bot" ? task.targetBotId : null,
+          mode: task.kind === "bot" ? task.mode : "help",
           target_thread_id: task.targetThreadId,
           parent_task_id: task.kind === "bot" ? task.parentTaskId : null,
           brief: task.brief,
@@ -1070,6 +1102,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
         kind: "thread",
         requester_bot_id: task.requesterBotId,
         target_thread_id: task.targetThreadId,
+        parent_task_id: task.parentTaskId,
         brief: task.brief,
         status: "open",
         watched_run_id: task.watchedRunId,
@@ -1079,6 +1112,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
       })}
       ON CONFLICT (requester_bot_id, target_thread_id) WHERE kind = 'thread' DO UPDATE SET
         status = 'open',
+        parent_task_id = excluded.parent_task_id,
         brief = excluded.brief,
         result = NULL,
         watched_run_id = excluded.watched_run_id,
@@ -1086,6 +1120,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
         created_at = excluded.created_at,
         closed_at = NULL,
         outcome_key = NULL,
+        outcome_run_id = NULL,
         stale_at = excluded.stale_at,
         stale_woken_at = NULL
       WHERE bot_tasks.watched_run_id IS NOT excluded.watched_run_id
@@ -1113,6 +1148,62 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     `;
     return claimed.length > 0;
   }, mapError("claimThreadOutcome"));
+
+  const recordOwedRun: BotStore["Service"]["recordOwedRun"] = Effect.fn("BotStore.recordOwedRun")(
+    function* (input) {
+      yield* sql`
+        UPDATE bot_tasks SET outcome_key = ${input.outcomeKey}, outcome_run_id = ${input.runId}
+        WHERE task_id = ${input.taskId} AND coalesce(outcome_key, ${input.outcomeKey}) = ${input.outcomeKey}
+      `;
+    },
+    mapError("recordOwedRun"),
+  );
+
+  const decodeOwed = Schema.decodeUnknownEffect(
+    Schema.Array(
+      Schema.Struct({ task: StoredTask, outcomeKey: Schema.String, reasked: Schema.Boolean }),
+    ),
+  );
+
+  const findOwedByRun: BotStore["Service"]["findOwedByRun"] = Effect.fn("BotStore.findOwedByRun")(
+    function* (runId) {
+      const rows = yield* sql<Record<string, unknown>>`
+        SELECT ${sql.literal(STORED_TASK_COLUMNS)}, outcome_key AS "outcomeKey",
+          reasked_key IS outcome_key AS "reasked"
+        FROM bot_tasks
+        WHERE outcome_run_id = ${runId} AND outcome_key IS NOT NULL
+      `;
+      return yield* decodeOwed(
+        rows.map(({ outcomeKey, reasked, ...task }) => ({
+          task,
+          outcomeKey,
+          reasked: reasked === 1,
+        })),
+      );
+    },
+    mapError("findOwedByRun"),
+  );
+
+  const moveOwedToReask: BotStore["Service"]["moveOwedToReask"] = Effect.fn(
+    "BotStore.moveOwedToReask",
+  )(function* (input) {
+    const moved = yield* sql`
+      UPDATE bot_tasks SET outcome_run_id = ${input.toRunId}, reasked_key = outcome_key
+      WHERE task_id = ${input.taskId} AND outcome_run_id = ${input.fromRunId}
+        AND reasked_key IS NOT outcome_key
+      RETURNING task_id
+    `;
+    return moved.length > 0;
+  }, mapError("moveOwedToReask"));
+
+  const settleOwed: BotStore["Service"]["settleOwed"] = Effect.fn("BotStore.settleOwed")(function* (
+    input,
+  ) {
+    yield* sql`
+        UPDATE bot_tasks SET outcome_run_id = NULL
+        WHERE task_id = ${input.taskId} AND outcome_run_id = ${input.runId}
+      `;
+  }, mapError("settleOwed"));
 
   const selectStaleTasks = SqlSchema.findAll({
     Request: Schema.String,
@@ -1202,25 +1293,12 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
         SELECT inbox_seen_at AS "seenAt" FROM bots WHERE bot_id = ${botId}
       `.pipe(NodeSqliteClient.readOnly);
     const request = { botId, seenAt: row?.seenAt ?? "" };
-    const [tasks, messages, total] = yield* Effect.all([
-      selectInboxTasks(request),
+    const [messages, total] = yield* Effect.all([
       selectQuietMessages(request),
       selectInboxCount(request),
     ]).pipe(NodeSqliteClient.readOnly);
-    const items = [
-      ...tasks.map((task): BotInboxItem => ({
-        kind: "task",
-        at: task.closedAt ?? task.createdAt,
-        task,
-      })),
-      ...messages.map(({ createdAt, ...message }): BotInboxItem => ({
-        kind: "message",
-        at: createdAt,
-        ...message,
-      })),
-    ]
-      .toSorted((left, right) => (left.at < right.at ? 1 : left.at > right.at ? -1 : 0))
-      .slice(0, INBOX_LIMIT)
+    const items = messages
+      .map(({ createdAt, ...message }): BotInboxItem => ({ at: createdAt, ...message }))
       .toReversed();
     return { items, olderCount: total.count - items.length };
   }, mapError("readInbox"));
@@ -1339,6 +1417,10 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     insertTask,
     openThreadTask,
     claimThreadOutcome,
+    recordOwedRun,
+    findOwedByRun,
+    moveOwedToReask,
+    settleOwed,
     listStaleTasks,
     markStaleWoken,
     moveThread,

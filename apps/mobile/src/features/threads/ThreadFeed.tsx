@@ -73,7 +73,6 @@ import { useViewabilityAmount, type LegendListRef } from "@legendapp/list/react-
 import {
   type BotPeerMessage,
   botHandoffPreviewLine,
-  botHandoffStatusLabel,
   parseBotHandoffMessage,
 } from "@t3tools/client-runtime/bot-handoff-message";
 import {
@@ -332,7 +331,11 @@ import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
 import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
-import { readEnvironmentScope, usePreparedConnection } from "../../state/session";
+import {
+  environmentSession,
+  readEnvironmentScope,
+  usePreparedConnection,
+} from "../../state/session";
 import { environmentProjects, projectEnvironment } from "../../state/projects";
 import {
   agentWorkingDirectories,
@@ -2027,12 +2030,11 @@ function BotHandoffMessageRow(props: {
 }) {
   const { handoff, environmentId, senderThreadId } = props;
   const gt = useGT();
-  const resolve = useMessages();
   const index = useBotsIndex();
   const openLinkedThread = useOpenLinkedThread();
-  const linksThread = handoff.kind === "coding_thread_update" || handoff.kind === "mention";
+  const linksThread = handoff.kind === "mention";
   const peerBot =
-    handoff.kind === "coding_thread_update" || handoff.kind === "mention"
+    handoff.kind === "mention"
       ? null
       : ((senderThreadId !== undefined
           ? index.botByThreadKey.get(
@@ -2045,28 +2047,18 @@ function BotHandoffMessageRow(props: {
         ) ??
         null);
   const peerName =
-    handoff.kind === "coding_thread_update" || handoff.kind === "mention"
+    handoff.kind === "mention"
       ? null
       : (peerBot?.bot.name ?? (handoff.kind === "to_bot" ? handoff.botSlug : handoff.botName));
-  const statusLabel = botHandoffStatusLabel(handoff);
-  const resolvedStatusLabel = statusLabel === null ? null : resolve(statusLabel);
   const heading =
     handoff.kind === "from_bot"
       ? gt`From ${{ name: peerName }}`
       : handoff.kind === "to_bot"
         ? gt`To ${{ name: peerName }}`
-        : handoff.kind === "bot_reply"
-          ? gt`Reply from ${{ name: peerName }}`
-          : handoff.kind === "mention"
-            ? gt`Mentioned in ${{ title: handoff.title }}`
-            : handoff.title;
-  const detail =
-    handoff.kind === "coding_thread_update"
-      ? [gt`Coding thread`, resolvedStatusLabel].filter(Boolean).join(" · ")
-      : resolvedStatusLabel;
+        : gt`Mentioned in ${{ title: handoff.title }}`;
   const preview = botHandoffPreviewLine(handoff.body);
   const targetThreadId =
-    handoff.kind === "coding_thread_update" || handoff.kind === "mention"
+    handoff.kind === "mention"
       ? handoff.threadId
       : (peerBot?.bot.threadId ?? senderThreadId ?? null);
   const sent = handoff.kind === "to_bot";
@@ -2083,7 +2075,7 @@ function BotHandoffMessageRow(props: {
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={[heading, detail, preview].filter(Boolean).join(". ")}
+          accessibilityLabel={[heading, preview].filter(Boolean).join(". ")}
           accessibilityHint={
             props.expanded
               ? gt`Double tap to hide the message.`
@@ -2099,11 +2091,7 @@ function BotHandoffMessageRow(props: {
         >
           {linksThread ? (
             <SymbolView
-              name={
-                handoff.kind === "mention"
-                  ? "text.bubble"
-                  : "chevron.left.forwardslash.chevron.right"
-              }
+              name="text.bubble"
               size={14}
               weight="medium"
               tintColorClassName="accent-user-bubble-foreground-muted"
@@ -2125,14 +2113,6 @@ function BotHandoffMessageRow(props: {
               >
                 {heading}
               </Text>
-              {detail ? (
-                <Text
-                  numberOfLines={1}
-                  className="shrink-0 text-xs text-user-bubble-foreground-muted"
-                >
-                  {detail}
-                </Text>
-              ) : null}
             </View>
             {!props.expanded && preview !== "" ? (
               <Text numberOfLines={1} className="text-sm text-user-bubble-foreground-muted">
@@ -2178,11 +2158,7 @@ function BotHandoffMessageRow(props: {
               hitSlop={6}
               onPress={() =>
                 openLinkedThread({
-                  environmentId: String(
-                    handoff.kind === "coding_thread_update"
-                      ? (handoff.environmentId ?? environmentId)
-                      : environmentId,
-                  ),
+                  environmentId: String(environmentId),
                   threadId: String(targetThreadId),
                 })
               }
@@ -3812,8 +3788,18 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       path: fileRoutePathSegments(path),
     });
   };
+  // The message's own server serves T3 Code, so its thread routes open here too.
+  const parseMessageThreadLink = (href: string) => {
+    const connection = appAtomRegistry.get(
+      environmentSession.preparedConnectionValueAtom(props.environmentId),
+    );
+    return parseThreadLinkHref(
+      href,
+      Option.isSome(connection) ? [connection.value.httpBaseUrl] : [],
+    );
+  };
   const resolveLinkedThread = (href: string) => {
-    const link = parseThreadLinkHref(href);
+    const link = parseMessageThreadLink(href);
     if (!link) return null;
     const resolved = resolveThreadLink(
       (atom) => appAtomRegistry.get(atom),
@@ -3958,7 +3944,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       );
       return;
     }
-    if (parseThreadLinkHref(href)) {
+    if (parseMessageThreadLink(href)) {
       const target = resolveLinkedThread(href);
       if (target) openThreadLink(target);
       return;

@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import {
+  GestureDetector,
+  useExclusiveGestures,
+  usePanGesture,
+  useTapGesture,
+} from "react-native-gesture-handler";
 import Reanimated, { runOnJS, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -117,52 +122,40 @@ function DraggableQuickAdjustButton({
   const startX = useSharedValue(0);
   const startY = useSharedValue(0);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the Reanimated button to the saved spot or new window bounds unless a drag owns it
   useEffect(() => {
-    if (dragging.value) return;
-    x.value = restX;
-    y.value = restY;
+    if (dragging.get()) return;
+    x.set(restX);
+    y.set(restY);
   }, [dragging, restX, restY, x, y]);
 
-  const gesture = useMemo(() => {
-    const pan = Gesture.Pan()
-      .minDistance(6)
-      .onStart(() => {
-        dragging.value = true;
-        startX.value = x.value;
-        startY.value = y.value;
-      })
-      .onUpdate((event) => {
-        x.value = Math.min(Math.max(startX.value + event.translationX, bounds.left), bounds.right);
-        y.value = Math.min(Math.max(startY.value + event.translationY, bounds.top), bounds.bottom);
-      })
-      .onEnd(() => {
-        runOnJS(onMove)({
-          x: width > 0 ? x.value / width : 0,
-          y: height > 0 ? y.value / height : 0,
-        });
-      })
-      .onFinalize(() => {
-        dragging.value = false;
+  const pan = usePanGesture({
+    minDistance: 6,
+    onActivate: () => {
+      dragging.set(true);
+      startX.set(x.get());
+      startY.set(y.get());
+    },
+    onUpdate: (event) => {
+      x.set(Math.min(Math.max(startX.get() + event.translationX, bounds.left), bounds.right));
+      y.set(Math.min(Math.max(startY.get() + event.translationY, bounds.top), bounds.bottom));
+    },
+    onDeactivate: () => {
+      runOnJS(onMove)({
+        x: width > 0 ? x.get() / width : 0,
+        y: height > 0 ? y.get() / height : 0,
       });
-    const tap = Gesture.Tap().onEnd(() => {
+    },
+    onFinalize: () => {
+      dragging.set(false);
+    },
+  });
+  const tap = useTapGesture({
+    onDeactivate: () => {
       runOnJS(onPress)();
-    });
-    return Gesture.Exclusive(pan, tap);
-  }, [
-    bounds.bottom,
-    bounds.left,
-    bounds.right,
-    bounds.top,
-    dragging,
-    height,
-    onMove,
-    onPress,
-    startX,
-    startY,
-    width,
-    x,
-    y,
-  ]);
+    },
+  });
+  const gesture = useExclusiveGestures(pan, tap);
 
   const style = useAnimatedStyle(() => ({
     opacity: dragging.value ? 0.85 : 1,

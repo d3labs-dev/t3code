@@ -1,6 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { WS_METHODS } from "@t3tools/contracts";
+import { CARD_QUESTION_ID, WS_METHODS } from "@t3tools/contracts";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
@@ -17,6 +17,7 @@ import {
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
+  threadWithApproval,
   threadWithCard,
   threadWithSecret,
   type FakeDriver,
@@ -50,103 +51,98 @@ async function renderThread(thread: FakeThread) {
   return render(<AppRoot router={router} />, { router: false });
 }
 
-it("offers Other on every choice and sends the answer typed there", async () => {
-  const thread = threadWithCard("card-other", {
+it("turns the composer into the answer box while a card waits, then sends the answer", async () => {
+  const thread = threadWithCard("card-composer", {
     title: "Which plan fits?",
-    fields: [
-      {
-        type: "choice",
-        name: "plan",
-        label: "Plan",
-        options: [
-          { label: "Basic", description: "One seat, community support" },
-          { label: "Pro", description: "Five seats and priority support" },
-        ],
-      },
-    ],
+    body: "The trial ends Friday.",
+    topic: "plan",
+    field: {
+      type: "choice",
+      name: "plan",
+      label: "Plan",
+      options: [
+        { label: "Basic", description: "One seat, community support" },
+        { label: "Pro", description: "Five seats and priority support" },
+      ],
+    },
     actions: [{ id: "send", label: "Send", primary: true }],
   });
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await renderThread(thread);
 
   await expect.element(page.getByText("Five seats and priority support")).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: /^Basic/ }));
+  // The question is already on screen, so the composer has no reason to wait.
   await expect
-    .element(page.getByRole("button", { name: /^Basic/ }))
-    .toHaveAttribute("aria-pressed", "true");
-  await userEvent.fill(page.getByRole("textbox", { name: "Other" }), "Team of twelve");
-  await expect
-    .element(page.getByRole("button", { name: /^Basic/ }))
-    .toHaveAttribute("aria-pressed", "false");
-  await userEvent.click(page.getByRole("button", { name: "Send" }));
+    .element(
+      page.getByText("Type your own answer, or leave this blank to use the selected option"),
+      {
+        timeout: 2_000,
+      },
+    )
+    .toBeVisible();
+  await userEvent.fill(page.getByRole("textbox", { name: /^Message/ }), "Team of twelve");
+  await userEvent.keyboard("{Enter}");
 
   await vi.waitFor(() =>
     expect(dispatchedCommands()).toContainEqual(
       expect.objectContaining({
         type: "runtime-request.respond",
-        card: { actionId: "send", values: { plan: "Team of twelve" } },
+        answers: { [CARD_QUESTION_ID]: "Team of twelve" },
       }),
     ),
   );
 });
 
-it("asks a card's fields one at a time, and typed Other answers a required page", async () => {
-  const thread = threadWithCard("card-steps", {
-    title: "Set up the project",
-    fields: [
-      {
-        type: "choice",
-        name: "plan",
-        label: "Plan",
-        options: [{ label: "Basic" }, { label: "Pro" }],
-        required: true,
-      },
-      { type: "text", name: "team", label: "Team name" },
-      {
-        type: "choice",
-        name: "region",
-        label: "Region",
-        options: [{ label: "EU" }, { label: "US" }],
-        required: true,
-      },
+it("gives the composer back to chat while a docked card is collapsed", async () => {
+  const thread = threadWithCard("card-collapsed", {
+    title: "Merge the pricing page?",
+    body: "The pricing PR is green and reviewed.",
+    topic: "merge-pricing",
+    actions: [
+      { id: "merge", label: "Merge" },
+      { id: "wait", label: "Not yet" },
     ],
-    actions: [{ id: "send", label: "Send", primary: true }],
   });
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await renderThread(thread);
 
-  await expect.element(page.getByText("1/3")).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Next" })).toBeDisabled();
-  await expect.element(page.getByRole("button", { name: "Send" })).not.toBeInTheDocument();
-  await userEvent.click(page.getByRole("button", { name: /^Pro/ }));
+  await userEvent.click(
+    page.getByRole("button", { name: /^Merge the pricing page\?/, expanded: true }),
+  );
+  await userEvent.fill(page.getByRole("textbox", { name: /^Message/ }), "One question first");
+  await userEvent.keyboard("{Enter}");
 
-  await expect.element(page.getByText("2/3")).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: "Previous" }));
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "message.dispatch", text: "One question first" }),
+    ),
+  );
+  expect(dispatchedCommands().map((command) => command.type)).not.toContain(
+    "runtime-request.respond",
+  );
   await expect
-    .element(page.getByRole("button", { name: /^Pro/ }))
-    .toHaveAttribute("aria-pressed", "true");
-  await userEvent.fill(page.getByRole("textbox", { name: "Other" }), "Team of twelve");
+    .element(page.getByRole("button", { name: /^Merge the pricing page\?/, expanded: false }))
+    .toBeVisible();
+});
+
+it("docks a waiting approval as one card the user answers, with nothing to fold it away", async () => {
+  const thread = threadWithApproval("approval-docked", "pnpm install --frozen-lockfile");
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await renderThread(thread);
+
+  const card = page.getByRole("group", { name: "Command approval" });
+  await expect.element(card.getByText("pnpm install --frozen-lockfile")).toBeVisible();
   await expect
-    .element(page.getByRole("button", { name: /^Pro/ }))
-    .toHaveAttribute("aria-pressed", "false");
-  await userEvent.click(page.getByRole("button", { name: "Next" }));
+    .element(page.getByRole("button", { name: "Collapse the card" }))
+    .not.toBeInTheDocument();
 
-  await userEvent.fill(page.getByRole("textbox", { name: "Team name" }), "Platform");
-  await userEvent.click(page.getByRole("button", { name: "Next" }));
-
-  await expect.element(page.getByText("3/3")).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Send" })).toBeDisabled();
-  await userEvent.fill(page.getByRole("textbox", { name: "Other" }), "APAC");
-  await userEvent.click(page.getByRole("button", { name: "Send" }));
-
+  await card.getByRole("button", { name: "Approve" }).click();
   await vi.waitFor(() =>
     expect(dispatchedCommands()).toContainEqual(
       expect.objectContaining({
         type: "runtime-request.respond",
-        card: {
-          actionId: "send",
-          values: { plan: "Team of twelve", team: "Platform", region: "APAC" },
-        },
+        requestId: "approval-docked-approval",
+        decision: "accept",
       }),
     ),
   );
@@ -157,7 +153,7 @@ it("opens a file link in the card's body in the side panel", async () => {
   const thread = threadWithCard("card-file-link", {
     title: "Merge it?",
     body: "Proof: [notes.md](./notes.md)",
-    fields: [],
+    topic: "merge",
     actions: [{ id: "merge", label: "Merge", primary: true }],
   });
   using _environment = installFakeEnvironment([thread]);
@@ -166,38 +162,6 @@ it("opens a file link in the card's body in the side panel", async () => {
   await userEvent.click(page.getByRole("link", { name: "notes.md" }));
 
   await expect.element(page.getByRole("button", { name: "notes.md", exact: true })).toBeVisible();
-});
-
-it("collapses a docked card to its title line and expands it from there", async () => {
-  const thread = threadWithCard("card-collapse", {
-    title: "What goes in the follow-up?",
-    body: "Seven smaller items came up while I was there.",
-    fields: [
-      {
-        type: "choice",
-        name: "items",
-        label: "Items",
-        multiple: true,
-        options: [{ label: "Banner copy" }, { label: "Footer links" }],
-      },
-    ],
-    actions: [{ id: "go", label: "Go", primary: true }],
-  });
-  using _environment = installFakeEnvironment([thread]);
-  await using _app = await renderThread(thread);
-  const body = page.getByText("Seven smaller items came up while I was there.");
-  await expect.element(body).toBeVisible();
-
-  const collapse = page.getByRole("button", { name: "Collapse the card" });
-  // The card is already on screen, so its collapse control has no reason to wait.
-  await expect.element(collapse, { timeout: 2_000 }).toBeVisible();
-  await userEvent.click(collapse);
-  await expect.element(body).not.toBeInTheDocument();
-
-  await userEvent.click(
-    page.getByRole("button", { name: /What goes in the follow-up\?/, expanded: false }),
-  );
-  await expect.element(body).toBeVisible();
 });
 
 it("shows an answered secret request as upstream's one line: its label and outcome", async () => {
