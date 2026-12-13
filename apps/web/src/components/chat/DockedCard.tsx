@@ -18,8 +18,6 @@ export function DockedCard(props: {
   readonly threadId: ThreadId;
   readonly title: string;
   readonly waitingCount: number;
-  /** The card draws its own frame, so the drawer's glass frame steps aside while it shows. */
-  readonly framed: boolean;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
@@ -30,7 +28,7 @@ export function DockedCard(props: {
     <ComposerBanner.Root
       data-chat-composer-top-drawer="true"
       variant="info"
-      className={props.framed && !collapsed ? "before:hidden" : undefined}
+      className={collapsed ? undefined : "before:hidden"}
     >
       {collapsed ? (
         <ComposerBanner.Row

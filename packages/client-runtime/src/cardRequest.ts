@@ -27,11 +27,13 @@ export type CardRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: 
 
 /** The line a closed card keeps: what the user chose, or how the card ended without an answer. */
 export function cardOutcome(
-  item: Pick<CardRequestItem, "actions" | "fields">,
-  request: Pick<OrchestrationV2RuntimeRequest, "status" | "card">,
+  item: Pick<CardRequestItem, "actions" | "field">,
+  request: Pick<OrchestrationV2RuntimeRequest, "status" | "card" | "replacedBy">,
   resolve: M = mFallback,
 ): { readonly answered: boolean; readonly label: string } {
   if (request.status === "dismissed") return { answered: false, label: resolve(msg("Hidden")) };
+  if (request.replacedBy !== undefined)
+    return { answered: false, label: resolve(msg("Replaced by a newer card")) };
   if (request.card === undefined)
     return {
       answered: false,
@@ -39,12 +41,12 @@ export function cardOutcome(
     };
   const { actionId, values } = request.card;
   const action = item.actions.find((candidate) => candidate.id === actionId)?.label ?? actionId;
-  const parts = (item.fields ?? []).flatMap((field) => {
-    const picked = cardChoices(values[field.name]);
-    return picked.length === 0 ? [] : [picked.join(", ")];
-  });
+  const picked = item.field === undefined ? [] : cardChoices(values[item.field.name]);
   return {
     answered: true,
-    label: [resolve(msg`You chose ${{ action }}`), ...parts].join(" · "),
+    label: [
+      resolve(msg`You chose ${{ action }}`),
+      ...(picked.length === 0 ? [] : [picked.join(", ")]),
+    ].join(" · "),
   };
 }
