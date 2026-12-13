@@ -71,6 +71,7 @@ import {
   type CodexArtifactTemplate,
 } from "@t3tools/shared/codexArtifactTemplates";
 import {
+  askedByBot,
   declinePendingApprovals,
   pendingRuntimeRequestIds,
   waitingCards,
@@ -80,6 +81,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-requests";
 import { useDeadlinePassed } from "../../lib/clock";
 import { useQuietThreadStructure } from "../../state/use-thread-detail";
+import { useAskingBot } from "./RequestCard";
 import { WaitingRequestCard } from "./threadRequestCard";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
@@ -1119,9 +1121,14 @@ function ThreadDetailBody(
     pendingRuntimeRequestIds(threadStructure?.runtimeRequests ?? []),
   );
   const waitingCard = dockedCards[0] ?? null;
+  const askingBotName = useAskingBot(props.environmentId, props.selectedThread.id)?.bot.name;
   const questionInFlow = Platform.OS === "android" && activeUserInputRequestId !== null;
+  const userInputToggled =
+    userInputToggle !== null && userInputToggle.requestId === activeUserInputRequestId;
+  const userInputCollapsed = userInputToggled && userInputToggle.collapsed;
+  // A collapsed question gives the composer back to chat until it is expanded again.
   const composerSlotHidden =
-    activeUserInputRequestId !== null ||
+    (activeUserInputRequestId !== null && !userInputCollapsed) ||
     props.creationState?.kind === "failed" ||
     threadHandoffClosesComposer(props.selectedThread.handoff);
   const pendingMessageEditBlocked =
@@ -1171,9 +1178,6 @@ function ThreadDetailBody(
     setUsageLimitsPanel((current) =>
       current !== null && current.threadKey === threadKey ? null : current,
     );
-  const userInputToggled =
-    userInputToggle !== null && userInputToggle.requestId === activeUserInputRequestId;
-  const userInputCollapsed = userInputToggled && userInputToggle.collapsed;
   // A height React sets from keyboard state lags the sticky translation by a Yoga pass and
   // flashes over the nav header on the way up, so the usage panel reserves the keyboard instead.
   const [lastKnownKeyboardHeight, setLastKnownKeyboardHeight] = useState(0);
@@ -2062,7 +2066,10 @@ function ThreadDetailBody(
                             threadId={props.selectedThread.id}
                             workspaceRoot={props.threadCwd}
                             canOperateThread={props.canOperateThread}
-                            pendingUserInput={props.activePendingUserInput}
+                            pendingUserInput={askedByBot(
+                              props.activePendingUserInput,
+                              askingBotName,
+                            )}
                             maxHeight={pendingUserInputMaxHeight}
                             collapsed={userInputCollapsed}
                             onToggleCollapsed={handleToggleUserInputCollapsed}
