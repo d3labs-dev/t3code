@@ -1092,16 +1092,23 @@ export const OrchestratorMcpRequestSecretResult = Schema.Union([
 export type OrchestratorMcpRequestSecretResult = typeof OrchestratorMcpRequestSecretResult.Type;
 
 export const OrchestratorMcpAskUserInput = Schema.Struct({
-  title: TrimmedNonEmptyString.annotate({ description: "The question, in one line." }),
-  body: Schema.optional(TrimmedNonEmptyString).annotate({
-    description: "Markdown under it: context only, never the options again.",
+  title: TrimmedNonEmptyString.annotate({ description: "The one question, in one line." }),
+  body: TrimmedNonEmptyString.annotate({
+    description:
+      "Markdown context to answer without asking back: what is being decided, why now, links. Never the options again.",
   }),
-  fields: Schema.optional(Schema.Array(OrchestrationV2CardField).check(Schema.isMaxLength(8))),
+  topic: TrimmedNonEmptyString.annotate({
+    description:
+      "Short key for what this decides, e.g. `merge-pr-418`. Your pending card on the same topic is withdrawn.",
+  }),
+  field: Schema.optional(OrchestrationV2CardField).annotate({
+    description: "The one input, when buttons can't answer. With a field, give one button.",
+  }),
   actions: Schema.Array(OrchestrationV2CardAction)
     .check(Schema.isMinLength(1), Schema.isMaxLength(4))
     .annotate({
       description:
-        "Buttons; each one submits the fields. The user can always hide the card, which means no.",
+        "Buttons: each is an answer, or with a field the one that submits it. Hiding the card means no.",
     }),
   blocking: Schema.optional(Schema.Boolean).annotate({
     description:
@@ -1113,16 +1120,27 @@ export const OrchestratorMcpAskUserInput = Schema.Struct({
 });
 export type OrchestratorMcpAskUserInput = typeof OrchestratorMcpAskUserInput.Type;
 
+const AskUserReplaced = Schema.optional(Schema.String).annotate({
+  description: "Title of your pending card on this topic that this one withdrew.",
+});
+
 export const OrchestratorMcpAskUserResult = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("answered"),
     actionId: TrimmedNonEmptyString,
     values: OrchestrationV2CardValues,
+    replaced: AskUserReplaced,
   }),
   Schema.Struct({
-    status: Schema.Literals(["hidden", "pending"]).annotate({
+    status: Schema.Literal("pending").annotate({
+      description: "Still open; the answer arrives as a message.",
+    }),
+    replaced: AskUserReplaced,
+  }),
+  Schema.Struct({
+    status: Schema.Literals(["hidden", "replaced"]).annotate({
       description:
-        "hidden: the user said no; don't ask again. pending: still open; the answer arrives as a message.",
+        "hidden: the user said no; don't ask again. replaced: a newer card on this topic took its place.",
     }),
   }),
 ]);

@@ -12,6 +12,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
   ProviderInstanceId,
+  ProviderSessionId,
   RunId,
   RuntimeRequestId,
   ServerConfig,
@@ -292,7 +293,7 @@ type CardRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "card_r
 /** A one-turn thread whose agent asked the user with an `ask_user` card that is still open. */
 export function threadWithCard(
   name: string,
-  card: Pick<CardRequestItem, "title" | "fields" | "actions"> &
+  card: Pick<CardRequestItem, "title" | "topic" | "field" | "actions"> &
     Partial<Pick<CardRequestItem, "body">>,
 ): FakeThread {
   const thread = threadWithHistory(name, 1);
@@ -318,6 +319,42 @@ export function threadWithCard(
         kind: "card",
         status: "pending",
         responseCapability: { type: "message" },
+        createdAt: AT,
+        resolvedAt: null,
+      },
+    ],
+  };
+}
+
+/** A one-turn thread whose agent waits on the user to approve a shell command. */
+export function threadWithApproval(name: string, command: string): FakeThread {
+  const thread = threadWithHistory(name, 1);
+  const requestId = RuntimeRequestId.make(`${name}-approval`);
+  return {
+    ...thread,
+    items: [
+      ...thread.items,
+      {
+        ...base(thread.id, RunId.make(`${name}-run-0`), `${name}-approval`, 2),
+        status: "waiting",
+        type: "approval_request",
+        requestId,
+        requestKind: "command",
+        prompt: command,
+      },
+    ],
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId: NodeId.make(`${name}-node`),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status: "pending",
+        responseCapability: {
+          type: "live",
+          providerSessionId: ProviderSessionId.make(`${name}-session`),
+        },
         createdAt: AT,
         resolvedAt: null,
       },

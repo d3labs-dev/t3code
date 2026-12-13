@@ -4375,12 +4375,7 @@ export default function ChatView(props: ChatViewProps) {
                                 activePendingApproval={activePendingApproval}
                                 onRespondToApproval={onRespondToApprovalStable}
                                 waitingCard={dockedCards[0] ?? null}
-                                waitingCount={
-                                  dockedCards.length +
-                                  pendingApprovals.filter(
-                                    (approval) => !heldApprovalRequestIds.has(approval.requestId),
-                                  ).length
-                                }
+                                waitingCount={dockedCards.length}
                                 pendingApprovals={pendingApprovals}
                                 onHeldRequestIdsChange={onHeldRequestIdsChange}
                                 pendingUserInputs={pendingUserInputs}
