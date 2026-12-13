@@ -263,6 +263,8 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
     environmentId?: EnvironmentId,
   ) {
     const { scope, threads } = yield* loadCaller();
+    // A Bot hears about a thread it launched once, from BotService's at-rest wake.
+    if (scope.bot !== undefined) return;
     const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
     const wait = { threadId: launched.threadId, runId: launched.runId };
     const status =

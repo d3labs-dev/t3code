@@ -154,6 +154,7 @@ it("lists the Bot's work once per thread, with finished folded until opened", as
       id: BotTaskId.make("peer-task"),
       requesterBotId: botId,
       targetBotId: peerId,
+      mode: "help",
       parentTaskId: null,
       targetThreadId: ThreadId.make("peer-thread"),
       brief: "Fix the login bug\nThe session cookie expires early.",

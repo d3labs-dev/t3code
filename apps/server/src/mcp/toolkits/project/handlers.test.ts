@@ -15,9 +15,11 @@ import {
   type OrchestrationV2ThreadShell,
   RunId,
   ThreadId,
+  type OrchestrationV2ServerCommand,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -1159,4 +1161,107 @@ it.effect("a thread's launch in a linked environment is supervised as its own la
       forwarded.map(([environmentId, { threadId, runId }]) => [environmentId, threadId, runId]),
     ).toEqual([[mac, ThreadId.make("thread:on-mac"), RunId.make("run:on-mac")]]);
   }),
+);
+
+it.effect(
+  "a Bot's launch with notifyOnCompletion gets no launch notice; its at-rest wake is the one",
+  () =>
+    Effect.gen(function* () {
+      const botThread = McpToolAccessTestkit.liveThreadShell(ThreadId.make("thread:bot"));
+      const agentThread = McpToolAccessTestkit.liveThreadShell(ThreadId.make("thread:agent"));
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const notices: Array<OrchestrationV2ServerCommand> = [];
+      const agentNoticed = yield* Deferred.make<void>();
+      const harness = clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        callerThread: botThread,
+      });
+      const callers = [botThread, agentThread];
+      const services = Layer.mergeAll(
+        harness.dependencies,
+        Layer.mock(ThreadLaunch.ThreadLaunchService)({
+          checkWorktreeBase: () => Effect.void,
+          launch: (launch) => {
+            launched.push(launch);
+            return Effect.succeed({
+              threadId: launch.threadId,
+              projection: {
+                thread: {
+                  id: launch.threadId,
+                  projectId: launch.projectId,
+                  title: launch.title,
+                  modelSelection: launch.modelSelection,
+                },
+                runs: [
+                  {
+                    id: RunId.make(`run:${launch.threadId}`),
+                    userMessageId: launch.initialMessage?.messageId,
+                    status: "running",
+                  },
+                ],
+              },
+              resumed: false,
+            } as unknown as ThreadLaunch.ThreadLaunchResult);
+          },
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: (threadId) =>
+            Effect.succeed(callers.find((caller) => caller.id === threadId) ?? null),
+          waitForThread: () =>
+            Effect.succeed({ timedOut: false, run: { status: "completed" } } as never),
+          dispatch: (command) =>
+            Effect.gen(function* () {
+              notices.push(command);
+              if ("threadId" in command && command.threadId === agentThread.id) {
+                yield* Deferred.succeed(agentNoticed, undefined);
+              }
+              return {} as never;
+            }),
+        }),
+      );
+      const scopeOf = (caller: OrchestrationV2ThreadShell, bot: boolean) =>
+        Layer.succeed(McpInvocationContext.McpInvocationContext, {
+          environmentId: EnvironmentId.make("environment"),
+          requestNamespace: `thread:${caller.id}`,
+          thread: {
+            threadId: caller.id,
+            providerSessionId: `provider-session-${caller.id}`,
+            providerInstanceId: caller.modelSelection.instanceId,
+          },
+          client: undefined,
+          ...(bot ? { bot: { codingThreads: true } } : {}),
+          issuedAt: 0,
+          capabilities: new Set(["orchestration" as const]),
+        });
+      const launchFrom = (caller: OrchestrationV2ThreadShell, bot: boolean) => {
+        const layer = Layer.mergeAll(services, scopeOf(caller, bot));
+        return ProjectToolkit.pipe(
+          Effect.flatMap((toolkit) =>
+            toolkit
+              .handle("t3_thread_launch", {
+                projectId: harness.projectId,
+                title: "Build the lobby",
+                message: "Build it.",
+                notifyOnCompletion: true,
+              })
+              .pipe(Stream.unwrap, Stream.runCollect),
+          ),
+          Effect.provide(
+            McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+              Layer.provideMerge(layer),
+            ),
+          ),
+        );
+      };
+
+      yield* launchFrom(botThread, true);
+      yield* launchFrom(agentThread, false);
+      yield* Deferred.await(agentNoticed);
+
+      expect(launched).toHaveLength(2);
+      expect(
+        notices.flatMap((command) => ("threadId" in command ? [command.threadId] : [])),
+      ).toEqual([agentThread.id]);
+    }),
 );
