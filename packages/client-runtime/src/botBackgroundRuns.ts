@@ -1,5 +1,5 @@
 import type { MessageId, RunId } from "@t3tools/contracts";
-import { isBotNoReplyMessage, isBotWorkWake } from "@t3tools/shared/botPrompts";
+import { isBotHelpMessage, isBotNoReplyMessage, isBotWorkWake } from "@t3tools/shared/botPrompts";
 
 import { parseBotHandoffMessage } from "./botHandoffMessage.ts";
 
@@ -11,8 +11,9 @@ type BotRunMessage = Parameters<typeof parseBotHandoffMessage>[0] & {
 };
 
 /**
- * A mention or work wake the Bot answered quietly leaves the Bot's chat once its run ends. A run
- * that also carries someone's message is a conversation.
+ * A mention or work wake the Bot answered quietly leaves the Bot's chat once its run ends, and so
+ * does any run on a help task, which the requester reports. A run that also carries someone's
+ * message is a conversation.
  */
 export function botBackgroundRuns(
   messagesInOrder: Iterable<BotRunMessage>,
@@ -20,17 +21,21 @@ export function botBackgroundRuns(
 ): ReadonlySet<RunId> {
   const conversationRunIds = new Set<RunId>();
   const quietWakeRunIds = new Set<RunId>();
+  const helpRunIds = new Set<RunId>();
   const lastReplyByRun = new Map<RunId, BotRunMessage>();
   for (const message of messagesInOrder) {
     const runId = message.runId;
     if (runId === null) continue;
     if (message.role === "assistant") lastReplyByRun.set(runId, message);
     if (message.role !== "user") continue;
-    if (parseBotHandoffMessage(message)?.kind === "mention" || isBotWorkWake(message)) {
+    if (isBotHelpMessage(message)) helpRunIds.add(runId);
+    else if (parseBotHandoffMessage(message)?.kind === "mention" || isBotWorkWake(message)) {
       quietWakeRunIds.add(runId);
     } else conversationRunIds.add(runId);
   }
-  const backgroundRunIds = new Set<RunId>();
+  const backgroundRunIds = new Set(
+    [...helpRunIds].filter((runId) => !conversationRunIds.has(runId) && !isLiveRun(runId)),
+  );
   for (const runId of quietWakeRunIds) {
     if (conversationRunIds.has(runId)) continue;
     const reply = lastReplyByRun.get(runId);

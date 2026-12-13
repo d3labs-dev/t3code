@@ -255,6 +255,7 @@ describe("botWorkToday", () => {
       id: BotTaskId.make("task"),
       requesterBotId: navani.id,
       targetBotId: sigzil.id,
+      mode: "help" as const,
       parentTaskId: null,
       targetThreadId: sigzil.threadId,
       brief: "Review the webhook retries",
