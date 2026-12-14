@@ -68,6 +68,7 @@
   "7929f030d5ef0bef": "Ukryto",
   "464502744aae506f": "Zastąpiona nowszą kartą",
   "d6ec935f2fb66523": "Zamknięto",
+  "c5231e664dbe6dc5": "Twoja odpowiedź",
   "8cf9d2d71824ac63": ["Wybrano: ", ["action"]],
   "022d9260b1392e3c": ["Przy ", ["event"], " z ", ["server"]],
   "459ff627953ebdf5": ["Przy ", ["event"], " (", ["filters"], ") z ", ["server"]],

@@ -68,6 +68,7 @@
   "7929f030d5ef0bef": "Hidden",
   "464502744aae506f": "Replaced by a newer card",
   "d6ec935f2fb66523": "Closed",
+  "c5231e664dbe6dc5": "You answered",
   "8cf9d2d71824ac63": ["You chose ", ["action"]],
   "022d9260b1392e3c": ["On ", ["event"], " from ", ["server"]],
   "459ff627953ebdf5": ["On ", ["event"], " (", ["filters"], ") from ", ["server"]],

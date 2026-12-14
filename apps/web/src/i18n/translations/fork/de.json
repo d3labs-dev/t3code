@@ -69,6 +69,7 @@
   "7929f030d5ef0bef": "Ausgeblendet",
   "464502744aae506f": "Durch eine neuere Karte ersetzt",
   "d6ec935f2fb66523": "Geschlossen",
+  "c5231e664dbe6dc5": "Du hast geantwortet",
   "8cf9d2d71824ac63": ["Du hast ", ["action"], " gewählt"],
   "022d9260b1392e3c": ["Bei ", ["event"], " von ", ["server"]],
   "459ff627953ebdf5": ["Bei ", ["event"], " (", ["filters"], ") von ", ["server"]],

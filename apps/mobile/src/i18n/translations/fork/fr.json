@@ -71,6 +71,7 @@
   "7929f030d5ef0bef": "Masquée",
   "464502744aae506f": "Remplacée par une carte plus récente",
   "d6ec935f2fb66523": "Fermée",
+  "c5231e664dbe6dc5": "Vous avez répondu",
   "8cf9d2d71824ac63": ["Vous avez choisi ", ["action"]],
   "022d9260b1392e3c": ["Lors de ", ["event"], " depuis ", ["server"]],
   "459ff627953ebdf5": ["Lors de ", ["event"], " (", ["filters"], ") depuis ", ["server"]],

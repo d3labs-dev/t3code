@@ -3185,12 +3185,7 @@ const make = Effect.gen(function* () {
         if (request.replacedBy !== undefined) return { status: "replaced" };
         return request.card === undefined
           ? { status: "hidden" }
-          : {
-              status: "answered",
-              actionId: request.card.actionId,
-              values: request.card.values,
-              ...replacedPart,
-            };
+          : { status: "answered", ...request.card, ...replacedPart };
       };
       // Once this call stops waiting, a later answer reaches the agent as a message.
       const release = dispatch({

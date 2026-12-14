@@ -1561,10 +1561,16 @@ export const OrchestrationV2CardValues = Schema.Record(
 );
 export type OrchestrationV2CardValues = typeof OrchestrationV2CardValues.Type;
 
-export const OrchestrationV2CardAnswer = Schema.Struct({
+const OrchestrationV2CardActionAnswer = Schema.Struct({
   actionId: TrimmedNonEmptyString,
   values: OrchestrationV2CardValues,
 });
+
+/** A button pressed with the field's values, or the user's own words on a card of buttons. */
+export const OrchestrationV2CardAnswer = Schema.Union([
+  OrchestrationV2CardActionAnswer,
+  Schema.Struct({ reply: TrimmedNonEmptyString }),
+]);
 export type OrchestrationV2CardAnswer = typeof OrchestrationV2CardAnswer.Type;
 
 /** What a card value picks: a list for a multiple choice, otherwise the trimmed text if any. */
@@ -1587,10 +1593,11 @@ export function cardAnswerProblem(
   },
   answer: OrchestrationV2CardAnswer,
 ): string | undefined {
+  if ("reply" in answer) return undefined;
+  const { field } = card;
   if (!card.actions.some((action) => action.id === answer.actionId)) {
     return `The card has no action "${answer.actionId}".`;
   }
-  const { field } = card;
   const unknown = Object.keys(answer.values).find((name) => name !== field?.name);
   if (unknown !== undefined) return `The card has no field "${unknown}".`;
   if (field === undefined) return undefined;

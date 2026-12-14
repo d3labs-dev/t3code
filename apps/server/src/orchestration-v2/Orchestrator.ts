@@ -962,6 +962,9 @@ type BotDesignRequestItem = Extract<
 
 /** The message that brings a later answer to the agent that asked without waiting. */
 function cardAnswerText(card: CardRequestItem, answer: OrchestrationV2CardAnswer): string {
+  if ("reply" in answer) {
+    return `The user answered your card "${card.title}" in their own words: ${answer.reply}`;
+  }
   const action = card.actions.find((candidate) => candidate.id === answer.actionId);
   const { field } = card;
   const chosen = field === undefined ? [] : cardChoices(answer.values[field.name]);

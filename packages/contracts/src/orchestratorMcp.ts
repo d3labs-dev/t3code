@@ -1139,6 +1139,13 @@ export const OrchestratorMcpAskUserResult = Schema.Union([
     replaced: AskUserReplaced,
   }),
   Schema.Struct({
+    status: Schema.Literal("answered"),
+    reply: TrimmedNonEmptyString.annotate({
+      description: "The user's own words instead of a button.",
+    }),
+    replaced: AskUserReplaced,
+  }),
+  Schema.Struct({
     status: Schema.Literal("pending").annotate({
       description: "Still open; the answer arrives as a message.",
     }),
