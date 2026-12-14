@@ -43,6 +43,7 @@ import {
 } from "../panelAnimations";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { BotSettingsDialog } from "./bots/BotSettingsDialog";
+import { useSidebarModeFollowsRoute } from "./bots/botActions";
 import { BotsSidebar } from "./bots/BotsSidebar";
 import { useBotsUiStore } from "./bots/botsUiStore";
 import { NewBotDialog } from "./bots/NewBotDialog";
@@ -444,6 +445,7 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
+  useSidebarModeFollowsRoute();
   const sidebarMode = useBotsUiStore((state) => state.sidebarMode);
   const sidebarLabel = sidebarMode === "bots" ? "Bots" : gt`Threads`;
   const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarLabel);

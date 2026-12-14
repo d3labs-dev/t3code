@@ -16,9 +16,11 @@ import { useRouter } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-react";
+import { useEffect } from "react";
 
+import { useThreadRouteRef } from "../../hooks/useThreadRouteTarget";
 import { m } from "../../i18n/messages";
-import { botsEnvironment, readBotsIndex } from "../../state/bots";
+import { botsEnvironment, readBotsIndex, useIsBotChat } from "../../state/bots";
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../../state/environments";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -73,8 +75,12 @@ export function useSwitchSidebarMode() {
       to,
       bots,
     );
-    useBotsUiStore.setState(step.state);
     const destination = chat ?? step.destination;
+    useBotsUiStore.setState(
+      to === "bots" && destination !== null && typeof destination !== "string"
+        ? { ...step.state, lastBotChat: destination }
+        : step.state,
+    );
     if (typeof destination === "string") {
       void router.navigate({ href: destination });
     } else if (destination !== null) {
@@ -84,6 +90,24 @@ export function useSwitchSidebarMode() {
       });
     }
   };
+}
+
+/** A thread opened by any path, such as a link, notification or search, shows the view that holds it. */
+export function useSidebarModeFollowsRoute() {
+  const routeThread = useThreadRouteRef();
+  const routeThreadKey = routeThread === null ? null : scopedThreadKey(routeThread);
+  const lastBotChatKey = useBotsUiStore((state) =>
+    state.lastBotChat === null ? null : scopedThreadKey(state.lastBotChat),
+  );
+  const rosterHasBotChat = useIsBotChat(routeThread);
+  // A Bot just created opens before the roster lists it; the chat Bots opened is a Bot chat.
+  const isBotChat =
+    routeThreadKey !== null && routeThreadKey === lastBotChatKey ? true : rosterHasBotChat;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- files the router's opened thread under its view once per thread, so a manual switch on that page sticks
+  useEffect(() => {
+    if (routeThreadKey === null || isBotChat === null) return;
+    useBotsUiStore.setState({ sidebarMode: isBotChat ? "bots" : "threads" });
+  }, [routeThreadKey, isBotChat]);
 }
 
 /** Bot threads live in Bots mode, coding threads in Threads mode; opening one moves the sidebar. */

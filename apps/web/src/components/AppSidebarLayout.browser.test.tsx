@@ -1,9 +1,18 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
 import { SidebarFooter, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "./ui/sidebar";
 import { __setClientSettingsForTests } from "../hooks/useSettings";
 
@@ -18,8 +27,15 @@ vi.mock(import("../state/server"), async (original) => {
 });
 // The thread list needs live environments; the shortcut lives in the shell around it.
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
+// The roster knows one Bot chat, "bot-chat"; every other thread is a coding thread.
+vi.mock(import("../state/bots"), async (original) => ({
+  ...(await original()),
+  useIsBotChat: (ref: ScopedThreadRef | null) =>
+    ref === null ? null : ref.threadId === "bot-chat",
+}));
 
 import { AppSidebarLayout } from "./AppSidebarLayout";
+import { useBotsUiStore } from "./bots/botsUiStore";
 
 describe("sidebar toggle shortcut", () => {
   it("leaves the key to a focused terminal when its rule excludes terminalFocus", async () => {
@@ -97,5 +113,37 @@ describe("sidebar toggle shortcut", () => {
       document.documentElement.classList.remove("wco");
       document.documentElement.style.fontSize = previousFontSize;
     }
+  });
+});
+
+describe("sidebar view", () => {
+  it("shows the view that holds the thread a link or notification opens", async () => {
+    await page.viewport(1280, 800);
+    useBotsUiStore.setState({ sidebarMode: "bots" });
+    const rootRoute = createRootRoute({
+      component: () => (
+        <AppSidebarLayout>
+          <Outlet />
+        </AppSidebarLayout>
+      ),
+    });
+    const threadRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "$environmentId/$threadId",
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([threadRoute]),
+      history: createMemoryHistory({ initialEntries: ["/local/bot-chat"] }),
+    });
+    await router.load();
+    await using screen = await render(<RouterProvider router={router} />, { router: false });
+    const sidebar = () => screen.container.querySelector("[data-app-sidebar]");
+    await vi.waitFor(() => expect(sidebar()?.getAttribute("aria-label")).toBe("Bots"));
+
+    await act(() => router.navigate({ href: "/local/coding-thread" }));
+    await vi.waitFor(() => expect(sidebar()?.getAttribute("aria-label")).toBe("Threads"));
+
+    await act(() => router.navigate({ href: "/local/bot-chat" }));
+    await vi.waitFor(() => expect(sidebar()?.getAttribute("aria-label")).toBe("Bots"));
   });
 });

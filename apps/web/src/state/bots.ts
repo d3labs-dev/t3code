@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { BotAvatarOwner } from "@t3tools/client-runtime/bot-avatar";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   type BotAttention,
   type BotsIndex,
@@ -72,6 +72,15 @@ const botByThreadKeyAtom = Atom.family((threadKey: string) =>
   ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel(`web-bots:by-thread:${threadKey}`)),
 );
 
+// A thread missing from its environment's roster is a coding thread only once that roster has loaded.
+const isBotChatAtom = Atom.family((threadKey: string) =>
+  Atom.make((get): boolean | null => {
+    if (get(botsIndexAtom).botByThreadKey.has(threadKey)) return true;
+    const environmentId = parseScopedThreadKey(threadKey)?.environmentId;
+    return get(botListResultsAtom).some(([loadedId]) => loadedId === environmentId) ? false : null;
+  }).pipe(Atom.withLabel(`web-bots:is-bot-chat:${threadKey}`)),
+);
+
 const supervisorByThreadKeyAtom = Atom.family((threadKey: string) =>
   Atom.make(
     (get): ScopedCodingThreadSupervisor | null =>
@@ -122,6 +131,11 @@ export function useResolvedBotIcon(owner: BotAvatarOwner | null): string | null 
 
 export function useBotForThread(ref: ScopedThreadRef | null): ScopedBotEntry | null {
   return useAtomValue(ref === null ? NULL_ATOM : botByThreadKeyAtom(scopedThreadKey(ref)));
+}
+
+/** Null until the thread's environment has loaded its roster. */
+export function useIsBotChat(ref: ScopedThreadRef | null): boolean | null {
+  return useAtomValue(ref === null ? NULL_ATOM : isBotChatAtom(scopedThreadKey(ref)));
 }
 
 export function useSupervisorForThread(
