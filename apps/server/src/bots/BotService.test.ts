@@ -3192,7 +3192,7 @@ it.effect(
           ),
         );
         assert.include(notice!.text, "make your final message exactly NO_REPLY");
-        assert.include(notice!.text, `t3_thread_read({"threadId":"${sourceThreadId}","limit":3})`);
+        assert.include(notice!.text, `t3_thread_read({"threadId":"${sourceThreadId}"})`);
         assert.notInclude(notice!.text, "acknowledge");
         assert.isTrue(notice!.text.endsWith(".]\n\nAsk Reviewer to review this later."));
         assert.deepStrictEqual(harness.threads.get(sourceThreadId)!.messages, []);

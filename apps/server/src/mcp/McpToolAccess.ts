@@ -38,6 +38,7 @@ import {
   callerLinkOrigin,
 } from "./linkOrigin.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import { BOT_THREAD_READ_DEFAULTS } from "./botCaller.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import {
   assertBroadestAccess,
@@ -617,9 +618,13 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
     const here = handlers[name] as (
       params: object,
     ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>;
-    handlers[name] = ({ environmentId, ...params }: { readonly environmentId?: EnvironmentId }) =>
+    handlers[name] = (input: { readonly environmentId?: EnvironmentId }) =>
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
+        const { environmentId, ...params } =
+          scope.bot !== undefined && name === "t3_thread_read"
+            ? { ...BOT_THREAD_READ_DEFAULTS, ...input }
+            : input;
         const target = PeerForwarding.remoteTarget(scope, environmentId);
         yield* checkWork(params, target !== undefined);
         if (target === undefined) return yield* here(params);

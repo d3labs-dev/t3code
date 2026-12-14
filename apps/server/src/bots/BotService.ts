@@ -2090,7 +2090,7 @@ const make = Effect.gen(function* () {
       commandId: CommandId.make(noticeId),
       messageId: MessageId.make(noticeId),
       from: { senderThreadId: message.threadId },
-      text: `${BOT_MENTION_NOTICE_PREFIX} ${source?.title ?? "Untitled thread"} (${message.threadId}). This is a notice, not a task. If you need its latest messages, read them with t3_thread_read({"threadId":"${message.threadId}","limit":3}), never its whole history. Start work only when the user asks you directly in this thread or your own rules call for it. If this needs nothing from the user, make your final message exactly ${BOT_NO_REPLY_TOKEN}.]\n\n${mentionText}`,
+      text: `${BOT_MENTION_NOTICE_PREFIX} ${source?.title ?? "Untitled thread"} (${message.threadId}). This is a notice, not a task. If you need its latest message, read it with t3_thread_read({"threadId":"${message.threadId}"}). Start work only when the user asks you directly in this thread or your own rules call for it. If this needs nothing from the user, make your final message exactly ${BOT_NO_REPLY_TOKEN}.]\n\n${mentionText}`,
       creationSource: "server",
     }).pipe(
       Effect.catch((cause) =>

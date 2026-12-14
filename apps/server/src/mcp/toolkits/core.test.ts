@@ -8,6 +8,7 @@ import {
   ChatImageAttachment,
   CommandId,
   EnvironmentId,
+  MessageId,
   NodeId,
   OrchestratorMcpThreadReadResult,
   ProviderDriverKind,
@@ -1066,6 +1067,121 @@ it.effect("discovers workflow stop targets and requires orchestration capability
         Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
         Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
         Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
+        Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+        Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
+        Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
+        Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
+        Layer.provide(
+          Layer.merge(
+            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+            HandoffTestkit.layerUnused,
+          ),
+        ),
+      ),
+    ),
+  );
+});
+
+it.effect("a Bot reads a long thread's latest message whole and pages only when it asks", () => {
+  const longThreadId = ThreadId.make("long-coding-thread");
+  const shell = McpToolAccessTestkit.liveThreadShell(longThreadId);
+  const finalMessage = `FINAL-RESULT ${"the fix is ready. ".repeat(180)}`;
+  const rows = Array.from({ length: 40 }, (_, position): OrchestrationV2ProjectedTurnItem => {
+    const itemId = TurnItemId.make(`long-thread-item-${position}`);
+    return {
+      position,
+      visibility: "local",
+      sourceThreadId: longThreadId,
+      sourceItemId: itemId,
+      item: {
+        id: itemId,
+        threadId: longThreadId,
+        runId: shell.activeRunId!,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: position,
+        status: "completed",
+        title: null,
+        startedAt: shell.createdAt,
+        completedAt: shell.createdAt,
+        updatedAt: shell.updatedAt,
+        type: "assistant_message",
+        messageId: MessageId.make(`long-thread-message-${position}`),
+        text: position === 39 ? finalMessage : `Progress note ${position}. ${"x".repeat(3_000)}`,
+        streaming: false,
+      },
+    };
+  });
+  const forwarded: Array<unknown> = [];
+  const botScope = { ...scope, bot: { codingThreads: true } };
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const read = (invocation: McpInvocationContext.McpInvocationScope, args: object) =>
+      server
+        .callTool({ name: "t3_thread_read", arguments: { threadId: longThreadId, ...args } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.flatMap((result) => decodeThreadReadResult(result.structuredContent)),
+        );
+
+    const bot = yield* read(botScope, {});
+    expect(bot.items.map((item) => item.text)).toEqual([finalMessage]);
+    expect(bot.items[0]?.textTruncated).toBe(false);
+    expect(bot.earlierPosition).toBe(39);
+    expect(JSON.stringify(bot).length).toBeLessThan(6_000);
+
+    const paged = yield* read(botScope, { limit: 5, beforePosition: bot.earlierPosition });
+    expect(paged.items.map((item) => item.position)).toEqual([34, 35, 36, 37, 38]);
+
+    const plain = yield* read(scope, {});
+    expect(plain.items).toHaveLength(10);
+
+    yield* read(botScope, { environmentId: "linked-env" }).pipe(Effect.ignore);
+    expect(forwarded).toEqual([
+      { threadId: longThreadId, environmentId: "linked-env", limit: 1, maxCharsPerItem: 4_000 },
+    ]);
+  }).pipe(
+    Effect.provide(
+      layerOrchestratorToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+            getProjectThreadRecords: () =>
+              Effect.succeed(McpToolAccessTestkit.idleThreadProjection(shell)),
+            getThreadRecords: () =>
+              Effect.succeed(McpToolAccessTestkit.idleThreadProjection(shell)),
+            getRunCount: () => Effect.succeed(1),
+            getTimelinePage: (_id, options) => {
+              const end = Math.min(options.beforePosition ?? rows.length, rows.length);
+              const start = Math.max(end - options.limit, 0);
+              return Effect.succeed({
+                items: rows.slice(start, end),
+                totalItems: rows.length,
+                hasMore: false,
+                hasEarlier: start > 0,
+              });
+            },
+          }),
+        ),
+        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
+        Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
+        Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
+        Layer.provide(
+          Layer.mock(PeerForwarding.PeerForwarding)({
+            call: (_scope, _tool, _environmentId, params) =>
+              Effect.sync(() => {
+                forwarded.push(params);
+                return {} as never;
+              }),
+          }),
+        ),
         Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
         Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
         Layer.provide(Layer.mock(ProjectService.ProjectService)({})),

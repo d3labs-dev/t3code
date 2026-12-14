@@ -22,6 +22,12 @@ export const botOnThread = Effect.fn("mcp.botOnThread")(function* (threadId: Thr
     );
 });
 
+/** A Bot reads a thread the way a parent reads its subagent: the latest message, whole up to a wake's length. */
+export const BOT_THREAD_READ_DEFAULTS = {
+  limit: 1,
+  maxCharsPerItem: BotService.MAX_WAKE_TEXT_LENGTH,
+} as const;
+
 export const callerBot = Effect.gen(function* () {
   const scope = yield* McpInvocationContext.McpInvocationContext;
   return yield* botOnThread(scope.thread?.threadId);
