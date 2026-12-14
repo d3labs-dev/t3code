@@ -115,6 +115,7 @@ import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrid
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
+import * as LaunchNotices from "./mcp/LaunchNotices.ts";
 import * as LinkedRunFollower from "./peer/LinkedRunFollower.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
@@ -1065,6 +1066,12 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
+  // Tells callers about threads they launched with notifyOnCompletion, including after a restart.
+  Layer.effectDiscard(
+    LaunchNotices.LaunchNotices.pipe(
+      Effect.flatMap((notices) => ServerActivation.forkParked(notices.start)),
+    ),
+  ),
   // Wakes Bots when runs they started in linked environments end, including after a restart.
   Layer.effectDiscard(
     LinkedRunFollower.LinkedRunFollower.pipe(Effect.flatMap((follower) => follower.start())),
@@ -1079,9 +1086,10 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // delegate_task, and runs Bots start, in a linked environment, from /mcp and the followers above.
   Layer.provide(
-    Layer.merge(
+    Layer.mergeAll(
       RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
       LinkedRunFollower.layer,
+      LaunchNotices.layer,
     ),
   ),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
