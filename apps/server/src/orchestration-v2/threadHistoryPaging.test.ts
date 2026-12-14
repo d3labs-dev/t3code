@@ -647,6 +647,55 @@ describe("threadHistoryPaging", () => {
     },
   );
 
+  it("keeps an open card in the window after newer turns push it out", () => {
+    const rows = Array.from({ length: 20 }, (_, index) =>
+      makeRow(index + 1, { outputBytes: 1_500 }),
+    );
+    const requestId = RuntimeRequestId.make("open-card");
+    const card: OrchestrationV2TurnItem = {
+      id: TurnItemId.make("open-card"),
+      type: "card_request",
+      threadId: THREAD,
+      runId: null,
+      nodeId: NODE,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "waiting",
+      title: "Merge #396?",
+      requestId,
+      actions: [{ id: "merge", label: "Merge", primary: true }],
+      startedAt: NOW,
+      completedAt: null,
+      updatedAt: NOW,
+    };
+    const projection = {
+      ...makeProjection(rows),
+      turnItems: [card, ...rows.map((row) => row.item)],
+      runtimeRequests: [
+        {
+          id: requestId,
+          nodeId: NODE,
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "card" as const,
+          status: "pending" as const,
+          responseCapability: { type: "message" as const },
+          createdAt: NOW,
+          resolvedAt: null,
+        },
+      ],
+    };
+    const policy = { ...THREAD_HISTORY_PAGE_POLICY, maxEncodedBytes: 16_000 };
+
+    const bounded = buildBoundedThreadProjection({ projection, snapshotSequence: 9, policy });
+
+    expect(bounded.hasMoreHistory).toBe(true);
+    expect(bounded.projection.turnItems).toContain(card);
+  });
+
   it("preserves oversized actionable state", () => {
     const projection = makeProjection([makeRow(0)]);
     const actionable = {
