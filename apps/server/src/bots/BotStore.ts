@@ -50,6 +50,12 @@ export type BotSetupDigests = typeof BotSetupDigestsJson.Type;
 const decodeSetupDigests = Schema.decodeEffect(BotSetupDigestsJson);
 const encodeSetupDigests = Schema.encodeEffect(BotSetupDigestsJson);
 
+export interface BotSeenSetup {
+  readonly digests: BotSetupDigests;
+  /** How many compactions the thread had finished when the session last received its setup. */
+  readonly compactions: number;
+}
+
 const BotIconRulesJson = Schema.fromJsonString(BotIconRules);
 const encodeIconRules = Schema.encodeEffect(BotIconRulesJson);
 
@@ -338,14 +344,10 @@ export class BotStore extends Context.Service<
     /** The setup a provider's native session last saw; none before its first prompt. */
     readonly getSeenSetup: (
       nativeThreadId: string,
-    ) => Effect.Effect<Option.Option<BotSetupDigests>, BotStoreError>;
-    readonly recordSeenSetup: (input: {
-      readonly botId: BotId;
-      readonly nativeThreadId: string;
-      readonly digests: BotSetupDigests;
-    }) => Effect.Effect<void, BotStoreError>;
-    /** Drops recorded NOW and MEMORY digests so the next turn re-sends them after compaction. */
-    readonly forgetSeenOwnDocuments: (botId: BotId) => Effect.Effect<void, BotStoreError>;
+    ) => Effect.Effect<Option.Option<BotSeenSetup>, BotStoreError>;
+    readonly recordSeenSetup: (
+      input: BotSeenSetup & { readonly botId: BotId; readonly nativeThreadId: string },
+    ) => Effect.Effect<void, BotStoreError>;
   }
 >()("t3/bots/BotStore") {}
 
@@ -620,9 +622,13 @@ const setup = Effect.fn("BotStore.setup")(function* () {
     CREATE TABLE IF NOT EXISTS bot_session_setup (
       native_thread_id TEXT PRIMARY KEY,
       bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
-      digests_json TEXT NOT NULL
+      digests_json TEXT NOT NULL,
+      compactions INTEGER NOT NULL DEFAULT 0
     )
   `;
+  if (!(yield* hasColumn(sql, "bot_session_setup", "compactions"))) {
+    yield* sql`ALTER TABLE bot_session_setup ADD COLUMN compactions INTEGER NOT NULL DEFAULT 0`;
+  }
 });
 
 interface DocumentFiles {
@@ -1369,13 +1375,15 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
 
   const getSeenSetup: BotStore["Service"]["getSeenSetup"] = Effect.fn("BotStore.getSeenSetup")(
     function* (nativeThreadId) {
-      const [row] = yield* sql<{ readonly digests: string }>`
-        SELECT digests_json AS "digests" FROM bot_session_setup
+      const [row] = yield* sql<{ readonly digests: string; readonly compactions: number }>`
+        SELECT digests_json AS "digests", compactions FROM bot_session_setup
         WHERE native_thread_id = ${nativeThreadId}
       `.pipe(NodeSqliteClient.readOnly);
-      return row === undefined
-        ? Option.none()
-        : Option.some(yield* decodeSetupDigests(row.digests));
+      if (row === undefined) return Option.none();
+      return Option.some({
+        digests: yield* decodeSetupDigests(row.digests),
+        compactions: row.compactions,
+      });
     },
     mapError("getSeenSetup"),
   );
@@ -1385,21 +1393,13 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
   )(function* (input) {
     const digestsJson = yield* encodeSetupDigests(input.digests);
     yield* sql`
-      INSERT INTO bot_session_setup (native_thread_id, bot_id, digests_json)
-      VALUES (${input.nativeThreadId}, ${input.botId}, ${digestsJson})
-      ON CONFLICT (native_thread_id) DO UPDATE SET digests_json = excluded.digests_json
+      INSERT INTO bot_session_setup (native_thread_id, bot_id, digests_json, compactions)
+      VALUES (${input.nativeThreadId}, ${input.botId}, ${digestsJson}, ${input.compactions})
+      ON CONFLICT (native_thread_id) DO UPDATE SET
+        digests_json = excluded.digests_json,
+        compactions = excluded.compactions
     `;
   }, mapError("recordSeenSetup"));
-
-  const forgetSeenOwnDocuments: BotStore["Service"]["forgetSeenOwnDocuments"] = Effect.fn(
-    "BotStore.forgetSeenOwnDocuments",
-  )(function* (botId) {
-    yield* sql`
-      UPDATE bot_session_setup
-      SET digests_json = json_remove(digests_json, '$.now', '$.memory')
-      WHERE bot_id = ${botId}
-    `;
-  }, mapError("forgetSeenOwnDocuments"));
 
   return BotStore.of({
     insert,
@@ -1438,7 +1438,6 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     listCodingThreadLinks,
     getSeenSetup,
     recordSeenSetup,
-    forgetSeenOwnDocuments,
   });
 });
 

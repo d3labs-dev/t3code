@@ -1946,7 +1946,7 @@ describe("buildThreadFeed", () => {
 
   // Fork-only tests stay below so upstream syncs merge cleanly.
   const MENTION_NOTICE = `${BOT_MENTION_NOTICE_PREFIX} Plan (t1). This is a notice, not a task.]\n\nFYI.`;
-  it("hides a quietly answered mention run except its errors", () => {
+  it("hides a quietly answered mention run except its errors and compactions", () => {
     const mentionRunId = RunId.make("mention-run");
     const mention: ReadonlyArray<OrchestrationV2TurnItem> = [
       {
@@ -1992,6 +1992,15 @@ describe("buildThreadFeed", () => {
       "message-assistant",
       "mention-failure",
     ]);
+    const compaction: OrchestrationV2TurnItem = {
+      ...base("mention-compaction", "2026-06-20T00:00:07.000Z", 3),
+      runId: mentionRunId,
+      type: "compaction",
+      status: "completed",
+      driver: null,
+      title: "Context compacted",
+    };
+    expect(feedIds([...chat, ...mention, compaction])).toContain("mention-compaction");
   });
 
   it("keeps the link, secret and feedback cards a quietly answered mention run raised", () => {

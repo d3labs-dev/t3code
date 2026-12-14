@@ -1852,7 +1852,7 @@ export function withoutBotQuietMessages(
   );
 }
 
-/** Of a Bot's background runs, only errors and action cards show. */
+/** Of a Bot's background runs, only errors, compactions and action cards show. */
 function withoutBotBackgroundRuns(
   entries: ReadonlyArray<TimelineEntry>,
   activeRunId: RunId | null,
@@ -1866,7 +1866,8 @@ function withoutBotBackgroundRuns(
     const runId = timelineEntryOwnerRunId(entry);
     if (runId === null || !backgroundRunIds.has(runId)) return true;
     if (entry.kind === "message") return false;
-    if (timelineEntryIsPersistentResourceCard(entry)) return true;
+    if (timelineEntryIsPersistentResourceCard(entry) || timelineEntryIsCompaction(entry))
+      return true;
     return entry.kind === "work" && workEntryIsError(entry.entry);
   });
 }

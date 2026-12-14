@@ -380,6 +380,19 @@ const readBotSetup = Effect.fn("BotHarnessProfile.readSetup")(function* (bot: Bo
   };
 });
 
+const DOCUMENT_SECTIONS: ReadonlySet<string> = new Set(["soul", "team", "now", "memory"]);
+
+const countCompactions = Effect.fn("BotHarnessProfile.countCompactions")(function* (
+  threadId: ThreadId,
+) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+    turnItemTypes: ["compaction"],
+    turnItemStatuses: ["completed"],
+  });
+  return turnItems.length;
+});
+
 /** None for any thread but a Bot's own. */
 const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* (
   threadId: ThreadId,
@@ -393,15 +406,22 @@ const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* 
   const setup = yield* readBotSetup(bot);
   const sections: Record<string, string> = setupSections(setup);
   const digests: Record<string, number> = Record.map(sections, Hash.string);
-  const [seen, inbox] = yield* Effect.all([
+  const [seen, inbox, compactions] = yield* Effect.all([
     store.getSeenSetup(nativeThreadId),
     store.readInbox(bot.id),
+    countCompactions(threadId),
   ]);
-  // The session's first prompt carries the whole setup in its system prompt.
-  const changed = Option.match(seen, {
-    onNone: () => [],
-    onSome: (seen) => Object.keys(digests).filter((key) => seen[key] !== digests[key]),
-  });
+  // A new session's first prompt carries the whole setup. A compaction, including the one that
+  // switches Claude to a compacted copy under a new session id, leaves a summary of the documents.
+  const { digests: seenDigests, compactions: seenCompactions } = Option.getOrElse(seen, () => ({
+    digests,
+    compactions: 0,
+  }));
+  const changed = Object.keys(digests).filter(
+    (key) =>
+      seenDigests[key] !== digests[key] ||
+      (compactions !== seenCompactions && DOCUMENT_SECTIONS.has(key)),
+  );
   const setupUpdate =
     changed.length === 0
       ? ""
@@ -426,6 +446,7 @@ const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* 
           botId: bot.id,
           nativeThreadId: sessionId,
           digests: seenAfterTurn,
+          compactions,
         });
         if (newest !== undefined) yield* store.markInboxSeen({ botId: bot.id, seenAt: newest });
       },

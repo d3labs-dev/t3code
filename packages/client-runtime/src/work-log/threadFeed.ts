@@ -3372,11 +3372,12 @@ export function buildThreadFeed(
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork && !row.workAnchorId) continue;
     if (item.type === "todo_list" || item.type === "checkpoint") continue;
-    // A Bot's background runs show only errors and request cards.
+    // A Bot's background runs show only errors, compactions and request cards.
     if (
       item.runId !== null &&
       backgroundRunIds.has(item.runId) &&
       item.type !== "error" &&
+      item.type !== "compaction" &&
       item.type !== "link_request" &&
       item.type !== "secret_request" &&
       item.type !== "feedback_request" &&

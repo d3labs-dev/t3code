@@ -2028,7 +2028,7 @@ describe("v2 run and attempt history", () => {
   // Fork-only tests stay below so upstream syncs merge cleanly.
   const MENTION_NOTICE = `${BOT_MENTION_NOTICE_PREFIX} Plan (t1). This is a notice, not a task.]\n\nFYI.`;
 
-  it("hides a quietly answered mention run except its errors", () => {
+  it("hides a quietly answered mention run except its errors and compactions", () => {
     const at = "2026-01-01T00:00:00Z";
     const chatRun = RunId.make("chat");
     const mentionRun = RunId.make("mention");
@@ -2081,11 +2081,31 @@ describe("v2 run and attempt history", () => {
       message("no-reply", "assistant", mentionRun, "NO_REPLY"),
     ];
 
+    const compaction: TimelineEntry = {
+      id: "mention-compaction",
+      kind: "work",
+      createdAt: at,
+      entry: {
+        id: "mention-compaction",
+        createdAt: at,
+        runId: mentionRun,
+        label: "Context compacted",
+        tone: "info",
+        itemType: "compaction",
+        sourceActivityKind: "context-compaction",
+      },
+    };
+
     expect(rows([...chat, ...mention])).toEqual(["user", "final"]);
     expect(rows([...chat, ...mention, work("mention-error", "error")])).toEqual([
       "user",
       "final",
       "mention-error",
+    ]);
+    expect(rows([...chat, ...mention, compaction])).toEqual([
+      "user",
+      "final",
+      "mention-compaction",
     ]);
   });
 
