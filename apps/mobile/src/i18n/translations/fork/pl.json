@@ -298,18 +298,6 @@
   ],
   "843a952e1b239e72": "Zwija wątki uruchomione przez boty.",
   "5bb5c5b9c5f0d26c": "Rozwija wątki uruchomione przez boty.",
-  "95768c75963626bf": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["name"], ", ", ["count"], " wątek"],
-        "few": [["name"], ", ", ["count"], " wątki"],
-        "many": [["name"], ", ", ["count"], " wątków"],
-        "other": [["name"], ", ", ["count"], " wątku"]
-      }
-    ]
-  ],
   "fbd955353d0ea64f": "Rozwiń kartę",
   "eea200a1bede92b3": [["count"], " oczekujących"],
   "060ef5a8655c939a": "Zwiń kartę"

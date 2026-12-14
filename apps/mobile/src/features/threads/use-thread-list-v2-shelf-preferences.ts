@@ -7,8 +7,6 @@ import { useMemo } from "react";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 
-const NO_COLLAPSED_BOTS: ReadonlyArray<string> = [];
-
 export function useThreadListV2ShelfPreferences() {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
@@ -21,15 +19,6 @@ export function useThreadListV2ShelfPreferences() {
   const workingShelfExpanded =
     loaded && preferencesResult.value.threadListWorkingShelfExpanded === true;
   const botsShelfExpanded = loaded && preferencesResult.value.threadListBotsShelfExpanded === true;
-  const collapsedBotKeyList = loaded
-    ? (preferencesResult.value.threadListCollapsedBotKeys ?? NO_COLLAPSED_BOTS)
-    : NO_COLLAPSED_BOTS;
-  // Every save re-reads preferences into new arrays, so the set is keyed by its contents.
-  const collapsedBotKeysId = collapsedBotKeyList.join("\n");
-  const collapsedBotKeys = useMemo(
-    () => new Set(collapsedBotKeysId.length === 0 ? [] : collapsedBotKeysId.split("\n")),
-    [collapsedBotKeysId],
-  );
   const boringSidebarEnabled = loaded && preferencesResult.value.boringSidebarEnabled === true;
   const collapsedFolders = loaded
     ? preferencesResult.value.threadListCollapsedProjectFolders
@@ -75,20 +64,6 @@ export function useThreadListV2ShelfPreferences() {
     });
   };
 
-  const toggleBotCollapsed = (botKey: string) => {
-    if (!loaded) return;
-    void savePreferences({
-      transform: (current) => {
-        const keys = current.threadListCollapsedBotKeys ?? NO_COLLAPSED_BOTS;
-        return {
-          threadListCollapsedBotKeys: keys.includes(botKey)
-            ? keys.filter((key) => key !== botKey)
-            : [...keys, botKey],
-        };
-      },
-    });
-  };
-
   const toggleProjectFolder = (folderKey: string) => {
     if (!loaded) return;
     void savePreferences({
@@ -116,8 +91,6 @@ export function useThreadListV2ShelfPreferences() {
   return {
     loaded,
     botsShelfExpanded,
-    collapsedBotKeys,
-    toggleBotCollapsed,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,

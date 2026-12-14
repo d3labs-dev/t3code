@@ -1668,7 +1668,7 @@ describe("thread multi-select state and bulk action planning", () => {
 
 // Fork-only tests stay below so upstream syncs merge cleanly.
 describe("Bots shelf", () => {
-  it("folds a collapsed Bot's block to its header and keeps the other Bots' threads", () => {
+  it("draws each Bot's block under an upstream group heading below Active", () => {
     const bot = (name: string) => ({
       id: BotId.make(`bot-${name}`),
       slug: BotSlug.make(name.toLowerCase()),
@@ -1692,10 +1692,18 @@ describe("Bots shelf", () => {
     });
     const manet = bot("Manet");
     const navani = bot("Navani");
+    const thread = (id: string, title: string, hasPendingUserInput = false) =>
+      makeThread({
+        id: ThreadId.make(id),
+        title,
+        hasPendingUserInput,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      });
     const threads = [
-      makeThread({ id: ThreadId.make("manet-1"), title: "Manet first" }),
-      makeThread({ id: ThreadId.make("manet-2"), title: "Manet second" }),
-      makeThread({ id: ThreadId.make("navani-1"), title: "Navani first" }),
+      thread("inbox", "Inbox"),
+      thread("manet-1", "Manet first"),
+      thread("manet-2", "Manet second", true),
+      thread("navani-1", "Navani first"),
     ];
     const link = (owner: typeof manet, threadId: string) => ({
       botId: owner.id,
@@ -1726,7 +1734,7 @@ describe("Bots shelf", () => {
       searchQuery: "",
       now: NOW,
       botsShelfExpanded: true,
-      collapsedBotKeys: new Set([botKey(environmentId, manet.id)]),
+      toggledGroupKeys: new Set([botKey(environmentId, manet.id)]),
     });
     const listed = buildThreadListV2ListItems({
       items: layout.items,
@@ -1738,14 +1746,17 @@ describe("Bots shelf", () => {
     }).flatMap((item) =>
       item.type === "v2-thread"
         ? [item.item.thread.title]
-        : item.type === "v2-bot-group"
-          ? [`Bot ${item.botEntry.bot.name}`]
+        : item.type === "v2-group"
+          ? [
+              `${item.botEntry?.bot.name ?? "group"} ${item.heading.collapsed ? "folded" : "open"} ${item.heading.dot ?? "-"}`,
+            ]
           : [],
     );
 
-    expect(listed).toContain("Bot Manet");
+    expect(listed.indexOf("Inbox")).toBeLessThan(listed.indexOf("Manet folded attention"));
+    expect(listed).toContain("Navani open -");
+    expect(listed).toContain("Navani first");
     expect(listed).not.toContain("Manet first");
     expect(listed).not.toContain("Manet second");
-    expect(listed).toContain("Navani first");
   });
 });

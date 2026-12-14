@@ -415,10 +415,8 @@ export interface ThreadListV2BotGroupStart {
   readonly index: number;
   /** Rows listed under the Bot; a collapsed block lists only the open thread. */
   readonly rowCount: number;
-  readonly key: string;
+  readonly heading: ThreadListV2GroupHeading;
   readonly botEntry: ScopedBotEntry;
-  readonly count: number;
-  readonly collapsed: boolean;
   readonly hiddenCount: number;
   readonly canShowLess: boolean;
 }
@@ -471,15 +469,6 @@ export interface ThreadListV2BotGroupMoreListItem {
   readonly canShowLess: boolean;
 }
 
-export interface ThreadListV2BotGroupListItem {
-  readonly type: "v2-bot-group";
-  readonly key: string;
-  readonly botKey: string;
-  readonly botEntry: ScopedBotEntry;
-  readonly count: number;
-  readonly collapsed: boolean;
-}
-
 export interface ThreadListV2SnoozedShelfListItem {
   readonly type: "v2-snoozed-shelf";
   readonly key: "v2-snoozed-shelf";
@@ -499,13 +488,12 @@ export interface ThreadListV2SettledShelfListItem {
 
 export type ThreadListV2ListItem =
   | ThreadListV2ThreadListItem
-  | ThreadListV2GroupListItem
+  | (ThreadListV2GroupListItem & { readonly botEntry?: ScopedBotEntry })
   | ThreadListV2PendingListItem
   | ThreadListV2ProjectFolderListItem
   | ThreadListV2ProjectFolderMoreListItem
   | ThreadListV2WorkingShelfListItem
   | ThreadListV2BotsShelfListItem
-  | ThreadListV2BotGroupListItem
   | ThreadListV2BotGroupMoreListItem
   | ThreadListV2SnoozedShelfListItem
   | ThreadListV2SettledShelfListItem;
@@ -521,7 +509,6 @@ export function isThreadListV2ListItem(value: {
     value.type === "v2-project-folder-more" ||
     value.type === "v2-working-shelf" ||
     value.type === "v2-bots-shelf" ||
-    value.type === "v2-bot-group" ||
     value.type === "v2-bot-group-more" ||
     value.type === "v2-snoozed-shelf" ||
     value.type === "v2-settled-shelf"
@@ -559,6 +546,7 @@ export function threadListV2ListItemsAreEqual(
     case "v2-group":
       return (
         previous.type === "v2-group" &&
+        previous.botEntry === item.botEntry &&
         previous.sharedWakeLabelText === item.sharedWakeLabelText &&
         threadGroupHeadingsEqual(previous.heading, item.heading)
       );
@@ -587,14 +575,6 @@ export function threadListV2ListItemsAreEqual(
         previous.dot === item.dot &&
         previous.expanded === item.expanded &&
         previous.disabled === item.disabled
-      );
-    case "v2-bot-group":
-      return (
-        previous.type === "v2-bot-group" &&
-        previous.key === item.key &&
-        previous.botEntry === item.botEntry &&
-        previous.count === item.count &&
-        previous.collapsed === item.collapsed
       );
     case "v2-bot-group-more":
       return (
@@ -789,20 +769,14 @@ export function buildThreadListV2ListItems(input: {
       result.push(...threadItems.slice(botsShelfHeaderIndex, botsEnd));
     }
     for (const start of input.botGroupStarts ?? []) {
-      result.push({
-        type: "v2-bot-group",
-        key: `v2-bot-group:${start.key}`,
-        botKey: start.key,
-        botEntry: start.botEntry,
-        count: start.count,
-        collapsed: start.collapsed,
-      });
+      result.push({ ...toGroupItem(start.heading), botEntry: start.botEntry });
       result.push(...threadItems.slice(start.index, start.index + start.rowCount));
       if (start.hiddenCount > 0 || start.canShowLess) {
+        const botKey = start.heading.group.id;
         result.push({
           type: "v2-bot-group-more",
-          key: `v2-bot-group-more:${start.key}`,
-          botKey: start.key,
+          key: `v2-bot-group-more:${botKey}`,
+          botKey,
           hiddenCount: start.hiddenCount,
           canShowLess: start.canShowLess,
         });
@@ -869,8 +843,6 @@ export function buildThreadListV2Items(input: {
   readonly botsShelfExpanded?: boolean;
   /** Bots, by `botKey`, whose blocks list every thread instead of the newest few. */
   readonly expandedBotKeys?: ReadonlySet<string>;
-  /** Bots, by `botKey`, whose blocks are folded to their header. */
-  readonly collapsedBotKeys?: ReadonlySet<string>;
   readonly snoozedShelfExpanded?: boolean;
   readonly settledShelfExpanded?: boolean;
   readonly selectedThreadKey?: string | null;
@@ -1069,7 +1041,18 @@ export function buildThreadListV2Items(input: {
   const isSelected = (thread: EnvironmentThreadShell) =>
     `${thread.environmentId}:${thread.id}` === selectedThreadKey;
   for (const group of groupBotShelfThreads(bots, input.supervisorByCodingThreadKey)) {
-    const collapsed = input.collapsedBotKeys?.has(group.key) === true;
+    // A Bot's block is a group derived from its threads; its heading is upstream's.
+    const botGroup = { id: group.key, name: group.botEntry.bot.name };
+    const [placement] = layoutThreadGroupSection({
+      threads: group.threads.map((thread) => ({ ...thread, group: botGroup })),
+      section: "active",
+      startIndex: items.length,
+      toggledGroupKeys: input.toggledGroupKeys,
+      selectedThreadKey,
+    }).headings;
+    if (placement === undefined) continue;
+    const { heading } = placement;
+    const collapsed = heading.collapsed;
     const showAll = !collapsed && input.expandedBotKeys?.has(group.key) === true;
     const previewCount = collapsed ? 0 : BOT_SHELF_PREVIEW_COUNT;
     const tail = group.threads.slice(previewCount);
@@ -1085,10 +1068,8 @@ export function buildThreadListV2Items(input: {
       botGroupStarts.push({
         index: items.length,
         rowCount: listed.length,
-        key: group.key,
+        heading,
         botEntry: group.botEntry,
-        count: group.threads.length,
-        collapsed,
         hiddenCount: collapsed || listsAll ? 0 : hidden.length,
         canShowLess: showAll && hidden.length > 0,
       });
