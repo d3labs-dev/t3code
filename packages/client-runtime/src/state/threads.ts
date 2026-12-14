@@ -2,6 +2,7 @@ import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import {
   isOrchestrationV2WorkActive,
+  isQuestionKind,
   ORCHESTRATION_V2_WS_METHODS,
   type EnvironmentId as EnvironmentIdType,
   type OrchestrationV2ThreadDetailSnapshot,
@@ -257,12 +258,12 @@ function cachedThreadState(value: EnvironmentThreadState): EnvironmentThreadStat
 function hasMissingPendingQuestionCard(projection: OrchestrationV2ThreadProjection): boolean {
   const pending = new Set(
     projection.runtimeRequests
-      .filter((request) => request.kind === "user_input" && request.status === "pending")
+      .filter((request) => isQuestionKind(request.kind) && request.status === "pending")
       .map((request) => request.id),
   );
   if (pending.size === 0) return false;
   for (const item of projection.turnItems) {
-    if (item.type === "user_input_request") pending.delete(item.requestId);
+    if ("requestId" in item) pending.delete(item.requestId);
     if (pending.size === 0) return false;
   }
   return true;

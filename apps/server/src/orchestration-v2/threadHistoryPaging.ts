@@ -1107,15 +1107,27 @@ function pendingRequestIdsOf(
   );
 }
 
-// Clients build the answer panel of an open question or approval from its row,
-// and a run that kept working pushes that row out of the newest turns.
+// Mirrors the request rows getThreadSnapshotWindow keeps for pending requests.
+const PENDING_REQUEST_ITEM_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
+  "approval_request",
+  "user_input_request",
+  "secret_request",
+  "link_request",
+  "feedback_request",
+  "card_request",
+  "bot_design_request",
+]);
+
+// Clients build the answer panel of an open question, approval or card from its row,
+// and newer turns push that row out of the window.
 function isRetainedDependency(
   item: OrchestrationV2TurnItem,
   pendingRequestIds: ReadonlySet<string>,
 ): boolean {
   return (
     item.type === "run_interrupt_request" ||
-    ((item.type === "user_input_request" || item.type === "approval_request") &&
+    (PENDING_REQUEST_ITEM_TYPES.has(item.type) &&
+      "requestId" in item &&
       pendingRequestIds.has(String(item.requestId)))
   );
 }
