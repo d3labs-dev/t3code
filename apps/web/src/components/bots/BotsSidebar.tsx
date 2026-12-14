@@ -74,6 +74,7 @@ const DRAG_SENSOR_OPTIONS = {
   distance: SIDEBAR_DRAG_DISTANCE,
   onAttach: () => {},
   onFinish: () => {},
+  commitReleasePosition: true,
 };
 const DRAG_MODIFIERS = [restrictToVerticalAxis, restrictToFirstScrollableAncestor];
 
@@ -137,6 +138,11 @@ function BotsSidebarBody() {
   const submitGroup = async (name: string) => {
     if (groupDialog?.kind === "rename") {
       const from = groupDialog.name;
+      const { collapsedGroups, toggleGroupCollapsed } = useBotsUiStore.getState();
+      if (collapsedGroups[groupKey(from)] === true && collapsedGroups[groupKey(name)] !== true) {
+        toggleGroupCollapsed(groupKey(from));
+        toggleGroupCollapsed(groupKey(name));
+      }
       await Promise.all(
         environmentsWithGroup(index, from).map((environmentId) =>
           arrange(
@@ -351,8 +357,11 @@ function BotGroupList(props: {
     return showHeadings ? [{ kind: "heading", id, group }, ...bots] : bots;
   });
   const itemById = new Map(items.map((item) => [item.id, item]));
+  // A group expanded mid-drop lists rows the drop never saw, so its order no longer applies.
   const shown =
-    dropped?.index === index ? dropped.order.flatMap((id) => itemById.get(id) ?? []) : items;
+    dropped?.index === index && dropped.order.length === items.length
+      ? dropped.order.flatMap((id) => itemById.get(id) ?? [])
+      : items;
 
   const ungroup = (name: string) =>
     Promise.all(
@@ -361,11 +370,13 @@ function BotGroupList(props: {
       ),
     );
 
-  const moveBot = ({ active, over }: DragEndEvent) => {
+  const moveBot = ({ active, over, collisions }: DragEndEvent) => {
     const ids = shown.map(({ id }) => id);
     const moved = itemById.get(String(active.id));
+    // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
+    const overId = collisions?.[0]?.id ?? over?.id;
     const from = ids.indexOf(String(active.id));
-    const to = over === null ? -1 : ids.indexOf(String(over.id));
+    const to = overId === undefined ? -1 : ids.indexOf(String(overId));
     if (moved?.kind !== "bot" || from === -1 || to === -1 || from === to) return;
     const order = arrayMove(ids, from, to);
     const heading = order
@@ -377,8 +388,14 @@ function BotGroupList(props: {
       .at(-1);
     // Above the first heading is no group's place.
     if (showHeadings && heading === undefined) return;
-    const next = itemById.get(order[to + 1] ?? "");
     const { environmentId, bot } = moved.entry;
+    const following = order.slice(to + 1);
+    const groupEnd = following.findIndex((id) => itemById.get(id)?.kind === "heading");
+    // The server orders one environment's Bots, so the anchor is the next one from the same environment.
+    const before = following.slice(0, groupEnd === -1 ? undefined : groupEnd).flatMap((id) => {
+      const item = itemById.get(id);
+      return item?.kind === "bot" && item.entry.environmentId === environmentId ? [item.entry] : [];
+    })[0];
     const drop = { index, order };
     setDropped(drop);
     void arrange(
@@ -387,10 +404,7 @@ function BotGroupList(props: {
         _tag: "moveBot",
         botId: bot.id,
         groupName: heading?.group.name ?? null,
-        beforeBotId:
-          next?.kind === "bot" && next.entry.environmentId === environmentId
-            ? next.entry.bot.id
-            : null,
+        beforeBotId: before?.bot.id ?? null,
       },
       gt`Could not move Bot`,
     ).then((saved) => {
