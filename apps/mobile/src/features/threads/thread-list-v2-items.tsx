@@ -552,45 +552,6 @@ export const ThreadListV2BotsShelfHeader = memo(function ThreadListV2BotsShelfHe
   return <ThreadListV2ShelfHeader {...props} kind="bots" />;
 });
 
-/** A Bot's block in the Bots shelf: its avatar, name and thread count. Pressing it folds the block. */
-export const ThreadListV2BotGroupHeader = memo(function ThreadListV2BotGroupHeader(props: {
-  readonly botEntry: ScopedBotEntry;
-  readonly count: number;
-  readonly collapsed: boolean;
-  readonly onToggle: () => void;
-  readonly pane?: "screen" | "sidebar";
-}) {
-  const gt = useGT();
-  const { bot } = props.botEntry;
-  const sidebarPane = props.pane === "sidebar";
-  const textClassName = sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-tertiary";
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={gt`${plural({ count: props.count }, { one: part`${{ name: bot.name }}, ${{ count: props.count }} thread`, other: part`${{ name: bot.name }}, ${{ count: props.count }} threads` })}`}
-      accessibilityState={{ expanded: !props.collapsed }}
-      onPress={props.onToggle}
-      className={cn("mb-1 mt-2 flex-row items-center gap-2", sidebarPane ? "px-3" : "px-5")}
-      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-    >
-      <SymbolView
-        name="chevron.down"
-        size={10}
-        tintColorClassName={
-          sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
-        }
-        type="monochrome"
-        style={{ transform: [{ rotate: props.collapsed ? "-90deg" : "0deg" }] }}
-      />
-      <BotAvatar icon={bot.icon} color={bot.color} owner={props.botEntry} size="xs" />
-      <Text className={cn("shrink text-xs font-t3-medium", textClassName)} numberOfLines={1}>
-        {bot.name}
-      </Text>
-      <Text className={cn("text-xs tabular-nums", textClassName)}>{props.count}</Text>
-    </Pressable>
-  );
-});
-
 /** Lists a Bot's older threads, or folds them back to the newest few. */
 export const ThreadListV2BotGroupMoreRow = memo(function ThreadListV2BotGroupMoreRow(props: {
   readonly hiddenCount: number;
@@ -808,6 +769,8 @@ export const ThreadListV2GroupHeader = memo(function ThreadListV2GroupHeader(pro
   readonly canEdit: boolean;
   readonly pane?: "screen" | "sidebar";
   readonly onToggle: (heading: ThreadListV2GroupHeading) => void;
+  /** A Bot's block in the Bots shelf: its avatar leads, and its membership is not editable. */
+  readonly bot?: ScopedBotEntry | undefined;
 }) {
   const gt = useGT();
   const { heading } = props;
@@ -825,20 +788,22 @@ export const ThreadListV2GroupHeader = memo(function ThreadListV2GroupHeader(pro
   );
   const countLabel = `${heading.count}${heading.partial ? "+" : ""}`;
   const pullRequestLabel = `${heading.pullRequestCount}${heading.partial ? "+" : ""}`;
-  const menuActions: MenuAction[] = [
-    {
-      id: GROUP_MENU_ACTION_IDS.rename,
-      title: gt`Rename group`,
-      image: "pencil",
-      attributes: { disabled: !props.canEdit },
-    },
-    {
-      id: GROUP_MENU_ACTION_IDS.ungroup,
-      title: gt`Ungroup threads`,
-      image: "list.bullet.indent",
-      attributes: { disabled: !props.canEdit, destructive: true },
-    },
-  ];
+  const menuActions: MenuAction[] = props.bot
+    ? []
+    : [
+        {
+          id: GROUP_MENU_ACTION_IDS.rename,
+          title: gt`Rename group`,
+          image: "pencil",
+          attributes: { disabled: !props.canEdit },
+        },
+        {
+          id: GROUP_MENU_ACTION_IDS.ungroup,
+          title: gt`Ungroup threads`,
+          image: "list.bullet.indent",
+          attributes: { disabled: !props.canEdit, destructive: true },
+        },
+      ];
   const onMenuAction = ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
     if (nativeEvent.event === GROUP_MENU_ACTION_IDS.rename) renameThreadGroup(heading.group);
     if (nativeEvent.event === GROUP_MENU_ACTION_IDS.ungroup) ungroupThreadGroup(heading.group);
@@ -868,7 +833,9 @@ export const ThreadListV2GroupHeader = memo(function ThreadListV2GroupHeader(pro
   return (
     <View
       className={cn(
-        "mt-1 flex-row items-center pr-1",
+        // Without the ⋯ button, a Bot's count lines up with its rows' status.
+        "mt-1 flex-row items-center",
+        props.bot ? "pr-4" : "pr-1",
         !sidebarPane && THREAD_LIST_V2_GROUP_INSETS.headingClassName,
       )}
       style={{
@@ -904,6 +871,14 @@ export const ThreadListV2GroupHeader = memo(function ThreadListV2GroupHeader(pro
               style={{ transform: [{ rotate: heading.collapsed ? "-90deg" : "0deg" }] }}
             />
           </View>
+          {props.bot ? (
+            <BotAvatar
+              icon={props.bot.bot.icon}
+              color={props.bot.bot.color}
+              owner={props.bot}
+              size="xs"
+            />
+          ) : null}
           <Text
             className={cn(
               "min-w-0 flex-1 text-sm font-t3-medium",
@@ -945,21 +920,28 @@ export const ThreadListV2GroupHeader = memo(function ThreadListV2GroupHeader(pro
           </Text>
         </Pressable>
       </Menu>
-      <Menu
-        accessible
-        accessibilityLabel={gt`Group actions for ${{ name: heading.group.name }}`}
-        accessibilityRole="button"
-        actions={menuActions}
-        onPressAction={onMenuAction}
-      >
-        <View
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          className="size-[44px] items-center justify-center android:size-[48px]"
+      {menuActions.length > 0 ? (
+        <Menu
+          accessible
+          accessibilityLabel={gt`Group actions for ${{ name: heading.group.name }}`}
+          accessibilityRole="button"
+          actions={menuActions}
+          onPressAction={onMenuAction}
         >
-          <SymbolView name="ellipsis" size={14} tintColorClassName={mutedTint} type="monochrome" />
-        </View>
-      </Menu>
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            className="size-[44px] items-center justify-center android:size-[48px]"
+          >
+            <SymbolView
+              name="ellipsis"
+              size={14}
+              tintColorClassName={mutedTint}
+              type="monochrome"
+            />
+          </View>
+        </Menu>
+      ) : null}
     </View>
   );
 });

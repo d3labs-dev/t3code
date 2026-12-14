@@ -295,16 +295,6 @@
   ],
   "843a952e1b239e72": "Klappt die Threads ein, die Bots gestartet haben.",
   "5bb5c5b9c5f0d26c": "Klappt die Threads aus, die Bots gestartet haben.",
-  "95768c75963626bf": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["name"], ", ", ["count"], " Thread"],
-        "other": [["name"], ", ", ["count"], " Threads"]
-      }
-    ]
-  ],
   "fbd955353d0ea64f": "Karte aufklappen",
   "eea200a1bede92b3": [["count"], " wartend"],
   "060ef5a8655c939a": "Karte einklappen"

@@ -296,16 +296,6 @@
   ],
   "843a952e1b239e72": "Collapses the threads Bots started.",
   "5bb5c5b9c5f0d26c": "Expands the threads Bots started.",
-  "95768c75963626bf": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["name"], ", ", ["count"], " thread"],
-        "other": [["name"], ", ", ["count"], " threads"]
-      }
-    ]
-  ],
   "fbd955353d0ea64f": "Expand the card",
   "eea200a1bede92b3": [["count"], " waiting"],
   "060ef5a8655c939a": "Collapse the card"

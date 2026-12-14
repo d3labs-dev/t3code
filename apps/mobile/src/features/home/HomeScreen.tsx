@@ -81,7 +81,6 @@ import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { useThreadRowLayout } from "../threads/thread-row-layout";
 import {
-  ThreadListV2BotGroupHeader,
   ThreadListV2BotGroupMoreRow,
   ThreadListV2BotsShelfHeader,
   renderThreadListV2ProjectFolderRow,
@@ -477,8 +476,6 @@ export function HomeScreen(props: HomeScreenProps) {
   const {
     loaded: shelfPreferencesLoaded,
     botsShelfExpanded,
-    collapsedBotKeys,
-    toggleBotCollapsed,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
@@ -560,7 +557,6 @@ export function HomeScreen(props: HomeScreenProps) {
     snoozedShelfExpanded,
     settledShelfExpanded,
     botsShelfExpanded,
-    collapsedBotKeys,
     supervisorByCodingThreadKey: props.supervisorByThreadKey,
     selectedThreadKey,
     toggledGroupKeys,
@@ -724,6 +720,7 @@ export function HomeScreen(props: HomeScreenProps) {
           )}
           onToggle={toggleThreadGroup}
           pane={sidebarSurface ? "sidebar" : "screen"}
+          bot={item.botEntry}
         />
       );
     }
@@ -761,16 +758,6 @@ export function HomeScreen(props: HomeScreenProps) {
           disabled={item.disabled}
           expanded={item.expanded}
           onToggle={toggleBotsShelf}
-        />
-      );
-    }
-    if (item.type === "v2-bot-group") {
-      return (
-        <ThreadListV2BotGroupHeader
-          botEntry={item.botEntry}
-          count={item.count}
-          collapsed={item.collapsed}
-          onToggle={() => toggleBotCollapsed(item.botKey)}
         />
       );
     }

@@ -190,7 +190,6 @@ export function useThreadListV2(input: {
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly botsShelfExpanded: boolean;
-  readonly collapsedBotKeys: ReadonlySet<string>;
   readonly supervisorByCodingThreadKey: LayoutInput["supervisorByCodingThreadKey"];
   readonly selectedThreadKey: string | null;
 }) {
@@ -341,7 +340,6 @@ export function useThreadListV2(input: {
         supervisorByCodingThreadKey: input.supervisorByCodingThreadKey,
         botsShelfExpanded: input.botsShelfExpanded,
         expandedBotKeys,
-        collapsedBotKeys: input.collapsedBotKeys,
         snoozedShelfExpanded: input.snoozedShelfExpanded,
         settledShelfExpanded: input.settledShelfExpanded,
         selectedThreadKey: input.selectedThreadKey,
@@ -381,7 +379,6 @@ export function useThreadListV2(input: {
       input.supervisorByCodingThreadKey,
       input.botsShelfExpanded,
       expandedBotKeys,
-      input.collapsedBotKeys,
       input.snoozedShelfExpanded,
       input.settledShelfExpanded,
       input.selectedThreadKey,
