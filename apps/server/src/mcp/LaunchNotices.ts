@@ -24,6 +24,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { runOutcome } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
 import { FollowRetrySchedule } from "../peer/RemoteDelegation.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import { MAX_WAIT_TIMEOUT_MS } from "./threadAccess.ts";
@@ -46,7 +47,7 @@ const encodeStoredNotice = Schema.encodeSync(Schema.fromJsonString(LaunchNotice)
 const noticeKey = (notice: LaunchNotice) =>
   `${notice.environmentId ?? "here"}:${notice.threadId}:${notice.runId}`;
 
-/** Refusals that waiting again cannot change: the link is gone, or the thread or run there is. */
+/** Refusals that waiting again cannot change: the link is refused, or the thread or run there is gone. */
 const isFinal = (error: OrchestratorMcpFailure) =>
   error.code === "capability_denied" ||
   error.code === "thread_not_found" ||
@@ -69,6 +70,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+  const links = yield* Effect.serviceOption(PeerLinks.PeerLinks);
   const hereId = yield* ServerEnvironment.ServerEnvironment.pipe(
     Effect.flatMap((environment) => environment.getEnvironmentId),
   );
@@ -97,8 +99,22 @@ const make = Effect.gen(function* () {
           const run = result.resultRun ?? result.run;
           return run == null ? undefined : runOutcome(run);
         }),
-        Effect.orElseSucceed(() => undefined),
+        Effect.catchTags({
+          ThreadManagementThreadNotFoundError: () => Effect.undefined,
+          ThreadManagementRunNotFoundError: () => Effect.undefined,
+          ThreadManagementThreadArchivedError: () => Effect.undefined,
+        }),
+        Effect.retry(retry),
       );
+
+  // Removing a link makes every call through it an invalid request.
+  const linkGone = (environmentId: EnvironmentId) =>
+    Option.isNone(links)
+      ? Effect.succeed(true)
+      : links.value.get(environmentId).pipe(
+          Effect.map(Option.isNone),
+          Effect.orElseSucceed(() => false),
+        );
 
   const endedThere = Effect.fn("LaunchNotices.endedThere")(function* (
     notice: LaunchNotice,
@@ -131,9 +147,16 @@ const make = Effect.gen(function* () {
           schedule: Schedule.spaced("1 second"),
         }),
         Effect.map((result) => result.resultRun?.status ?? result.status),
+        Effect.catch((error) =>
+          (isFinal(error)
+            ? Effect.succeed(true)
+            : error.code === "invalid_request"
+              ? linkGone(environmentId)
+              : Effect.succeed(false)
+          ).pipe(Effect.flatMap((final) => (final ? Effect.undefined : Effect.fail(error)))),
+        ),
         // The other machine asleep or a dropped route: keep waiting.
-        Effect.retry({ schedule: retry, while: (error) => !isFinal(error) }),
-        Effect.orElseSucceed(() => undefined),
+        Effect.retry(retry),
       );
   });
 
