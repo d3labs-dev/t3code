@@ -36,7 +36,15 @@ import { toastManager } from "./ui/toast";
 type Thread = EnvironmentThreadShell;
 type Request =
   | { kind: "add"; threads: readonly Thread[] }
-  | { kind: "rename" | "dissolve"; threads: readonly Thread[]; group: ThreadGroup };
+  | { kind: "rename" | "dissolve"; threads: readonly Thread[]; group: ThreadGroup }
+  /** Names a group that holds no threads; `onSave` stores the name. */
+  | {
+      kind: "name";
+      title: string;
+      name: string;
+      save: string;
+      onSave: (name: string) => Promise<unknown>;
+    };
 
 const useRequest = create<{ request: (Request & { key: string }) | null }>(() => ({
   request: null,
@@ -115,7 +123,9 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
     delegatedUnderParent: useDelegatedUnderParent(),
   });
   const groups = listedThreadGroups(all);
-  const [name, setName] = useState(request.kind === "rename" ? request.group.name : "");
+  const [name, setName] = useState(
+    request.kind === "rename" ? request.group.name : request.kind === "name" ? request.name : "",
+  );
   const [busy, setBusy] = useState(false);
   const setGroups = useSetThreadGroups();
   const removing = request.kind === "dissolve";
@@ -131,21 +141,29 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
     const targets =
       request.kind === "add"
         ? request.threads
-        : shells.filter((thread) => thread.group?.id === request.group.id);
+        : request.kind === "name"
+          ? []
+          : shells.filter((thread) => thread.group?.id === request.group.id);
     await setGroups(targets.map((thread) => ({ thread, group: target })));
     close();
   };
 
   const title =
-    request.kind === "rename"
-      ? gt`Rename group`
-      : removing
-        ? gt`Ungroup threads`
-        : gt`Add to group`;
+    request.kind === "name"
+      ? request.title
+      : request.kind === "rename"
+        ? gt`Rename group`
+        : removing
+          ? gt`Ungroup threads`
+          : gt`Add to group`;
   const submit = () => {
     if (busy) return;
     if (removing) return void apply(null);
     if (!name.trim()) return;
+    if (request.kind === "name") {
+      setBusy(true);
+      return void request.onSave(name.trim()).then(close);
+    }
     void apply(
       request.kind === "rename"
         ? { id: request.group.id, name: name.trim() }
@@ -224,11 +242,13 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
             <Button type="submit" disabled={busy || (!removing && !name.trim())}>
               {removing
                 ? title
-                : request.kind === "rename"
-                  ? gt`Save`
-                  : namedGroup
-                    ? gt`Add to group`
-                    : gt`Create group`}
+                : request.kind === "name"
+                  ? request.save
+                  : request.kind === "rename"
+                    ? gt`Save`
+                    : namedGroup
+                      ? gt`Add to group`
+                      : gt`Create group`}
             </Button>
           </DialogFooter>
         </form>
