@@ -93,6 +93,33 @@ it("turns the composer into the answer box while a card waits, then sends the an
   );
 });
 
+it("answers a card of buttons with the user's own words", async () => {
+  const thread = threadWithCard("card-own-words", {
+    title: "Merge the pricing page?",
+    body: "The pricing PR is green and reviewed.",
+    topic: "merge-pricing",
+    actions: [
+      { id: "merge", label: "Merge" },
+      { id: "wait", label: "Not yet" },
+    ],
+  });
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await renderThread(thread);
+
+  await expect.element(page.getByRole("button", { name: /^Not yet/ })).toBeVisible();
+  await userEvent.fill(page.getByRole("textbox", { name: /^Message/ }), "Merge after the demo");
+  await userEvent.keyboard("{Enter}");
+
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "runtime-request.respond",
+        answers: { [CARD_QUESTION_ID]: "Merge after the demo" },
+      }),
+    ),
+  );
+});
+
 it("gives the composer back to chat while a docked card is collapsed", async () => {
   const thread = threadWithCard("card-collapsed", {
     title: "Merge the pricing page?",
