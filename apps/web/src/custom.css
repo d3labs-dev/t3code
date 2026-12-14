@@ -281,8 +281,6 @@ html[data-theme-id]:not([data-theme-id=""]) {
       [data-user-message-bubble],
       [data-html-render-bubble],
       [data-v2-item-type="approval_request"],
-      [data-subagent-group],
-      [data-v2-item-type="subagent"],
       [data-chat-composer-stack],
       [data-bot-supervised-banner]
     ) {
@@ -461,21 +459,11 @@ html[data-theme-id="t3-chat"] {
   translate: none;
 }
 
-/* Subagent rows sit on the bubbles' glass over a picture; a group's own rows
-   share the group's bubble. The tool list clips overflow, so an approval in it
-   takes this inset glass instead of the bubble's overhang. */
+/* The tool list clips overflow, so an approval in it takes this inset glass
+   instead of the bubble's overhang. */
 [data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop="source"])
-  :is(
-    [data-subagent-group],
-    [data-v2-item-type="subagent"]:not([data-subagent-group] *),
-    [data-tool-group-scroll] [data-v2-item-type="approval_request"]
-  ) {
+  [data-tool-group-scroll]
+  [data-v2-item-type="approval_request"] {
   border-radius: var(--radius-lg);
   background-color: var(--wallpaper-glass);
-}
-
-/* The group header has no inset of its own, so its avatar rings would spill
-   past the bubble's edge. */
-[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop="source"]) [data-subagent-group] {
-  padding-inline: --spacing(2);
 }
