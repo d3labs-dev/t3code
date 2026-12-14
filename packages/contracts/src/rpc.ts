@@ -493,6 +493,7 @@ import {
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
 import {
+  BotArrangeInput,
   BotCreateInput,
   BotDeleteInput,
   BotDeleteResult,
@@ -738,6 +739,7 @@ export const WS_METHODS = {
   botsCreate: "bots.create",
   botsUpdate: "bots.update",
   botsDelete: "bots.delete",
+  botsArrange: "bots.arrange",
   botsListTasks: "bots.listTasks",
   botsListSkillLibrary: "bots.listSkillLibrary",
   botsIconRules: "bots.iconRules",
@@ -2772,6 +2774,12 @@ const WsBotsDeleteRpc = Rpc.make(WS_METHODS.botsDelete, {
   error: BotRpcError,
 });
 
+const WsBotsArrangeRpc = Rpc.make(WS_METHODS.botsArrange, {
+  payload: BotArrangeInput,
+  success: Schema.Void,
+  error: BotRpcError,
+});
+
 const WsBotsListTasksRpc = Rpc.make(WS_METHODS.botsListTasks, {
   payload: BotListTasksInput,
   success: BotListTasksResult,
@@ -2926,6 +2934,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsCreateRpc,
   WsBotsUpdateRpc,
   WsBotsDeleteRpc,
+  WsBotsArrangeRpc,
   WsBotsListTasksRpc,
   WsBotsListSkillLibraryRpc,
   WsBotsIconRulesRpc,

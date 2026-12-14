@@ -334,6 +334,10 @@ export const BotListResult = Schema.Struct({
   /** The internal project that owns every Bot thread; null until the first Bot exists. */
   backingProjectId: Schema.NullOr(ProjectId),
   codingThreads: ForwardCompatibleArray(BotCodingThreadLink),
+  /** Groups added in the sidebar, which stay listed while no Bot is in them. Older servers omit it. */
+  groups: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  ),
 });
 export type BotListResult = typeof BotListResult.Type;
 
@@ -398,6 +402,23 @@ export const BotUpdateInput = Schema.Struct({
   documents: Schema.optionalKey(BotDocumentsPatch),
 });
 export type BotUpdateInput = typeof BotUpdateInput.Type;
+
+/** Only a name the sidebar gives is capped; a group a Bot already names may be longer. */
+const NewBotGroupName = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
+
+/** A change the sidebar makes to the Bots' groups. Renaming or removing one covers every Bot in it. */
+export const BotArrangeInput = Schema.Union([
+  /** The Bot lands before `beforeBotId`, or last when that Bot is not in the group. */
+  Schema.TaggedStruct("moveBot", {
+    botId: BotId,
+    groupName: Schema.NullOr(TrimmedNonEmptyString),
+    beforeBotId: Schema.NullOr(BotId),
+  }),
+  Schema.TaggedStruct("addGroup", { name: NewBotGroupName }),
+  Schema.TaggedStruct("renameGroup", { from: TrimmedNonEmptyString, to: NewBotGroupName }),
+  Schema.TaggedStruct("removeGroup", { name: TrimmedNonEmptyString }),
+]);
+export type BotArrangeInput = typeof BotArrangeInput.Type;
 
 export const BotDeleteInput = Schema.Struct({
   botId: BotId,

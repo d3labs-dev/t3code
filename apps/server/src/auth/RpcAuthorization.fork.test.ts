@@ -12,7 +12,12 @@ describe("RPC authorization scopes", () => {
     for (const method of [WS_METHODS.botsSubscribe, WS_METHODS.botsGet, WS_METHODS.botsListTasks]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
     }
-    for (const method of [WS_METHODS.botsCreate, WS_METHODS.botsUpdate, WS_METHODS.botsDelete]) {
+    for (const method of [
+      WS_METHODS.botsCreate,
+      WS_METHODS.botsUpdate,
+      WS_METHODS.botsDelete,
+      WS_METHODS.botsArrange,
+    ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
     }
   });

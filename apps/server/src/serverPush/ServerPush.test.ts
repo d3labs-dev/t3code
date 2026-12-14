@@ -256,6 +256,7 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
                 bots: list.map((bot) => ({ bot, status: "idle" as const, since: 0 })),
                 backingProjectId: null,
                 codingThreads: [],
+                groups: [],
               })),
             ),
         }),
