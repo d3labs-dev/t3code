@@ -3191,7 +3191,7 @@ it.effect(
 );
 
 it.effect(
-  "asks a Bot that stays quiet about its finished coding thread once more, then stops",
+  "asks a Bot that stays quiet about its finished coding thread once more, wakes it again after a failed wake turn, then stops",
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
@@ -3278,6 +3278,11 @@ it.effect(
 
         const [stoppedWake] = yield* finishRound("Add chat.", "Chat is live.");
         assert.deepStrictEqual(yield* botAnswers(runOf(stoppedWake!), "", "interrupted"), []);
+
+        const [failedWake] = yield* finishRound("Add search.", "Search is live.");
+        const [retriedWake] = yield* botAnswers(runOf(failedWake!), "", "failed");
+        assert.strictEqual(retriedWake!.text, failedWake!.text);
+        assert.deepStrictEqual(yield* botAnswers(runOf(retriedWake!), "", "failed"), []);
       }),
     ),
 );

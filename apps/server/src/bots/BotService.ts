@@ -1839,7 +1839,7 @@ const make = Effect.gen(function* () {
 
   /**
    * The Bot owes the user a text about each outcome its run carries. A quiet run is asked once
-   * more; after a second silence nothing is owed, so it can never loop.
+   * more, and a failed one gets its wake again; after that nothing is owed, so it can never loop.
    */
   const reaskIfQuiet = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
     const owed = yield* store.findOwedByRun(run.id);
@@ -1851,10 +1851,10 @@ const make = Effect.gen(function* () {
     const reply = latestMessage(
       messages.filter((message) => message.role === "assistant" && message.runId === run.id),
     );
-    // A run that was stopped or failed isn't the Bot staying quiet, and asking again would
-    // restart work the user just stopped.
+    // Asking again after a stop would restart work the user just stopped.
     const answered =
-      run.status !== "completed" || (reply !== undefined && !isBotNoReplyMessage(reply.text));
+      (run.status !== "completed" && run.status !== "failed") ||
+      (reply !== undefined && !isBotNoReplyMessage(reply.text));
     for (const { task, outcomeKey, reasked } of owed) {
       const settled = { taskId: task.id, runId: run.id };
       if (answered || reasked) {
@@ -1875,7 +1875,10 @@ const make = Effect.gen(function* () {
       const reaskRunId = yield* wakeRequester(task, {
         key: `${BOT_WORK_WAKE_PREFIX.reask}${task.id}:${outcomeKey}`,
         ...(task.kind === "thread" ? { from: threadSender(task, title) } : {}),
-        text: `[You haven't told the user ${task.kind === "thread" ? `about your coding thread yet: ${title} (${task.targetThreadId})` : `what ${title} found yet (task ${task.id})`}. ${TEXT_THE_USER} what's ready and its link.]${links === undefined ? "" : `\n\n${links}`}`,
+        text:
+          run.status === "failed" && wakes[0] !== undefined
+            ? wakes[0].text
+            : `[You haven't told the user ${task.kind === "thread" ? `about your coding thread yet: ${title} (${task.targetThreadId})` : `what ${title} found yet (task ${task.id})`}. ${TEXT_THE_USER} what's ready and its link.]${links === undefined ? "" : `\n\n${links}`}`,
       });
       if (reaskRunId === null) yield* store.settleOwed(settled);
       else yield* store.moveOwedToReask({ ...settled, fromRunId: run.id, toRunId: reaskRunId });
