@@ -8,11 +8,8 @@ import {
   isActiveWork,
   peerTaskWork,
   splitBotWork,
-  subagentWork,
   workExceptionLabel,
 } from "@t3tools/client-runtime/state/bots";
-import { isLiveSubagentShell, type ThreadId } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, ListChecksIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -21,11 +18,7 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import { cn } from "../../lib/utils";
 import { useBotTasks, useBotsIndex } from "../../state/bots";
-import {
-  useQuietThreadProjection,
-  useQuietThreadShell,
-  useThreadRelationshipShells,
-} from "../../state/entities";
+import { useQuietThreadShell } from "../../state/entities";
 import { ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadDetailsDisclosure } from "../chat/ThreadDetailsDisclosure";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
@@ -65,13 +58,9 @@ function OwnWork({ entry }: { readonly entry: ScopedBotEntry }) {
   const { environmentId, bot } = entry;
   const index = useBotsIndex();
   const tasks = useBotTasks(environmentId, bot.id);
-  const subagents =
-    useQuietThreadProjection(scopeThreadRef(environmentId, bot.threadId))?.projection.subagents ??
-    [];
   const work = splitBotWork([
     ...codingThreadWork(index.codingThreadsByBotKey.get(botKey(environmentId, bot.id)) ?? []),
     ...peerTaskWork(index.bots, entry, tasks.data?.tasks ?? []),
-    ...subagentWork(environmentId, subagents),
   ]);
   const count = work.active.length + work.finished.length;
   if (count === 0) return null;
@@ -163,23 +152,15 @@ function WorkRows({ items }: { readonly items: ReadonlyArray<BotWorkItem> }) {
     <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
       {items.map((item) => (
         <li key={item.key}>
-          {item.kind === "thread" && item.threadId !== null ? (
-            <ThreadWorkRow item={item} threadId={item.threadId} />
-          ) : (
-            <WorkButton item={item} />
-          )}
+          <WorkButton item={item} />
         </li>
       ))}
     </ul>
   );
 }
 
-function StatusMark(props: {
-  readonly running: boolean;
-  readonly merged?: boolean;
-  readonly small?: boolean;
-}) {
-  if (props.merged === true) {
+function StatusMark(props: { readonly running: boolean; readonly merged: boolean }) {
+  if (props.merged) {
     const { Icon, toneClassName } = PULL_REQUEST_STATE_PRESENTATION.merged;
     return <Icon className={cn("size-3.5 shrink-0", toneClassName)} aria-hidden />;
   }
@@ -187,10 +168,8 @@ function StatusMark(props: {
     <span className="grid size-3.5 shrink-0 place-items-center" aria-hidden>
       <span
         className={cn(
-          "rounded-full",
-          props.small === true ? "size-1.5" : "size-2",
-          props.running ? "bg-info" : "bg-muted-foreground/40",
-          props.running && props.small !== true && "ring-3 ring-info/16",
+          "size-2 rounded-full",
+          props.running ? "bg-info ring-3 ring-info/16" : "bg-muted-foreground/40",
         )}
       />
     </span>
@@ -219,21 +198,26 @@ function WorkTitle(props: { readonly active: boolean; readonly children: ReactNo
   );
 }
 
-/** A row that opens its own thread: a peer task, a subagent, or a thread with nothing to unfold. */
-function WorkButton(props: {
-  readonly item: BotWorkItem;
-  readonly title?: string;
-  readonly merged?: boolean;
-}) {
+function WorkButton({ item }: { readonly item: BotWorkItem }) {
   const gt = useGT();
   const m = useMessages();
   const openThread = useOpenThreadInMode();
-  const { item } = props;
   const { threadId } = item;
+  const shell = useQuietThreadShell(
+    item.kind === "thread" && threadId !== null
+      ? scopeThreadRef(item.environmentId, threadId)
+      : null,
+  );
   const active = isActiveWork(item);
+  const merged =
+    !active &&
+    (shell?.pullRequests.some((pullRequest) => pullRequest.snapshot?.state === "merged") ?? false);
   const exception = workExceptionLabel(item);
   const lead = item.lead ?? (item.kind === "peer" ? gt`Another Bot` : null);
-  const title = props.title ?? [lead, item.title].filter(Boolean).join(" · ");
+  const title =
+    item.kind === "thread"
+      ? (shell?.title ?? gt`Thread not loaded`)
+      : [lead, item.title].filter(Boolean).join(" · ");
   return (
     <ThreadHoverCardTrigger
       card={title}
@@ -250,104 +234,12 @@ function WorkButton(props: {
         />
       }
     >
-      <StatusMark running={active} merged={props.merged ?? false} />
+      <StatusMark running={active} merged={merged} />
       <WorkTitle active={active}>{title}</WorkTitle>
       {exception === null ? null : (
         <span className="shrink-0 text-xs text-warning-foreground">{m(exception)}</span>
       )}
       <Age at={item.at} />
     </ThreadHoverCardTrigger>
-  );
-}
-
-/** Unfolds into the subagent threads it started that are still in the shell. */
-function ThreadWorkRow({
-  item,
-  threadId,
-}: {
-  readonly item: BotWorkItem;
-  readonly threadId: ThreadId;
-}) {
-  const gt = useGT();
-  const openThread = useOpenThreadInMode();
-  const [open, setOpen] = useState(false);
-  const ref = scopeThreadRef(item.environmentId, threadId);
-  const shell = useQuietThreadShell(ref);
-  const children = useThreadRelationshipShells(ref).filter(
-    ({ lineage }) =>
-      lineage.parentThreadId === threadId && lineage.relationshipToParent === "subagent",
-  );
-  const active = isActiveWork(item);
-  const merged =
-    !active &&
-    (shell?.pullRequests.some((pullRequest) => pullRequest.snapshot?.state === "merged") ?? false);
-  const title = shell?.title ?? gt`Thread not loaded`;
-  if (children.length === 0) return <WorkButton item={item} title={title} merged={merged} />;
-  const running = children.filter(isLiveSubagentShell).length;
-  return (
-    <div className={cn("rounded-lg", open && "bg-black/[0.025] dark:bg-white/[0.035]")}>
-      <div className={ROW_CLASS}>
-        <ThreadHoverCardTrigger
-          card={title}
-          side="left"
-          render={
-            <button
-              type="button"
-              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-              onClick={() => openThread("threads", item.environmentId, threadId)}
-            />
-          }
-        >
-          <StatusMark running={active} merged={merged} />
-          <WorkTitle active={active}>{title}</WorkTitle>
-        </ThreadHoverCardTrigger>
-        {running > 0 ? (
-          <span className="shrink-0 text-xs text-info-foreground">
-            {gt`${{ count: running }} running`}
-          </span>
-        ) : null}
-        <button
-          type="button"
-          className="cursor-pointer rounded p-0.5"
-          aria-expanded={open}
-          aria-label={open ? gt`Hide its threads` : gt`Show its threads`}
-          onClick={() => setOpen(!open)}
-        >
-          <ChevronRightIcon
-            className={cn(
-              "size-3.5 text-muted-foreground transition-transform",
-              open && "rotate-90",
-            )}
-            aria-hidden
-          />
-        </button>
-        <Age at={item.at} />
-      </div>
-      {open ? (
-        <ul className="m-0 flex list-none flex-col gap-0.5 px-1.5 pb-1.5">
-          {children.map((child) => (
-            <li key={child.id}>
-              <ThreadHoverCardTrigger
-                card={child.title}
-                side="left"
-                render={
-                  <button
-                    type="button"
-                    className={cn(ROW_CLASS, "h-7.5 gap-2.5 pl-2.5")}
-                    onClick={() => openThread("threads", item.environmentId, child.id)}
-                  />
-                }
-              >
-                <StatusMark running={isLiveSubagentShell(child)} small />
-                <span className="min-w-0 flex-1 truncate text-xs text-foreground/80">
-                  {child.title}
-                </span>
-                <Age at={DateTime.formatIso(child.createdAt)} />
-              </ThreadHoverCardTrigger>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
   );
 }
