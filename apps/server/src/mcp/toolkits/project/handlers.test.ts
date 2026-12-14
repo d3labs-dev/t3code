@@ -1265,3 +1265,70 @@ it.effect(
       ).toEqual([agentThread.id]);
     }),
 );
+
+it.effect("a Bot's launch without a project starts a scratch thread, not one in its folder", () =>
+  Effect.gen(function* () {
+    const scratchProject = ProjectId.make("project:scratch");
+    const botThread = {
+      ...McpToolAccessTestkit.liveThreadShell(ThreadId.make("thread:bot")),
+      projectId: ProjectId.make("project:bot-folder"),
+    };
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const harness = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched,
+      callerThread: botThread,
+    });
+    const services = Layer.mergeAll(
+      harness.dependencies,
+      Layer.succeed(McpInvocationContext.McpInvocationContext, {
+        environmentId: EnvironmentId.make("environment"),
+        requestNamespace: `thread:${botThread.id}`,
+        thread: {
+          threadId: botThread.id,
+          providerSessionId: "provider-session-bot",
+          providerInstanceId: botThread.modelSelection.instanceId,
+        },
+        client: undefined,
+        bot: { codingThreads: true },
+        issuedAt: 0,
+        capabilities: new Set(["orchestration" as const]),
+      }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        namedProjectsRoot: "/projects",
+        isScratchProject: (projectId) => Effect.succeed(projectId === scratchProject),
+        ensureScratchProject: Effect.succeed({ projectId: scratchProject }),
+      }),
+      Layer.mock(Project.ProjectService)({
+        getById: (id) =>
+          Effect.succeed(
+            id === scratchProject || id === harness.projectId
+              ? Option.some({
+                  id,
+                  workspaceRoot: `/projects/${id}`,
+                  defaultModelSelection: harness.modelSelection,
+                } as unknown as ProjectRecord)
+              : Option.none(),
+          ),
+        workspaceScanDirectory: Effect.succeed,
+      }),
+    );
+    const launch = (target: { readonly projectId?: ProjectId }) =>
+      ProjectToolkit.pipe(
+        Effect.flatMap((toolkit) =>
+          toolkit
+            .handle("t3_thread_launch", { ...target, title: "Fix typo", message: "Fix it." })
+            .pipe(Stream.unwrap, Stream.runCollect),
+        ),
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provideMerge(services),
+          ),
+        ),
+      );
+
+    yield* launch({});
+    yield* launch({ projectId: harness.projectId });
+    expect(launched.map((input) => input.projectId)).toEqual([scratchProject, harness.projectId]);
+  }),
+);
