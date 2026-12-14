@@ -15,11 +15,17 @@ import {
   type OrchestrationV2ThreadShell,
   RunId,
   ThreadId,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2ServerCommand,
+  MessageId,
+  RuntimeRequestId,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
+import * as Queue from "effect/Queue";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -1176,7 +1182,13 @@ const noticeServer = (input: {
   readonly runEnds: Effect.Effect<"completed">;
   readonly told: Array<{ readonly threadId: ThreadId; readonly text: string }>;
   readonly onTold: Deferred.Deferred<void>;
+  /** The launched thread's domain events, and the requests it has pending at a start. */
+  readonly events?: Queue.Queue<OrchestrationV2DomainEvent>;
+  readonly pendingRequests?: ReadonlyArray<OrchestrationV2RuntimeRequest>;
+  readonly dispatched?: Queue.Queue<OrchestrationV2ServerCommand>;
 }) => {
+  // Every message to the caller stays queued, so a withdrawn one can be found.
+  const queuedForCaller = new Map<MessageId, RunId>();
   const harness = clientLaunchHarness({
     runtimeModeCeiling: "full-access",
     launched: [],
@@ -1212,10 +1224,27 @@ const noticeServer = (input: {
         Effect.succeed(threadId === input.caller.id ? input.caller : null),
       waitForThread: () =>
         input.runEnds.pipe(Effect.map((status) => ({ timedOut: false, run: { status } }) as never)),
+      streamDomainEvents:
+        input.events === undefined ? Stream.never : Stream.fromQueue(input.events),
+      getThreadRecords: (threadId) =>
+        Effect.succeed({
+          runtimeRequests: input.pendingRequests ?? [],
+          runs:
+            threadId === input.caller.id
+              ? [...queuedForCaller].map(([userMessageId, id]) => ({
+                  id,
+                  userMessageId,
+                  status: "queued",
+                }))
+              : [],
+        } as never),
       dispatch: (command) =>
         Effect.gen(function* () {
-          if (command.type === "message.dispatch")
+          if (command.type === "message.dispatch") {
             input.told.push({ threadId: command.threadId, text: command.text });
+            queuedForCaller.set(command.messageId, RunId.make(`run:${command.messageId}`));
+          }
+          if (input.dispatched !== undefined) yield* Queue.offer(input.dispatched, command);
           yield* Deferred.succeed(input.onTold, undefined);
           return {} as never;
         }),
@@ -1327,6 +1356,70 @@ it.effect("a launch notice already sent is not sent again after a restart", () =
       yield* noticeServer({ database, caller, runEnds, told, onTold: firstTold }).run(startNotices);
 
       expect(told).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect("a caller waiting on a launch notice hears its thread's questions and approvals", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const database = yield* NodeSqliteClient.layer({ filename: ":memory:" }).pipe(Layer.build);
+      const caller = McpToolAccessTestkit.liveThreadShell(ThreadId.make("thread:agent"));
+      const told: Array<{ readonly threadId: ThreadId; readonly text: string }> = [];
+      const onTold = yield* Deferred.make<void>();
+      const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+      const dispatched = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
+      const request = (id: string, kind: string, status: string) =>
+        ({
+          id: RuntimeRequestId.make(id),
+          kind,
+          status,
+        }) as unknown as OrchestrationV2RuntimeRequest;
+      const runEnds = Effect.never;
+
+      const before = noticeServer({ database, caller, runEnds, told, onTold, events, dispatched });
+      const launchedThread = yield* before.run(
+        Effect.gen(function* () {
+          const launched = (yield* before.launch({})).at(-1)?.result;
+          const threadId =
+            launched !== undefined && "threadId" in launched ? launched.threadId : null;
+          if (threadId === null) return yield* Effect.die("The launch failed.");
+          yield* startNotices;
+          const raise = (payload: OrchestrationV2RuntimeRequest) =>
+            Queue.offer(events, {
+              type: "runtime-request.updated",
+              threadId,
+              payload,
+            } as unknown as OrchestrationV2DomainEvent).pipe(
+              Effect.andThen(Queue.take(dispatched)),
+            );
+          yield* raise(request("request:question", "user_input", "pending"));
+          yield* raise(request("request:approval", "command", "pending"));
+          // Answered before the caller ran its message: the message is taken back.
+          const withdrawn = yield* raise(request("request:question", "user_input", "resolved"));
+          expect(withdrawn).toMatchObject({ type: "queued-run.cancel", threadId: caller.id });
+          return threadId;
+        }),
+      );
+
+      // A question raised while the server was down reaches the caller when it starts.
+      const after = noticeServer({
+        database,
+        caller,
+        runEnds,
+        told,
+        onTold,
+        dispatched,
+        pendingRequests: [request("request:while-down", "user_input", "pending")],
+      });
+      yield* after.run(startNotices.pipe(Effect.andThen(Queue.take(dispatched))));
+
+      expect(told.map(({ threadId }) => threadId)).toEqual([caller.id, caller.id, caller.id]);
+      expect(told[0]?.text).toContain(
+        `asked a question. Read it with t3_pending_request action read, threadId ${launchedThread}, and requestId request:question.`,
+      );
+      expect(told[1]?.text).toContain("is waiting for the user to approve a command request");
+      expect(told[2]?.text).toContain("requestId request:while-down");
     }),
   ),
 );

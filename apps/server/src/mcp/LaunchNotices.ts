@@ -2,11 +2,14 @@ import {
   CommandId,
   EnvironmentId,
   MessageId,
+  type OrchestrationV2RuntimeRequest,
   type OrchestratorMcpFailure,
   ProjectId,
+  ProviderRequestKind,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -17,6 +20,7 @@ import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
@@ -44,6 +48,8 @@ export type LaunchNotice = typeof LaunchNotice.Type;
 const decodeStoredNotice = Schema.decodeUnknownOption(Schema.fromJsonString(LaunchNotice));
 const encodeStoredNotice = Schema.encodeSync(Schema.fromJsonString(LaunchNotice));
 
+const isApprovalKind = Schema.is(ProviderRequestKind);
+
 const noticeKey = (notice: LaunchNotice) =>
   `${notice.environmentId ?? "here"}:${notice.threadId}:${notice.runId}`;
 
@@ -55,7 +61,8 @@ const isFinal = (error: OrchestratorMcpFailure) =>
 
 /**
  * `t3_thread_launch`'s `notifyOnCompletion`. A notice is stored until its caller is told, so a
- * restart resumes the wait; the notice's stable ids make one sent again a replay.
+ * restart resumes the wait; the notice's stable ids make one sent again a replay. While it waits
+ * here, the caller also hears each question and approval the launched thread raises.
  */
 export class LaunchNotices extends Context.Service<
   LaunchNotices,
@@ -77,6 +84,8 @@ const make = Effect.gen(function* () {
   const retry = yield* FollowRetrySchedule;
   // Watches live as long as this service, so shutting down stops them.
   const watchers = yield* Scope.Scope;
+  // A busy caller's thread lock delays only its own messages, which stay in event order.
+  const callerReactions = yield* KeyedLock.makeRunner<ThreadId>();
   yield* sql`
     CREATE TABLE IF NOT EXISTS pending_launch_notices (
       notice_key TEXT PRIMARY KEY,
@@ -188,14 +197,126 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const requestKey = (notice: LaunchNotice, request: OrchestrationV2RuntimeRequest["id"]) =>
+    `${notice.callerThreadId}:${notice.threadId}:${request}`;
+
+  // As a delegated task's question reaches its parent: one queued message per request.
+  const askCaller = Effect.fn("LaunchNotices.askCaller")(function* (
+    notice: LaunchNotice,
+    request: OrchestrationV2RuntimeRequest,
+  ) {
+    const asked =
+      request.kind === "user_input"
+        ? "question"
+        : isApprovalKind(request.kind)
+          ? "approval"
+          : undefined;
+    if (asked === undefined) return;
+    const caller = yield* threads.getThreadShell(notice.callerThreadId);
+    if (caller === null || caller.deletedAt !== null || caller.archivedAt !== null) return;
+    const key = requestKey(notice, request.id);
+    const launched = `The thread you launched, ${notice.link ?? notice.threadId},`;
+    yield* threads.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`server:launch-notice-request:${key}`),
+      threadId: notice.callerThreadId,
+      messageId: MessageId.make(`message:launch-notice-request:${key}`),
+      text:
+        asked === "question"
+          ? `${launched} asked a question. Read it with t3_pending_request action read, threadId ${notice.threadId}, and requestId ${request.id}. Answer it with action respond when the answer follows from your instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.`
+          : `${launched} is waiting for the user to approve a ${request.kind} request. Only the user can approve it; tell them if they need to act.`,
+      notification: {
+        source: { kind: "system" },
+        outcome: "updated",
+        summary: `Launched thread has ${asked === "question" ? "a question" : "an approval"}`,
+      },
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+      creationSource: "server",
+    });
+  });
+
+  // A request answered before its message ran takes the message back.
+  const withdraw = Effect.fn("LaunchNotices.withdraw")(function* (
+    notice: LaunchNotice,
+    requestId: OrchestrationV2RuntimeRequest["id"],
+  ) {
+    const key = requestKey(notice, requestId);
+    const messageId = MessageId.make(`message:launch-notice-request:${key}`);
+    const { runs } = yield* threads.getThreadRecords(notice.callerThreadId, ["runs"]);
+    const queued = runs.find((run) => run.status === "queued" && run.userMessageId === messageId);
+    if (queued === undefined) return;
+    yield* threads.dispatch({
+      type: "queued-run.cancel",
+      commandId: CommandId.make(`server:launch-notice-request-cancel:${key}`),
+      threadId: notice.callerThreadId,
+      runId: queued.id,
+    });
+  });
+
+  const storedNotices = sql<{
+    readonly notice: string;
+  }>`SELECT notice FROM pending_launch_notices`.pipe(
+    Effect.map((rows) => rows.flatMap((row) => Option.toArray(decodeStoredNotice(row.notice)))),
+  );
+
+  const onRequest = (request: OrchestrationV2RuntimeRequest, threadId: ThreadId) =>
+    storedNotices.pipe(
+      Effect.flatMap((notices) =>
+        Effect.forEach(
+          notices.filter((notice) => notice.environmentId === null && notice.threadId === threadId),
+          (notice) =>
+            callerReactions.run(
+              notice.callerThreadId,
+              (request.status === "pending"
+                ? askCaller(notice, request)
+                : withdraw(notice, request.id)
+              ).pipe(Effect.ignoreCause({ log: true })),
+            ),
+          { discard: true },
+        ),
+      ),
+      Effect.ignoreCause({ log: true }),
+    );
+
+  const withdrawAll = (notice: LaunchNotice) =>
+    threads.getThreadRecords(notice.threadId, ["runtimeRequests"]).pipe(
+      Effect.flatMap(({ runtimeRequests }) =>
+        Effect.forEach(runtimeRequests, (request) => withdraw(notice, request.id), {
+          discard: true,
+        }),
+      ),
+      Effect.ignoreCause({ log: true }),
+    );
+
+  // Requests already pending when a wait resumes; their stable ids make a repeat a replay.
+  const askPendingHere = (notice: LaunchNotice) =>
+    threads
+      .getThreadRecords(notice.threadId, ["runtimeRequests"], {
+        runtimeRequestStatuses: ["pending"],
+      })
+      .pipe(
+        Effect.flatMap(({ runtimeRequests }) =>
+          Effect.forEach(runtimeRequests, (request) => askCaller(notice, request), {
+            discard: true,
+          }),
+        ),
+        Effect.ignoreCause({ log: true }),
+      );
+
   // A notice that fails to send stays stored, so the next start sends it again.
   const follow = Effect.fn("LaunchNotices.follow")(
     function* (notice: LaunchNotice) {
+      if (notice.environmentId === null) yield* askPendingHere(notice);
       const status =
         notice.environmentId === null
           ? yield* endedHere(notice)
           : yield* endedThere(notice, notice.environmentId);
       if (status !== undefined) yield* tell(notice, status);
+      // The end notice points the caller at the thread, so a request message still queued goes.
+      if (notice.environmentId === null)
+        yield* callerReactions.run(notice.callerThreadId, withdrawAll(notice));
       yield* sql`DELETE FROM pending_launch_notices WHERE notice_key = ${noticeKey(notice)}`;
     },
     (effect) =>
@@ -213,20 +334,17 @@ const make = Effect.gen(function* () {
       ON CONFLICT (notice_key) DO NOTHING
     `.pipe(Effect.ignore({ log: true }), Effect.andThen(follow(notice)));
 
-  const start: LaunchNotices["Service"]["start"] = sql<{
-    readonly notice: string;
-  }>`SELECT notice FROM pending_launch_notices`.pipe(
-    Effect.flatMap((rows) =>
-      Effect.forEach(
-        rows.flatMap((row) => Option.toArray(decodeStoredNotice(row.notice))),
-        follow,
-        {
-          discard: true,
-        },
-      ),
-    ),
-    Effect.ignoreCause({ log: true }),
-  );
+  const start: LaunchNotices["Service"]["start"] = Effect.gen(function* () {
+    // Subscribed before the stored waits resume, so a request between the two is not missed.
+    yield* Stream.runForEach(threads.streamDomainEvents, (event) =>
+      event.type === "runtime-request.updated"
+        ? onRequest(event.payload, event.threadId)
+        : Effect.void,
+    ).pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(watchers, { startImmediately: true }));
+    yield* storedNotices.pipe(
+      Effect.flatMap((notices) => Effect.forEach(notices, follow, { discard: true })),
+    );
+  }).pipe(Effect.ignoreCause({ log: true }));
 
   return LaunchNotices.of({ watch, start });
 });
