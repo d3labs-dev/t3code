@@ -39,6 +39,12 @@ export function cardOutcome(
       answered: false,
       label: resolve(msg({ context: "a card that ended without an answer" })`Closed`),
     };
+  if ("reply" in request.card) {
+    return {
+      answered: true,
+      label: [resolve(msg`You answered`), request.card.reply].join(" · "),
+    };
+  }
   const { actionId, values } = request.card;
   const action = item.actions.find((candidate) => candidate.id === actionId)?.label ?? actionId;
   const picked = item.field === undefined ? [] : cardChoices(values[item.field.name]);

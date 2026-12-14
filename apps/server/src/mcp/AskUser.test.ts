@@ -320,6 +320,34 @@ it.effect("a blocking card returns the action and values the user submits, Other
   }).pipe(Effect.provide(orchestration)),
 );
 
+it.effect("a card of buttons takes the user's own words as the answer, waiting or not", () =>
+  Effect.gen(function* () {
+    yield* seedRunningThread;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const service = yield* mcpService;
+    const held = yield* service
+      .askUser(scope, { ...mergeCard, blocking: true, clientRequestId: "held" })
+      .pipe(Effect.forkChild);
+    yield* settle;
+    yield* respond((yield* cardRequest)!.id, "Wait for the e2e run", 1);
+    yield* TestClock.adjust(Duration.seconds(1));
+    assert.deepEqual(yield* Fiber.join(held), {
+      status: "answered",
+      reply: "Wait for the e2e run",
+    });
+
+    yield* service.askUser(scope, { ...mergeCard, clientRequestId: "later" });
+    const { runtimeRequests } = yield* orchestrator.getThreadRecords(threadId, ["runtimeRequests"]);
+    const later = runtimeRequests.find(
+      (request) => request.kind === "card" && request.status === "pending",
+    )!;
+    yield* respond(later.id, "Merge after lunch", 2);
+    const { messages } = yield* orchestrator.getThreadRecords(threadId, ["messages"]);
+    const wake = messages.find((message) => message.notification !== undefined);
+    assert.include(wake!.text, "in their own words: Merge after lunch");
+  }).pipe(Effect.provide(orchestration)),
+);
+
 it.effect("hiding a card answers a waiting call with hidden and closes the card", () =>
   Effect.gen(function* () {
     yield* seedRunningThread;
@@ -417,7 +445,7 @@ it.effect("a newer card on the same topic withdraws the pending one, and both as
   }).pipe(Effect.provide(orchestration)),
 );
 
-it.effect("rejects an answer with an unknown action or a missing required field", () =>
+it.effect("rejects a blank answer or a missing required field", () =>
   Effect.gen(function* () {
     yield* seedRunningThread;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -429,9 +457,9 @@ it.effect("rejects an answer with an unknown action or a missing required field"
       (request) => request.kind === "card",
     );
     const noOne = yield* respond(formRequest!.id, " ", 1).pipe(Effect.flip);
-    const approve = yield* respond(mergeRequest!.id, "approve", 2).pipe(Effect.flip);
+    const blank = yield* respond(mergeRequest!.id, " ", 2).pipe(Effect.flip);
     assert.instanceOf(noOne, Orchestrator.OrchestratorDispatchError);
-    assert.instanceOf(approve, Orchestrator.OrchestratorDispatchError);
+    assert.instanceOf(blank, Orchestrator.OrchestratorDispatchError);
     const after = yield* orchestrator.getThreadRecords(threadId, ["runtimeRequests"]);
     assert.deepEqual(
       after.runtimeRequests.map(({ status }) => status),

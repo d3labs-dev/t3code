@@ -48,7 +48,6 @@ export function cardQuestion(
       value: action.id,
     })),
     multiSelect: false,
-    allowCustomAnswer: false,
   };
 }
 
@@ -61,7 +60,11 @@ export function cardAnswer(
   const firstAction = card.actions[0]?.id ?? "";
   const { field } = card;
   if (field === undefined) {
-    return { actionId: typeof answer === "string" ? answer : firstAction, values: {} };
+    if (typeof answer !== "string") return { actionId: firstAction, values: {} };
+    const reply = answer.trim();
+    return reply === "" || card.actions.some((action) => action.id === reply)
+      ? { actionId: reply, values: {} }
+      : { reply };
   }
   const multiple = field.type === "choice" && field.multiple === true;
   const value =
