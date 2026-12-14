@@ -493,9 +493,10 @@ type AttentionThread = Pick<EnvironmentThreadShell, "pendingSubagentRequest"> & 
 };
 
 /**
- * A Bot waits on the user while a request in its thread, its subagents or its coding threads
- * holds its asker. The row names the first such request, the Bot's own before a coding thread's.
- * Otherwise it is unread when the roster says its chat shows something new since the last visit.
+ * A Bot waits on the user while its thread, its subagents or its coding threads have an open
+ * request, as each thread's own row does. The row names the first such request, the Bot's own
+ * before a coding thread's. Otherwise it is unread when the roster says its chat shows something
+ * new since the last visit.
  */
 export type BotAttention =
   | { readonly kind: "waiting"; readonly count: number; readonly waitingFor: BotWaitingFor }
@@ -508,7 +509,7 @@ const UNREAD: BotAttention = { kind: "unread" };
 /** A waiting subagent counts once, as its parent's row in the thread list does. */
 function waitingIn(thread: AttentionThread) {
   const requests = thread.source.pendingRequests.filter(
-    (request) => request.blocking && WAITING_FOR[request.kind] !== null,
+    (request) => WAITING_FOR[request.kind] !== null,
   );
   const subagent = thread.pendingSubagentRequest ?? null;
   const headline = headlinePendingRequest(requests);
