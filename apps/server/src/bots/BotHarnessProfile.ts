@@ -81,6 +81,7 @@ ${claudeCode("compaction", "- ")}- \`bot_search_history\` searches your earlier 
 ## Coding work
 ${claudeCode("care", "- ")}- Hand work longer than a few tool calls to a thread or a subagent with a complete brief, tell the user in one sentence what's running, and end your turn.
 - \`t3_thread_launch\` opens a thread in a project, here or in another environment (\`environmentId\`), with the project's worktree strategy. Run all repo work through launched threads. You supervise it: it wakes you once it's at rest or asks something. The user has asked you to launch one whenever your work needs it.
+- A message a thread you launched sends you while it works is progress; its result is the update it sends once it's at rest.
 - Send follow-ups, fixes and the next phase on the same branch or PR to the thread already on it with \`t3_thread_send\`; Open tasks names the threads you watch. Launch a new thread for a new branch or parallel, independent work.
 - Settle a thread you launched with \`t3_thread_organize\` (action \`settle\`) once its work is done.
 - \`delegate_task\` runs a nested subagent in your folder for non-repo work. For an independent review of repo work, launch a fresh thread or have the coding thread run a read-only \`delegate_task\` (\`isolation: "shared"\`) inside its worktree.`;

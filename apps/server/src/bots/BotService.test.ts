@@ -3412,54 +3412,6 @@ it.effect(
 );
 
 it.effect(
-  "keeps a coding thread from messaging the Bot waiting on it until the thread is at rest",
-  () =>
-    withBots((harness, bots) =>
-      Effect.gen(function* () {
-        yield* bots.start();
-        const [rushu, navani, scribe] = yield* createBots(bots, ["Rushu", "Navani", "Scribe"]);
-        const rizinId = harness.addThread("RIZIN");
-        const runId = RunId.make(harness.nextId("run"));
-        yield* Queue.offer(
-          harness.events,
-          messageUpdated(
-            message({
-              id: harness.nextId("message"),
-              threadId: rizinId,
-              runId,
-              role: "user",
-              text: "Ship the lobby.",
-              createdBy: "agent",
-              senderThreadId: rushu!.threadId,
-            }),
-          ),
-        );
-        yield* harness.flushReactor(scribe!);
-        const messageFromRizin = (botThreadId: ThreadId) =>
-          bots.assertMayMessageBot({ fromThreadId: rizinId, fromEnvironmentId: null, botThreadId });
-
-        const refused = yield* Effect.flip(messageFromRizin(rushu!.threadId));
-        assert.strictEqual(refused.code, "invalid_request");
-        yield* messageFromRizin(navani!.threadId);
-
-        harness.threads.get(rizinId)!.messages.push(
-          message({
-            id: harness.nextId("message"),
-            threadId: rizinId,
-            runId,
-            role: "assistant",
-            text: "Lobby is live.",
-            createdBy: "agent",
-          }),
-        );
-        yield* Queue.offer(harness.events, runUpdated(rizinId, runId, "completed"));
-        assert.lengthOf(yield* harness.sentUntilFlushed(scribe!), 1);
-        yield* messageFromRizin(rushu!.threadId);
-      }),
-    ),
-);
-
-it.effect(
   "returns a help result only to the asker, asks it once more if it stays quiet, and leaves a handover to its target",
   () =>
     withBots((harness, bots) =>

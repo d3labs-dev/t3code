@@ -132,15 +132,6 @@ export class BotService extends Context.Service<
       threadId: ThreadId,
     ) => Effect.Effect<Option.Option<BotRecord>, BotError>;
     /**
-     * Refuses a message from a coding thread to a Bot waiting on its work. The Bot acts on the
-     * thread's at-rest wake, so a message sent mid-work would read as the result.
-     */
-    readonly assertMayMessageBot: (input: {
-      readonly fromThreadId: ThreadId;
-      readonly fromEnvironmentId: EnvironmentId | null;
-      readonly botThreadId: ThreadId;
-    }) => Effect.Effect<void, BotError>;
-    /**
      * Starts the bot's thread idle: no turn runs until someone messages it. A `createdByThreadId`
      * counts against that thread's `BOT_CREATIONS_PER_THREAD`.
      */
@@ -838,27 +829,6 @@ const make = Effect.gen(function* () {
 
   const getByThreadId: BotService["Service"]["getByThreadId"] = (threadId) =>
     store.findByThreadId(threadId).pipe(Effect.mapError(failed("Couldn't read the Bot.")));
-
-  const assertMayMessageBot: BotService["Service"]["assertMayMessageBot"] = Effect.fn(
-    "BotService.assertMayMessageBot",
-  )(function* (input) {
-    const bot = yield* store
-      .findByThreadId(input.botThreadId)
-      .pipe(Effect.mapError(failed("Couldn't read the Bot.")));
-    if (Option.isNone(bot)) return;
-    const open = yield* store
-      .findOpenTasksByTargetThread(input.fromThreadId)
-      .pipe(Effect.mapError(failed("Couldn't read the Bot's tasks.")));
-    const waits = byKind(open).threadTasks.some(
-      (task) =>
-        task.requesterBotId === bot.value.id &&
-        task.watchedEnvironmentId === input.fromEnvironmentId,
-    );
-    if (!waits) return;
-    return yield* invalidRequest(
-      `Bot @${bot.value.slug} reads this thread's final message when its work ends, so it gets no messages from it before then. Put what it needs in your final message.`,
-    );
-  });
 
   const assertCanCreateFrom: BotService["Service"]["assertCanCreateFrom"] = Effect.fn(
     "BotService.assertCanCreateFrom",
@@ -2446,7 +2416,6 @@ const make = Effect.gen(function* () {
     get,
     getBySlug,
     getByThreadId,
-    assertMayMessageBot,
     create,
     propose,
     createProposed,
