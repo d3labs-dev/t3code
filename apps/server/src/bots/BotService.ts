@@ -132,6 +132,15 @@ export class BotService extends Context.Service<
       threadId: ThreadId,
     ) => Effect.Effect<Option.Option<BotRecord>, BotError>;
     /**
+     * Refuses a message from a coding thread to a Bot waiting on its work. The Bot acts on the
+     * thread's at-rest wake, so a message sent mid-work would read as the result.
+     */
+    readonly assertMayMessageBot: (input: {
+      readonly fromThreadId: ThreadId;
+      readonly fromEnvironmentId: EnvironmentId | null;
+      readonly botThreadId: ThreadId;
+    }) => Effect.Effect<void, BotError>;
+    /**
      * Starts the bot's thread idle: no turn runs until someone messages it. A `createdByThreadId`
      * counts against that thread's `BOT_CREATIONS_PER_THREAD`.
      */
@@ -829,6 +838,27 @@ const make = Effect.gen(function* () {
 
   const getByThreadId: BotService["Service"]["getByThreadId"] = (threadId) =>
     store.findByThreadId(threadId).pipe(Effect.mapError(failed("Couldn't read the Bot.")));
+
+  const assertMayMessageBot: BotService["Service"]["assertMayMessageBot"] = Effect.fn(
+    "BotService.assertMayMessageBot",
+  )(function* (input) {
+    const bot = yield* store
+      .findByThreadId(input.botThreadId)
+      .pipe(Effect.mapError(failed("Couldn't read the Bot.")));
+    if (Option.isNone(bot)) return;
+    const open = yield* store
+      .findOpenTasksByTargetThread(input.fromThreadId)
+      .pipe(Effect.mapError(failed("Couldn't read the Bot's tasks.")));
+    const waits = byKind(open).threadTasks.some(
+      (task) =>
+        task.requesterBotId === bot.value.id &&
+        task.watchedEnvironmentId === input.fromEnvironmentId,
+    );
+    if (!waits) return;
+    return yield* invalidRequest(
+      `Bot @${bot.value.slug} reads this thread's final message when its work ends, so it gets no messages from it before then. Put what it needs in your final message.`,
+    );
+  });
 
   const assertCanCreateFrom: BotService["Service"]["assertCanCreateFrom"] = Effect.fn(
     "BotService.assertCanCreateFrom",
@@ -1840,7 +1870,7 @@ const make = Effect.gen(function* () {
 
   /**
    * The Bot owes the user a text about each outcome its run carries. A quiet run is asked once
-   * more; after a second silence nothing is owed, so it can never loop.
+   * more, and a failed one gets its wake again; after that nothing is owed, so it can never loop.
    */
   const reaskIfQuiet = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
     const owed = yield* store.findOwedByRun(run.id);
@@ -1852,10 +1882,10 @@ const make = Effect.gen(function* () {
     const reply = latestMessage(
       messages.filter((message) => message.role === "assistant" && message.runId === run.id),
     );
-    // A run that was stopped or failed isn't the Bot staying quiet, and asking again would
-    // restart work the user just stopped.
+    // Asking again after a stop would restart work the user just stopped.
     const answered =
-      run.status !== "completed" || (reply !== undefined && !isBotNoReplyMessage(reply.text));
+      (run.status !== "completed" && run.status !== "failed") ||
+      (reply !== undefined && !isBotNoReplyMessage(reply.text));
     for (const { task, outcomeKey, reasked } of owed) {
       const settled = { taskId: task.id, runId: run.id };
       if (answered || reasked) {
@@ -1876,7 +1906,10 @@ const make = Effect.gen(function* () {
       const reaskRunId = yield* wakeRequester(task, {
         key: `${BOT_WORK_WAKE_PREFIX.reask}${task.id}:${outcomeKey}`,
         ...(task.kind === "thread" ? { from: threadSender(task, title) } : {}),
-        text: `[You haven't told the user ${task.kind === "thread" ? `about your coding thread yet: ${title} (${task.targetThreadId})` : `what ${title} found yet (task ${task.id})`}. ${TEXT_THE_USER} what's ready and its link.]${links === undefined ? "" : `\n\n${links}`}`,
+        text:
+          run.status === "failed" && wakes[0] !== undefined
+            ? wakes[0].text
+            : `[You haven't told the user ${task.kind === "thread" ? `about your coding thread yet: ${title} (${task.targetThreadId})` : `what ${title} found yet (task ${task.id})`}. ${TEXT_THE_USER} what's ready and its link.]${links === undefined ? "" : `\n\n${links}`}`,
       });
       if (reaskRunId === null) yield* store.settleOwed(settled);
       else yield* store.moveOwedToReask({ ...settled, fromRunId: run.id, toRunId: reaskRunId });
@@ -2413,6 +2446,7 @@ const make = Effect.gen(function* () {
     get,
     getBySlug,
     getByThreadId,
+    assertMayMessageBot,
     create,
     propose,
     createProposed,

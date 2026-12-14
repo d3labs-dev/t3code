@@ -1,6 +1,9 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import * as BotService from "../../../bots/BotService.ts";
 
 import * as LinkedRunFollower from "../../../peer/LinkedRunFollower.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
@@ -222,6 +225,31 @@ const handlers = {
       (input) =>
         Effect.gen(function* () {
           const scope = yield* McpInvocationContext.McpInvocationContext;
+          const sender =
+            scope.thread === undefined
+              ? scope.client?.senderThread
+              : { threadId: scope.thread.threadId, environmentId: null };
+          const bots = yield* Effect.serviceOption(BotService.BotService);
+          if (sender !== undefined && Option.isSome(bots)) {
+            yield* bots.value
+              .assertMayMessageBot({
+                fromThreadId: sender.threadId,
+                fromEnvironmentId: sender.environmentId,
+                botThreadId: input.threadId,
+              })
+              .pipe(
+                Effect.mapError(
+                  (error) =>
+                    new OrchestratorMcpFailure({
+                      code:
+                        error.code === "invalid_request"
+                          ? "thread_not_sendable"
+                          : "orchestration_error",
+                      message: error.message,
+                    }),
+                ),
+              );
+          }
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           return yield* service.sendToThread(scope, input);
         }),

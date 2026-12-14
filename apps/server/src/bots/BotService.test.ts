@@ -3315,7 +3315,7 @@ it.effect(
 );
 
 it.effect(
-  "asks a Bot that stays quiet about its finished coding thread once more, then stops",
+  "asks a Bot that stays quiet about its finished coding thread once more, wakes it again after a failed wake turn, then stops",
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
@@ -3402,6 +3402,59 @@ it.effect(
 
         const [stoppedWake] = yield* finishRound("Add chat.", "Chat is live.");
         assert.deepStrictEqual(yield* botAnswers(runOf(stoppedWake!), "", "interrupted"), []);
+
+        const [failedWake] = yield* finishRound("Add search.", "Search is live.");
+        const [retriedWake] = yield* botAnswers(runOf(failedWake!), "", "failed");
+        assert.strictEqual(retriedWake!.text, failedWake!.text);
+        assert.deepStrictEqual(yield* botAnswers(runOf(retriedWake!), "", "failed"), []);
+      }),
+    ),
+);
+
+it.effect(
+  "keeps a coding thread from messaging the Bot waiting on it until the thread is at rest",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.start();
+        const [rushu, navani, scribe] = yield* createBots(bots, ["Rushu", "Navani", "Scribe"]);
+        const rizinId = harness.addThread("RIZIN");
+        const runId = RunId.make(harness.nextId("run"));
+        yield* Queue.offer(
+          harness.events,
+          messageUpdated(
+            message({
+              id: harness.nextId("message"),
+              threadId: rizinId,
+              runId,
+              role: "user",
+              text: "Ship the lobby.",
+              createdBy: "agent",
+              senderThreadId: rushu!.threadId,
+            }),
+          ),
+        );
+        yield* harness.flushReactor(scribe!);
+        const messageFromRizin = (botThreadId: ThreadId) =>
+          bots.assertMayMessageBot({ fromThreadId: rizinId, fromEnvironmentId: null, botThreadId });
+
+        const refused = yield* Effect.flip(messageFromRizin(rushu!.threadId));
+        assert.strictEqual(refused.code, "invalid_request");
+        yield* messageFromRizin(navani!.threadId);
+
+        harness.threads.get(rizinId)!.messages.push(
+          message({
+            id: harness.nextId("message"),
+            threadId: rizinId,
+            runId,
+            role: "assistant",
+            text: "Lobby is live.",
+            createdBy: "agent",
+          }),
+        );
+        yield* Queue.offer(harness.events, runUpdated(rizinId, runId, "completed"));
+        assert.lengthOf(yield* harness.sentUntilFlushed(scribe!), 1);
+        yield* messageFromRizin(rushu!.threadId);
       }),
     ),
 );
