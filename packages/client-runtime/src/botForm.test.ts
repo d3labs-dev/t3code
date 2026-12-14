@@ -190,7 +190,7 @@ describe("Bot capabilities", () => {
 });
 
 describe("botGroupSuggestions", () => {
-  it("lists the environment's active groups once, sorted", () => {
+  it("lists the environment's active and added groups once, sorted", () => {
     const bots = [
       { environmentId: local, bot: bot("a", { groupName: "Ops" }) },
       { environmentId: local, bot: bot("b", { groupName: "Design" }) },
@@ -201,12 +201,17 @@ describe("botGroupSuggestions", () => {
       },
       { environmentId: remote, bot: bot("e", { groupName: "Remote" }) },
     ].map((entry) => ({ ...entry, status: "idle" as const }));
-    expect(botGroupSuggestions(bots, local)).toEqual(["Design", "Ops"]);
+    const groups = [
+      { environmentId: local, name: "Later" },
+      { environmentId: remote, name: "Elsewhere" },
+    ];
+    expect(botGroupSuggestions({ bots, groups }, local)).toEqual(["Design", "Later", "Ops"]);
   });
 
   it("offers starter groups when the environment has none", () => {
-    expect(botGroupSuggestions([], local)).toEqual(["Engineering", "Operations", "Creative"]);
-    expect(botGroupSuggestions([], null)).toEqual(["Engineering", "Operations", "Creative"]);
+    const none = { bots: [], groups: [] };
+    expect(botGroupSuggestions(none, local)).toEqual(["Engineering", "Operations", "Creative"]);
+    expect(botGroupSuggestions(none, null)).toEqual(["Engineering", "Operations", "Creative"]);
   });
 });
 

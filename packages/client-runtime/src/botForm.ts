@@ -19,7 +19,7 @@ import * as Record from "effect/Record";
 import { msg, type Msg } from "gt-i18n";
 
 import { BOT_AVATAR_COLORS, BOT_AVATAR_SHAPES, BOT_THEME_COLOR } from "./botAvatar.ts";
-import type { ScopedBotEntry } from "./state/bots.ts";
+import type { BotsIndex } from "./state/bots.ts";
 
 type BotSettingsField = Exclude<keyof BotRecord & keyof BotUpdateInput, "slug">;
 type BotSettings = Pick<BotRecord, BotSettingsField> & { readonly iconRules: BotIconRules };
@@ -269,19 +269,25 @@ export function botSettingsForm(
 
 const SUGGESTED_BOT_GROUPS = ["Engineering", "Operations", "Creative"];
 
-/** The groups this environment's active Bots already use, or starter names when there are none. */
+/**
+ * The groups this environment's active Bots already use or its sidebar added, or starter names
+ * when there are none.
+ */
 export function botGroupSuggestions(
-  bots: ReadonlyArray<ScopedBotEntry>,
+  index: Pick<BotsIndex, "bots" | "groups">,
   environmentId: EnvironmentId | null,
 ): ReadonlyArray<string> {
   const existing = [
-    ...new Set(
-      bots.flatMap(({ environmentId: botEnvironmentId, bot }) =>
+    ...new Set([
+      ...index.bots.flatMap(({ environmentId: botEnvironmentId, bot }) =>
         botEnvironmentId === environmentId && bot.groupName !== null && bot.archivedAt === null
           ? [bot.groupName]
           : [],
       ),
-    ),
+      ...index.groups.flatMap((group) =>
+        group.environmentId === environmentId ? [group.name] : [],
+      ),
+    ]),
   ].sort((left, right) => left.localeCompare(right));
   return existing.length > 0 ? existing : SUGGESTED_BOT_GROUPS;
 }

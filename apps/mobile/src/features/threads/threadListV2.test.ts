@@ -1723,6 +1723,7 @@ describe("Bots shelf", () => {
           ],
           backingProjectId: null,
           codingThreads: [link(manet, "manet-1"), link(manet, "manet-2"), link(navani, "navani-1")],
+          groups: [],
         },
       ],
     ]);

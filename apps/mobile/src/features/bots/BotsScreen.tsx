@@ -139,7 +139,11 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
     setCollapsedGroups((current) => ({ ...current, [groupKey]: !current[groupKey] }));
   };
 
-  const { waiting, primary, groups } = groupBotsForSidebar(activeBots, attention);
+  const { waiting, primary, groups } = groupBotsForSidebar(
+    activeBots,
+    attention,
+    normalizedQuery === "" ? index.groups : [],
+  );
   const showGroupHeaders = groups.some((group) => group.name !== null);
 
   const horizontalPadding =
@@ -332,7 +336,7 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
                         </Text>
                       </Pressable>
                     ) : null}
-                    {showGroupHeaders && collapsed ? null : (
+                    {(showGroupHeaders && collapsed) || group.bots.length === 0 ? null : (
                       <ListSection>
                         {group.bots.map((entry, idx) => {
                           const key = botKey(entry.environmentId, entry.bot.id);

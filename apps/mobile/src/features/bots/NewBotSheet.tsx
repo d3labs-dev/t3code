@@ -100,7 +100,7 @@ export function NewBotSheet(
     trimmedName.length > 0 &&
     model.selection !== null;
 
-  const groupSuggestions = botGroupSuggestions(index.bots, environmentId);
+  const groupSuggestions = botGroupSuggestions(index, environmentId);
 
   const handleRandomize = () => {
     void Haptics.selectionAsync();
