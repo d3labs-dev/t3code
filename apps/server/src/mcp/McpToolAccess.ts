@@ -443,6 +443,13 @@ const takesLinkedEnvironment = (tool: Tool.Any) => {
   );
 };
 
+// A Bot's subagent would run in the Bot's own folder; a thread it launches runs in a project or scratch.
+const botsDoNotDelegate = new OrchestratorMcpFailure({
+  code: "capability_denied",
+  message:
+    "A Bot doesn't delegate tasks. Do the work yourself, or launch a thread with t3_thread_launch.",
+});
+
 const linksUnavailable = new OrchestratorMcpFailure({
   code: "orchestration_error",
   message: "This environment cannot reach linked environments.",
@@ -470,7 +477,6 @@ const NEW_THREAD = { runsIn: "new_thread" } as const;
  * thread. A tool that starts one belongs here.
  */
 const WORK_STARTS: Readonly<Record<string, (params: never) => StartedWork | undefined>> = {
-  delegate_task: () => NEW_THREAD,
   create_threads: () => NEW_THREAD,
   t3_thread_launch: () => NEW_THREAD,
   t3_thread_transfer: (params: { readonly action: string }) =>
@@ -595,6 +601,18 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         ? Effect.void
         : refuseShellFreeBotStartingWork(workStartServices, work, forwarded);
     };
+    if (name === "delegate_task") {
+      const handle = handlers[name] as (
+        params: object,
+      ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>;
+      handlers[name] = (params: object) =>
+        Effect.gen(function* () {
+          const scope = yield* McpInvocationContext.McpInvocationContext;
+          if (scope.bot !== undefined) return yield* botsDoNotDelegate;
+          return yield* handle(params);
+        });
+      continue;
+    }
     if (!takesLinkedEnvironment(tool)) {
       if (startsWork !== undefined) {
         const handle = handlers[name] as (

@@ -1433,7 +1433,6 @@ it.effect(
       const schedule = { type: "once", runAt: "2027-01-01T00:00:00Z" };
       // [tool, arguments, where its work runs, whether it can go to a linked environment]
       const entryPoints = [
-        ["delegate_task", { task: "Run ls", mode: "async" }, "elsewhere", false],
         ["create_threads", { threads: [{ title: "Child", prompt: "Run ls" }] }, "elsewhere", false],
         ["t3_thread_launch", { title: "Child", message: "Run ls" }, "elsewhere", true],
         ["t3_thread_transfer", { action: "fork" }, "elsewhere", true],
@@ -1494,6 +1493,26 @@ it.effect(
         ),
       ),
     ),
+);
+
+it.effect("a Bot cannot delegate a task, while other threads still can", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const delegate = (caller: string, bot: McpInvocationContext.McpInvocationScope["bot"]) =>
+      server.callTool({ name: "delegate_task", arguments: { task: "Run ls", mode: "async" } }).pipe(
+        Effect.map((result) => declaredFailure(result)?.code ?? "ran"),
+        Effect.catchCause(() => Effect.succeed("ran")),
+        Effect.provideService(McpInvocationContext.McpInvocationContext, {
+          ...scope,
+          thread: { ...scope.thread!, threadId: ThreadId.make(caller) },
+          bot,
+        }),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    expect(yield* delegate("bot-with-bash", { codingThreads: true })).toBe("capability_denied");
+    expect(yield* delegate("bot-without-bash", { codingThreads: false })).toBe("capability_denied");
+    expect(yield* delegate("plain-thread", undefined)).not.toBe("capability_denied");
+  }).pipe(Effect.provide(layerBotStartingWork(() => Effect.die("unused")))),
 );
 
 it.effect("a Bot cannot start a workflow, because no thread can call t3_workflow", () =>

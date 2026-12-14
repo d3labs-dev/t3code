@@ -213,8 +213,7 @@ export class BotService extends Context.Service<
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
     /**
      * Records that a Bot supervises a run it started in a linked environment, which no event
-     * here reports. None when the caller is no Bot, the thread is a task it delegated there
-     * (which wakes it itself), or the run is already watched.
+     * here reports. None when the caller is no Bot or the run is already watched.
      */
     readonly superviseLinkedRun: (input: {
       readonly botThreadId: ThreadId;
@@ -2052,27 +2051,6 @@ const make = Effect.gen(function* () {
     });
   });
 
-  // DelegatedTaskQuestionReactor wakes the parent for a child's questions, not its approvals.
-  const wakeParentBotForApproval = Effect.fn("BotService.wakeParentBotForApproval")(function* (
-    asked: AskedRequest,
-  ) {
-    const { threadId } = asked;
-    const shell = yield* threads.getThreadShell(threadId);
-    if (shell?.lineage.relationshipToParent !== "subagent") return;
-    const { parentThreadId } = shell.lineage;
-    if (parentThreadId === null) return;
-    const bot = yield* store.findByThreadId(parentThreadId);
-    if (Option.isNone(bot)) return;
-    yield* sendToBotThread({
-      bot: bot.value,
-      commandId: CommandId.make(`${BOT_WORK_WAKE_PREFIX.outcome}${threadId}:${asked.requestId}`),
-      messageId: MessageId.make(`${BOT_WORK_WAKE_PREFIX.outcome}${threadId}:${asked.requestId}`),
-      from: { senderThreadId: threadId },
-      text: `[Delegated task update: ${shell.title} (${threadId}), status: waiting]\n\n${asked.text}`,
-      creationSource: "server",
-    });
-  });
-
   const notifyMentionedBot = Effect.fnUntraced(function* (
     message: OrchestrationV2ConversationMessage,
     botId: BotId,
@@ -2129,9 +2107,6 @@ const make = Effect.gen(function* () {
     const sender = yield* store.findByThreadId(message.senderThreadId);
     if (Option.isNone(sender)) return;
     if (Option.isSome(yield* store.findByThreadId(message.threadId))) return;
-    // delegate_task wakes its parent when the child ends, so a watch here would wake the bot twice.
-    const shell = yield* threads.getThreadShell(message.threadId);
-    if (shell?.lineage.relationshipToParent === "subagent") return;
     const helpTaskId = (yield* currentTurnMessageIds(sender.value))
       .filter((id) => id.startsWith(BOT_HELP_MESSAGE_PREFIX))
       .map(servedTaskId)
@@ -2236,16 +2211,6 @@ const make = Effect.gen(function* () {
     function* (input) {
       const bot = yield* store.findByThreadId(input.botThreadId);
       if (Option.isNone(bot)) return Option.none();
-      // A task delegated there wakes its parent when it ends, so a watch here would wake it twice.
-      const { subagents } = yield* threads.getThreadRecords(input.botThreadId, ["subagents"]);
-      if (
-        subagents.some(
-          ({ remoteChild }) =>
-            remoteChild?.environmentId === input.environmentId &&
-            remoteChild.threadId === input.threadId,
-        )
-      )
-        return Option.none();
       // A retried call returns the same run, which is already watched.
       const opened = yield* store.openThreadTask({
         kind: "thread",
@@ -2330,7 +2295,6 @@ const make = Effect.gen(function* () {
           }
           if (isRequestCard(event.payload) && event.payload.status === "waiting") {
             const asked = askedByCard(event.payload);
-            if (event.payload.type === "approval_request") yield* wakeParentBotForApproval(asked);
             yield* onRequestPending(asked);
           }
           return;
