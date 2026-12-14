@@ -44,7 +44,7 @@ const bot = (slug: string): BotRecord => ({
 });
 
 it.effect(
-  "upgrades an older database: exchanges become tasks once, pending ones stay open, none list as news, Bots gain icon rules and lose their own MCP servers",
+  "upgrades an older database: exchanges become tasks once, pending ones stay open, none list as news, Bots gain icon rules and a sidebar order and lose their own MCP servers",
   () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -69,6 +69,7 @@ it.effect(
         yield* sql`DROP TABLE bot_tasks`;
         yield* sql`ALTER TABLE bots DROP COLUMN inbox_seen_at`;
         yield* sql`ALTER TABLE bots DROP COLUMN icon_rules_json`;
+        yield* sql`ALTER TABLE bots DROP COLUMN sort_order`;
         yield* sql`ALTER TABLE bots ADD COLUMN hop_count INTEGER NOT NULL DEFAULT 0`;
         yield* sql`ALTER TABLE bots ADD COLUMN chain_started_at TEXT`;
         yield* sql`ALTER TABLE bots ADD COLUMN mcp_server_names_json TEXT NOT NULL DEFAULT '["github"]'`;
@@ -358,4 +359,59 @@ it.effect(
       const reopened = yield* withStore((store) => store.readDocuments(scout.id));
       assert.deepStrictEqual(reopened, imported.scout);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps the sidebar's groups and each group's order after a restart", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-store-" });
+    const config = ServerConfig.layerTest(baseDir, baseDir);
+    const withStore = <A, E>(body: (store: BotStore.BotStore["Service"]) => Effect.Effect<A, E>) =>
+      BotStore.BotStore.pipe(
+        Effect.flatMap(body),
+        Effect.provide(BotStore.layer.pipe(Layer.provide(config))),
+      );
+    const later = "2026-11-27T00:00:00.000Z";
+    const inGroup = (slug: string, groupName: string) => ({ ...bot(slug), groupName });
+    const writer = inGroup("writer", "Design");
+    const editor = inGroup("editor", "Design");
+    const critic = inGroup("critic", "Design");
+    const deployer = inGroup("deployer", "Ops");
+    const oncall = inGroup("oncall", "Ops");
+
+    yield* withStore((store) =>
+      Effect.forEach([writer, editor, critic, deployer, oncall], (each) => store.insert(each)).pipe(
+        Effect.andThen(
+          store.arrange(
+            { _tag: "moveBot", botId: critic.id, groupName: "Design", beforeBotId: writer.id },
+            later,
+          ),
+        ),
+        Effect.andThen(
+          store.arrange(
+            { _tag: "moveBot", botId: oncall.id, groupName: "Design", beforeBotId: writer.id },
+            later,
+          ),
+        ),
+        Effect.andThen(
+          store.arrange({ _tag: "renameGroup", from: "Ops", to: "Operations" }, later),
+        ),
+        Effect.andThen(store.arrange({ _tag: "addGroup", name: "Later" }, later)),
+      ),
+    );
+
+    const reloaded = yield* withStore((store) =>
+      Effect.all({ bots: store.list({ includeArchived: true }), groups: store.listGroups() }),
+    );
+    const slugsIn = (groupName: string) =>
+      reloaded.bots.filter((each) => each.groupName === groupName).map(({ slug }) => slug);
+    assert.deepStrictEqual(slugsIn("Design"), ["critic", "oncall", "writer", "editor"]);
+    assert.deepStrictEqual(slugsIn("Operations"), ["deployer"]);
+    assert.deepStrictEqual(reloaded.groups, ["Later"]);
+    // Clients refresh a Bot's icon rules when its updatedAt moves, which a new place alone must not do.
+    assert.deepStrictEqual(
+      Object.fromEntries(reloaded.bots.map(({ slug, updatedAt }) => [slug, updatedAt])),
+      { critic: at, oncall: later, writer: at, editor: at, deployer: later },
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

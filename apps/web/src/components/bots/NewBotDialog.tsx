@@ -115,7 +115,7 @@ function NewBotForm(props: {
     reportFailure: false,
   });
   const model = useBotModelChoice(environmentId, draft.model);
-  const groupSuggestions = botGroupSuggestions(index.bots, environmentId);
+  const groupSuggestions = botGroupSuggestions(index, environmentId);
   const name = draft.name.trim();
   const update = (patch: Partial<NewBotDraft>) => setDraft((current) => ({ ...current, ...patch }));
 

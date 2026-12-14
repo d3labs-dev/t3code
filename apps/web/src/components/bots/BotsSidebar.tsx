@@ -1,33 +1,61 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  type BotSidebarGroup,
+  type BotsIndex,
   type ScopedBotEntry,
   attentionOf,
   botKey,
   botWaitingLabel,
   groupBotsForSidebar,
 } from "@t3tools/client-runtime/state/bots";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { DndContext, type DragEndEvent, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
+import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import {
+  SortableContext,
+  arrayMove,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ArchiveRestoreIcon,
   BellIcon,
   BellOffIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
+  EllipsisIcon,
+  ListTreeIcon,
+  PencilIcon,
   PlusIcon,
   Settings2Icon,
+  UngroupIcon,
 } from "lucide-react";
 import { useState } from "react";
 
 import { useThreadRouteRef } from "../../hooks/useThreadRouteTarget";
 import { cn } from "../../lib/utils";
 import { botsEnvironment, useBotAttention, useBotsIndex } from "../../state/bots";
+import { textDirection } from "../../textDirection";
+import { SIDEBAR_AUTO_SCROLL, SIDEBAR_DRAG_DISTANCE } from "../Sidebar";
+import { animateSidebarLayoutChanges } from "../Sidebar.logic";
+import { SidebarPointerSensor } from "../Sidebar.pointer";
 import { SidebarChromeFooter } from "../sidebar/SidebarChrome";
+import {
+  SIDEBAR_SORTABLE_DRAG_DISABLED,
+  SIDEBAR_SORTABLE_DRAG_ENABLED,
+} from "../sidebar/SidebarThreadRow";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SidebarContent, SidebarGroup } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BOT_STATUS_LABEL, BotAvatar } from "./BotAvatar";
+import { BotGroupDialog, type BotGroupRequest } from "./BotGroupDialog";
 import {
+  useArrangeBots,
+  useCanArrangeBots,
   useCanCreateBot,
   useDefaultBotEnvironmentId,
   useOpenThreadInMode,
@@ -38,6 +66,22 @@ import { BotModeSwitcher } from "./BotModeSwitcher";
 import { useBotsUiStore } from "./botsUiStore";
 
 const UNGROUPED_KEY = "ungrouped";
+
+const groupKey = (name: string | null) => (name === null ? UNGROUPED_KEY : `group:${name}`);
+
+// useSensor and DndContext memoize on identity, so these live outside render.
+const DRAG_SENSOR_OPTIONS = {
+  distance: SIDEBAR_DRAG_DISTANCE,
+  onAttach: () => {},
+  onFinish: () => {},
+  commitReleasePosition: true,
+};
+const DRAG_MODIFIERS = [restrictToVerticalAxis, restrictToFirstScrollableAncestor];
+
+/** One flat sortable list: a group's heading, then its Bots, so a drop's group is the heading above. */
+type GroupListItem =
+  | { readonly kind: "heading"; readonly id: string; readonly group: BotSidebarGroup }
+  | { readonly kind: "bot"; readonly id: string; readonly entry: ScopedBotEntry };
 
 const ROW_CLASS =
   "flex w-full min-w-0 cursor-pointer items-center text-left outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[active=true]:bg-sidebar-row-selected motion-reduce:transition-none";
@@ -66,10 +110,15 @@ function BotsSidebarHeader() {
 }
 
 function BotsSidebarBody() {
+  const gt = useGT();
   const index = useBotsIndex();
   const attention = useBotAttention();
   const openNewBotDialog = useBotsUiStore((state) => state.openNewBotDialog);
-  const canCreate = useCanCreateBot(useDefaultBotEnvironmentId());
+  const defaultEnvironmentId = useDefaultBotEnvironmentId();
+  const canCreate = useCanCreateBot(defaultEnvironmentId);
+  const canAddGroup = useCanArrangeBots(defaultEnvironmentId);
+  const arrange = useArrangeBots();
+  const [groupDialog, setGroupDialog] = useState<BotGroupRequest | null>(null);
   const activeBots = index.bots.filter(({ bot }) => bot.archivedAt === null);
   const archivedBots = index.bots.filter(({ bot }) => bot.archivedAt !== null);
   const archivedSection =
@@ -84,8 +133,29 @@ function BotsSidebarBody() {
       </SidebarGroup>
     );
   }
-  const { waiting, primary, groups } = groupBotsForSidebar(activeBots, attention);
+  const { waiting, primary, groups } = groupBotsForSidebar(activeBots, attention, index.groups);
   const showGroupHeaders = groups.some((group) => group.name !== null);
+  const submitGroup = async (name: string) => {
+    if (groupDialog?.kind === "rename") {
+      const from = groupDialog.name;
+      const { collapsedGroups, toggleGroupCollapsed } = useBotsUiStore.getState();
+      if (collapsedGroups[groupKey(from)] === true && collapsedGroups[groupKey(name)] !== true) {
+        toggleGroupCollapsed(groupKey(from));
+        toggleGroupCollapsed(groupKey(name));
+      }
+      await Promise.all(
+        environmentsWithGroup(index, from).map((environmentId) =>
+          arrange(
+            environmentId,
+            { _tag: "renameGroup", from, to: name },
+            gt`Could not update group`,
+          ),
+        ),
+      );
+    } else if (defaultEnvironmentId !== null) {
+      await arrange(defaultEnvironmentId, { _tag: "addGroup", name }, gt`Could not update group`);
+    }
+  };
   return (
     <SidebarGroup>
       <div className="flex min-w-0 flex-col gap-3">
@@ -104,28 +174,56 @@ function BotsSidebarBody() {
           </section>
         ) : null}
         {primary ? <BotEntry entry={primary} featured /> : null}
-        {groups.map((group) => (
-          <BotGroup
-            key={group.name ?? UNGROUPED_KEY}
-            name={group.name}
-            bots={group.bots}
-            showHeader={showGroupHeaders}
-          />
-        ))}
-        <Button
-          size="sm"
-          variant="ghost-muted"
-          className="w-full justify-start"
-          disabled={!canCreate}
-          onClick={openNewBotDialog}
-        >
-          <PlusIcon aria-hidden />
-          <T>New Bot</T>
-        </Button>
+        <BotGroupList
+          index={index}
+          groups={groups}
+          showHeadings={showGroupHeaders}
+          onRename={(name) => setGroupDialog({ kind: "rename", name })}
+        />
+        <div className="flex min-w-0 gap-1">
+          <Button
+            size="sm"
+            variant="ghost-muted"
+            className="min-w-0 flex-1 justify-start"
+            disabled={!canCreate}
+            onClick={openNewBotDialog}
+          >
+            <PlusIcon aria-hidden />
+            <T>New Bot</T>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost-muted"
+            disabled={!canAddGroup}
+            onClick={() => setGroupDialog({ kind: "add" })}
+          >
+            <ListTreeIcon aria-hidden />
+            <T>New group</T>
+          </Button>
+        </div>
         {archivedSection}
       </div>
+      {groupDialog ? (
+        <BotGroupDialog
+          request={groupDialog}
+          onSubmit={submitGroup}
+          onClose={() => setGroupDialog(null)}
+        />
+      ) : null}
     </SidebarGroup>
   );
+}
+
+/** Renaming or removing a group covers every environment whose Bots or sidebar name it. */
+function environmentsWithGroup(index: BotsIndex, name: string): ReadonlyArray<EnvironmentId> {
+  return [
+    ...new Set([
+      ...index.bots.flatMap(({ environmentId, bot }) =>
+        bot.groupName === name ? [environmentId] : [],
+      ),
+      ...index.groups.flatMap((group) => (group.name === name ? [group.environmentId] : [])),
+    ]),
+  ];
 }
 
 function ArchivedBotsSection(props: { readonly bots: ReadonlyArray<ScopedBotEntry> }) {
@@ -230,45 +328,271 @@ function BotsEmptyState(props: { readonly canCreate: boolean; readonly onCreate:
   );
 }
 
-function BotGroup(props: {
-  readonly name: string | null;
-  readonly bots: ReadonlyArray<ScopedBotEntry>;
-  readonly showHeader: boolean;
+function BotGroupList(props: {
+  readonly index: BotsIndex;
+  readonly groups: ReadonlyArray<BotSidebarGroup>;
+  readonly showHeadings: boolean;
+  readonly onRename: (name: string) => void;
 }) {
   const gt = useGT();
-  const groupKey = props.name === null ? UNGROUPED_KEY : `group:${props.name}`;
-  const collapsed = useBotsUiStore((state) => state.collapsedGroups[groupKey] === true);
-  const toggleGroupCollapsed = useBotsUiStore((state) => state.toggleGroupCollapsed);
+  const { index, showHeadings } = props;
+  const collapsedGroups = useBotsUiStore((state) => state.collapsedGroups);
+  const arrange = useArrangeBots();
+  const sensors = useSensors(useSensor(SidebarPointerSensor, DRAG_SENSOR_OPTIONS));
+  // A drop shows its order until the roster it was made against changes, so nothing snaps back.
+  const [dropped, setDropped] = useState<{
+    readonly index: BotsIndex;
+    readonly order: ReadonlyArray<string>;
+  } | null>(null);
+  const items: ReadonlyArray<GroupListItem> = props.groups.flatMap((group) => {
+    const id = groupKey(group.name);
+    const bots: ReadonlyArray<GroupListItem> =
+      showHeadings && collapsedGroups[id] === true
+        ? []
+        : group.bots.map((entry) => ({
+            kind: "bot",
+            id: botKey(entry.environmentId, entry.bot.id),
+            entry,
+          }));
+    return showHeadings ? [{ kind: "heading", id, group }, ...bots] : bots;
+  });
+  const itemById = new Map(items.map((item) => [item.id, item]));
+  // A group expanded mid-drop lists rows the drop never saw, so its order no longer applies.
+  const shown =
+    dropped?.index === index && dropped.order.length === items.length
+      ? dropped.order.flatMap((id) => itemById.get(id) ?? [])
+      : items;
+
+  const ungroup = (name: string) =>
+    Promise.all(
+      environmentsWithGroup(index, name).map((environmentId) =>
+        arrange(environmentId, { _tag: "removeGroup", name }, gt`Could not update group`),
+      ),
+    );
+
+  const moveBot = ({ active, over, collisions }: DragEndEvent) => {
+    const ids = shown.map(({ id }) => id);
+    const moved = itemById.get(String(active.id));
+    // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
+    const overId = collisions?.[0]?.id ?? over?.id;
+    const from = ids.indexOf(String(active.id));
+    const to = overId === undefined ? -1 : ids.indexOf(String(overId));
+    if (moved?.kind !== "bot" || from === -1 || to === -1 || from === to) return;
+    const order = arrayMove(ids, from, to);
+    const heading = order
+      .slice(0, to)
+      .flatMap((id) => {
+        const item = itemById.get(id);
+        return item?.kind === "heading" ? [item] : [];
+      })
+      .at(-1);
+    // Above the first heading is no group's place.
+    if (showHeadings && heading === undefined) return;
+    const { environmentId, bot } = moved.entry;
+    const following = order.slice(to + 1);
+    const groupEnd = following.findIndex((id) => itemById.get(id)?.kind === "heading");
+    // The server orders one environment's Bots, so the anchor is the next one from the same environment.
+    const before = following.slice(0, groupEnd === -1 ? undefined : groupEnd).flatMap((id) => {
+      const item = itemById.get(id);
+      return item?.kind === "bot" && item.entry.environmentId === environmentId ? [item.entry] : [];
+    })[0];
+    const drop = { index, order };
+    setDropped(drop);
+    void arrange(
+      environmentId,
+      {
+        _tag: "moveBot",
+        botId: bot.id,
+        groupName: heading?.group.name ?? null,
+        beforeBotId: before?.bot.id ?? null,
+      },
+      gt`Could not move Bot`,
+    ).then((saved) => {
+      if (!saved) setDropped((current) => (current === drop ? null : current));
+    });
+  };
+
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      {props.showHeader ? (
-        <button
-          type="button"
-          aria-expanded={!collapsed}
-          onClick={() => toggleGroupCollapsed(groupKey)}
-          className="flex h-6 w-full min-w-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-2xs font-medium text-sidebar-muted-foreground outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        >
-          <ChevronRightIcon
-            className={cn(
-              "size-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
-              !collapsed && "rotate-90",
-            )}
-            aria-hidden
-          />
-          <span className="min-w-0 truncate">{props.name ?? gt`Ungrouped`}</span>
-          <span className="tabular-nums opacity-70">{props.bots.length}</span>
-        </button>
-      ) : null}
-      {collapsed && props.showHeader ? null : (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      modifiers={DRAG_MODIFIERS}
+      autoScroll={SIDEBAR_AUTO_SCROLL}
+      onDragEnd={moveBot}
+    >
+      <SortableContext items={shown.map(({ id }) => id)} strategy={verticalListSortingStrategy}>
         <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-          {props.bots.map((entry) => (
-            <li key={botKey(entry.environmentId, entry.bot.id)}>
-              <BotEntry entry={entry} featured={false} />
-            </li>
-          ))}
+          {shown.map((item) =>
+            item.kind === "heading" ? (
+              <BotGroupHeading
+                key={item.id}
+                id={item.id}
+                group={item.group}
+                collapsed={collapsedGroups[item.id] === true}
+                environmentId={
+                  item.group.name === null
+                    ? null
+                    : (environmentsWithGroup(index, item.group.name)[0] ?? null)
+                }
+                onRename={props.onRename}
+                onUngroup={(name) => void ungroup(name)}
+              />
+            ) : (
+              <SortableBotRow key={item.id} id={item.id} entry={item.entry} />
+            ),
+          )}
         </ul>
+      </SortableContext>
+    </DndContext>
+  );
+}
+
+/** Sortable so Bots can drop around it, never dragged: groups sort by name. */
+function BotGroupHeading(props: {
+  readonly id: string;
+  readonly group: BotSidebarGroup;
+  readonly collapsed: boolean;
+  /** Where the menu's permission is read; null for Ungrouped, which has no menu. */
+  readonly environmentId: EnvironmentId | null;
+  readonly onRename: (name: string) => void;
+  readonly onUngroup: (name: string) => void;
+}) {
+  const gt = useGT();
+  const { id, group, collapsed } = props;
+  const { name } = group;
+  const toggleGroupCollapsed = useBotsUiStore((state) => state.toggleGroupCollapsed);
+  const canEdit = useCanArrangeBots(props.environmentId);
+  const { setNodeRef, transform, transition } = useSortable({
+    id,
+    disabled: SIDEBAR_SORTABLE_DRAG_DISABLED,
+    animateLayoutChanges: animateSidebarLayoutChanges,
+  });
+  const [menuOpen, setMenuOpen] = useState(false);
+  // Right click opens the menu at the pointer; the ⋯ button opens it under the button.
+  const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null);
+  return (
+    <li
+      ref={setNodeRef}
+      // The gap above is padding: the drag preview sums row heights and ignores margins.
+      className="group/bot-group relative flex h-9 shrink-0 list-none items-center pt-1"
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      onContextMenu={(event) => {
+        // React bubbles events from the portaled menu here; only the heading's own DOM counts.
+        if (name === null || !event.currentTarget.contains(event.target as Node)) return;
+        event.preventDefault();
+        const bounds = event.currentTarget.getBoundingClientRect();
+        // The keyboard menu key reports no pointer position.
+        setMenuPoint(
+          event.clientX === 0 && event.clientY === 0
+            ? { x: bounds.left, y: bounds.bottom }
+            : { x: event.clientX, y: event.clientY },
+        );
+        setMenuOpen(true);
+      }}
+    >
+      <button
+        type="button"
+        aria-expanded={!collapsed}
+        onClick={() => toggleGroupCollapsed(id)}
+        className={cn(
+          "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-1.5 pe-2.5 text-left text-sm font-medium text-sidebar-foreground/75 outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          name !== null && "any-pointer-coarse:pe-9",
+        )}
+      >
+        <ChevronDownIcon
+          className={cn("size-3 shrink-0 text-icon-muted", collapsed && "-rotate-90")}
+        />
+        <span
+          className="min-w-0 flex-1 truncate"
+          dir={name === null ? undefined : textDirection(name)}
+        >
+          {name ?? gt`Ungrouped`}
+        </span>
+        <span
+          className={cn(
+            "min-w-3 text-center text-xs font-normal text-secondary-label tabular-nums",
+            name !== null &&
+              "not-any-pointer-coarse:group-has-[[data-bot-group-action]:focus-visible]/bot-group:opacity-0 not-any-pointer-coarse:group-any-hover/bot-group:opacity-0",
+            menuOpen && "not-any-pointer-coarse:opacity-0",
+          )}
+        >
+          {group.bots.length}
+        </span>
+      </button>
+      {name === null ? null : (
+        <Menu
+          open={menuOpen}
+          onOpenChange={(open) => {
+            if (open) setMenuPoint(null);
+            setMenuOpen(open);
+          }}
+        >
+          {/* Sits over the count, which hides while this shows. The open menu takes the hover. */}
+          <span
+            className={cn(
+              "absolute top-1 right-0.5 bottom-0 flex items-center opacity-0 group-any-hover/bot-group:opacity-100 has-[:focus-visible]:opacity-100 any-pointer-coarse:opacity-100 sm:right-1",
+              menuOpen && "opacity-100",
+            )}
+          >
+            <MenuTrigger
+              render={
+                <Button
+                  data-bot-group-action
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt`Group actions for ${{ name }}`}
+                />
+              }
+            >
+              <EllipsisIcon />
+            </MenuTrigger>
+          </span>
+          <MenuPopup
+            align={menuPoint ? "start" : "end"}
+            {...(menuPoint
+              ? {
+                  sideOffset: 0,
+                  anchor: {
+                    getBoundingClientRect: () =>
+                      DOMRect.fromRect({ x: menuPoint.x, y: menuPoint.y, width: 0, height: 0 }),
+                  },
+                }
+              : {})}
+          >
+            <MenuItem disabled={!canEdit} onClick={() => props.onRename(name)}>
+              <PencilIcon />
+              <T>Rename group</T>
+            </MenuItem>
+            <MenuItem disabled={!canEdit} onClick={() => props.onUngroup(name)}>
+              <UngroupIcon />
+              <T>Ungroup Bots</T>
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
       )}
-    </div>
+    </li>
+  );
+}
+
+function SortableBotRow(props: { readonly id: string; readonly entry: ScopedBotEntry }) {
+  const canArrange = useCanArrangeBots(props.entry.environmentId);
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: props.id,
+    disabled: canArrange ? SIDEBAR_SORTABLE_DRAG_ENABLED : SIDEBAR_SORTABLE_DRAG_DISABLED,
+    animateLayoutChanges: animateSidebarLayoutChanges,
+  });
+  return (
+    <li
+      ref={setNodeRef}
+      className={cn(isDragging && "relative z-20 rounded-lg bg-sidebar shadow-lg")}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      // React bubbles events from portaled tooltips here; only the row's own DOM starts a drag.
+      onPointerDown={(event) => {
+        if (event.currentTarget.contains(event.target as Node)) listeners?.onPointerDown?.(event);
+      }}
+    >
+      <BotEntry entry={props.entry} featured={false} />
+    </li>
   );
 }
 

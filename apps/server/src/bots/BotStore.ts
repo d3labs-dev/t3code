@@ -1,6 +1,7 @@
 import {
   BOT_CODING_THREADS_TOOL,
   BOT_TASK_DEFAULT_STALE_AFTER_MINUTES,
+  type BotArrangeInput,
   BotCodingThreadLink,
   type BotDocuments,
   type BotDocumentsPatch,
@@ -172,6 +173,9 @@ const STORED_TASK_COLUMNS = `${TASK_COLUMNS}, watched_run_id AS "watchedRunId"`;
 const staleAtFor = (createdAt: IsoDateTime, staleAfterMinutes: number) =>
   DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(createdAt), { minutes: staleAfterMinutes }));
 
+// Bots the sidebar never arranged have no sort order and follow the arranged ones in creation order.
+const ROSTER_ORDER = "sort_order IS NULL, sort_order, created_at, rowid";
+
 const RECENT_TASK_LIMIT = 50;
 const CODING_THREAD_LINK_LIMIT = 200;
 const INBOX_LIMIT = 20;
@@ -221,6 +225,13 @@ export class BotStore extends Context.Service<
     readonly list: (options: {
       readonly includeArchived: boolean;
     }) => Effect.Effect<ReadonlyArray<BotRecord>, BotStoreError>;
+    /** Changing a Bot's group moves its `updatedAt`; changing only its place does not. */
+    readonly arrange: (
+      input: BotArrangeInput,
+      updatedAt: IsoDateTime,
+    ) => Effect.Effect<void, BotStoreError>;
+    /** Groups added in the sidebar, by name. */
+    readonly listGroups: () => Effect.Effect<ReadonlyArray<string>, BotStoreError>;
     /**
      * False when a task with the same id, or a coding-thread task for the same Bot and thread,
      * exists. The task goes stale `staleAfterMinutes` after it was created.
@@ -387,6 +398,9 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
       if (!(yield* hasColumn(sql, "bots", "icon_rules_json"))) {
         yield* sql`ALTER TABLE bots ADD COLUMN icon_rules_json TEXT`;
       }
+      if (!(yield* hasColumn(sql, "bots", "sort_order"))) {
+        yield* sql`ALTER TABLE bots ADD COLUMN sort_order INTEGER`;
+      }
       if (!(yield* hasColumn(sql, "bot_tasks", "outcome_key"))) {
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN outcome_key TEXT`;
       }
@@ -513,6 +527,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       name TEXT NOT NULL,
       role TEXT NOT NULL,
       group_name TEXT,
+      sort_order INTEGER,
       icon TEXT NOT NULL,
       color TEXT NOT NULL,
       is_primary INTEGER NOT NULL DEFAULT 0,
@@ -612,6 +627,7 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       memory TEXT NOT NULL
     )
   `;
+  yield* sql`CREATE TABLE IF NOT EXISTS bot_groups (name TEXT PRIMARY KEY)`;
   yield* sql`
     CREATE TABLE IF NOT EXISTS bot_team (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -739,7 +755,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
         ...(request.slug === undefined ? [] : [sql`slug = ${request.slug}`]),
         ...(request.threadId === undefined ? [] : [sql`thread_id = ${request.threadId}`]),
       ])}
-      ORDER BY created_at ASC, rowid ASC
+      ORDER BY ${sql.literal(ROSTER_ORDER)}
     `,
   });
 
@@ -995,8 +1011,13 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     const rules = yield* iconRulesColumn(bot.iconRules);
     yield* sql.withTransaction(
       clearOtherPrimaries(bot).pipe(
+        // SET reads the row as it was, so a Bot that changes group loses its place in the old one.
         Effect.andThen(
-          sql`UPDATE bots SET ${sql.update({ ...botColumns(encoded), ...rules })} WHERE bot_id = ${encoded.id}`,
+          sql`
+            UPDATE bots SET ${sql.update({ ...botColumns(encoded), ...rules })},
+              sort_order = CASE WHEN group_name IS ${encoded.groupName} THEN sort_order END
+            WHERE bot_id = ${encoded.id}
+          `,
         ),
       ),
     );
@@ -1356,6 +1377,75 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     );
   }, mapError("list"));
 
+  const moveBot = Effect.fn("BotStore.moveBot")(function* (
+    input: Extract<BotArrangeInput, { readonly _tag: "moveBot" }>,
+    updatedAt: IsoDateTime,
+  ) {
+    yield* sql`
+      UPDATE bots SET group_name = ${input.groupName}, updated_at = ${updatedAt}
+      WHERE bot_id = ${input.botId} AND group_name IS NOT ${input.groupName}
+    `;
+    const others = yield* sql<{ readonly botId: string }>`
+      SELECT bot_id AS "botId" FROM bots
+      WHERE group_name IS ${input.groupName} AND bot_id != ${input.botId}
+      ORDER BY ${sql.literal(ROSTER_ORDER)}
+    `;
+    const order = others.map(({ botId }) => botId);
+    const before = input.beforeBotId === null ? -1 : order.indexOf(input.beforeBotId);
+    order.splice(before === -1 ? order.length : before, 0, input.botId);
+    yield* Effect.forEach(
+      order,
+      (botId, index) => sql`UPDATE bots SET sort_order = ${index} WHERE bot_id = ${botId}`,
+      { discard: true },
+    );
+  });
+
+  const arrange: BotStore["Service"]["arrange"] = Effect.fn("BotStore.arrange")(function* (
+    input,
+    updatedAt,
+  ) {
+    switch (input._tag) {
+      case "moveBot":
+        yield* sql.withTransaction(moveBot(input, updatedAt));
+        return;
+      case "addGroup":
+        yield* sql`INSERT OR IGNORE INTO bot_groups (name) VALUES (${input.name})`;
+        return;
+      case "renameGroup":
+        yield* sql.withTransaction(
+          Effect.all([
+            sql`
+              UPDATE bots SET group_name = ${input.to}, updated_at = ${updatedAt}
+              WHERE group_name = ${input.from}
+            `,
+            sql`UPDATE OR IGNORE bot_groups SET name = ${input.to} WHERE name = ${input.from}`,
+            sql`DELETE FROM bot_groups WHERE name = ${input.from} AND name != ${input.to}`,
+          ]),
+        );
+        return;
+      case "removeGroup":
+        yield* sql.withTransaction(
+          Effect.all([
+            sql`
+              UPDATE bots SET group_name = NULL, sort_order = NULL, updated_at = ${updatedAt}
+              WHERE group_name = ${input.name}
+            `,
+            sql`DELETE FROM bot_groups WHERE name = ${input.name}`,
+          ]),
+        );
+    }
+  }, mapError("arrange"));
+
+  const listGroups: BotStore["Service"]["listGroups"] = Effect.fn("BotStore.listGroups")(
+    function* () {
+      const rows = yield* sql<{ readonly name: string }>`
+        SELECT name FROM bot_groups ORDER BY name
+      `.pipe(NodeSqliteClient.readOnly);
+      return rows.map(({ name }) => name);
+    },
+    mapError("listGroups"),
+  );
+
   const listOpenLinkedThreadTasks: BotStore["Service"]["listOpenLinkedThreadTasks"] = Effect.fn(
     "BotStore.listOpenLinkedThreadTasks",
   )(function* () {
@@ -1414,6 +1504,8 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     findBySlug,
     findByThreadId,
     list,
+    arrange,
+    listGroups,
     insertTask,
     openThreadTask,
     claimThreadOutcome,

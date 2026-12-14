@@ -150,6 +150,12 @@ export function createBotsEnvironmentAtoms<R, E>(
       label: "environment-data:bots:delete",
       tag: WS_METHODS.botsDelete,
     }),
+    // Each move places a Bot against the server's order, so moves apply in the order they were made.
+    arrangeBots: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:bots:arrange",
+      tag: WS_METHODS.botsArrange,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
   };
 }
 
@@ -320,6 +326,8 @@ export function botWorkToday(
 
 export interface BotsIndex {
   readonly bots: ReadonlyArray<ScopedBotEntry>;
+  /** Groups added in the sidebar, which list even with no Bot in them. */
+  readonly groups: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly name: string }>;
   readonly botByThreadKey: ReadonlyMap<string, ScopedBotEntry>;
   readonly supervisorByCodingThreadKey: ReadonlyMap<string, ScopedCodingThreadSupervisor>;
   /** Keyed by `botKey`, newest link first. */
@@ -349,6 +357,7 @@ export function indexBotsAcrossEnvironments(
   entries: ReadonlyArray<readonly [EnvironmentId, BotListResult]>,
 ): BotsIndex {
   const bots: Array<ScopedBotEntry> = [];
+  const groups: Array<BotsIndex["groups"][number]> = [];
   const botByKey = new Map<string, ScopedBotEntry>();
   const botByThreadKey = new Map<string, ScopedBotEntry>();
   const supervisorByCodingThreadKey = new Map<string, ScopedCodingThreadSupervisor>();
@@ -360,6 +369,7 @@ export function indexBotsAcrossEnvironments(
     if (result.backingProjectId !== null) {
       backingProjectKeys.add(projectKey(environmentId, result.backingProjectId));
     }
+    for (const name of result.groups) groups.push({ environmentId, name });
     for (const { bot, status, unread } of result.bots) {
       const entry = { environmentId, bot, status, ...(unread ? { unread } : {}) };
       bots.push(entry);
@@ -386,6 +396,7 @@ export function indexBotsAcrossEnvironments(
 
   return {
     bots,
+    groups,
     botByThreadKey,
     supervisorByCodingThreadKey,
     codingThreadsByBotKey,
@@ -582,12 +593,13 @@ export interface BotSidebar {
 }
 
 /**
- * Archived Bots stay out. Bots waiting on the user lead, ahead of the primary Bot. Named groups
- * sort by name and ungrouped Bots come last.
+ * Archived Bots stay out. Bots waiting on the user lead, ahead of the primary Bot. Named groups,
+ * `listedGroups` included while empty, sort by name and ungrouped Bots come last.
  */
 export function groupBotsForSidebar(
   bots: ReadonlyArray<ScopedBotEntry>,
   attention: Readonly<Record<string, BotAttention>>,
+  listedGroups: BotsIndex["groups"] = [],
 ): BotSidebar {
   const countOf = (entry: ScopedBotEntry) => waitingCount(attentionOf(attention, entry));
   const unarchived = bots.filter(({ bot }) => bot.archivedAt === null);
@@ -596,7 +608,9 @@ export function groupBotsForSidebar(
     .sort((left, right) => countOf(right) - countOf(left));
   const active = unarchived.filter((entry) => countOf(entry) === 0);
   const primary = active.find(({ bot }) => bot.isPrimary) ?? null;
-  const byGroup = new Map<string | null, Array<ScopedBotEntry>>();
+  const byGroup = new Map<string | null, Array<ScopedBotEntry>>(
+    listedGroups.map(({ name }) => [name, []]),
+  );
   for (const entry of active) {
     if (entry === primary) continue;
     const group = byGroup.get(entry.bot.groupName);

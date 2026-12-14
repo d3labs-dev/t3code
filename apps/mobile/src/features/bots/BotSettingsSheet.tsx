@@ -140,7 +140,7 @@ function BotSettingsSheetBody(props: {
   const sharedSkills = useServerConfigs().get(environmentId)?.settings.botSharedSkills ?? [];
   const skillsOn = [...new Set([...sharedSkills, ...shown.skills])];
 
-  const groupSuggestions = botGroupSuggestions(index.bots, environmentId);
+  const groupSuggestions = botGroupSuggestions(index, environmentId);
 
   const setField = (next: BotSettingsPatch) => setPatch((current) => ({ ...current, ...next }));
 

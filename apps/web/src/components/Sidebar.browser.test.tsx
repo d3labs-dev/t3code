@@ -1472,6 +1472,7 @@ describe("sidebar Bots shelf", () => {
                 closedAt: null,
               },
             ],
+            groups: [],
           },
         ],
       ]),

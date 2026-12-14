@@ -617,6 +617,7 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
         bots: [],
         backingProjectId: null,
         codingThreads: [],
+        groups: [],
       });
 
       const engineer = (yield* bots.create({

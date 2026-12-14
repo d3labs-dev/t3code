@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
+  type BotArrangeInput,
   type BotUpdateInput,
   type EnvironmentId,
   type ScopedThreadRef,
@@ -46,6 +47,30 @@ export function useCanCreateBot(environmentId: EnvironmentId | null): boolean {
       ? NO_PERMISSION_ATOM
       : botsEnvironment.createBot.permissionAtom(environmentId),
   );
+}
+
+export function useCanArrangeBots(environmentId: EnvironmentId | null): boolean {
+  return useAtomValue(
+    environmentId === null
+      ? NO_PERMISSION_ATOM
+      : botsEnvironment.arrangeBots.permissionAtom(environmentId),
+  );
+}
+
+export function useArrangeBots() {
+  const arrangeBots = useAtomCommand(botsEnvironment.arrangeBots, {
+    label: "bot arrange",
+    reportFailure: false,
+  });
+  return async (
+    environmentId: EnvironmentId,
+    input: BotArrangeInput,
+    failureTitle: string,
+  ): Promise<boolean> => {
+    const result = await arrangeBots({ environmentId, input });
+    reportBotFailure(failureTitle, result);
+    return result._tag === "Success";
+  };
 }
 
 export function reportBotFailure(title: string, result: AtomCommandResult<unknown, unknown>) {

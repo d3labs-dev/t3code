@@ -25,6 +25,7 @@ import {
   type BotSkillLibraryResult,
   type BotListInput,
   type BotListResult,
+  type BotArrangeInput,
   type BotMessageInput,
   type BotMessageResult,
   type BotRecord,
@@ -164,6 +165,7 @@ export class BotService extends Context.Service<
     /** Fails once the thread has made `BOT_CREATIONS_PER_THREAD` Bots. */
     readonly assertCanCreateFrom: (threadId: ThreadId) => Effect.Effect<void, BotError>;
     readonly update: (input: BotUpdateInput) => Effect.Effect<BotDetailResult, BotError>;
+    readonly arrange: (input: BotArrangeInput) => Effect.Effect<void, BotError>;
     readonly listIconRules: (input: BotListInput) => Effect.Effect<BotIconRulesResult, BotError>;
     /**
      * The file holding an image the Bot's icon or icon rules name, or null once none names it or
@@ -793,7 +795,7 @@ const make = Effect.gen(function* () {
 
   const list: BotService["Service"]["list"] = Effect.fn("BotService.list")(function* (input) {
     const includeArchived = input.includeArchived === true;
-    const [entries, projectId, codingThreads] = yield* Effect.all(
+    const [entries, projectId, codingThreads, groups] = yield* Effect.all(
       [
         store.list({ includeArchived }).pipe(
           Effect.mapError(failed("Couldn't list Bots.")),
@@ -801,11 +803,21 @@ const make = Effect.gen(function* () {
         ),
         backingProjectId,
         listLiveCodingThreadLinks(includeArchived),
+        store.listGroups().pipe(Effect.mapError(failed("Couldn't list the Bots' groups."))),
       ],
       { concurrency: "unbounded" },
     );
-    return { bots: entries, backingProjectId: projectId, codingThreads };
+    return { bots: entries, backingProjectId: projectId, codingThreads, groups };
   });
+
+  const arrange: BotService["Service"]["arrange"] = Effect.fn("BotService.arrange")(
+    function* (input) {
+      yield* store
+        .arrange(input, yield* nowIso)
+        .pipe(Effect.mapError(failed("Couldn't arrange the Bots.")));
+      yield* notifyChanged;
+    },
+  );
 
   const subscribeList: BotService["Service"]["subscribeList"] = (input = {}) =>
     Stream.unwrap(
@@ -2376,6 +2388,7 @@ const make = Effect.gen(function* () {
     createProposed,
     assertCanCreateFrom,
     update,
+    arrange,
     listIconRules,
     avatarPath,
     resetConversation,
