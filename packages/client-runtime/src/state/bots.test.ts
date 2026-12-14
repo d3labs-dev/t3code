@@ -543,6 +543,14 @@ describe("botAttention", () => {
     expect(attentionFor(answered(own), answered(coding))).toEqual({ kind: "none" });
   });
 
+  it("waits on the user for a card the Bot asked without stopping, as a thread row does", () => {
+    expect(botAttention({}, shell({ pendingRequests: [offer] }), [])).toEqual({
+      kind: "waiting",
+      count: 1,
+      waitingFor: "card",
+    });
+  });
+
   it("shows the dot only when the roster says the Bot's chat has something new", () => {
     const working = bot("working");
     const quiet = bot("quiet");
@@ -553,8 +561,8 @@ describe("botAttention", () => {
       { bot: flagged, status: "idle", since: 0, unread: true },
     ];
     const shells: Readonly<Record<string, ReturnType<typeof shell>>> = {
-      [working.threadId]: shell({ status: "running", pendingRequests: [offer] }),
-      coding: shell({ pendingRequests: [offer] }),
+      [working.threadId]: shell({ status: "running" }),
+      coding: shell(),
       [quiet.threadId]: shell({ latestRunCompletedAt: at(30) }),
       [flagged.threadId]: shell(),
     };
