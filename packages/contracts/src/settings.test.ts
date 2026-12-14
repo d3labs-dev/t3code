@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
+import { CustomBackgroundRecord } from "./customBackground.ts";
 
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
@@ -10,7 +11,6 @@ import {
 } from "./providerInstance.ts";
 import {
   ClientSettingsSchema,
-  ClientSettingsPatch,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
@@ -344,7 +344,7 @@ it.each(["chatgpt", "openai"])(
 );
 
 // Fork-only tests stay below so upstream syncs merge cleanly.
-const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
+const decodeCustomBackgroundRecord = Schema.decodeUnknownSync(CustomBackgroundRecord);
 
 describe("ServerSettings shared Bot skills", () => {
   it("shares no skills in settings saved before the setting existed, and rejects a blank name", () => {
@@ -390,9 +390,6 @@ describe("ClientSettings custom backgrounds", () => {
     expect(decodeClientSettings(encodeClientSettings(settings))).toEqual(settings);
     expect(settings.customBackgroundEnabled).toBe(false);
     expect(settings.activeCustomBackgroundId).toBe(record.id);
-    expect(
-      decodeClientSettingsPatch({ customBackgroundEnabled: true }).customBackgroundEnabled,
-    ).toBe(true);
     expect(decodeClientSettings({}).customBackgroundEnabled).toBe(true);
   });
 
@@ -419,9 +416,6 @@ describe("ClientSettings custom backgrounds", () => {
       activeCustomBackgroundId: "bg-1",
     });
     expect(decodeClientSettings(encodeClientSettings(settings))).toEqual(settings);
-    expect(
-      decodeClientSettingsPatch({ activeCustomBackgroundId: null }).activeCustomBackgroundId,
-    ).toBeNull();
   });
 
   it("drops stored records that no longer decode instead of failing every setting", () => {
@@ -440,19 +434,15 @@ describe("ClientSettings custom backgrounds", () => {
 
   it("rejects a record whose image id is not a hash", () => {
     expect(() =>
-      decodeClientSettingsPatch({
-        customBackgrounds: [
-          {
-            ...record,
-            source: {
-              kind: "image",
-              imageIds: ["sunset.jpg"],
-              rotationMinutes: 10,
-              order: "sequential",
-              transition: "fade",
-            },
-          },
-        ],
+      decodeCustomBackgroundRecord({
+        ...record,
+        source: {
+          kind: "image",
+          imageIds: ["sunset.jpg"],
+          rotationMinutes: 10,
+          order: "sequential",
+          transition: "fade",
+        },
       }),
     ).toThrow();
   });

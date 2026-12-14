@@ -295,16 +295,6 @@
   ],
   "843a952e1b239e72": "Replie les fils lancés par les bots.",
   "5bb5c5b9c5f0d26c": "Déplie les fils lancés par les bots.",
-  "95768c75963626bf": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["name"], ", ", ["count"], " fil"],
-        "other": [["name"], ", ", ["count"], " fils"]
-      }
-    ]
-  ],
   "fbd955353d0ea64f": "Développer la carte",
   "eea200a1bede92b3": [["count"], " en attente"],
   "060ef5a8655c939a": "Réduire la carte"

@@ -183,13 +183,13 @@ export function useThreadListV2(input: {
   readonly now: string;
   readonly pendingOrder: LayoutInput["pendingOrder"];
   readonly shelfPreferencesLoaded: boolean;
+  readonly toggledGroupKeys?: ReadonlySet<string>;
   readonly workingShelfEnabled: boolean;
   readonly workingShelfExpanded: boolean;
   readonly projectFolders?: ThreadListV2ProjectFolders | null;
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly botsShelfExpanded: boolean;
-  readonly collapsedBotKeys: ReadonlySet<string>;
   readonly supervisorByCodingThreadKey: LayoutInput["supervisorByCodingThreadKey"];
   readonly selectedThreadKey: string | null;
 }) {
@@ -340,10 +340,10 @@ export function useThreadListV2(input: {
         supervisorByCodingThreadKey: input.supervisorByCodingThreadKey,
         botsShelfExpanded: input.botsShelfExpanded,
         expandedBotKeys,
-        collapsedBotKeys: input.collapsedBotKeys,
         snoozedShelfExpanded: input.snoozedShelfExpanded,
         settledShelfExpanded: input.settledShelfExpanded,
         selectedThreadKey: input.selectedThreadKey,
+        toggledGroupKeys: input.toggledGroupKeys,
         isListedSettled: isListed,
         unloadedSettledCount: unloadedCount(
           threads.filter(
@@ -379,10 +379,10 @@ export function useThreadListV2(input: {
       input.supervisorByCodingThreadKey,
       input.botsShelfExpanded,
       expandedBotKeys,
-      input.collapsedBotKeys,
       input.snoozedShelfExpanded,
       input.settledShelfExpanded,
       input.selectedThreadKey,
+      input.toggledGroupKeys,
       isListed,
       unloadedCount,
       scopes,
@@ -445,6 +445,7 @@ export function useThreadListV2(input: {
       queuedThreadKeys: input.queuedThreadKeys,
       moveAvailability,
       shelfPreferencesLoading: !input.shelfPreferencesLoaded,
+      groupHeadings: layout.groupHeadings,
       resolve: messages,
     });
   }, [

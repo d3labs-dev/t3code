@@ -295,16 +295,6 @@
   ],
   "843a952e1b239e72": "Recolhe as conversas iniciadas por bots.",
   "5bb5c5b9c5f0d26c": "Expande as conversas iniciadas por bots.",
-  "95768c75963626bf": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["name"], ", ", ["count"], " conversa"],
-        "other": [["name"], ", ", ["count"], " conversas"]
-      }
-    ]
-  ],
   "fbd955353d0ea64f": "Expandir o cartão",
   "eea200a1bede92b3": [["count"], " aguardando"],
   "060ef5a8655c939a": "Recolher o cartão"

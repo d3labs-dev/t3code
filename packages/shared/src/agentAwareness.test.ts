@@ -130,6 +130,33 @@ describe("projectThreadAwarenessV2", () => {
     ).toBeNull();
   });
 
+  it("keeps a subagent's link card waiting on the user after its run ends", () => {
+    const finishedChild = (kind: "link" | "command") =>
+      subagentUserWait({
+        creationSource: "mcp",
+        ...v2Thread({
+          status: "completed",
+          activityRunStatus: null,
+          lineage: {
+            rootThreadId: "parent" as ThreadId,
+            parentThreadId: "parent" as ThreadId,
+            relationshipToParent: "subagent",
+          },
+          pendingRequests: [
+            {
+              id: RuntimeRequestId.make("request-link-card"),
+              kind,
+              createdAt: updatedAt,
+              blocking: true,
+            },
+          ],
+        }),
+      });
+    expect(finishedChild("link")).toEqual({ id: "request-link-card", waitsForInput: true });
+    // A finished subagent's approval still does not reach the user.
+    expect(finishedChild("command")).toBeNull();
+  });
+
   it("still reports outcomes for threads stored with a null delegatedFrom", () => {
     expect(
       projectThreadAwarenessV2({

@@ -60,7 +60,8 @@ export function subagentUserWait(
     subagent &&
     request !== undefined &&
     // The activity run stays set when a follow-up is queued behind a blocked run.
-    thread.activityRunStatus != null
+    // A link card still asks the user after the run that posted it ends.
+    (thread.activityRunStatus != null || isUserRequestKind(request.kind))
   ) {
     return { id: request.id, waitsForInput: isUserRequestKind(request.kind) };
   }

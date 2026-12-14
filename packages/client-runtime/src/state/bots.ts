@@ -7,9 +7,7 @@ import {
   type BotTaskStatus,
   type EnvironmentId,
   headlinePendingRequest,
-  isOrchestrationV2WorkActive,
   type OrchestrationV2PendingRequestSummary,
-  type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
   type ProjectId,
   type ScopedThreadRef,
@@ -30,8 +28,6 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { persistQuery } from "./queryPersistence.ts";
-import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
-import { selectLatestSubagentsByChildThread } from "./threadRelationships.ts";
 import { resolveThreadActivityTimestamp } from "./threadSort.ts";
 import {
   createEnvironmentRpcCommand,
@@ -190,17 +186,16 @@ export const BOT_TASK_STATUS_LABEL: {
 };
 
 /**
- * One row per piece of work: a watched coding thread, a task between two Bots, or a subagent of
- * the Bot's own thread. A thread several tasks watch is one row, since the roster keeps only the
- * latest link per Bot and thread. A thread row's title is its thread's; the others carry theirs.
+ * One row per piece of work: a watched coding thread or a task between two Bots. A thread several tasks watch is one row, since the roster keeps only the
+ * latest link per Bot and thread. A thread row's title is its thread's; a peer row carries its own.
  */
 export interface BotWorkItem {
-  readonly kind: "thread" | "peer" | "subagent";
+  readonly kind: "thread" | "peer";
   readonly key: string;
   readonly environmentId: EnvironmentId;
   /** What a click opens; null for a peer Bot gone from the roster. */
   readonly threadId: ThreadId | null;
-  /** The peer Bot's name or the subagent's model; null when unknown. */
+  /** The peer Bot's name; null when unknown. */
   readonly lead: string | null;
   readonly title: string | null;
   readonly status: BotTaskStatus;
@@ -277,30 +272,6 @@ export const peerTaskWork = (
     };
     return [workItem(fields, task.createdAt, task.closedAt)];
   });
-
-export const subagentWork = (
-  environmentId: EnvironmentId,
-  subagents: ReadonlyArray<OrchestrationV2Subagent>,
-): ReadonlyArray<BotWorkItem> =>
-  [...selectLatestSubagentsByChildThread(subagents)].map(([threadId, subagent]) =>
-    workItem(
-      {
-        kind: "subagent",
-        id: threadId,
-        environmentId,
-        threadId,
-        lead: subagent.model,
-        title: formatSubagentDisplayTitle(subagent.title ?? subagent.prompt),
-        status: isOrchestrationV2WorkActive(subagent.status)
-          ? "open"
-          : subagent.status === "completed" || subagent.status === "idle"
-            ? "done"
-            : "blocked",
-      },
-      DateTime.formatIso(subagent.startedAt ?? subagent.updatedAt),
-      subagent.completedAt === null ? null : DateTime.formatIso(subagent.completedAt),
-    ),
-  );
 
 const newestWorkFirst = (left: BotWorkItem, right: BotWorkItem) => right.at.localeCompare(left.at);
 

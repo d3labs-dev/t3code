@@ -296,16 +296,6 @@
   ],
   "843a952e1b239e72": "Fäller ihop trådarna som botar startade.",
   "5bb5c5b9c5f0d26c": "Fäller ut trådarna som botar startade.",
-  "95768c75963626bf": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["name"], ", ", ["count"], " tråd"],
-        "other": [["name"], ", ", ["count"], " trådar"]
-      }
-    ]
-  ],
   "fbd955353d0ea64f": "Fäll ut kortet",
   "eea200a1bede92b3": [["count"], " väntar"],
   "060ef5a8655c939a": "Fäll ihop kortet"

@@ -295,16 +295,6 @@
   ],
   "843a952e1b239e72": "Contrae los hilos que iniciaron los bots.",
   "5bb5c5b9c5f0d26c": "Expande los hilos que iniciaron los bots.",
-  "95768c75963626bf": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["name"], ", ", ["count"], " hilo"],
-        "other": [["name"], ", ", ["count"], " hilos"]
-      }
-    ]
-  ],
   "fbd955353d0ea64f": "Expandir la tarjeta",
   "eea200a1bede92b3": [["count"], " en espera"],
   "060ef5a8655c939a": "Contraer la tarjeta"

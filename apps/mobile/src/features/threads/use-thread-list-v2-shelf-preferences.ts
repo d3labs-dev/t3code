@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
+import { toggleThreadGroupCollapse } from "@t3tools/client-runtime/state/thread-groups";
+import type { ThreadListV2GroupHeading } from "@t3tools/client-runtime/state/thread-list";
 import { AsyncResult } from "effect/reactivity";
 import { useMemo } from "react";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
-
-const NO_COLLAPSED_BOTS: ReadonlyArray<string> = [];
 
 export function useThreadListV2ShelfPreferences() {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
@@ -19,15 +19,6 @@ export function useThreadListV2ShelfPreferences() {
   const workingShelfExpanded =
     loaded && preferencesResult.value.threadListWorkingShelfExpanded === true;
   const botsShelfExpanded = loaded && preferencesResult.value.threadListBotsShelfExpanded === true;
-  const collapsedBotKeyList = loaded
-    ? (preferencesResult.value.threadListCollapsedBotKeys ?? NO_COLLAPSED_BOTS)
-    : NO_COLLAPSED_BOTS;
-  // Every save re-reads preferences into new arrays, so the set is keyed by its contents.
-  const collapsedBotKeysId = collapsedBotKeyList.join("\n");
-  const collapsedBotKeys = useMemo(
-    () => new Set(collapsedBotKeysId.length === 0 ? [] : collapsedBotKeysId.split("\n")),
-    [collapsedBotKeysId],
-  );
   const boringSidebarEnabled = loaded && preferencesResult.value.boringSidebarEnabled === true;
   const collapsedFolders = loaded
     ? preferencesResult.value.threadListCollapsedProjectFolders
@@ -36,6 +27,8 @@ export function useThreadListV2ShelfPreferences() {
     () => new Set(collapsedFolders ?? []),
     [collapsedFolders],
   );
+  const toggledGroups = loaded ? preferencesResult.value.threadListToggledGroups : null;
+  const toggledGroupKeys = useMemo(() => new Set(toggledGroups ?? []), [toggledGroups]);
 
   // Transforms read optimistic state so same-frame presses toggle twice.
   const toggleSnoozedShelf = () => {
@@ -71,20 +64,6 @@ export function useThreadListV2ShelfPreferences() {
     });
   };
 
-  const toggleBotCollapsed = (botKey: string) => {
-    if (!loaded) return;
-    void savePreferences({
-      transform: (current) => {
-        const keys = current.threadListCollapsedBotKeys ?? NO_COLLAPSED_BOTS;
-        return {
-          threadListCollapsedBotKeys: keys.includes(botKey)
-            ? keys.filter((key) => key !== botKey)
-            : [...keys, botKey],
-        };
-      },
-    });
-  };
-
   const toggleProjectFolder = (folderKey: string) => {
     if (!loaded) return;
     void savePreferences({
@@ -96,17 +75,30 @@ export function useThreadListV2ShelfPreferences() {
     });
   };
 
+  const toggleThreadGroup = ({ section, group }: ThreadListV2GroupHeading) => {
+    if (!loaded) return;
+    void savePreferences({
+      transform: (current) => ({
+        threadListToggledGroups: toggleThreadGroupCollapse(
+          current.threadListToggledGroups ?? [],
+          section,
+          group.id,
+        ),
+      }),
+    });
+  };
+
   return {
     loaded,
     botsShelfExpanded,
-    collapsedBotKeys,
-    toggleBotCollapsed,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
     workingShelfExpanded,
     boringSidebarEnabled,
     collapsedProjectFolderKeys,
+    toggledGroupKeys,
+    toggleThreadGroup,
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,

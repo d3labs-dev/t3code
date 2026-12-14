@@ -9,6 +9,7 @@ import * as BotService from "../bots/BotService.ts";
 import * as BotStore from "../bots/BotStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { MAX_WAIT_TIMEOUT_MS } from "../mcp/threadAccess.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as RemoteDelegation from "./RemoteDelegation.ts";
@@ -102,7 +103,7 @@ const make = Effect.gen(function* () {
     const waited = yield* forwarding.waitForThread(scope, task.watchedEnvironmentId, {
       threadId: task.targetThreadId,
       runId,
-      timeoutMs: PeerForwarding.MAX_WAIT_TIMEOUT_MS,
+      timeoutMs: MAX_WAIT_TIMEOUT_MS,
     });
     if (waited.timedOut) {
       // A run waiting on a question never ends the wait; it shows once the wait runs out.
