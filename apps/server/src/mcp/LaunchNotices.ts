@@ -3,7 +3,6 @@ import {
   EnvironmentId,
   MessageId,
   type OrchestratorMcpFailure,
-  ProjectId,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -29,15 +28,18 @@ import { FollowRetrySchedule } from "../peer/RemoteDelegation.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import { MAX_WAIT_TIMEOUT_MS } from "./threadAccess.ts";
 
-/** A caller to tell once the first run of a thread it launched, here or in a linked environment, ends. */
+/** A caller to tell once a run it started, by a launch or a send, here or in a linked environment, ends. */
 export const LaunchNotice = Schema.Struct({
   callerThreadId: ThreadId,
   threadId: ThreadId,
   runId: RunId,
-  projectId: ProjectId,
-  /** Null for a thread launched here. */
+  /** Null for a thread here. */
   environmentId: Schema.NullOr(EnvironmentId),
   link: Schema.NullOr(Schema.String),
+  // Notices stored before sends could ask for one were all launches.
+  started: Schema.Literals(["launch", "send"]).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("launch" as const)),
+  ),
 });
 export type LaunchNotice = typeof LaunchNotice.Type;
 
@@ -54,7 +56,7 @@ const isFinal = (error: OrchestratorMcpFailure) =>
   error.code === "run_not_found";
 
 /**
- * `t3_thread_launch`'s `notifyOnCompletion`. A notice is stored until its caller is told, so a
+ * `notifyOnCompletion` on `t3_thread_launch` and `t3_thread_send`. A notice is stored until its caller is told, so a
  * restart resumes the wait; the notice's stable ids make one sent again a replay.
  */
 export class LaunchNotices extends Context.Service<
@@ -84,28 +86,29 @@ const make = Effect.gen(function* () {
     )
   `;
 
-  const endedHere = (notice: LaunchNotice) =>
-    threads
-      .waitForThread({
-        threadId: notice.threadId,
-        runId: notice.runId,
-        projectId: notice.projectId,
-        timeoutMs: 24 * 60 * 60 * 1000,
-        untilDelegatedWorkSettled: true,
-      })
-      .pipe(
-        Effect.repeat({ while: (result) => result.timedOut }),
-        Effect.map((result) => {
-          const run = result.resultRun ?? result.run;
-          return run == null ? undefined : runOutcome(run);
-        }),
-        Effect.catchTags({
-          ThreadManagementThreadNotFoundError: () => Effect.undefined,
-          ThreadManagementRunNotFoundError: () => Effect.undefined,
-          ThreadManagementThreadArchivedError: () => Effect.undefined,
-        }),
-        Effect.retry(retry),
-      );
+  const endedHere = Effect.fn("LaunchNotices.endedHere")(
+    function* (notice: LaunchNotice) {
+      const thread = yield* threads.getThreadShell(notice.threadId);
+      if (thread === null) return undefined;
+      const result = yield* threads
+        .waitForThread({
+          threadId: notice.threadId,
+          runId: notice.runId,
+          projectId: thread.projectId,
+          timeoutMs: 24 * 60 * 60 * 1000,
+          untilDelegatedWorkSettled: true,
+        })
+        .pipe(Effect.repeat({ while: (result) => result.timedOut }));
+      const run = result.resultRun ?? result.run;
+      return run == null ? undefined : runOutcome(run);
+    },
+    Effect.catchTags({
+      ThreadManagementThreadNotFoundError: () => Effect.undefined,
+      ThreadManagementRunNotFoundError: () => Effect.undefined,
+      ThreadManagementThreadArchivedError: () => Effect.undefined,
+    }),
+    Effect.retry(retry),
+  );
 
   // Removing a link makes every call through it an invalid request.
   const linkGone = (environmentId: EnvironmentId) =>
@@ -170,7 +173,7 @@ const make = Effect.gen(function* () {
       commandId: CommandId.make(`server:launch-notice:${key}`),
       threadId: notice.callerThreadId,
       messageId: MessageId.make(`message:launch-notice:${key}`),
-      text: `The thread you launched, ${notice.link ?? notice.threadId}, ended: ${status}. Read it with t3_thread_read threadId ${notice.threadId}${where}.`,
+      text: `The thread you ${notice.started === "send" ? "messaged" : "launched"}, ${notice.link ?? notice.threadId}, ended: ${status}. Read it with t3_thread_read threadId ${notice.threadId}${where}.`,
       notification: {
         source: { kind: "system" },
         outcome:
@@ -179,7 +182,7 @@ const make = Effect.gen(function* () {
             : status === "cancelled" || status === "interrupted"
               ? "cancelled"
               : "unknown",
-        summary: `Launched thread ${status}`,
+        summary: `${notice.started === "send" ? "Messaged" : "Launched"} thread ${status}`,
       },
       attachments: [],
       dispatchMode: { type: "queue_after_active" },
@@ -251,3 +254,11 @@ export const layer = Layer.unwrap(
     );
   }),
 );
+
+/** Watches `notice` where the server provides notices; a toolkit built without them skips it. */
+export const watchIfProvided = (notice: LaunchNotice) =>
+  Effect.serviceOption(LaunchNotices).pipe(
+    Effect.flatMap((notices) =>
+      Option.isSome(notices) ? notices.value.watch(notice) : Effect.void,
+    ),
+  );

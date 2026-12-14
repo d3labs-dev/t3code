@@ -245,12 +245,13 @@ const withSavedProjectSettingsAfterCreate = withSavedProjectSettings.pipe(
 
 /** For `notifyOnCompletion`: tells the caller once the launch's first run and the work it delegated end. */
 const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(function* (
-  notice: Omit<LaunchNotices.LaunchNotice, "link"> & { readonly link: string | undefined },
+  notice: Omit<LaunchNotices.LaunchNotice, "link" | "started"> & {
+    readonly link: string | undefined;
+  },
 ) {
   // A Bot hears about a thread it launched once, from BotService's at-rest wake.
   if ((yield* McpInvocationContext.McpInvocationContext).bot !== undefined) return;
-  const notices = yield* Effect.serviceOption(LaunchNotices.LaunchNotices);
-  if (Option.isSome(notices)) yield* notices.value.watch({ ...notice, link: notice.link ?? null });
+  yield* LaunchNotices.watchIfProvided({ ...notice, link: notice.link ?? null, started: "launch" });
 });
 
 const launchesThread = McpToolAccess.startsThreads(
@@ -615,7 +616,6 @@ const launchesThread = McpToolAccess.startsThreads(
         yield* notifyWhenLaunchEnds({
           callerThreadId: caller.id,
           threadId: thread.id,
-          projectId: thread.projectId,
           runId: run.id,
           environmentId: null,
           link,
@@ -645,7 +645,6 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           yield* notifyWhenLaunchEnds({
             callerThreadId: caller.id,
             threadId: launched.threadId,
-            projectId: launched.projectId,
             runId: launched.runId,
             environmentId,
             link: launched.link,

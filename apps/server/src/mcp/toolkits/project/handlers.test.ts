@@ -15,6 +15,7 @@ import {
   type OrchestrationV2ThreadShell,
   RunId,
   ThreadId,
+  MessageId,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -50,6 +51,10 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
+import * as OrchestratorHandlers from "../orchestrator/handlers.ts";
+import { OrchestratorToolkit } from "../orchestrator/tools.ts";
+import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
+import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
 
 const clientLaunchHarness = (input: {
@@ -1209,7 +1214,11 @@ const noticeServer = (input: {
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
       getThreadShell: (threadId) =>
-        Effect.succeed(threadId === input.caller.id ? input.caller : null),
+        Effect.succeed(
+          threadId === input.caller.id
+            ? input.caller
+            : McpToolAccessTestkit.liveThreadShell(threadId),
+        ),
       waitForThread: () =>
         input.runEnds.pipe(Effect.map((status) => ({ timedOut: false, run: { status } }) as never)),
       dispatch: (command) =>
@@ -1228,9 +1237,25 @@ const noticeServer = (input: {
           modelSelection: harness.modelSelection,
           runId: RunId.make("run:on-mac"),
           status: "running",
+          // A send there answers with these too.
+          messageId: MessageId.make("message:on-mac"),
+          delivery: "started",
         } as never),
       waitForThread: () =>
         input.runEnds.pipe(Effect.map((status) => ({ timedOut: false, status }) as never)),
+    }),
+    Layer.mock(OrchestrationMcp.OrchestratorMcpService)({
+      sendToThread: (_scope, request) =>
+        Effect.succeed({
+          threadId: request.threadId,
+          messageId: MessageId.make("message:docs"),
+          runId: RunId.make(`run:${request.threadId}:docs`),
+          status: "running",
+          delivery: "started",
+        }),
+    }),
+    Layer.mock(RemoteDelegation.RemoteDelegation)({
+      followUp: (_scope, _environmentId, _request, sent) => Effect.succeed(sent),
     }),
     Layer.mock(ServerEnvironment.ServerEnvironment)({
       getEnvironmentId: Effect.succeed(EnvironmentId.make("environment")),
@@ -1269,12 +1294,28 @@ const noticeServer = (input: {
             .pipe(Stream.unwrap, Stream.runCollect),
         ),
       ),
+    send: (target: { readonly environmentId?: EnvironmentId }) =>
+      OrchestratorToolkit.pipe(
+        Effect.flatMap((toolkit) =>
+          toolkit
+            .handle("t3_thread_send", {
+              ...target,
+              threadId: ThreadId.make("thread:lobby"),
+              message: "Now the docs.",
+              notifyOnCompletion: true,
+            })
+            .pipe(Stream.unwrap, Stream.runCollect),
+        ),
+      ),
     /** Runs `effect` while this server is up; stopping it stops every wait it was running. */
     run: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
         Effect.scoped,
         Effect.provide(
-          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provideMerge(server)),
+          Layer.mergeAll(
+            McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer),
+            McpToolAccess.HandlersLayer.layer(OrchestratorHandlers.layer),
+          ).pipe(Layer.provideMerge(server)),
         ),
       ),
   };
@@ -1282,34 +1323,44 @@ const noticeServer = (input: {
 
 const startNotices = LaunchNotices.LaunchNotices.pipe(Effect.flatMap((notices) => notices.start));
 
-it.effect("a launch notice reaches its caller once after a restart, here and over a link", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const database = yield* NodeSqliteClient.layer({ filename: ":memory:" }).pipe(Layer.build);
-      const caller = McpToolAccessTestkit.liveThreadShell(ThreadId.make("thread:agent"));
-      for (const target of [{}, { environmentId: EnvironmentId.make("environment:mac") }]) {
-        const told: Array<{ readonly threadId: ThreadId; readonly text: string }> = [];
-        const onTold = yield* Deferred.make<void>();
-        // The server stops while the launched run is still going.
-        const before = noticeServer({ database, caller, runEnds: Effect.never, told, onTold });
-        yield* before.run(before.launch(target));
+it.effect(
+  "a launch's or send's notice reaches its caller once after a restart, here and over a link",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const database = yield* NodeSqliteClient.layer({ filename: ":memory:" }).pipe(Layer.build);
+        const caller = McpToolAccessTestkit.liveThreadShell(ThreadId.make("thread:agent"));
+        const cases = [
+          { starts: "launch", verb: "launched" },
+          { starts: "send", verb: "messaged" },
+        ] as const;
+        for (const { starts, verb } of cases)
+          for (const target of [{}, { environmentId: EnvironmentId.make("environment:mac") }]) {
+            const told: Array<{ readonly threadId: ThreadId; readonly text: string }> = [];
+            const onTold = yield* Deferred.make<void>();
+            // The server stops while the run is still going.
+            const before = noticeServer({ database, caller, runEnds: Effect.never, told, onTold });
+            yield* starts === "launch"
+              ? before.run(before.launch(target))
+              : before.run(before.send(target));
 
-        const ended = yield* Deferred.make<void>();
-        const runEnds = Deferred.await(ended).pipe(Effect.as("completed" as const));
-        yield* noticeServer({ database, caller, runEnds, told, onTold }).run(
-          Effect.gen(function* () {
-            yield* startNotices;
-            yield* Deferred.succeed(ended, undefined);
-            yield* Deferred.await(onTold);
-          }),
-        );
+            const ended = yield* Deferred.make<void>();
+            const runEnds = Deferred.await(ended).pipe(Effect.as("completed" as const));
+            yield* noticeServer({ database, caller, runEnds, told, onTold }).run(
+              Effect.gen(function* () {
+                yield* startNotices;
+                yield* Deferred.succeed(ended, undefined);
+                yield* Deferred.await(onTold);
+              }),
+            );
 
-        expect(told).toHaveLength(1);
-        expect(told[0]).toMatchObject({ threadId: caller.id });
-        expect(told[0]?.text).toContain("ended: completed");
-      }
-    }),
-  ),
+            expect(told).toHaveLength(1);
+            expect(told[0]).toMatchObject({ threadId: caller.id });
+            expect(told[0]?.text).toContain(`The thread you ${verb}`);
+            expect(told[0]?.text).toContain("ended: completed");
+          }
+      }),
+    ),
 );
 
 it.effect("a launch notice already sent is not sent again after a restart", () =>

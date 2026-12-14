@@ -1,8 +1,14 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  OrchestratorMcpFailure,
+  type OrchestratorMcpThreadSendInput,
+  type OrchestratorMcpThreadSendResult,
+} from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
 import * as LinkedRunFollower from "../../../peer/LinkedRunFollower.ts";
+import * as LaunchNotices from "../../LaunchNotices.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
@@ -223,7 +229,9 @@ const handlers = {
         Effect.gen(function* () {
           const scope = yield* McpInvocationContext.McpInvocationContext;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          return yield* service.sendToThread(scope, input);
+          const sent = yield* service.sendToThread(scope, input);
+          yield* notifyWhenSendEnds(input, null, sent);
+          return sent;
         }),
     ),
     // There the thread's parent is here, so only this side can make a follow-up a task.
@@ -233,6 +241,7 @@ const handlers = {
         const remote = yield* RemoteDelegation.RemoteDelegation;
         const followed = yield* remote.followUp(scope, environmentId, input, sent);
         yield* LinkedRunFollower.afterForwarded(environmentId, followed);
+        yield* notifyWhenSendEnds(input, environmentId, followed);
         return followed;
       }),
   ),
@@ -329,5 +338,25 @@ const handlers = {
       }),
   ),
 } satisfies McpToolAccess.Handlers<typeof OrchestratorToolkit.tools>;
+
+/** For `notifyOnCompletion`: tells the sender once the run its message started or joined ends. */
+const notifyWhenSendEnds = Effect.fn("mcp.notifyWhenSendEnds")(function* (
+  input: Pick<OrchestratorMcpThreadSendInput, "notifyOnCompletion">,
+  environmentId: EnvironmentId | null,
+  sent: Pick<OrchestratorMcpThreadSendResult, "threadId" | "runId" | "link">,
+) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  // A Bot hears about a thread it messaged once, from BotService's at-rest wake.
+  if (input.notifyOnCompletion !== true || scope.thread === undefined || scope.bot !== undefined)
+    return;
+  yield* LaunchNotices.watchIfProvided({
+    callerThreadId: scope.thread.threadId,
+    threadId: sent.threadId,
+    runId: sent.runId,
+    environmentId,
+    link: sent.link ?? null,
+    started: "send",
+  });
+});
 
 export const layer = McpToolAccess.toLayer(OrchestratorToolkit, handlers);
