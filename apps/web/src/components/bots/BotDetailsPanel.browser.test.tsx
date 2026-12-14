@@ -39,7 +39,17 @@ vi.mock(import("../../state/entities"), async (original) => ({
   useQuietThreadShell: (() => null) as never,
   useQuietThreadProjection: ((ref: unknown) =>
     ref === null ? null : { projection: state.projection }) as never,
-  useThreadRelationshipShells: (() => [(state.projection as { thread: unknown }).thread]) as never,
+  useThreadRelationshipShells: (() => {
+    const { thread } = state.projection as { thread: { lineage: object } };
+    return [
+      {
+        ...thread,
+        id: "child",
+        pendingRequests: [],
+        lineage: { ...thread.lineage, parentThreadId: "coding", relationshipToParent: "subagent" },
+      },
+    ];
+  }) as never,
   useProjects: (() => []) as never,
   useHiddenThreadKeys: (() => new Set()) as never,
   useAnyEnvironmentHiding: (() => false) as never,
@@ -100,7 +110,7 @@ const renderPanel = (threadId: ThreadId) =>
     </SharedTooltipProvider>,
   );
 
-it("lists the Bot's work once per thread, with finished folded until opened", async () => {
+it("lists the Bot's coding threads and peer tasks once each, leaving subagents to the thread", async () => {
   const projection = makeThreadProjectionFixture();
   const { updatedAt } = projection.thread;
   setup({
@@ -171,17 +181,20 @@ it("lists the Bot's work once per thread, with finished folded until opened", as
   const finished = screen.getByRole("region", { name: "Finished" });
   await expect.element(active.getByRole("heading")).toHaveTextContent("Active · 1");
   await expect.element(active.getByRole("button", { name: /Thread not loaded/ })).toBeVisible();
+  await expect
+    .element(active.getByRole("button", { name: /Show its threads/ }))
+    .not.toBeInTheDocument();
   const sazedTask = finished.getByRole("button", { name: /Sazed · Fix the login bug/ });
   await expect.element(sazedTask).not.toBeInTheDocument();
-  await finished.getByRole("button", { name: "Finished · 2", expanded: false }).click();
+  await finished.getByRole("button", { name: "Finished · 1", expanded: false }).click();
   await expect.element(sazedTask).toBeVisible();
   await userEvent.hover(sazedTask);
   await expect
     .poll(() => document.querySelector('[data-slot="tooltip-popup"]')?.textContent)
     .toBe("Sazed · Fix the login bug");
   await expect
-    .element(finished.getByRole("button", { name: /gpt-6\.1 · Review the work list/ }))
-    .toBeVisible();
+    .element(finished.getByRole("button", { name: /Review the work list/ }))
+    .not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("button", { name: /Previous agents/ }))
     .not.toBeInTheDocument();
