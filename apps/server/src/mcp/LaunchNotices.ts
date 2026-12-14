@@ -9,6 +9,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -83,6 +84,8 @@ const make = Effect.gen(function* () {
   const retry = yield* FollowRetrySchedule;
   // Watches live as long as this service, so shutting down stops them.
   const watchers = yield* Scope.Scope;
+  // A busy caller's thread lock delays only its own messages, which stay in event order.
+  const callerReactions = yield* KeyedLock.makeRunner<ThreadId>();
   yield* sql`
     CREATE TABLE IF NOT EXISTS pending_launch_notices (
       notice_key TEXT PRIMARY KEY,
@@ -264,11 +267,25 @@ const make = Effect.gen(function* () {
         Effect.forEach(
           notices.filter((notice) => notice.environmentId === null && notice.threadId === threadId),
           (notice) =>
-            request.status === "pending"
-              ? askCaller(notice, request)
-              : withdraw(notice, request.id),
+            callerReactions.run(
+              notice.callerThreadId,
+              (request.status === "pending"
+                ? askCaller(notice, request)
+                : withdraw(notice, request.id)
+              ).pipe(Effect.ignoreCause({ log: true })),
+            ),
           { discard: true },
         ),
+      ),
+      Effect.ignoreCause({ log: true }),
+    );
+
+  const withdrawAll = (notice: LaunchNotice) =>
+    threads.getThreadRecords(notice.threadId, ["runtimeRequests"]).pipe(
+      Effect.flatMap(({ runtimeRequests }) =>
+        Effect.forEach(runtimeRequests, (request) => withdraw(notice, request.id), {
+          discard: true,
+        }),
       ),
       Effect.ignoreCause({ log: true }),
     );
@@ -297,6 +314,9 @@ const make = Effect.gen(function* () {
           ? yield* endedHere(notice)
           : yield* endedThere(notice, notice.environmentId);
       if (status !== undefined) yield* tell(notice, status);
+      // The end notice points the caller at the thread, so a request message still queued goes.
+      if (notice.environmentId === null)
+        yield* callerReactions.run(notice.callerThreadId, withdrawAll(notice));
       yield* sql`DELETE FROM pending_launch_notices WHERE notice_key = ${noticeKey(notice)}`;
     },
     (effect) =>
