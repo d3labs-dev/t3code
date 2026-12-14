@@ -213,7 +213,6 @@ import {
   runtimeModeCeilingRefusal,
   threadsStartingWork,
 } from "./DispatchModeLimit.ts";
-import { SubagentThreadParent } from "./SubagentThreadParent.ts";
 import {
   applyToProjection,
   emptyProjection,
@@ -4522,22 +4521,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
 
-    const subagentParentId = yield* SubagentThreadParent;
-    const subagentParent =
-      subagentParentId === undefined ? null : yield* findThread(subagentParentId);
-    if (
-      subagentParentId !== undefined &&
-      (subagentParent === null ||
-        subagentParent.deletedAt !== null ||
-        subagentParent.projectId !== command.projectId)
-    ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Subagent parent ${subagentParentId} is missing or belongs to another project.`,
-      });
-    }
-
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
     // Clients hide groups while the setting is off. A thread one still asks to group starts ungrouped.
@@ -4570,13 +4553,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : { delegatedFrom: command.delegatedFrom }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
       lineage: {
-        ...(subagentParent === null
-          ? { parentThreadId: null, relationshipToParent: null, rootThreadId: command.threadId }
-          : {
-              parentThreadId: subagentParent.id,
-              relationshipToParent: "subagent" as const,
-              rootThreadId: subagentParent.lineage.rootThreadId,
-            }),
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: command.threadId,
         ...(command.workflowRun === undefined ? {} : { workflowStep: true }),
       },
       forkedFrom: null,
