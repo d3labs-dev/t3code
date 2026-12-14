@@ -1,6 +1,7 @@
 import {
   OrchestratorMcpFailure,
   type BotRecord,
+  type ProjectId,
   type ProviderInstanceId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -35,5 +36,20 @@ export const refuseBotProviderChange = (held: ProviderInstanceId, next: Provider
         new OrchestratorMcpFailure({
           code: "capability_denied",
           message: `A Bot can't move from ${held} to ${next} here. Provider changes are made by the user in the UI.`,
+        }),
+      );
+
+/** A Bot's own project is its folder, so its coding threads name a project or start with none. */
+export const refuseBotFolderLaunch = (
+  scope: McpInvocationContext.McpInvocationContext["Service"],
+  target: { readonly projectId?: ProjectId | undefined; readonly scratch?: boolean | undefined },
+) =>
+  scope.bot === undefined || target.projectId !== undefined || target.scratch === true
+    ? Effect.void
+    : Effect.fail(
+        new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "A Bot launches coding threads outside its folder: pass `projectId` for a project, or `scratch: true` for no project.",
         }),
       );

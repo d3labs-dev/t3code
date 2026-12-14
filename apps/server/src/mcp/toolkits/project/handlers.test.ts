@@ -1265,3 +1265,57 @@ it.effect(
       ).toEqual([agentThread.id]);
     }),
 );
+
+it.effect("a Bot's coding thread names a project or scratch, never the Bot's own folder", () =>
+  Effect.gen(function* () {
+    const botFolderProject = ProjectId.make("project:client-target");
+    const botThread = {
+      ...McpToolAccessTestkit.liveThreadShell(ThreadId.make("thread:bot")),
+      projectId: botFolderProject,
+    };
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const harness = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched,
+      callerThread: botThread,
+    });
+    const services = Layer.mergeAll(
+      harness.dependencies,
+      Layer.succeed(McpInvocationContext.McpInvocationContext, {
+        environmentId: EnvironmentId.make("environment"),
+        requestNamespace: `thread:${botThread.id}`,
+        thread: {
+          threadId: botThread.id,
+          providerSessionId: "provider-session-bot",
+          providerInstanceId: botThread.modelSelection.instanceId,
+        },
+        client: undefined,
+        bot: { codingThreads: true },
+        issuedAt: 0,
+        capabilities: new Set(["orchestration" as const]),
+      }),
+    );
+    const launch = (target: { readonly projectId?: ProjectId }) =>
+      ProjectToolkit.pipe(
+        Effect.flatMap((toolkit) =>
+          toolkit
+            .handle("t3_thread_launch", { ...target, title: "Fix typo", message: "Fix it." })
+            .pipe(Stream.unwrap, Stream.runCollect),
+        ),
+        Effect.map((results) => results.at(-1)?.result),
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provideMerge(services),
+          ),
+        ),
+      );
+
+    const inFolder = yield* launch({});
+    expect(inFolder).toMatchObject({ code: "invalid_request" });
+    expect(launched).toHaveLength(0);
+
+    const named = yield* launch({ projectId: botFolderProject });
+    expect(named).toMatchObject({ projectId: botFolderProject });
+    expect(launched).toHaveLength(1);
+  }),
+);
