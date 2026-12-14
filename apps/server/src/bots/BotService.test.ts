@@ -100,11 +100,6 @@ interface FakeThread {
   shownReplyRunCompletedAt: DateTime.Utc | null;
   /** A real projection store holding the thread's runs and replies, read instead of the field above. */
   replies: ProjectionStore.ProjectionStoreV2["Service"] | null;
-  /** Threads in linked environments that tasks this thread delegated run in. */
-  readonly remoteChildren: Array<{
-    readonly environmentId: EnvironmentId;
-    readonly threadId: ThreadId;
-  }>;
   /** Subagents and background jobs that can hold the thread's result. */
   subagents: Array<Pick<OrchestrationV2Subagent, "status" | "completionDelivery">>;
   pendingBackgroundTasks: Array<OrchestrationV2PendingBackgroundTask>;
@@ -293,7 +288,6 @@ const makeHarness = Effect.gen(function* () {
       shell: {},
       shownReplyRunCompletedAt: null,
       replies: null,
-      remoteChildren: [],
       subagents: [],
       pendingBackgroundTasks: [],
     });
@@ -355,10 +349,7 @@ const makeHarness = Effect.gen(function* () {
           ),
           turnItems: [],
           runtimeRequests: [],
-          subagents: [
-            ...thread.remoteChildren.map((remoteChild) => ({ remoteChild })),
-            ...thread.subagents,
-          ],
+          subagents: thread.subagents,
           providerThreads: [{ pendingBackgroundTasks: thread.pendingBackgroundTasks }],
         } as never;
       }),
@@ -1431,17 +1422,15 @@ it.effect("builds a harness profile only for bot threads, with the bot's tools a
       const linesNaming = (tool: string) =>
         codingWorkLines.filter((line) => line.includes(`\`${tool}\``));
       const [threadRoute = "", ...otherThreadRoutes] = linesNaming("t3_thread_launch");
-      const [subagentRoute = "", ...otherSubagentRoutes] = linesNaming("delegate_task");
       assert.isEmpty(otherThreadRoutes);
-      assert.isEmpty(otherSubagentRoutes);
+      assert.notInclude(profile.staticInstructions, "delegate_task");
       assert.include(threadRoute, "`environmentId`");
-      assert.include(threadRoute, "it wakes you once it's at rest");
+      assert.include(threadRoute, "It wakes you once it's at rest");
       assert.include(
         threadRoute,
         "The user has asked you to launch one whenever your work needs it.",
       );
       assert.lengthOf(linesNaming("t3_thread_organize"), 1);
-      assert.include(subagentRoute, "in your folder");
       assert.notInclude(codingWorkLines.join("\n"), "target.environmentId");
       assert.notInclude(codingWorkLines.join("\n"), "git worktree");
       assert.isTrue(
@@ -2649,90 +2638,6 @@ it.effect(
     ),
 );
 
-it.effect("leaves a delegate_task child to wake its parent itself", () =>
-  withBots((harness, bots) =>
-    Effect.gen(function* () {
-      yield* bots.start();
-      const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
-      const childThreadId = harness.addThread("Delegated fix", "subagent");
-      const runId = RunId.make(harness.nextId("run"));
-      yield* Queue.offer(
-        harness.events,
-        messageUpdated(
-          message({
-            id: harness.nextId("message"),
-            threadId: childThreadId,
-            runId,
-            role: "user",
-            text: "Fix the login redirect.",
-            createdBy: "agent",
-            senderThreadId: engineer.threadId,
-          }),
-        ),
-      );
-      yield* Queue.offer(harness.events, runUpdated(childThreadId, runId, "completed"));
-      yield* harness.flushReactor(engineer);
-
-      const { tasks } = yield* bots.listTasks({ botId: engineer.id });
-      assert.notInclude(
-        tasks.map(({ targetThreadId }) => targetThreadId),
-        childThreadId,
-      );
-    }),
-  ),
-);
-
-it.effect(
-  "wakes the parent Bot with what a delegate_task child asks approval for, and leaves its questions to delegate_task",
-  () =>
-    withBots((harness, bots) =>
-      Effect.gen(function* () {
-        yield* bots.start();
-        const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
-        const childThreadId = harness.addThread("Delegated fix", "subagent");
-        harness.threads.get(childThreadId)!.parentThreadId = engineer.threadId;
-        const runId = RunId.make(harness.nextId("run"));
-
-        yield* Queue.offerAll(
-          harness.events,
-          askInThread(childThreadId, runId, "request:pick", {
-            type: "user_input_request",
-            questions: [
-              {
-                id: "pick",
-                header: "Pick",
-                question: "Pick A or B?",
-                options: [
-                  { label: "A", description: "Option A" },
-                  { label: "B", description: "Option B" },
-                ],
-              },
-            ],
-          }),
-        );
-        yield* Queue.offerAll(
-          harness.events,
-          askInThread(childThreadId, runId, "request:write", {
-            type: "approval_request",
-            requestKind: "file-change",
-            prompt: "Write /tmp/outside.txt",
-            reason: "Path is outside allowed working directories",
-          }),
-        );
-
-        const wakes = yield* harness.sentUntilFlushed(engineer);
-        assert.deepStrictEqual(
-          wakes.map(({ threadId }) => threadId),
-          [engineer.threadId],
-        );
-        assert.include(wakes[0]!.text, `Delegated fix (${childThreadId})`);
-        assert.include(wakes[0]!.text, "Write /tmp/outside.txt");
-        assert.include(wakes[0]!.text, "Path is outside allowed working directories");
-        assert.notInclude(wakes[0]!.text, "Pick A or B?");
-      }),
-    ),
-);
-
 it.effect(
   "wakes the requester on every request the work it waits on raises, with what it asks",
   () =>
@@ -3053,35 +2958,6 @@ it.effect("wakes a Bot once with its linked run unavailable when the thread ther
   ),
 );
 
-it.effect("leaves a task a Bot delegated to a linked environment to wake the Bot itself", () =>
-  withBots((harness, bots, store) =>
-    Effect.gen(function* () {
-      yield* bots.start();
-      const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
-      const threadId = ThreadId.make("thread:delegated-on-mac");
-      const runId = RunId.make("run:delegated-on-mac");
-      harness.threads.get(engineer.threadId)!.remoteChildren.push({ environmentId: mac, threadId });
-      const run = yield* runThere({
-        threadId,
-        runId,
-        title: "Delegated fix",
-        waiting: null,
-        items: [{ type: "assistant_message", runId, text: "Done." }],
-      });
-      yield* run.end;
-      const follower = yield* linkedRuns(bots, store, run.there);
-      // A send to that thread is a follow-up task there, whose end RemoteDelegation reports.
-      yield* forwardedBy(follower, engineer, threadId, runId);
-
-      yield* harness.flushReactor(engineer);
-      assert.notInclude(
-        (yield* store.listTasksForBot(engineer.id)).map(({ targetThreadId }) => targetThreadId),
-        threadId,
-      );
-    }),
-  ),
-);
-
 it.effect("follows a Bot's linked run again after a restart", () =>
   withBots((harness, bots, store) =>
     Effect.gen(function* () {
@@ -3192,7 +3068,7 @@ it.effect(
           ),
         );
         assert.include(notice!.text, "make your final message exactly NO_REPLY");
-        assert.include(notice!.text, `t3_thread_read({"threadId":"${sourceThreadId}","limit":3})`);
+        assert.include(notice!.text, `t3_thread_read({"threadId":"${sourceThreadId}"})`);
         assert.notInclude(notice!.text, "acknowledge");
         assert.isTrue(notice!.text.endsWith(".]\n\nAsk Reviewer to review this later."));
         assert.deepStrictEqual(harness.threads.get(sourceThreadId)!.messages, []);

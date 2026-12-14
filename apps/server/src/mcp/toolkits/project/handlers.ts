@@ -53,6 +53,7 @@ import {
   refuseAgentModePick,
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
+import { launchesScratch } from "../../botCaller.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
@@ -373,28 +374,25 @@ const launchesThread = McpToolAccess.startsThreads(
           code: "invalid_request",
           message: "A new thread accepts only pending attachment uploads.",
         });
-      if (
-        input.scratch === true &&
-        (input.projectId !== undefined || input.workspaceStrategy !== undefined)
-      )
+      const scratch = launchesScratch(scope, input);
+      if (scratch && (input.projectId !== undefined || input.workspaceStrategy !== undefined))
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message:
             "scratch:true picks its own project and folder; omit projectId and workspaceStrategy.",
         });
-      const projectId =
-        input.scratch === true
-          ? (yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
-              Effect.flatMap((folders) => folders.ensureScratchProject),
-              Effect.mapError(
-                (error) =>
-                  new OrchestratorMcpFailure({
-                    code: "orchestration_error",
-                    message: error.message,
-                  }),
-              ),
-            )).projectId
-          : yield* resolveProjectId(context, input.projectId);
+      const projectId = scratch
+        ? (yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
+            Effect.flatMap((folders) => folders.ensureScratchProject),
+            Effect.mapError(
+              (error) =>
+                new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: error.message,
+                }),
+            ),
+          )).projectId
+        : yield* resolveProjectId(context, input.projectId);
       // A retry of an accepted launch replays it: it keeps the model it started
       // with and skips the checks only a new launch needs, which the project
       // may no longer pass, such as a base branch deleted since.
