@@ -45,17 +45,8 @@ export const refuseBotProviderChange = (held: ProviderInstanceId, next: Provider
         }),
       );
 
-/** A Bot's own project is its folder, so its coding threads name a project or start with none. */
-export const refuseBotFolderLaunch = (
+/** A Bot's own project is its folder, so its launch that names no project starts a scratch thread. */
+export const launchesScratch = (
   scope: McpInvocationContext.McpInvocationContext["Service"],
-  target: { readonly projectId?: ProjectId | undefined; readonly scratch?: boolean | undefined },
-) =>
-  scope.bot === undefined || target.projectId !== undefined || target.scratch === true
-    ? Effect.void
-    : Effect.fail(
-        new OrchestratorMcpFailure({
-          code: "invalid_request",
-          message:
-            "A Bot launches coding threads outside its folder: pass `projectId` for a project, or `scratch: true` for no project.",
-        }),
-      );
+  input: { readonly projectId?: ProjectId | undefined; readonly scratch?: boolean | undefined },
+) => input.scratch === true || (scope.bot !== undefined && input.projectId === undefined);

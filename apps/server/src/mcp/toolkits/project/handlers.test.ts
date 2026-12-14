@@ -1266,12 +1266,12 @@ it.effect(
     }),
 );
 
-it.effect("a Bot's coding thread names a project or scratch, never the Bot's own folder", () =>
+it.effect("a Bot's launch without a project starts a scratch thread, not one in its folder", () =>
   Effect.gen(function* () {
-    const botFolderProject = ProjectId.make("project:client-target");
+    const scratchProject = ProjectId.make("project:scratch");
     const botThread = {
       ...McpToolAccessTestkit.liveThreadShell(ThreadId.make("thread:bot")),
-      projectId: botFolderProject,
+      projectId: ProjectId.make("project:bot-folder"),
     };
     const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
     const harness = clientLaunchHarness({
@@ -1294,6 +1294,24 @@ it.effect("a Bot's coding thread names a project or scratch, never the Bot's own
         issuedAt: 0,
         capabilities: new Set(["orchestration" as const]),
       }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        namedProjectsRoot: "/projects",
+        isScratchProject: (projectId) => Effect.succeed(projectId === scratchProject),
+        ensureScratchProject: Effect.succeed({ projectId: scratchProject }),
+      }),
+      Layer.mock(Project.ProjectService)({
+        getById: (id) =>
+          Effect.succeed(
+            id === scratchProject || id === harness.projectId
+              ? Option.some({
+                  id,
+                  workspaceRoot: `/projects/${id}`,
+                  defaultModelSelection: harness.modelSelection,
+                } as unknown as ProjectRecord)
+              : Option.none(),
+          ),
+        workspaceScanDirectory: Effect.succeed,
+      }),
     );
     const launch = (target: { readonly projectId?: ProjectId }) =>
       ProjectToolkit.pipe(
@@ -1302,7 +1320,6 @@ it.effect("a Bot's coding thread names a project or scratch, never the Bot's own
             .handle("t3_thread_launch", { ...target, title: "Fix typo", message: "Fix it." })
             .pipe(Stream.unwrap, Stream.runCollect),
         ),
-        Effect.map((results) => results.at(-1)?.result),
         Effect.provide(
           McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
             Layer.provideMerge(services),
@@ -1310,12 +1327,8 @@ it.effect("a Bot's coding thread names a project or scratch, never the Bot's own
         ),
       );
 
-    const inFolder = yield* launch({});
-    expect(inFolder).toMatchObject({ code: "invalid_request" });
-    expect(launched).toHaveLength(0);
-
-    const named = yield* launch({ projectId: botFolderProject });
-    expect(named).toMatchObject({ projectId: botFolderProject });
-    expect(launched).toHaveLength(1);
+    yield* launch({});
+    yield* launch({ projectId: harness.projectId });
+    expect(launched.map((input) => input.projectId)).toEqual([scratchProject, harness.projectId]);
   }),
 );
