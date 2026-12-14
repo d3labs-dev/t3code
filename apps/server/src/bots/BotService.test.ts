@@ -79,6 +79,25 @@ import * as BotStore from "./BotStore.ts";
 
 const defaultClaudeSettings = Schema.decodeSync(ClaudeSettings)({});
 const at = DateTime.makeUnsafe("2026-11-26T00:00:00.000Z");
+
+const completedCompaction = (threadId: ThreadId, id: string): OrchestrationV2TurnItem => ({
+  id: TurnItemId.make(id),
+  threadId,
+  runId: RunId.make(`run:${id}`),
+  nodeId: NodeId.make(`node:${id}`),
+  providerThreadId: null,
+  providerTurnId: null,
+  nativeItemRef: null,
+  parentItemId: null,
+  ordinal: 1,
+  type: "compaction",
+  driver: null,
+  status: "completed",
+  title: "Context compacted",
+  startedAt: at,
+  completedAt: at,
+  updatedAt: at,
+});
 const modelSelection = {
   instanceId: ProviderInstanceId.make("claudeAgent"),
   model: "claude-haiku-4-5",
@@ -262,6 +281,7 @@ const makeHarness = Effect.gen(function* () {
   const runsByCommandId = new Map<string, RunId>();
   /** Runs a test set; any other run reads as running since `at`. */
   const runs = new Map<RunId, OrchestrationV2Run>();
+  const turnItems: Array<OrchestrationV2TurnItem> = [];
   /** Runs once, after the next delivery and before `sendToThread` returns. */
   let afterNextSend: ((runId: RunId) => Effect.Effect<void>) | null = null;
   let counter = 0;
@@ -458,6 +478,18 @@ const makeHarness = Effect.gen(function* () {
         threadsLayer,
         Layer.mock(ThreadSearch.ThreadSearch)({}),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadRecords: (threadId, _fields, filter) =>
+            Effect.sync(
+              () =>
+                ({
+                  turnItems: turnItems.filter(
+                    (item) =>
+                      item.threadId === threadId &&
+                      (filter?.turnItemTypes?.includes(item.type) ?? true) &&
+                      (filter?.turnItemStatuses?.includes(item.status) ?? true),
+                  ),
+                }) as never,
+            ),
           getLatestShownReplyRunCompletedAt: (threadId) => {
             const thread = threads.get(threadId);
             return thread?.replies != null
@@ -532,6 +564,7 @@ const makeHarness = Effect.gen(function* () {
     shellReads,
     threads,
     runs,
+    turnItems,
     afterNextSend: (hook: (runId: RunId) => Effect.Effect<void>) => {
       afterNextSend = hook;
     },
@@ -1561,7 +1594,7 @@ it.effect(
 );
 
 it.effect(
-  "tells a Bot's session the TEAM or NOW someone else changed, in full, but not its own NOW edits, and both its documents again after its conversation compacts",
+  "tells a Bot's session the TEAM or NOW someone else changed, in full, but not its own NOW edits, and its documents again after its conversation compacts",
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
@@ -1600,50 +1633,68 @@ it.effect(
           ],
         );
 
-        yield* bots.start();
-        yield* Queue.offer(harness.events, {
-          id: EventId.make("event"),
-          threadId: engineer.threadId,
-          runId: RunId.make("compact-run"),
-          occurredAt: at,
-          type: "turn-item.updated",
-          payload: {
-            id: TurnItemId.make("item:compaction"),
-            threadId: engineer.threadId,
-            runId: RunId.make("compact-run"),
-            nodeId: NodeId.make("node:compaction"),
-            providerThreadId: null,
-            providerTurnId: null,
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: 1,
-            type: "compaction",
-            driver: null,
-            status: "completed",
-            title: null,
-            startedAt: at,
-            completedAt: at,
-            updatedAt: at,
-          },
-        });
-        yield* harness.flushReactor(engineer);
+        yield* turn(
+          Effect.sync(() =>
+            harness.turnItems.push(completedCompaction(engineer.threadId, "compaction")),
+          ),
+        );
         const afterCompact = yield* turn(Effect.void);
+        assert.include(afterCompact, "## SOUL");
+        assert.include(afterCompact, "## TEAM [18/2,048 chars]\n\n- Pair on reviews.");
         assert.include(afterCompact, "## NOW [11/2,048 chars]\n\n- Ship 2.1.");
         assert.include(afterCompact, "## MEMORY [10/4,096 chars]\n\n# Memory");
+        assert.strictEqual(yield* turn(Effect.void), "");
 
         // Simulate an upgraded Claude session whose snapshot predates `documentRules`.
         const store = yield* BotStore.BotStore;
         const currentSeen = Option.getOrThrow(yield* store.getSeenSetup("session"));
-        const { documentRules: _dropped, ...preUpgradeSeen } = currentSeen;
+        const { documentRules: _dropped, ...preUpgradeDigests } = currentSeen.digests;
         yield* store.recordSeenSetup({
+          ...currentSeen,
           botId: engineer.id,
           nativeThreadId: "session",
-          digests: preUpgradeSeen,
+          digests: preUpgradeDigests,
         });
         const afterUpgrade = yield* turn(Effect.void);
         assert.include(afterUpgrade, "## Your documents");
         assert.include(afterUpgrade, "Save a change with `bot_update`");
         assert.strictEqual(yield* turn(Effect.void), "");
+      }).pipe(Effect.provide(layerBotHarnessResolver)),
+    ),
+);
+
+it.effect(
+  "sends a Bot's documents again on the first turn after its session switches to a compacted copy",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const resolver = yield* BotHarnessResolver.BotHarnessResolver;
+        const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const turnOn = (nativeThreadId: string) =>
+          Effect.gen(function* () {
+            const update = Option.getOrThrow(
+              yield* resolver.pendingUpdate({
+                threadId: engineer.threadId,
+                cwd: engineer.folderPath,
+                nativeThreadId,
+              }),
+            );
+            yield* update.record(nativeThreadId);
+            return update.text;
+          });
+
+        yield* bots.update({ botId: engineer.id, documents: { now: "- Ship 2.1." } });
+        yield* turnOn("source-session");
+        assert.strictEqual(yield* turnOn("source-session"), "");
+        harness.turnItems.push(completedCompaction(engineer.threadId, "background-compaction"));
+
+        const afterSwitch = yield* turnOn("compacted-copy");
+        assert.include(afterSwitch, "<bot-update>");
+        assert.include(afterSwitch, "## SOUL");
+        assert.include(afterSwitch, "## TEAM");
+        assert.include(afterSwitch, "## NOW [11/2,048 chars]\n\n- Ship 2.1.");
+        assert.include(afterSwitch, "## MEMORY");
+        assert.strictEqual(yield* turnOn("compacted-copy"), "");
       }).pipe(Effect.provide(layerBotHarnessResolver)),
     ),
 );

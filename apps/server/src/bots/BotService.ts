@@ -2256,12 +2256,6 @@ const make = Effect.gen(function* () {
     Effect.mapError(failed("Couldn't wake the Bot for its linked run.")),
   );
 
-  // A compaction leaves only a summary of the documents, so the next turn sends NOW and MEMORY again.
-  const forgetOwnDocumentsAfterCompaction = Effect.fnUntraced(function* (threadId: ThreadId) {
-    const bot = yield* store.findByThreadId(threadId);
-    if (Option.isSome(bot)) yield* store.forgetSeenOwnDocuments(bot.value.id);
-  });
-
   const handleEvent = Effect.fnUntraced(
     function* (event: OrchestrationV2DomainEvent) {
       switch (event.type) {
@@ -2293,9 +2287,6 @@ const make = Effect.gen(function* () {
           });
           return;
         case "turn-item.updated":
-          if (event.payload.type === "compaction" && event.payload.status === "completed") {
-            yield* forgetOwnDocumentsAfterCompaction(event.threadId);
-          }
           if (isRequestCard(event.payload) && event.payload.status === "waiting") {
             const asked = askedByCard(event.payload);
             yield* onRequestPending(asked);
