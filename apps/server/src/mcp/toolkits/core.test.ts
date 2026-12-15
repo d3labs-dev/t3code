@@ -1377,10 +1377,13 @@ it.effect(
       const server = yield* McpServer.McpServer;
       const ran = "ran";
       const refusal = "The Bot @spook has no Bash, so it can't start threads or tasks.";
-      // Real services answer the calls that pass, so only the Bash refusal is told apart.
+      // Real services answer the calls that pass; any denial is told apart by its message.
       const outcome = (caller: string, name: string, args: object) =>
         server.callTool({ name, arguments: args as Record<string, unknown> }).pipe(
-          Effect.map((result) => (declaredFailure(result)?.message === refusal ? refusal : ran)),
+          Effect.map((result) => {
+            const failure = declaredFailure(result);
+            return failure?.code === "capability_denied" ? failure.message : ran;
+          }),
           Effect.catchCause(() => Effect.succeed(ran)),
           Effect.provideService(McpInvocationContext.McpInvocationContext, {
             ...scope,

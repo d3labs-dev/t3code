@@ -12440,10 +12440,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         WHERE item.type IN ('command_execution', 'dynamic_tool', 'subagent')
           AND item.status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')
       )
-      OR t.thread_id IN (
-        SELECT link_request.thread_id FROM orchestration_v2_projection_turn_items link_request
-        WHERE link_request.type = 'link_request' AND link_request.status = 'waiting'
-      )
       OR t.thread_id IN (${runlessWorkThreadIds})
       OR t.thread_id IN (
         SELECT provider_thread.thread_id
