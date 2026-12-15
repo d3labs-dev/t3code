@@ -449,6 +449,7 @@ describe("omitOlderSettledShells", () => {
         const remoteParent = row("remote-parent", 40);
         const remoteChildParent = shellFixture({
           id: ThreadId.make("remote-child-parent"),
+          pendingRequests: [],
           projectId: ProjectId.make("project-a"),
           lineage: {
             parentThreadId: ThreadId.make("new-0"),
@@ -460,6 +461,7 @@ describe("omitOlderSettledShells", () => {
         });
         const idleChild = shellFixture({
           id: ThreadId.make("idle-child"),
+          pendingRequests: [],
           projectId: ProjectId.make("project-a"),
           lineage: {
             parentThreadId: ThreadId.make("new-0"),

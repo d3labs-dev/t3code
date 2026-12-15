@@ -43,7 +43,6 @@ import * as BotStore from "../bots/BotStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import { makeForegroundWorkTracker } from "../orchestration-v2/foregroundWork.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import {
   agentAwarenessPublishIdentity,
@@ -451,14 +450,12 @@ export const make = Effect.gen(function* () {
   if (devices.size > 0) {
     yield* forkParked(catchUp.pipe(Effect.ignoreCause({ log: true })));
   }
-  const isForegroundItem = makeForegroundWorkTracker();
   yield* forkParked(
-    Stream.runForEach(threads.streamDomainEvents, (event) => {
-      const foreground = isForegroundItem(event);
-      return devices.size > 0 && shouldPublishAgentAwarenessEvent(event, foreground)
+    Stream.runForEach(threads.streamDomainEvents, (event) =>
+      devices.size > 0 && shouldPublishAgentAwarenessEvent(event, false)
         ? enqueueThread(event.threadId)
-        : Effect.void;
-    }),
+        : Effect.void,
+    ),
   );
 
   if (Option.isSome(botService)) {

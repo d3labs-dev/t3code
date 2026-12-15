@@ -11180,16 +11180,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND ${isMentionNoticeMessage("mention")}
         )
         AND EXISTS (
-          SELECT 1 FROM (
-            SELECT reply.payload_json
-            FROM orchestration_v2_projection_messages reply
-            WHERE reply.run_id = ${run}.run_id
-              AND reply.role = 'assistant'
-              AND reply.streaming = 0
-            ORDER BY reply.created_at DESC, reply.message_id DESC
-            LIMIT 1
-          ) latest
-          WHERE ${isShownReply("latest")}
+          SELECT 1 FROM orchestration_v2_projection_messages latest
+          WHERE latest.run_id = ${run}.run_id
+            AND latest.role = 'assistant'
+            AND latest.streaming = 0
+            AND ${isShownReply("latest")}
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_messages later
+              WHERE later.run_id = latest.run_id
+                AND later.role = 'assistant'
+                AND later.streaming = 0
+                AND (
+                  later.created_at > latest.created_at
+                  OR (later.created_at = latest.created_at AND later.message_id > latest.message_id)
+                )
+            )
         )
       )`;
     };

@@ -1349,7 +1349,9 @@ const layerBotStartingWork = (forward: PeerForwarding.PeerForwarding["Service"][
       layerCoreSupport({
         prefix: "t3-mcp-bot-starts-",
         seedThreads: ["bot-without-bash", "bot-with-bash", "plain-thread"].map((id) =>
-          McpToolAccessTestkit.liveThreadShell(ThreadId.make(id)),
+          McpToolAccessTestkit.liveThreadShell(ThreadId.make(id), {
+            activeRunId: RunId.make(`run:${id}`),
+          }),
         ),
         wrapScheduledTasks: () => ({
           list: () =>
