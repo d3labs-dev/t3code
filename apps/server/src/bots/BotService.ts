@@ -423,6 +423,9 @@ const BRIEF_PREFIX = {
 } satisfies Record<BotTaskMode, string>;
 const taskMessageId = (task: Pick<PeerTask, "id" | "mode">) =>
   MessageId.make(`${BRIEF_PREFIX[task.mode]}${task.id}`);
+// A help task handed over later keeps its help brief, so its brief may carry either prefix.
+const briefMessageIds = (task: Pick<PeerTask, "id">) =>
+  Object.values(BRIEF_PREFIX).map((prefix) => MessageId.make(`${prefix}${task.id}`));
 /** The task a brief, or a wake about work done for a help task, serves. */
 const servedTaskId = (messageId: string) => {
   const prefix = Object.values(BRIEF_PREFIX).find((candidate) => messageId.startsWith(candidate));
@@ -1526,8 +1529,37 @@ const make = Effect.gen(function* () {
     return chain;
   });
 
+  const handOver = Effect.fnUntraced(function* (input: BotTaskInput, taskId: BotTaskId) {
+    if (input.mode !== "handover") {
+      return yield* invalidRequest(`Pass mode: "handover" with taskId ${taskId}.`);
+    }
+    const { sender, target } = yield* requirePeers(input.fromBotId, input.to);
+    const handedOver = yield* store
+      .handOverTask({ taskId, requesterBotId: sender.id, targetBotId: target.id })
+      .pipe(Effect.mapError(failed("Couldn't hand the task over.")));
+    if (Option.isNone(handedOver)) {
+      return yield* invalidRequest(`Task ${taskId} isn't an open task you asked ${input.to} for.`);
+    }
+    // Keeps the brief's prefix, so this turn serves the task but isn't hidden like help.
+    const noteId = `${BRIEF_PREFIX.handover}${taskId}:handover`;
+    const sent = yield* sendToBotThread({
+      bot: target,
+      commandId: CommandId.make(noteId),
+      messageId: MessageId.make(noteId),
+      from: { senderThreadId: sender.threadId },
+      text: `[Task ${taskId} from Bot: ${botLabel(sender)} is now a handover. You own it and tell the user yourself; the Bot that asked hears nothing more.]\n\n${input.brief}`,
+      creationSource: "mcp",
+    });
+    yield* notifyChanged;
+    return {
+      task: handedOver.value,
+      delivery: { botId: target.id, threadId: target.threadId, runId: sent.run.id },
+    };
+  });
+
   const createTask: BotService["Service"]["createTask"] = Effect.fn("BotService.createTask")(
     function* (input) {
+      if (input.taskId !== undefined) return yield* handOver(input, input.taskId);
       const { sender, target } = yield* requirePeers(input.fromBotId, input.to);
       // Work handed on in a turn a brief started serves that task, unless the Bot names another.
       const servedId = (yield* currentTurnMessageIds(sender))
@@ -1902,21 +1934,32 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     tasks: ReadonlyArray<BotStore.StoredTask>,
   ) {
-    const botTasks = tasks.filter((task) => task.kind === "bot");
-    if (botTasks.length === 0) return new Map<MessageId, RunId | null>();
+    const briefTaskIds = new Map(
+      tasks.flatMap((task) =>
+        task.kind === "bot"
+          ? briefMessageIds(task).map((messageId) => [messageId, task.id] as const)
+          : [],
+      ),
+    );
+    if (briefTaskIds.size === 0) return new Map<BotTaskId, RunId | null>();
     const { messages } = yield* threads.getThreadRecords(threadId, ["messages"], {
-      messageIds: botTasks.map(taskMessageId),
+      messageIds: [...briefTaskIds.keys()],
     });
-    return new Map(messages.map((message) => [message.id, message.runId] as const));
+    return new Map(
+      messages.flatMap((message) => {
+        const taskId = briefTaskIds.get(message.id);
+        return taskId === undefined ? [] : [[taskId, message.runId] as const];
+      }),
+    );
   });
 
   /** A Bot task's run: the one carrying its brief, or any its target started after receiving it. */
   const runDecides = (
     task: PeerTask,
-    briefRunIds: ReadonlyMap<MessageId, RunId | null>,
+    briefRunIds: ReadonlyMap<BotTaskId, RunId | null>,
     run: Pick<OrchestrationV2Run, "id" | "startedAt">,
   ) =>
-    briefRunIds.get(taskMessageId(task)) === run.id ||
+    briefRunIds.get(task.id) === run.id ||
     (run.startedAt !== null && DateTime.formatIso(run.startedAt) > task.createdAt);
 
   // The target can't speak once its run stops short, so its task is blocked for it.
@@ -2192,7 +2235,7 @@ const make = Effect.gen(function* () {
       const briefRunIds = yield* loadBriefRunIds(threadId, peerTasks);
       const runIds = new Set(
         peerTasks.flatMap((task) => {
-          const runId = briefRunIds.get(taskMessageId(task));
+          const runId = briefRunIds.get(task.id);
           return runId === undefined || runId === null ? [] : [runId];
         }),
       );

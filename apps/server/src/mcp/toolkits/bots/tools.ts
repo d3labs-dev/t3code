@@ -98,7 +98,7 @@ const BotListTool = Tool.make("bot_list", {
 const BotTaskTool = Tool.make("bot_task", {
   ...shared,
   description:
-    "Hand a peer Bot work, as this Bot. Wakes it with `brief` and opens a task that stays open until it calls `bot_done`. With `mode: help` (default) its result arrives later as a message here and you tell the user, so end your turn. With `mode: handover` the peer owns the goal and tells the user itself. Pass `parentTaskId` when this serves a task you received. A task still unfinished after `staleAfterMinutes` wakes you both once.",
+    "Hand a peer Bot work, as this Bot. Wakes it with `brief` and opens a task that stays open until it calls `bot_done`. With `mode: help` (default) its result arrives later as a message here and you tell the user, so end your turn. With `mode: handover` the peer owns the goal and tells the user itself. When the user says they'll continue with the peer directly, pass the open help task's `taskId` with `mode: handover` to hand it over. Pass `parentTaskId` when this serves a task you received. A task still unfinished after `staleAfterMinutes` wakes you both once.",
   parameters: Schema.Struct(Struct.omit(BotTaskInput.fields, ["fromBotId"])),
   success: Schema.Struct({
     taskId: BotTask.members[0].fields.id,
