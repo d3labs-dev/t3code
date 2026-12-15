@@ -441,6 +441,10 @@ export const BotTaskInput = Schema.Struct({
       "help (default): you stay responsible; the result comes back here and you tell the user. handover: the peer owns the goal and tells the user itself; you hear nothing more.",
   }),
   parentTaskId: Schema.optionalKey(BotTaskId),
+  taskId: Schema.optionalKey(BotTaskId).annotate({
+    description:
+      "An open help task you asked `to` for. With mode: handover it becomes a handover, and `brief` is your note to the peer.",
+  }),
   staleAfterMinutes: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: BOT_TASK_MAX_STALE_AFTER_MINUTES })),
   ).annotate({

@@ -305,6 +305,12 @@ export class BotStore extends Context.Service<
       readonly result: string | null;
       readonly closedAt: IsoDateTime;
     }) => Effect.Effect<Option.Option<BotTask>, BotStoreError>;
+    /** Returns the task only when it is an unfinished Bot task between these two, now a handover. */
+    readonly handOverTask: (input: {
+      readonly taskId: BotTaskId;
+      readonly requesterBotId: BotId;
+      readonly targetBotId: BotId;
+    }) => Effect.Effect<Option.Option<BotTask>, BotStoreError>;
     /** Tasks the Bot requested or received, newest first. */
     readonly listTasksForBot: (
       botId: BotId,
@@ -1277,6 +1283,22 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     return moved.length === 0 ? Option.none() : yield* getTask(input.taskId);
   }, mapError("closeTask"));
 
+  const handOverTask: BotStore["Service"]["handOverTask"] = Effect.fn("BotStore.handOverTask")(
+    function* (input) {
+      const moved = yield* sql`
+        UPDATE bot_tasks SET mode = 'handover'
+        WHERE task_id = ${input.taskId}
+          AND kind = 'bot'
+          AND requester_bot_id = ${input.requesterBotId}
+          AND target_bot_id = ${input.targetBotId}
+          AND status IN ('open', 'blocked')
+        RETURNING task_id
+      `;
+      return moved.length === 0 ? Option.none() : yield* getTask(input.taskId);
+    },
+    mapError("handOverTask"),
+  );
+
   const listTasksForBot: BotStore["Service"]["listTasksForBot"] = Effect.fn(
     "BotStore.listTasksForBot",
   )(function* (botId) {
@@ -1518,6 +1540,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     moveThread,
     getTask,
     closeTask,
+    handOverTask,
     listTasksForBot,
     listPeerTasks,
     findOpenTasksByTargetThread,

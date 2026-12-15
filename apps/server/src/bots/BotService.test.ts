@@ -3340,6 +3340,45 @@ it.effect(
 );
 
 it.effect(
+  "switches an open help task to a handover, so the helper owns it and its result wakes nobody",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.start();
+        const [manet, rushu, scribe] = yield* createBots(bots, ["Manet", "Rushu", "Scribe"]);
+        const help = yield* bots.createTask({
+          fromBotId: manet!.id,
+          to: rushu!.slug,
+          brief: "Check the FanLink signup flow.",
+        });
+        yield* harness.sentUntilFlushed(scribe!);
+
+        const switched = yield* bots.createTask({
+          fromBotId: manet!.id,
+          to: rushu!.slug,
+          taskId: help.task.id,
+          mode: "handover",
+          brief: "Diego will continue with you directly.",
+        });
+        assert.strictEqual(switched.task.id, help.task.id);
+        const [note] = yield* harness.sentUntilFlushed(scribe!);
+        assert.strictEqual(note!.threadId, rushu!.threadId);
+        assert.strictEqual(
+          note!.text,
+          `[Task ${help.task.id} from Bot: Manet (manet) is now a handover. You own it and tell the user yourself; the Bot that asked hears nothing more.]\n\nDiego will continue with you directly.`,
+        );
+
+        yield* bots.done({
+          fromBotId: rushu!.id,
+          taskId: help.task.id,
+          result: "Signup works end to end.",
+        });
+        assert.deepStrictEqual(yield* harness.sentUntilFlushed(scribe!), []);
+      }),
+    ),
+);
+
+it.effect(
   "returns a help result only to the asker, asks it once more if it stays quiet, and leaves a handover to its target",
   () =>
     withBots((harness, bots) =>
