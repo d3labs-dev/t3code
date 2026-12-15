@@ -9,11 +9,10 @@ import {
   isBotHexColor,
   isBotImageIcon,
 } from "@t3tools/client-runtime/bot-avatar";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { getMessages, msg, T, useGT, useMessages } from "gt-react";
 import { ImageUpIcon, PlusIcon, WallpaperIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { m } from "../../i18n/messages";
 import { hexToHsv, hsvToHex } from "../../lib/color";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -53,7 +52,8 @@ async function readAvatarImage(file: Blob): Promise<string> {
     canvas.width = AVATAR_IMAGE_SIZE;
     canvas.height = AVATAR_IMAGE_SIZE;
     const context = canvas.getContext("2d");
-    if (context === null) throw new Error(m(msg("This browser can't resize images.")));
+    if (context === null)
+      throw new Error((await getMessages())(msg("This browser can't resize images.")));
     context.imageSmoothingQuality = "high";
     context.drawImage(
       bitmap,

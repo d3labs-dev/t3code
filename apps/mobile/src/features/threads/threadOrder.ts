@@ -1,6 +1,6 @@
 import * as ThreadOrder from "@t3tools/client-runtime/state/thread-order";
 
-import { m } from "../../i18n/messages";
+import { mSource } from "gt-react-native";
 
 export {
   applyPendingThreadOrder,
@@ -21,7 +21,7 @@ export type ThreadDragSection = ThreadOrder.ThreadDragSection | "bots";
 export function threadDragAction(
   source: ThreadDragSection,
   destination: ThreadDragSection,
-  resolve = m,
+  resolve = mSource,
 ) {
   if (destination === "bots") return null;
   if (source !== "bots") return ThreadOrder.threadDragAction(source, destination, resolve);

@@ -1,4 +1,38 @@
 {
+  "e583ceb50ad7d9b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Hizo ", ["count"], " pregunta al usuario"],
+        "other": ["Hizo ", ["count"], " preguntas al usuario"]
+      }
+    ]
+  ],
+  "0fd34c7c766767f3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó hacer ", ["count"], " pregunta al usuario"],
+        "other": ["Intentó hacer ", ["count"], " preguntas al usuario"]
+      }
+    ]
+  ],
+  "5a6f5aa8f3765ba9": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Preguntó al usuario",
+        "declined": "Se rechazó preguntar al usuario",
+        "failed": "No se pudo preguntar al usuario",
+        "inProgress": "Preguntando al usuario",
+        "other": "Preguntando al usuario",
+        "stopped": "Se dejó de preguntar al usuario"
+      }
+    ]
+  ],
   "626bb49b99ec3ab9": "Círculo",
   "88d224e734dd04a6": "Guijarro",
   "1854323b0bc2245b": "Cuadrado redondeado",

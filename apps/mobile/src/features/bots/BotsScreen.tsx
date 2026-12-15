@@ -26,7 +26,7 @@ import { IconButton } from "../../components/ui/IconButton";
 import { CollapsibleListSection, ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useContentTopInset } from "../../components/ui/useBarInset";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
 import {
   ANDROID_READING_MAX_WIDTH,
@@ -585,6 +585,7 @@ function ArchivedBotRow(props: {
 }) {
   const { bot, environmentId } = props.entry;
   const gt = useGT();
+  const m = useMessages();
   const canUpdate = useAtomValue(botsEnvironment.updateBot.permissionAtom(environmentId));
   const updateBot = useAtomCommand(botsEnvironment.updateBot, {
     label: "restore bot",

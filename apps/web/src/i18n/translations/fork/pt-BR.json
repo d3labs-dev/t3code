@@ -1,4 +1,39 @@
 {
+  "7396d44bd1e6a2d7": "Clear search",
+  "e583ceb50ad7d9b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Fez ", ["count"], " pergunta ao usuário"],
+        "other": ["Fez ", ["count"], " perguntas ao usuário"]
+      }
+    ]
+  ],
+  "0fd34c7c766767f3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou fazer ", ["count"], " pergunta ao usuário"],
+        "other": ["Tentou fazer ", ["count"], " perguntas ao usuário"]
+      }
+    ]
+  ],
+  "5a6f5aa8f3765ba9": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Perguntou ao usuário",
+        "declined": "Recusou perguntar ao usuário",
+        "failed": "Falha ao perguntar ao usuário",
+        "inProgress": "Perguntando ao usuário",
+        "other": "Perguntando ao usuário",
+        "stopped": "Parou de perguntar ao usuário"
+      }
+    ]
+  ],
   "626bb49b99ec3ab9": "Círculo",
   "88d224e734dd04a6": "Seixo",
   "1854323b0bc2245b": "Squircle",
@@ -245,7 +280,6 @@
     ],
     " by name, description or pack"
   ],
-  "7396d44bd1e6a2d7": "Clear search",
   "5ea1b8fbe375c8c0": ["Somente ", ["name"]],
   "1247dc5fd01e9ba9": "Not in library",
   "330fba37a5e6c56b": ["Library · ", ["count"]],
@@ -274,13 +308,13 @@
   "0325345a208bc875": "Active",
   "db855e9d379a1df9": "Another Bot",
   "38d9a8645b9861d1": "Thread não carregada",
+  "e383e5fef833243b": "Renomear grupo",
   "a65290b28738cfdc": "Não foi possível atualizar o grupo",
   "c2cb29128044e0d2": "Novo grupo",
   "df03e26adefc14f2": ["Restaurar ", ["name"]],
   "e043e0f3f5a95daf": "Não foi possível mover o Bot",
   "2223fbe7f39517b8": "Desagrupar Bots",
   "bf637c24e34fd627": "Novos resultados",
-  "b1ce6149856a7fd3": "Aguardando você",
   "35ba446b79347ddf": "Novo Bot",
   "f890146a188a88d1": "Novo grupo",
   "4fc630d6b2bf647f": "Restaurar",

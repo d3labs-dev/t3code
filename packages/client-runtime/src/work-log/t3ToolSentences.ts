@@ -598,6 +598,23 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Ask\nAsking\nAsked\nthe user",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Asking the user",
+            completed: "Asked the user",
+            failed: "Failed to ask the user",
+            declined: "Declined to ask the user",
+            stopped: "Stopped asking the user",
+            other: "Asking the user",
+          },
+        )}`,
+    },
+  ],
+  [
     "Create\nCreating\nCreated\nT3 threads",
     {
       detail: ({ status }: { status: string }) =>
@@ -1987,6 +2004,40 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
             declined: "Declined to send a message",
             stopped: "Stopped sending a message",
             other: "Sending a message",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Write\nWriting\nWrote\nT3 feedback",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Writing T3 feedback",
+            completed: "Wrote T3 feedback",
+            failed: "Failed to write T3 feedback",
+            declined: "Declined to write T3 feedback",
+            stopped: "Stopped writing T3 feedback",
+            other: "Writing T3 feedback",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Search\nSearching\nSearched\nT3 tools",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Searching T3 tools",
+            completed: "Searched T3 tools",
+            failed: "Failed to search T3 tools",
+            declined: "Declined to search T3 tools",
+            stopped: "Stopped searching T3 tools",
+            other: "Searching T3 tools",
           },
         )}`,
     },

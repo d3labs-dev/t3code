@@ -1,4 +1,5 @@
 import type { EnvironmentId, ScheduledTask } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
 import { useMcpSignInDialog } from "../components/chat/McpSignInDialog";
@@ -17,6 +18,7 @@ export function useMcpEventSignIn(environmentId: EnvironmentId) {
   const complete = useAtomCommand(serverEnvironment.completeScheduledTaskMcpEventSignIn, {
     reportFailure: false,
   });
+  const m = useMessages();
   const [server, setServer] = useState("");
   // The dialog starts within the click, before a state update could reach its callbacks.
   const taskId = useRef<ScheduledTask["id"] | null>(null);
@@ -25,7 +27,7 @@ export function useMcpEventSignIn(environmentId: EnvironmentId) {
     start: async () => {
       const result = await start({ environmentId, input: { id: taskId.current! } });
       return result._tag === "Failure"
-        ? { ok: false, message: formatEnvironmentQueryError(result.cause) }
+        ? { ok: false, message: formatEnvironmentQueryError(result.cause, m) }
         : { ok: true, value: result.value.authorizationUrl };
     },
     complete: async (callbackUrl) => {
@@ -34,7 +36,7 @@ export function useMcpEventSignIn(environmentId: EnvironmentId) {
         input: { id: taskId.current!, callbackUrl },
       });
       return result._tag === "Failure"
-        ? { ok: false, message: formatEnvironmentQueryError(result.cause) }
+        ? { ok: false, message: formatEnvironmentQueryError(result.cause, m) }
         : { ok: true, value: result.value };
     },
   });

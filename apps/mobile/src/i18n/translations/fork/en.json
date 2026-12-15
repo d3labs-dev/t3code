@@ -1,4 +1,38 @@
 {
+  "e583ceb50ad7d9b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Asked the user ", ["count"], " question"],
+        "other": ["Asked the user ", ["count"], " questions"]
+      }
+    ]
+  ],
+  "0fd34c7c766767f3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to ask the user ", ["count"], " question"],
+        "other": ["Tried to ask the user ", ["count"], " questions"]
+      }
+    ]
+  ],
+  "5a6f5aa8f3765ba9": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Asked the user",
+        "declined": "Declined to ask the user",
+        "failed": "Failed to ask the user",
+        "inProgress": "Asking the user",
+        "other": "Asking the user",
+        "stopped": "Stopped asking the user"
+      }
+    ]
+  ],
   "626bb49b99ec3ab9": "Circle",
   "88d224e734dd04a6": "Pebble",
   "1854323b0bc2245b": "Squircle",

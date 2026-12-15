@@ -16,19 +16,19 @@ import {
 } from "@t3tools/contracts";
 import { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
-import { makeAcpRegistryAdapterV2 } from "@t3tools/provider-acp-registry/testing";
+import { makeAcpRegistryAdapter } from "@t3tools/provider-acp-registry/testing";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
-import type { AcpAdapterV2RuntimeInput } from "@t3tools/provider-acp/server/adapter";
+import type { AcpAdapterRuntimeInput } from "@t3tools/provider-acp/server/adapter";
 import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as CursorAgentSdk from "@t3tools/provider-cursor/server/CursorAgentSdk";
-import { makeCursorAdapterV2, makeFinishingCursorAgent } from "@t3tools/provider-cursor/testing";
+import { makeCursorAdapter, makeFinishingCursorAgent } from "@t3tools/provider-cursor/testing";
 import { FxSettings } from "@t3tools/provider-fx/settings";
-import { makeFxAdapterV2 } from "@t3tools/provider-fx/testing";
+import { makeFxAdapter } from "@t3tools/provider-fx/testing";
 import { KiroSettings } from "@t3tools/provider-kiro/settings";
-import { makeKiroAdapterV2 } from "@t3tools/provider-kiro/testing";
+import { makeKiroAdapter } from "@t3tools/provider-kiro/testing";
 import { makeFakeMuse, makeHarness, startConversation } from "@t3tools/provider-muse/testing";
 import { asyncEventStream, makeOpenCodeRuntimeHarness } from "@t3tools/provider-opencode/testing";
 import { makeFakePi, openRuntime } from "@t3tools/provider-pi/testing";
@@ -57,11 +57,13 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { makeAntigravityAcpRuntime } from "../../provider/acp/AntigravityAcpSupport.ts";
 import { BUILT_IN_DRIVERS } from "../../provider/builtInDrivers.ts";
-import { makeReplayServerConfig } from "../testkit/ProviderReplayHarness.ts";
-import { makeTurnInput } from "./AcpAdapterV2.testkit.ts";
-import { makeAntigravityAdapterV2 } from "./AntigravityAdapterV2.ts";
-import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
-import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
+import { makeReplayServerConfig } from "../../../testkit/ProviderReplayHarness.ts";
+import { makeTurnInput } from "./AcpAdapter.testkit.ts";
+import { makeAntigravityAdapter } from "./AntigravityAdapter.ts";
+import * as ClaudeAdapter from "./ClaudeAdapter.ts";
+import { ServerConfig } from "../../config.ts";
+import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
+import * as CodexAdapter from "./CodexAdapter.ts";
 import {
   event,
   out,
@@ -70,7 +72,7 @@ import {
   SESSION,
   terminalOf,
   turnInput,
-} from "./OpenCode2AdapterV2.testkit.ts";
+} from "./OpenCode2Adapter.testkit.ts";
 
 const BOT_PROFILE: BotHarnessProfile = {
   botId: BotId.make("bot-scout"),
@@ -125,13 +127,13 @@ function afterT3Instructions(text: string): string | undefined {
 }
 
 const runtimePolicy = (cwd: string, runtimeMode: RuntimeMode = "full-access") =>
-  ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+  ProviderAdapter.ProviderAdapterRuntimePolicy.make({
     runtimeMode,
     interactionMode: "default",
     cwd,
   });
 
-type Adapter = Pick<ProviderAdapter.ProviderAdapterV2["Service"], "openSession">;
+type Adapter = Pick<ProviderAdapter.ProviderAdapter["Service"], "openSession">;
 
 const firstTurn = Effect.fnUntraced(function* <A>(input: {
   readonly adapter: Adapter;
@@ -184,7 +186,7 @@ const mockAcpAgentSpawn = (mockAgentPath: string, cwd?: string) => ({
 const mockAcpRuntime = Effect.gen(function* () {
   const mockAgentPath = yield* mockAcpAgentPath;
   const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  return (runtimeInput: AcpAdapterV2RuntimeInput) =>
+  return (runtimeInput: AcpAdapterRuntimeInput) =>
     Layer.build(
       AcpSessionRuntime.layer({
         ...runtimeInput,
@@ -365,8 +367,9 @@ const PROBES: Partial<Record<string, BotInstructionsProbe>> = {
   codex: () =>
     Effect.gen(function* () {
       const threadStarts: Array<unknown> = [];
-      const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
-        instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+      const serverConfig = yield* makeReplayServerConfig("codex-bot-profile").pipe(Effect.orDie);
+      const adapter = yield* CodexAdapter.makeCodexAdapter({
+        instanceId: CodexAdapter.CODEX_DEFAULT_INSTANCE_ID,
         settings: CODEX_SETTINGS,
         environment: {},
         clientFactory: {
@@ -375,11 +378,15 @@ const PROBES: Partial<Record<string, BotInstructionsProbe>> = {
         digest: yield* Digest.Digest,
         fileSystem: yield* FileSystem.FileSystem,
         idAllocator: yield* IdAllocator.IdAllocatorV2,
-        serverConfig: yield* makeReplayServerConfig("codex-bot-profile").pipe(Effect.orDie),
+        serverConfig,
+        sampleUsage: yield* CodexSampleUsage.CodexSampleUsage.pipe(
+          Effect.provide(CodexSampleUsage.layer),
+          Effect.provideService(ServerConfig, serverConfig),
+        ),
       });
       const threadId = ThreadId.make("thread-codex-bot-profile");
       const modelSelection = {
-        instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+        instanceId: CodexAdapter.CODEX_DEFAULT_INSTANCE_ID,
         model: "gpt-5.4",
       };
       const policy = runtimePolicy("/workspace");
@@ -401,9 +408,9 @@ const PROBES: Partial<Record<string, BotInstructionsProbe>> = {
   claudeAgent: () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      const opened = yield* Deferred.make<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions>();
-      const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
-        instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+      const opened = yield* Deferred.make<ClaudeAdapter.ClaudeAgentSdkQueryOptions>();
+      const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
+        instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
         settings: CLAUDE_SETTINGS,
         environment: {},
         attachmentsDir: yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-profile-" }),
@@ -443,7 +450,7 @@ const PROBES: Partial<Record<string, BotInstructionsProbe>> = {
       });
       const { systemPrompt } = yield* firstTurn({
         adapter,
-        instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+        instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
         model: "claude-sonnet-4-6",
         cwd: "/workspace",
         sent: Deferred.await(opened),
@@ -465,7 +472,7 @@ const PROBES: Partial<Record<string, BotInstructionsProbe>> = {
       const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-profile-" });
       const agent = yield* makeFinishingCursorAgent;
       const instanceId = ProviderInstanceId.make("cursor");
-      const adapter = yield* makeCursorAdapterV2({
+      const adapter = yield* makeCursorAdapter({
         instanceId,
         environment: { HOME: workspace },
       }).pipe(
@@ -488,7 +495,7 @@ const PROBES: Partial<Record<string, BotInstructionsProbe>> = {
       ProviderInstanceId.make("fx-bot-profile"),
       (nativeLogging) =>
         Effect.gen(function* () {
-          return yield* makeFxAdapterV2({
+          return yield* makeFxAdapter({
             instanceId: ProviderInstanceId.make("fx-bot-profile"),
             settings: FX_SETTINGS,
             environment: {},
@@ -504,7 +511,7 @@ const PROBES: Partial<Record<string, BotInstructionsProbe>> = {
   kiro: () =>
     acpBotInstructions(ProviderInstanceId.make("kiro-bot-profile"), (nativeLogging) =>
       Effect.gen(function* () {
-        return yield* makeKiroAdapterV2({
+        return yield* makeKiroAdapter({
           instanceId: ProviderInstanceId.make("kiro-bot-profile"),
           settings: KIRO_SETTINGS,
           environment: {},
@@ -520,7 +527,7 @@ const PROBES: Partial<Record<string, BotInstructionsProbe>> = {
     acpBotInstructions(ProviderInstanceId.make("acp-registry-bot-profile"), (nativeLogging) =>
       Effect.gen(function* () {
         const mockAgentPath = yield* mockAcpAgentPath;
-        return yield* makeAcpRegistryAdapterV2({
+        return yield* makeAcpRegistryAdapter({
           instanceId: ProviderInstanceId.make("acp-registry-bot-profile"),
           settings: ACP_REGISTRY_SETTINGS,
           environment: {},
@@ -548,7 +555,7 @@ const PROBES: Partial<Record<string, BotInstructionsProbe>> = {
       const mockAgentPath = yield* mockAcpAgentPath;
       const appended = yield* Deferred.make<string | undefined>();
       const instanceId = ProviderInstanceId.make("antigravity-bot-profile");
-      const adapter = yield* makeAntigravityAdapterV2({
+      const adapter = yield* makeAntigravityAdapter({
         instanceId,
         selfInvocation: yield* resolveSelfInvocation(),
         makeRuntime: (input) =>

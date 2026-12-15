@@ -1,4 +1,38 @@
 {
+  "e583ceb50ad7d9b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Asked the user ", ["count"], " question"],
+        "other": ["Asked the user ", ["count"], " questions"]
+      }
+    ]
+  ],
+  "0fd34c7c766767f3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to ask the user ", ["count"], " question"],
+        "other": ["Tried to ask the user ", ["count"], " questions"]
+      }
+    ]
+  ],
+  "5a6f5aa8f3765ba9": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Asked the user",
+        "declined": "Declined to ask the user",
+        "failed": "Failed to ask the user",
+        "inProgress": "Asking the user",
+        "other": "Asking the user",
+        "stopped": "Stopped asking the user"
+      }
+    ]
+  ],
   "626bb49b99ec3ab9": "Circle",
   "88d224e734dd04a6": "Pebble",
   "1854323b0bc2245b": "Squircle",
@@ -245,7 +279,6 @@
     ],
     " by name, description or pack"
   ],
-  "7396d44bd1e6a2d7": "Clear search",
   "5ea1b8fbe375c8c0": ["Only ", ["name"]],
   "1247dc5fd01e9ba9": "Not in library",
   "330fba37a5e6c56b": ["Library · ", ["count"]],
@@ -274,13 +307,13 @@
   "0325345a208bc875": "Active",
   "db855e9d379a1df9": "Another Bot",
   "38d9a8645b9861d1": "Thread not loaded",
+  "e383e5fef833243b": "Rename group",
   "a65290b28738cfdc": "Could not update group",
   "c2cb29128044e0d2": "New group",
   "df03e26adefc14f2": ["Restore ", ["name"]],
   "e043e0f3f5a95daf": "Could not move Bot",
   "2223fbe7f39517b8": "Ungroup Bots",
   "bf637c24e34fd627": "New results",
-  "b1ce6149856a7fd3": "Waiting on you",
   "35ba446b79347ddf": "New Bot",
   "f890146a188a88d1": "New group",
   "4fc630d6b2bf647f": "Restore",

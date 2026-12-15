@@ -1,4 +1,5 @@
 import {
+  type BotRecord,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   ProjectId,
@@ -11,7 +12,9 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 
@@ -60,9 +63,17 @@ export const liveThreadShell = (
   };
 };
 
-export const liveThreadsLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
-  getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
-});
+export const liveThreadsLayer = Layer.effect(
+  ThreadManagement.ThreadManagementService,
+  Effect.map(ThreadManagement.ThreadManagementService, (real) =>
+    ThreadManagement.ThreadManagementService.of({
+      ...real,
+      getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
+    }),
+  ),
+).pipe(
+  Layer.provide(McpToolkitSupport.makeMcpTestBaseLayer({ name: "mcp-tool-access-live-threads" })),
+);
 
 export const idleThreadProjection = (
   shell: OrchestrationV2ThreadShell,
@@ -102,7 +113,18 @@ export const idleThreadProjection = (
   };
 };
 
+/** Threads `botOf` names belong to that Bot; no other thread does. */
+export const layerBots = (
+  botOf: (
+    threadId: ThreadId,
+  ) =>
+    | { readonly slug?: string; readonly threadId?: string; readonly tools?: ReadonlyArray<string> }
+    | undefined,
+) =>
+  Layer.mock(BotService.BotService)({
+    getByThreadId: (threadId) =>
+      Effect.succeed(Option.fromNullishOr(botOf(threadId) as BotRecord | undefined)),
+  });
+
 /** No thread belongs to a Bot. */
-export const layerNoBots = Layer.mock(BotService.BotService)({
-  getByThreadId: () => Effect.succeedNone,
-});
+export const layerNoBots = layerBots(() => undefined);

@@ -1,4 +1,38 @@
 {
+  "e583ceb50ad7d9b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nutzer ", ["count"], " Frage gestellt"],
+        "other": ["Nutzer ", ["count"], " Fragen gestellt"]
+      }
+    ]
+  ],
+  "0fd34c7c766767f3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, dem Nutzer ", ["count"], " Frage zu stellen"],
+        "other": ["Versucht, dem Nutzer ", ["count"], " Fragen zu stellen"]
+      }
+    ]
+  ],
+  "5a6f5aa8f3765ba9": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Nutzer gefragt",
+        "declined": "Nutzer fragen abgelehnt",
+        "failed": "Nutzer konnte nicht gefragt werden",
+        "inProgress": "Nutzer wird gefragt",
+        "other": "Nutzer wird gefragt",
+        "stopped": "Nutzer fragen abgebrochen"
+      }
+    ]
+  ],
   "626bb49b99ec3ab9": "Kreis",
   "88d224e734dd04a6": "Kiesel",
   "1854323b0bc2245b": "Abgerundetes Quadrat",

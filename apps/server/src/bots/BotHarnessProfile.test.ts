@@ -23,7 +23,7 @@ import { resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import {
   claudeMcpQueryOverrides,
   makeClaudeQueryOptions,
-} from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+} from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BotFolders from "./BotFolders.ts";

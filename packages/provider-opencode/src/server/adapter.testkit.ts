@@ -20,7 +20,7 @@ import * as Stream from "effect/Stream";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { OpenCodeSettings } from "../settings.ts";
-import { makeOpenCodeAdapterV2 } from "./adapter.ts";
+import { makeOpenCodeAdapter } from "./adapter.ts";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 
 const OPEN_CODE_TEST_SETTINGS = Schema.decodeSync(OpenCodeSettings)({
@@ -74,10 +74,10 @@ export function asyncEventStream() {
 }
 
 function runtimePolicy(
-  runtimeMode: ProviderAdapter.ProviderAdapterV2RuntimePolicy["runtimeMode"],
-  override: Partial<ProviderAdapter.ProviderAdapterV2RuntimePolicy> = {},
-): ProviderAdapter.ProviderAdapterV2RuntimePolicy {
-  return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+  runtimeMode: ProviderAdapter.ProviderAdapterRuntimePolicy["runtimeMode"],
+  override: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy> = {},
+): ProviderAdapter.ProviderAdapterRuntimePolicy {
+  return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
     runtimeMode,
     interactionMode: "default",
     cwd: null,
@@ -87,7 +87,7 @@ function runtimePolicy(
 
 // Turns reach orchestration only as `provider_turn.updated` events, so tests read them there.
 function trackProviderTurns(
-  runtime: Pick<ProviderAdapter.ProviderAdapterV2SessionRuntime, "events">,
+  runtime: Pick<ProviderAdapter.ProviderAdapterSessionRuntime, "events">,
 ) {
   const turns = new Map<string, OrchestrationV2ProviderTurn>();
   const events = runtime.events.pipe(
@@ -129,8 +129,8 @@ export const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness"
     readonly model?: string;
     readonly exitCode?: Effect.Effect<number>;
     readonly options?: ReadonlyArray<ProviderOptionSelection>;
-    readonly interactionMode?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["interactionMode"];
-    readonly attachments?: ProviderAdapter.ProviderAdapterV2TurnInput["message"]["attachments"];
+    readonly interactionMode?: ProviderAdapter.ProviderAdapterRuntimePolicy["interactionMode"];
+    readonly attachments?: ProviderAdapter.ProviderAdapterTurnInput["message"]["attachments"];
   } = {},
 ) {
   const instanceId = ProviderInstanceId.make(`opencode-${suffix}`);
@@ -144,7 +144,7 @@ export const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness"
     cwd: "/workspace",
     interactionMode: turnSettings.interactionMode ?? "default",
   });
-  const adapter = yield* makeOpenCodeAdapterV2({
+  const adapter = yield* makeOpenCodeAdapter({
     instanceId,
     settings: OPEN_CODE_TEST_SETTINGS,
     environment: {},
@@ -182,7 +182,7 @@ export const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness"
   const startTurn = (
     text = "hello",
     startProviderThread: OrchestrationV2ProviderThread = providerThread,
-    turnPolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy = policy,
+    turnPolicy: ProviderAdapter.ProviderAdapterRuntimePolicy = policy,
     resume = false,
     turnKey = suffix,
     continuation?: { model?: string },

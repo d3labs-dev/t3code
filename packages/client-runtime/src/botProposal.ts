@@ -9,7 +9,7 @@ import type {
   ServerProvider,
 } from "@t3tools/contracts";
 import { formatModelSlugName } from "@t3tools/shared/model";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M, Msg } from "gt-i18n";
 
 import { BOT_CAPABILITIES, extraBotTools, hasBotCapability } from "./botForm.ts";
@@ -80,7 +80,7 @@ function soulRest(soul: string): string {
 /** What a proposed Bot's card says, so web and mobile draw the same card. */
 export function botProposalCard(
   design: BotDesign,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   providers: ReadonlyArray<ServerProvider> = [],
 ) {
   const soul = design.documents?.soul;
@@ -139,7 +139,7 @@ const BOT_DESIGN_FIELD_LABELS = {
 /** "Changed: model, role" for a proposal that replaces one a user message withdrew. */
 export function botProposalChanges(
   fields: ReadonlyArray<OrchestrationV2BotDesignField> | undefined,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   if (fields === undefined || fields.length === 0) return null;
   return changedLine(
@@ -156,7 +156,7 @@ function changedLine(labels: ReadonlyArray<string>, resolve: M) {
  * What the card for a `bot_update` approval says. A change to the TEAM alone is about every Bot,
  * so the TEAM is its subject.
  */
-export function botChangeCard(change: ProviderApprovalBotChange, resolve: M = mFallback) {
+export function botChangeCard(change: ProviderApprovalBotChange, resolve: M = mSource) {
   const teamOnly =
     change.team !== undefined && change.soul === undefined && change.grants.length === 0;
   const { id, icon, color } = change.bot;

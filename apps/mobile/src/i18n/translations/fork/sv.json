@@ -1,4 +1,38 @@
 {
+  "e583ceb50ad7d9b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ställde ", ["count"], " fråga till användaren"],
+        "other": ["Ställde ", ["count"], " frågor till användaren"]
+      }
+    ]
+  ],
+  "0fd34c7c766767f3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ställa ", ["count"], " fråga till användaren"],
+        "other": ["Försökte ställa ", ["count"], " frågor till användaren"]
+      }
+    ]
+  ],
+  "5a6f5aa8f3765ba9": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Frågade användaren",
+        "declined": "Avböjde att fråga användaren",
+        "failed": "Kunde inte fråga användaren",
+        "inProgress": "Frågar användaren",
+        "other": "Frågar användaren",
+        "stopped": "Slutade fråga användaren"
+      }
+    ]
+  ],
   "626bb49b99ec3ab9": "Cirkel",
   "88d224e734dd04a6": "Kiselsten",
   "1854323b0bc2245b": "Rundad kvadrat",
