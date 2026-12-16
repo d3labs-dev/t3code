@@ -121,10 +121,7 @@ function isNonWorkflowMessageReplacement(
 }
 
 function isPendingRequestItem(item: TurnItem, pendingIds: ReadonlySet<string>): boolean {
-  return (
-    (item.type === "approval_request" || item.type === "user_input_request") &&
-    pendingIds.has(item.requestId)
-  );
+  return "requestId" in item && pendingIds.has(item.requestId);
 }
 
 // Queued text, attachments and attribution all come from the message, so its identity covers them.
