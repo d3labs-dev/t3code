@@ -28,6 +28,7 @@ import { useEnvironmentProviders } from "../../state/environments";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import ChatMarkdown from "../ChatMarkdown";
+import { ComposerBanner } from "./ComposerBanner";
 import { BotAvatar } from "../bots/BotAvatar";
 import { resolveBotAccentColor } from "../bots/botAvatarPaint";
 import { Button } from "../ui/button";
@@ -369,12 +370,18 @@ export function BotChangeApprovalCard(props: {
         primary={
           onRespond ? { label: <T>Approve</T>, onClick: () => onRespond("accept") } : undefined
         }
-        details={card.documents.map((document) => (
-          <div key={document.label} className="flex min-w-0 flex-col gap-1">
-            <p className="text-xs text-muted-foreground">{document.label}</p>
-            <BotDocumentDiff hunks={document.hunks} />
-          </div>
-        ))}
+        details={
+          <ComposerBanner.Scroll>
+            <div className="flex min-w-0 flex-col gap-2">
+              {card.documents.map((document) => (
+                <div key={document.label} className="flex min-w-0 flex-col gap-1">
+                  <p className="text-xs text-muted-foreground">{document.label}</p>
+                  <BotDocumentDiff hunks={document.hunks} />
+                </div>
+              ))}
+            </div>
+          </ComposerBanner.Scroll>
+        }
       />
     </div>
   );
