@@ -18,7 +18,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M, Msg } from "gt-i18n";
 
 import { botAvatarState, botIconAt } from "../botAvatar.ts";
@@ -490,7 +490,7 @@ const WAITING_LABEL: { readonly [For in BotWaitingFor]: string } = {
   card: msg("Waiting on you: card"),
 };
 
-export const botWaitingLabel = (waitingFor: BotWaitingFor, resolve: M = mFallback): string =>
+export const botWaitingLabel = (waitingFor: BotWaitingFor, resolve: M = mSource): string =>
   resolve(WAITING_LABEL[waitingFor]);
 
 /** A subagent's questions go to the agent that started it, so only its cards roll up as input. */

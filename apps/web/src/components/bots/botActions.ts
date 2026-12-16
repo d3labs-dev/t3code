@@ -16,11 +16,10 @@ import {
 import { useRouter } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { useEffect } from "react";
 
 import { useThreadRouteRef } from "../../hooks/useThreadRouteTarget";
-import { m } from "../../i18n/messages";
 import { botsEnvironment, readBotsIndex, useIsBotChat } from "../../state/bots";
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../../state/environments";
 import { readEnvironmentScope } from "../../state/session";
@@ -143,6 +142,7 @@ export function useOpenThreadInMode() {
 }
 
 export function useUpdateBot() {
+  const m = useMessages();
   const updateBot = useAtomCommand(botsEnvironment.updateBot, {
     label: "bot update",
     reportFailure: false,
@@ -160,6 +160,7 @@ export function useUpdateBot() {
 }
 
 export function useToggleBotMuted() {
+  const m = useMessages();
   const update = useUpdateBot();
   return ({ environmentId, bot }: ScopedBotEntry) =>
     update(

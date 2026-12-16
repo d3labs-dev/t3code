@@ -3,7 +3,7 @@ import {
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 /**
@@ -29,7 +29,7 @@ export type CardRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: 
 export function cardOutcome(
   item: Pick<CardRequestItem, "actions" | "field">,
   request: Pick<OrchestrationV2RuntimeRequest, "status" | "card" | "replacedBy">,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): { readonly answered: boolean; readonly label: string } {
   if (request.status === "dismissed") return { answered: false, label: resolve(msg("Hidden")) };
   if (request.replacedBy !== undefined)

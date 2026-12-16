@@ -5,6 +5,7 @@
 import { SidebarChromeFooter } from "../sidebar/SidebarChrome";
 import { SidebarContent, SidebarGroup } from "../ui/sidebar";
 import { BackgroundStudioPanel } from "./BackgroundStudioPanel";
+import { isElectron } from "~/env";
 
 export function BackgroundStudioSidebar() {
   return (
@@ -22,7 +23,7 @@ export function BackgroundStudioSidebar() {
           <BackgroundStudioPanel />
         </SidebarGroup>
       </SidebarContent>
-      <SidebarChromeFooter />
+      <SidebarChromeFooter isElectron={isElectron} />
     </>
   );
 }

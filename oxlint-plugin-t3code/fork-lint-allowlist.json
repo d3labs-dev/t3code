@@ -6,6 +6,7 @@
     "apps/server/src/bots/BotProposals.test.ts",
     "apps/server/src/bots/BotService.test.ts",
     "apps/server/src/mcp/AskUser.test.ts",
+    "apps/server/src/mcp/McpToolAccess.testkit.ts",
     "apps/server/src/mcp/toolkits/bots/handlers.test.ts",
     "apps/server/src/orchestration-v2/Adapters/BotProfileInjection.test.ts",
     "apps/server/src/scheduledTasks/ScheduledTaskService.mcpEvent.test.ts",

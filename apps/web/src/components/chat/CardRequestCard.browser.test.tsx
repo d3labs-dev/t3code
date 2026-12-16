@@ -184,6 +184,12 @@ it("opens a file link in the card's body in the side panel", async () => {
     actions: [{ id: "merge", label: "Merge", primary: true }],
   });
   using _environment = installFakeEnvironment([thread]);
+  // A file link checks that its file exists before the panel opens it.
+  using _metadata = answerRpc(
+    WS_METHODS.filesystemGetMetadata,
+    (input: { readonly paths: ReadonlyArray<string> }) =>
+      Effect.succeed({ entries: input.paths.map(() => ({ kind: "file" })) }),
+  );
   await using _app = await renderThread(thread);
 
   await userEvent.click(page.getByRole("link", { name: "notes.md" }));

@@ -1,7 +1,6 @@
 import type { ImageRef } from "expo-image-manipulator";
-import { msg } from "gt-react-native";
+import { getMessages, msg } from "gt-react-native";
 
-import { m } from "../../i18n/messages";
 import { beginForegroundHandoff } from "../../lib/foreground-handoff";
 
 const AVATAR_IMAGE_SIZE = 128;
@@ -19,7 +18,7 @@ async function encodeDataUrl({ SaveFormat }: ImageManipulatorModule, image: Imag
     .catch(() => null);
   if (webp?.base64) return { type: "webp", base64: webp.base64 };
   const png = await image.saveAsync({ format: SaveFormat.PNG, base64: true });
-  if (!png.base64) throw new Error(m(msg("Could not read image data.")));
+  if (!png.base64) throw new Error((await getMessages())(msg("Could not read image data.")));
   return { type: "png", base64: png.base64 };
 }
 
@@ -41,7 +40,11 @@ async function squareAvatarImage(uri: string): Promise<string> {
     try {
       const { type, base64 } = await encodeDataUrl(manipulator, square);
       if (base64ByteLength(base64) > AVATAR_IMAGE_MAX_BYTES) {
-        throw new Error(m(msg("This image is over 512 KB even after resizing. Choose another.")));
+        throw new Error(
+          (await getMessages())(
+            msg("This image is over 512 KB even after resizing. Choose another."),
+          ),
+        );
       }
       return `data:image/${type};base64,${base64}`;
     } finally {

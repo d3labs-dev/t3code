@@ -22,7 +22,8 @@ import * as AgentActivityRows from "./AgentActivityRows.ts";
 import * as LiveActivities from "./LiveActivities.ts";
 import * as FcmDeliveryQueueSender from "./FcmDeliveryQueueSender.ts";
 import * as FcmClient from "./FcmClient.ts";
-import { androidActivityData, androidRecipientData, fitFcmData } from "./fcmPayloads.ts";
+import { androidRecipientData } from "@t3tools/shared/agentAwareness";
+import { androidActivityData, fitFcmData } from "./fcmPayloads.ts";
 import { makeAggregateState, statusForPhase } from "./agentActivityAggregate.ts";
 import { isExpiredAgentActivityState, notificationForActivity } from "./agentActivityPayloads.ts";
 import {
@@ -41,7 +42,6 @@ export const FcmDeliveryJob = Schema.Struct({
   replay: Schema.optional(Schema.Boolean),
 });
 export type FcmDeliveryJob = typeof FcmDeliveryJob.Type;
-const decodeJob = Schema.decodeUnknownEffect(FcmDeliveryJob);
 const decodePreferences = Schema.decodeUnknownOption(
   Schema.fromJsonString(RelayAgentAwarenessPreferences),
 );
@@ -50,7 +50,7 @@ const decodePreviousActivity = Schema.decodeUnknownOption(
 );
 
 export class FcmDeliveryError extends Schema.TaggedError<FcmDeliveryError>()("FcmDeliveryError", {
-  operation: Schema.Literals(["enqueue", "decode-job", "invalidate-token"]),
+  operation: Schema.Literals(["enqueue", "invalidate-token"]),
   cause: Schema.Defect(),
 }) {
   override get message() {
@@ -113,6 +113,24 @@ export function androidAlertForAggregate(input: {
   };
 }
 
+// Most Android devices have both alerts and the ongoing card turned off. Processing such a job
+// would only re-read the device and stop, so skip it unless it must clear a card or replay.
+function showsNothing(input: {
+  readonly target: LiveActivities.TargetRow;
+  readonly state: RelayAgentActivityState | null;
+  readonly replay?: boolean;
+}) {
+  return Option.match(decodePreferences(input.target.preferences_json), {
+    onNone: () => true,
+    onSome: (preferences) =>
+      !preferences.notificationsEnabled &&
+      !preferences.liveActivitiesEnabled &&
+      input.state !== null &&
+      input.replay !== true &&
+      !input.target.last_aggregate_json,
+  });
+}
+
 export class FcmDeliveries extends Context.Service<
   FcmDeliveries,
   {
@@ -122,7 +140,7 @@ export class FcmDeliveries extends Context.Service<
       readonly replay?: boolean;
     }) => Effect.Effect<RelayDeliveryResult | null, FcmDeliveryError>;
     readonly process: (
-      body: unknown,
+      job: FcmDeliveryJob,
     ) => Effect.Effect<
       void,
       | FcmDeliveryError
@@ -150,6 +168,7 @@ const make = Effect.gen(function* () {
   return FcmDeliveries.of({
     enqueue: Effect.fn("relay.fcm.enqueue")(function* (input) {
       if (input.target.platform !== "android" || !input.target.push_token) return null;
+      if (showsNothing(input)) return null;
       if (!config.fcmServiceAccount) {
         yield* Effect.logWarning("Android notifications are not configured for this relay");
         return {
@@ -182,10 +201,7 @@ const make = Effect.gen(function* () {
         apnsId: null,
       };
     }),
-    process: Effect.fn("relay.fcm.process")(function* (body) {
-      const job = yield* decodeJob(body).pipe(
-        Effect.mapError((cause) => new FcmDeliveryError({ operation: "decode-job", cause })),
-      );
+    process: Effect.fn("relay.fcm.process")(function* (job) {
       const now = yield* DateTime.now;
       if (now.epochMilliseconds - job.queuedAt > 5 * 60_000) return;
       const targets = yield* devices.listTargets({ userId: job.userId });

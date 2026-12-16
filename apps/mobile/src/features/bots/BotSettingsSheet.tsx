@@ -27,7 +27,6 @@ import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { SheetHeader } from "../../components/ui/SheetHeader";
-import { m } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
 import { botsEnvironment, useBotDetail, useBotIconRules, useBotsIndex } from "../../state/bots";
 import { useServerConfigs } from "../../state/entities";
@@ -150,9 +149,9 @@ function BotSettingsSheetBody(props: {
       return;
     }
     Dialog.confirm({
-      title: m(msg`Discard unsaved changes to ${{ name: bot.name }}?`),
-      message: m(msg("Your edits to this Bot have not been saved yet.")),
-      confirmText: m(msg({ context: "verb, drops unsaved edits" })`Discard`),
+      title: resolve(msg`Discard unsaved changes to ${{ name: bot.name }}?`),
+      message: resolve(msg("Your edits to this Bot have not been saved yet.")),
+      confirmText: resolve(msg({ context: "verb, drops unsaved edits" })`Discard`),
       destructive: true,
       onConfirm: () => navigation.goBack(),
     });
@@ -164,7 +163,7 @@ function BotSettingsSheetBody(props: {
     const result = await updateBot({ environmentId, input: saveInput });
     setBusy(false);
     if (result._tag === "Failure") {
-      reportBotCommandFailure(m(msg("Could not save Bot settings")), result);
+      reportBotCommandFailure(resolve(msg("Could not save Bot settings")), result);
       return;
     }
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -183,7 +182,9 @@ function BotSettingsSheetBody(props: {
     setBusy(false);
     if (result._tag === "Failure") {
       reportBotCommandFailure(
-        nextArchived ? m(msg("Could not archive Bot")) : m(msg("Could not restore Bot")),
+        nextArchived
+          ? resolve(msg("Could not archive Bot"))
+          : resolve(msg("Could not restore Bot")),
         result,
       );
       return;
@@ -194,11 +195,11 @@ function BotSettingsSheetBody(props: {
   const handleConfirmDelete = () => {
     if (!canDelete || busy) return;
     Dialog.confirm({
-      title: m(msg`Delete ${{ name: bot.name }}?`),
-      message: m(
+      title: resolve(msg`Delete ${{ name: bot.name }}?`),
+      message: resolve(
         msg("This removes the Bot and deletes its chat. Its files on disk stay untouched."),
       ),
-      confirmText: m(msg({ context: "verb, confirms deleting the Bot" })`Delete`),
+      confirmText: resolve(msg({ context: "verb, confirms deleting the Bot" })`Delete`),
       destructive: true,
       onConfirm: () => {
         void (async () => {
@@ -206,7 +207,7 @@ function BotSettingsSheetBody(props: {
           const result = await deleteBot({ environmentId, input: { botId: bot.id } });
           setBusy(false);
           if (result._tag === "Failure") {
-            reportBotCommandFailure(m(msg("Could not delete Bot")), result);
+            reportBotCommandFailure(resolve(msg("Could not delete Bot")), result);
             return;
           }
           navigation.dispatch(StackActions.popToTop());

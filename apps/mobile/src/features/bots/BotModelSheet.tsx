@@ -3,7 +3,6 @@ import { EnvironmentId, type ModelSelection, type RuntimeMode } from "@t3tools/c
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 
 import { buildModelOptions, groupByProvider } from "../../lib/modelOptions";
-import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { ThreadSettingsPickerScreen } from "../threads/ThreadSettingsSheet";
 import { botSheetPicksFamily } from "./botFormHelpers";
@@ -24,11 +23,6 @@ export function BotModelSheet(
   const config = useEnvironmentServerConfig(environmentId);
   const selectedModel = picks.modelSelection ?? modelSelection;
   const models = buildModelOptions(config, selectedModel, undefined, null);
-  const selectedOption = models.find(
-    (option) =>
-      option.selection.instanceId === selectedModel?.instanceId &&
-      option.selection.model === selectedModel.model,
-  );
 
   return (
     <ThreadSettingsPickerScreen
@@ -42,10 +36,6 @@ export function BotModelSheet(
       onSelectModel={(option) =>
         setPicks((current) => ({ ...current, modelSelection: option.selection }))
       }
-      optionDescriptors={resolveProviderOptionDescriptors({
-        capabilities: selectedOption?.capabilities,
-        selections: selectedModel?.options,
-      })}
       onUpdateOptionSelections={(options) => {
         if (selectedModel === null) return;
         setPicks((current) => ({ ...current, modelSelection: { ...selectedModel, options } }));

@@ -19,7 +19,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { makePiAdapterV2, PiAdapterV2Driver, type PiAdapterV2Options } from "./adapter.ts";
+import { makePiAdapter, PiAdapterDriver, type PiAdapterOptions } from "./adapter.ts";
 import { PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
 import type { PiRpcRecord } from "./rpc.ts";
 
@@ -48,7 +48,7 @@ const sessionMessage = (
   message: { role, content: [] },
 });
 
-const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd: null,
@@ -458,7 +458,7 @@ const makeAdapter = Effect.fnUntraced(function* (
   fake: FakePi,
   launchArgs = "",
   forkFake?: FakePi,
-  continuationRequests?: PiAdapterV2Options["continuationRequests"],
+  continuationRequests?: PiAdapterOptions["continuationRequests"],
 ) {
   const spawner =
     forkFake === undefined
@@ -469,7 +469,7 @@ const makeAdapter = Effect.fnUntraced(function* (
             : fake.spawner.spawn(command),
         );
   if (continuationRequests !== undefined) {
-    return yield* PiAdapterV2Driver.create({
+    return yield* PiAdapterDriver.create({
       instanceId: PI_INSTANCE_ID,
       displayName: undefined,
       enabled: true,
@@ -484,7 +484,7 @@ const makeAdapter = Effect.fnUntraced(function* (
       }),
     );
   }
-  return yield* makePiAdapterV2({
+  return yield* makePiAdapter({
     instanceId: PI_INSTANCE_ID,
     settings: { enabled: true, binaryPath: "pi", launchArgs, customModels: [] },
     environment: {},
@@ -497,7 +497,7 @@ export const openRuntime = Effect.fnUntraced(function* (
   threadId = THREAD_ID,
   providerSessionId = SESSION_ID,
   forkFake?: FakePi,
-  continuationRequests?: PiAdapterV2Options["continuationRequests"],
+  continuationRequests?: PiAdapterOptions["continuationRequests"],
   initialNativeThreadId?: string,
 ) {
   const adapter = yield* makeAdapter(fake, "", forkFake, continuationRequests);
@@ -508,12 +508,12 @@ export const openRuntime = Effect.fnUntraced(function* (
     runtimePolicy,
     ...(initialNativeThreadId === undefined ? {} : { initialNativeThreadId }),
   });
-  const emitted = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+  const emitted = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
   yield* runtime.events.pipe(
     Stream.runForEach((event) => Queue.offer(emitted, event)),
     Effect.forkScoped,
   );
-  const takeEvent = (predicate: (event: ProviderAdapter.ProviderAdapterV2Event) => boolean) =>
+  const takeEvent = (predicate: (event: ProviderAdapter.ProviderAdapterEvent) => boolean) =>
     Effect.gen(function* () {
       while (true) {
         const event = yield* Queue.take(emitted);

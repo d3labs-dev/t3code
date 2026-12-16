@@ -20,7 +20,7 @@ import * as Stream from "effect/Stream";
 
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { MuseSettings } from "../settings.ts";
-import { makeMuseAdapterV2, type MuseAdapterV2Options } from "./adapter.ts";
+import { makeMuseAdapter, type MuseAdapterOptions } from "./adapter.ts";
 import type { MuseItem } from "./protocol.ts";
 import type { MuseSdkHost, MuseSdkHostOptions } from "./sdk.ts";
 
@@ -28,7 +28,7 @@ const INSTANCE_ID = ProviderInstanceId.make("muse_work");
 const THREAD_ID = ThreadId.make("thread-muse-test");
 const MODEL = "muse-spark-1.3-contributor";
 const museSettings = Schema.decodeSync(MuseSettings)({ enabled: true });
-const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd: null,
@@ -179,12 +179,12 @@ export const makeHarness = Effect.fnUntraced(function* (
   existingProviderThread?: OrchestrationV2ProviderThread,
   policy = runtimePolicy,
   overrides: Pick<
-    MuseAdapterV2Options,
+    MuseAdapterOptions,
     "createHost" | "nativeEventLogger" | "modelCatalog" | "continuationRequests" | "onUsageLimits"
   > = {},
 ) {
   let hostCount = 0;
-  const adapter = yield* makeMuseAdapterV2({
+  const adapter = yield* makeMuseAdapter({
     instanceId,
     settings: museSettings,
     environment: { PATH: "/fake/bin" },
@@ -202,8 +202,8 @@ export const makeHarness = Effect.fnUntraced(function* (
     runtimePolicy: policy,
     ...(initialNativeThreadId ? { initialNativeThreadId } : {}),
   });
-  const emitted = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
-  const allEvents: ProviderAdapter.ProviderAdapterV2Event[] = [];
+  const emitted = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+  const allEvents: ProviderAdapter.ProviderAdapterEvent[] = [];
   const eventsEnded = yield* Deferred.make<Exit.Exit<void, Stream.Error<typeof runtime.events>>>();
   yield* runtime.events.pipe(
     Stream.runForEach((event) =>
@@ -223,20 +223,20 @@ export const makeHarness = Effect.fnUntraced(function* (
     ...(existingProviderThread ? { existingProviderThread } : {}),
   });
   const takeEvent = Effect.fnUntraced(function* <
-    T extends ProviderAdapter.ProviderAdapterV2Event["type"],
+    T extends ProviderAdapter.ProviderAdapterEvent["type"],
   >(
     type: T,
     predicate: (
-      event: Extract<ProviderAdapter.ProviderAdapterV2Event, { type: T }>,
+      event: Extract<ProviderAdapter.ProviderAdapterEvent, { type: T }>,
     ) => boolean = () => true,
   ) {
     while (true) {
       const event = yield* Queue.take(emitted);
       if (
         event.type === type &&
-        predicate(event as Extract<ProviderAdapter.ProviderAdapterV2Event, { type: T }>)
+        predicate(event as Extract<ProviderAdapter.ProviderAdapterEvent, { type: T }>)
       ) {
-        return event as Extract<ProviderAdapter.ProviderAdapterV2Event, { type: T }>;
+        return event as Extract<ProviderAdapter.ProviderAdapterEvent, { type: T }>;
       }
     }
   });
@@ -247,7 +247,7 @@ const turnInput = Effect.fnUntraced(function* (
   providerThread: OrchestrationV2ProviderThread,
   runOrdinal = 1,
   policy = runtimePolicy,
-): Effect.fn.Return<ProviderAdapter.ProviderAdapterV2TurnInput> {
+): Effect.fn.Return<ProviderAdapter.ProviderAdapterTurnInput> {
   const now = yield* DateTime.now;
   const threadId = providerThread.appThreadId ?? THREAD_ID;
   const selection = modelSelection(providerThread.providerInstanceId);

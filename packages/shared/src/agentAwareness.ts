@@ -16,6 +16,8 @@ import {
   backgroundWorkNeedsUserAction,
   monitorHoldsWakeCompletion,
 } from "./orchestrationV2PendingBackgroundWork.ts";
+import { compareSemverVersions, parseSemver } from "./semver.ts";
+import { hashTelemetryId } from "./telemetryId.ts";
 
 export type AgentAwarenessPhase =
   | "starting"
@@ -112,6 +114,7 @@ export interface ProjectThreadAwarenessV2Input {
     | "id"
     | "lineage"
     | "latestRunBackgroundWake"
+    | "latestRunQuiet"
     | "latestRunStopRequested"
     | "modelSelection"
     | "pendingBackgroundTasks"
@@ -135,7 +138,13 @@ export function projectThreadAwarenessV2(
   if (phase === null) {
     return null;
   }
-  if (phase === "completed" && thread.latestRunStopRequested === true) return null;
+  // A stopped run, or a scheduled check that said nothing, has no result to announce.
+  if (
+    phase === "completed" &&
+    (thread.latestRunStopRequested === true || thread.latestRunQuiet === true)
+  ) {
+    return null;
+  }
   // Like a local subagent's, a linked environment's task outcome reaches the user through its parent.
   if (thread.delegatedFrom != null && (phase === "completed" || phase === "failed")) {
     return null;
@@ -233,4 +242,20 @@ function headlineForPhase(phase: AgentAwarenessPhase): string {
     case "stale":
       return "Update delayed";
   }
+}
+
+/**
+ * Lets the device ignore pushes for an account it no longer has without FCM
+ * seeing the account id. Builds before 2.4.0 only match the raw `user_id`.
+ */
+export function androidRecipientData(userId: string, deviceId: string, appVersion: string | null) {
+  const readsHash =
+    appVersion !== null &&
+    parseSemver(appVersion) !== null &&
+    compareSemverVersions(appVersion, "2.4.0") >= 0;
+  return {
+    device_id: deviceId,
+    user_hash: hashTelemetryId(`${userId}:${deviceId}`),
+    ...(readsHash ? {} : { user_id: userId }),
+  };
 }

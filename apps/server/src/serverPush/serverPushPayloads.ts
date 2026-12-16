@@ -9,6 +9,7 @@ import type {
   RelayAgentActivityState,
   RelayAgentAwarenessPreferences,
 } from "@t3tools/contracts/relay";
+import { androidRecipientData } from "@t3tools/shared/agentAwareness";
 
 type AgentActivityPhase = RelayAgentActivityState["phase"];
 
@@ -448,8 +449,8 @@ export function deliveryForDevice(input: {
   return {
     data: {
       t3_kind: "agent_activity",
-      device_id: input.deviceId,
-      user_id: input.userId,
+      // Servers don't learn the app version, so upstream also keeps the legacy `user_id`.
+      ...androidRecipientData(input.userId, input.deviceId, null),
       updated_at: String(nowMs),
       ...androidActivityData(displayedAggregate),
       ...alert,

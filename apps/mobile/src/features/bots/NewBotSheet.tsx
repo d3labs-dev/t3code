@@ -11,7 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
-import { msg, T, useGT, Var } from "gt-react-native";
+import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { useId, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
@@ -25,7 +25,6 @@ import { IconButton } from "../../components/ui/IconButton";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
-import { m } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
 import { botsEnvironment, useBotsIndex } from "../../state/bots";
 import { useEnvironments } from "../../state/environments";
@@ -48,6 +47,7 @@ export function NewBotSheet(
 ) {
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const insets = useSafeAreaInsets();
   const connectedIds = useAtomValue(connectedEnvironmentIdsAtom);
   const { environments } = useEnvironments();
