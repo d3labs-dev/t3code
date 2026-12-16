@@ -275,9 +275,7 @@ export const BOT_CREATIONS_PER_THREAD = 3;
 
 const statusOf = (shell: OrchestrationV2ThreadShell | null): BotStatus => {
   if (shell === null) return "idle";
-  if (shell.status === "waiting" || shell.pendingRequests.some((request) => request.blocking)) {
-    return "waiting";
-  }
+  if (shell.status === "waiting" || shell.pendingRequests.length > 0) return "waiting";
   if (WORKING_RUN_STATUSES.has(shell.status)) return "working";
   return shell.status === "failed" ? "error" : "idle";
 };
@@ -345,22 +343,16 @@ const activityOf = (
     status === "working"
       ? workingMs
       : status === "waiting"
-        ? (earliestMs(shell.pendingRequests.find((request) => request.blocking)?.createdAt) ??
-          workingMs)
+        ? (earliestMs(...shell.pendingRequests.map(({ createdAt }) => createdAt)) ?? workingMs)
         : completedMs;
   const visitedMs = earliestMs(shell.lastVisitedAt);
-  const shownMs = [
-    shownReplyRunCompletedAt,
-    ...shell.pendingRequests
-      .filter((request) => !request.blocking)
-      .map(({ createdAt }) => createdAt),
-  ].flatMap((time) => (time === null ? [] : [DateTime.toEpochMillis(time)]));
+  const shownMs = earliestMs(shownReplyRunCompletedAt);
   // Mark unread rewinds the visit to 1ms before the latest run ended.
   const markedUnread = completedMs !== null && visitedMs === completedMs - 1;
   const unread =
     status === "idle" &&
     visitedMs !== null &&
-    (markedUnread || shownMs.some((shown) => shown > visitedMs));
+    (markedUnread || (shownMs !== null && shownMs > visitedMs));
   const since = epochSeconds(sinceMs ?? createdMs);
   return unread ? { status, since, unread } : { status, since };
 };
@@ -390,6 +382,12 @@ const isApprovalKind = Schema.is(ProviderRequestKind);
 /** Every provider pairs these requests with a card that says what is asked. */
 const hasRequestCard = (kind: OrchestrationV2RuntimeRequest["kind"]) =>
   kind === "user_input" || isApprovalKind(kind);
+
+/** t3_pending_request answers only a question; every other request waits on the user. */
+const waitingOnText = (kind: OrchestrationV2RuntimeRequest["kind"]) =>
+  kind === "user_input"
+    ? "Waiting on a user_input request; answer it with t3_pending_request."
+    : `Waiting on the user to answer a ${kind} request; only they can.`;
 
 const askedByCard = (card: RequestCard): AskedRequest => ({
   threadId: card.threadId,
@@ -1812,10 +1810,7 @@ const make = Effect.gen(function* () {
       title: records.thread.title,
       finalMessage: finalMessage === undefined ? null : truncate(finalMessage.text.trim()),
       error: latestRootProviderFailure(run, records.turnItems)?.message ?? null,
-      waitingOn:
-        pendingKind === undefined
-          ? null
-          : `Waiting on a ${pendingKind} request; answer it with t3_pending_request.`,
+      waitingOn: pendingKind === undefined ? null : waitingOnText(pendingKind),
       pullRequest:
         records.thread.linkedPullRequest?.url ?? records.thread.pullRequests?.at(-1)?.url ?? null,
     };
@@ -1867,7 +1862,7 @@ const make = Effect.gen(function* () {
       task.parentTaskId !== null
         ? `It serves help task ${task.parentTaskId}: close that task with bot_done, with the result and its link, and don't text the user.`
         : status === "waiting"
-          ? "Answer it with t3_pending_request if you can; otherwise text the user what it needs."
+          ? "Answer it if you can; otherwise text the user what it needs."
           : status === "completed"
             ? `${TEXT_THE_USER} what's ready and its link.`
             : `${TEXT_THE_USER} what happened and its link.`;
@@ -2338,7 +2333,7 @@ const make = Effect.gen(function* () {
             threadId: event.threadId,
             runId: event.runId,
             requestId: event.payload.id,
-            text: `Waiting on a ${event.payload.kind} request.`,
+            text: waitingOnText(event.payload.kind),
           });
           return;
         case "turn-item.updated":
