@@ -48,6 +48,7 @@ import { BotsSidebar } from "./bots/BotsSidebar";
 import { useBotsUiStore } from "./bots/botsUiStore";
 import { NewBotDialog } from "./bots/NewBotDialog";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
+import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
 import { useSidebarPanelStore } from "./sidebar/sidebarPanelStore";
 
@@ -556,6 +557,7 @@ export function AppSidebarLayout({
         <BackgroundThreadAnnouncer />
         <NewBotDialog />
         <BotSettingsDialog />
+        <RecentThreadSwitcher />
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>

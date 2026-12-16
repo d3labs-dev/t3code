@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { buildHomeProjectScopes } from "./homeThreadList";
 import { makeThreadShellFixture } from "../../test-fixtures";
-import { buildThreadListV2Items } from "../threads/threadListV2";
+import { buildThreadListItems } from "../threads/threadList";
 
 import type { BotsIndex } from "@t3tools/client-runtime/state/bots";
 const NO_BOT_THREADS: BotsIndex["supervisorByCodingThreadKey"] = new Map();
@@ -87,7 +87,7 @@ describe("home project scopes", () => {
     });
     expect(scopes).toHaveLength(2);
     const scratchScope = scopes.find((scope) => scope.representative.isScratch)!;
-    const filtered = buildThreadListV2Items({
+    const filtered = buildThreadListItems({
       supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads,
       environmentId: null,
@@ -112,7 +112,7 @@ describe("home project scopes", () => {
       { environmentId: remoteEnvironmentId, projectId: projects[1]!.id },
     ]);
     expect(
-      buildThreadListV2Items({
+      buildThreadListItems({
         supervisorByCodingThreadKey: NO_BOT_THREADS,
         threads,
         environmentId: remoteEnvironmentId,

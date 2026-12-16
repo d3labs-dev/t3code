@@ -1,4 +1,39 @@
 {
+  "b1ce6149856a7fd3": "等待你处理",
+  "e583ceb50ad7d9b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["向用户提出了 ", ["count"], " 个问题"],
+        "other": ["向用户提出了 ", ["count"], " 个问题"]
+      }
+    ]
+  ],
+  "0fd34c7c766767f3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["尝试向用户提出 ", ["count"], " 个问题"],
+        "other": ["尝试向用户提出 ", ["count"], " 个问题"]
+      }
+    ]
+  ],
+  "5a6f5aa8f3765ba9": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已询问用户",
+        "declined": "已拒绝询问用户",
+        "failed": "无法询问用户",
+        "inProgress": "正在询问用户",
+        "other": "正在询问用户",
+        "stopped": "已停止询问用户"
+      }
+    ]
+  ],
   "626bb49b99ec3ab9": "圆形",
   "88d224e734dd04a6": "卵石",
   "1854323b0bc2245b": "超椭圆",
@@ -244,7 +279,6 @@
     ],
     " by name, description or pack"
   ],
-  "7396d44bd1e6a2d7": "Clear search",
   "5ea1b8fbe375c8c0": [["name"], " 专属"],
   "1247dc5fd01e9ba9": "Not in library",
   "330fba37a5e6c56b": ["Library · ", ["count"]],
@@ -274,13 +308,13 @@
   "0325345a208bc875": "Active",
   "db855e9d379a1df9": "Another Bot",
   "38d9a8645b9861d1": "会话未加载",
+  "e383e5fef833243b": "重命名分组",
   "a65290b28738cfdc": "无法更新分组",
   "c2cb29128044e0d2": "新建分组",
   "df03e26adefc14f2": ["恢复 ", ["name"]],
   "e043e0f3f5a95daf": "无法移动 Bot",
   "2223fbe7f39517b8": "取消 Bot 分组",
   "bf637c24e34fd627": "新结果",
-  "b1ce6149856a7fd3": "等待你处理",
   "35ba446b79347ddf": "新建 Bot",
   "f890146a188a88d1": "新建分组",
   "4fc630d6b2bf647f": "恢复",

@@ -1,4 +1,38 @@
 {
+  "e583ceb50ad7d9b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zadano użytkownikowi ", ["count"], " pytanie"],
+        "other": ["Zadano użytkownikowi ", ["count"], " pytań"]
+      }
+    ]
+  ],
+  "0fd34c7c766767f3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano zadać użytkownikowi ", ["count"], " pytanie"],
+        "other": ["Próbowano zadać użytkownikowi ", ["count"], " pytań"]
+      }
+    ]
+  ],
+  "5a6f5aa8f3765ba9": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zapytano użytkownika",
+        "declined": "Odrzucono pytanie do użytkownika",
+        "failed": "Nie udało się zapytać użytkownika",
+        "inProgress": "Pytanie użytkownika",
+        "other": "Pytanie użytkownika",
+        "stopped": "Przerwano pytanie użytkownika"
+      }
+    ]
+  ],
   "626bb49b99ec3ab9": "Koło",
   "88d224e734dd04a6": "Kamyk",
   "1854323b0bc2245b": "Zaokrąglony kwadrat",

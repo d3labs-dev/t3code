@@ -8,10 +8,9 @@ import { type BotVisualStyle, DEFAULT_BOT_VISUAL_STYLE } from "@t3tools/client-r
 import { buildTraitsTriggerDisplay } from "@t3tools/client-runtime/model-traits";
 import type { BotRecord, EnvironmentId, ModelSelection } from "@t3tools/contracts";
 import { Atom, AsyncResult } from "effect/reactivity";
-import { msg } from "gt-react-native";
+import { getMessages, msg, useMessages } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import { buildModelOptions, type ModelOption } from "../../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
 import { useEnvironmentServerConfig } from "../../state/entities";
@@ -42,7 +41,8 @@ export function reportBotCommandFailure(
 ): void {
   if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
     const error = squashAtomCommandFailure(result);
-    Dialog.alert(title, error instanceof Error ? error.message : m(msg("Try again.")));
+    if (error instanceof Error) Dialog.alert(title, error.message);
+    else void getMessages().then((m) => Dialog.alert(title, m(msg("Try again."))));
   }
 }
 
@@ -67,6 +67,7 @@ export function useBotModelChoice(
   readonly label: string | null;
   readonly options: ReadonlyArray<ModelOption>;
 } {
+  const m = useMessages();
   const config = useEnvironmentServerConfig(environmentId);
   const options = buildModelOptions(config, chosen, undefined, null).filter(
     (option) => !option.isUnavailable && !option.isHidden,

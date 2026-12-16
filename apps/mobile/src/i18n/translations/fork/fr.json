@@ -1,4 +1,38 @@
 {
+  "e583ceb50ad7d9b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["A posé ", ["count"], " question à l’utilisateur"],
+        "other": ["A posé ", ["count"], " questions à l’utilisateur"]
+      }
+    ]
+  ],
+  "0fd34c7c766767f3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["A tenté de poser ", ["count"], " question à l’utilisateur"],
+        "other": ["A tenté de poser ", ["count"], " questions à l’utilisateur"]
+      }
+    ]
+  ],
+  "5a6f5aa8f3765ba9": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Question posée à l’utilisateur",
+        "declined": "Question à l’utilisateur refusée",
+        "failed": "Impossible d’interroger l’utilisateur",
+        "inProgress": "Question à l’utilisateur en cours",
+        "other": "Question à l’utilisateur en cours",
+        "stopped": "Question à l’utilisateur interrompue"
+      }
+    ]
+  ],
   "626bb49b99ec3ab9": "Cercle",
   "88d224e734dd04a6": "Galet",
   "1854323b0bc2245b": "Carré arrondi",

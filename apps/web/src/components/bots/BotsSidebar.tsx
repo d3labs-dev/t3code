@@ -61,6 +61,7 @@ import {
 } from "./botActions";
 import { BotModeSwitcher } from "./BotModeSwitcher";
 import { useBotsUiStore } from "./botsUiStore";
+import { isElectron } from "~/env";
 
 const UNGROUPED_KEY = "ungrouped";
 
@@ -93,7 +94,7 @@ export function BotsSidebar() {
       <SidebarContent fixedHeader={<BotsSidebarHeader />}>
         <BotsSidebarBody />
       </SidebarContent>
-      <SidebarChromeFooter />
+      <SidebarChromeFooter isElectron={isElectron} />
     </>
   );
 }

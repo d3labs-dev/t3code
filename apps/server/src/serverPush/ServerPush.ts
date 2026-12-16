@@ -452,7 +452,7 @@ export const make = Effect.gen(function* () {
   }
   yield* forkParked(
     Stream.runForEach(threads.streamDomainEvents, (event) =>
-      devices.size > 0 && shouldPublishAgentAwarenessEvent(event)
+      devices.size > 0 && shouldPublishAgentAwarenessEvent(event, false)
         ? enqueueThread(event.threadId)
         : Effect.void,
     ),
