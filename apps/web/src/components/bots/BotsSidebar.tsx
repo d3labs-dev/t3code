@@ -15,6 +15,7 @@ import {
   type CollisionDetection,
   DndContext,
   type DragEndEvent,
+  type DragStartEvent,
   closestCenter,
   useSensor,
   useSensors,
@@ -37,7 +38,7 @@ import {
   PlusIcon,
   Settings2Icon,
 } from "lucide-react";
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useThreadRouteRef } from "../../hooks/useThreadRouteTarget";
@@ -45,7 +46,10 @@ import { readLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
 import { botsEnvironment, useBotAttention, useBotsIndex } from "../../state/bots";
 import { SIDEBAR_AUTO_SCROLL, SIDEBAR_DRAG_DISTANCE } from "../Sidebar";
-import { createSidebarCollisionDetection } from "../Sidebar.drag";
+import {
+  createSidebarCollisionDetection,
+  restrictCarriedRowsToScrollContent,
+} from "../Sidebar.drag";
 import {
   type SidebarListItem,
   animateSidebarLayoutChanges,
@@ -384,6 +388,8 @@ function BotGroupList(props: {
       : { kind: "thread", key: item.id, section: "pinned" };
   });
   const [draggedGroup, setDraggedGroup] = useState<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const carriedRef = useRef<{ height: number; contentHeight: number } | null>(null);
   // Ungrouped lists last, so a group never drops among its rows.
   const headingCollision = createSidebarCollisionDetection(
     (id) => {
@@ -438,31 +444,60 @@ function BotGroupList(props: {
     const target = resolveSidebarDropTarget(listItems, movedId, overId);
     if (target === null || target.stays) return;
     const order = target.rows;
-    const namesAfter = order.slice(order.indexOf(movedId) + 1).flatMap((id) => {
+    const headings = order.flatMap((id) => {
       const item = itemById.get(id);
       return item?.kind === "heading" && item.group.name !== null ? [item.group.name] : [];
     });
+    const namesAfter = headings.slice(headings.indexOf(name) + 1);
+    // Each environment orders its own groups, and the sidebar merges them in environment order.
+    const listings = new Map<EnvironmentId, Array<string>>();
+    for (const listed of index.groups) {
+      listings.set(listed.environmentId, [
+        ...(listings.get(listed.environmentId) ?? []),
+        listed.name,
+      ]);
+    }
+    const moves = [...listings].flatMap(([environmentId, listing]) => {
+      if (!listing.includes(name)) return [];
+      const beforeName = namesAfter.find((after) => listing.includes(after)) ?? null;
+      const next = listing.filter((listed) => listed !== name);
+      const at = beforeName === null ? -1 : next.indexOf(beforeName);
+      next.splice(at === -1 ? next.length : at, 0, name);
+      listings.set(environmentId, next);
+      return [{ environmentId, beforeName }];
+    });
+    // A drop the merged lists cannot show would snap back once saved, so it is refused.
+    const merged = [...new Set([...listings.values()].flat())];
+    if (merged.join("\n") !== headings.filter((heading) => merged.includes(heading)).join("\n"))
+      return;
     const drop = { index, order };
     setDropped(drop);
-    // Each environment orders its own groups, so the anchor is the next group it lists.
     void Promise.all(
-      environmentsWithGroup(index, name).map((environmentId) =>
-        arrange(
-          environmentId,
-          {
-            _tag: "moveGroup",
-            name,
-            beforeName:
-              namesAfter.find((after) =>
-                environmentsWithGroup(index, after).includes(environmentId),
-              ) ?? null,
-          },
-          gt`Could not update group`,
-        ),
+      moves.map(({ environmentId, beforeName }) =>
+        arrange(environmentId, { _tag: "moveGroup", name, beforeName }, gt`Could not update group`),
       ),
     ).then((saved) => {
       if (!saved.every(Boolean)) setDropped((current) => (current === drop ? null : current));
     });
+  };
+
+  const startDrag = ({ active }: DragStartEvent) => {
+    const id = String(active.id);
+    const at = shown.findIndex((item) => item.id === id);
+    if (shown[at]?.kind !== "heading") return;
+    setDraggedGroup(id);
+    let carriedCount = 0;
+    while (shown[at + carriedCount + 1]?.kind === "bot") carriedCount += 1;
+    const heading = listRef.current?.children[at];
+    const last = listRef.current?.children[at + carriedCount];
+    const scroller = scrollParent(listRef.current);
+    carriedRef.current =
+      heading && last && scroller
+        ? {
+            height: last.getBoundingClientRect().bottom - heading.getBoundingClientRect().bottom,
+            contentHeight: scroller.scrollHeight,
+          }
+        : null;
   };
 
   const drop = ({ active, over, collisions }: DragEndEvent) => {
@@ -479,11 +514,13 @@ function BotGroupList(props: {
     <DndContext
       sensors={sensors}
       collisionDetection={collisionDetection}
-      modifiers={DRAG_MODIFIERS}
+      modifiers={[
+        ...DRAG_MODIFIERS,
+        // Last: keeping the heading on screen must not push its Bots past the content end.
+        (args) => restrictCarriedRowsToScrollContent(args, carriedRef.current),
+      ]}
       autoScroll={SIDEBAR_AUTO_SCROLL}
-      onDragStart={({ active }) => {
-        if (itemById.get(String(active.id))?.kind === "heading") setDraggedGroup(String(active.id));
-      }}
+      onDragStart={startDrag}
       onDragCancel={() => setDraggedGroup(null)}
       onDragEnd={drop}
     >
@@ -495,7 +532,7 @@ function BotGroupList(props: {
             : createGroupSortingStrategy(listItems)
         }
       >
-        <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+        <ul ref={listRef} className="m-0 flex list-none flex-col gap-0.5 p-0">
           {shown.map((item) =>
             item.kind === "heading" ? (
               <BotGroupHeading
@@ -524,6 +561,13 @@ function BotGroupList(props: {
       </SortableContext>
     </DndContext>
   );
+}
+
+function scrollParent(node: Element | null): Element | null {
+  for (let parent = node?.parentElement; parent; parent = parent.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) return parent;
+  }
+  return null;
 }
 
 /**

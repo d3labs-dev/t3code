@@ -489,7 +489,7 @@ it.effect("keeps a group's place when it is renamed", () =>
   ),
 );
 
-it.effect("lists and moves a group that only a Bot names", () =>
+it.effect("lists and moves a group that only a Bot names, until its last Bot leaves", () =>
   withFreshStore((store) =>
     Effect.gen(function* () {
       yield* store.arrange({ _tag: "addGroup", name: "Creative" }, at);
@@ -498,6 +498,12 @@ it.effect("lists and moves a group that only a Bot names", () =>
       assert.deepStrictEqual(yield* store.listGroups(), ["Creative", "Engineering", "Operations"]);
       yield* store.arrange({ _tag: "moveGroup", name: "Operations", beforeName: "Creative" }, at);
       assert.deepStrictEqual(yield* store.listGroups(), ["Operations", "Creative", "Engineering"]);
+      const deployer = groupedBot("deployer", "Operations");
+      yield* store.arrange(
+        { _tag: "moveBot", botId: deployer.id, groupName: "Creative", beforeBotId: null },
+        at,
+      );
+      assert.deepStrictEqual(yield* store.listGroups(), ["Creative", "Engineering"]);
     }),
   ),
 );
