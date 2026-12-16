@@ -407,11 +407,97 @@ it.effect("keeps the sidebar's groups and each group's order after a restart", (
       reloaded.bots.filter((each) => each.groupName === groupName).map(({ slug }) => slug);
     assert.deepStrictEqual(slugsIn("Design"), ["critic", "oncall", "writer", "editor"]);
     assert.deepStrictEqual(slugsIn("Operations"), ["deployer"]);
-    assert.deepStrictEqual(reloaded.groups, ["Later"]);
+    assert.deepStrictEqual(reloaded.groups, ["Design", "Operations", "Later"]);
     // Clients refresh a Bot's icon rules when its updatedAt moves, which a new place alone must not do.
     assert.deepStrictEqual(
       Object.fromEntries(reloaded.bots.map(({ slug, updatedAt }) => [slug, updatedAt])),
       { critic: at, oncall: later, writer: at, editor: at, deployer: later },
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+const withFreshStore = <A, E>(body: (store: BotStore.BotStore["Service"]) => Effect.Effect<A, E>) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-store-" });
+    return yield* BotStore.BotStore.pipe(
+      Effect.flatMap(body),
+      Effect.provide(BotStore.layer.pipe(Layer.provide(ServerConfig.layerTest(baseDir, baseDir)))),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+const groupedBot = (slug: string, groupName: string) => ({ ...bot(slug), groupName });
+
+it.effect("moves a group before another, or last", () =>
+  withFreshStore((store) =>
+    Effect.gen(function* () {
+      for (const name of ["Creative", "Engineering", "Operations"]) {
+        yield* store.arrange({ _tag: "addGroup", name }, at);
+      }
+      yield* store.arrange({ _tag: "moveGroup", name: "Operations", beforeName: "Creative" }, at);
+      assert.deepStrictEqual(yield* store.listGroups(), ["Operations", "Creative", "Engineering"]);
+      yield* store.arrange({ _tag: "moveGroup", name: "Operations", beforeName: null }, at);
+      assert.deepStrictEqual(yield* store.listGroups(), ["Creative", "Engineering", "Operations"]);
+      yield* store.arrange({ _tag: "moveGroup", name: "Creative", beforeName: "Gone" }, at);
+      assert.deepStrictEqual(yield* store.listGroups(), ["Engineering", "Operations", "Creative"]);
+    }),
+  ),
+);
+
+it.effect("upgrades groups without a place to their alphabetical order", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-store-" });
+    const config = ServerConfig.layerTest(baseDir, baseDir);
+    const { stateDir } = yield* ServerConfig.ServerConfig.pipe(Effect.provide(config));
+    const withStore = <A, E>(body: (store: BotStore.BotStore["Service"]) => Effect.Effect<A, E>) =>
+      BotStore.BotStore.pipe(
+        Effect.flatMap(body),
+        Effect.provide(BotStore.layer.pipe(Layer.provide(config))),
+      );
+    yield* withStore((store) => store.insert(groupedBot("planner", "operations")));
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DROP TABLE bot_groups`;
+      yield* sql`CREATE TABLE bot_groups (name TEXT PRIMARY KEY)`;
+      yield* sql`INSERT INTO bot_groups (name) VALUES ('Zine'), ('Creative')`;
+    }).pipe(
+      Effect.provide(NodeSqliteClient.layer({ filename: path.join(stateDir, "bots.sqlite") })),
+    );
+
+    const upgraded = yield* withStore((store) => store.listGroups());
+    assert.deepStrictEqual(upgraded, ["Creative", "operations", "Zine"]);
+    const moved = yield* withStore((store) =>
+      store
+        .arrange({ _tag: "moveGroup", name: "Zine", beforeName: "operations" }, at)
+        .pipe(Effect.andThen(store.listGroups())),
+    );
+    assert.deepStrictEqual(moved, ["Creative", "Zine", "operations"]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps a group's place when it is renamed", () =>
+  withFreshStore((store) =>
+    Effect.gen(function* () {
+      for (const name of ["Creative", "Engineering", "Operations"]) {
+        yield* store.arrange({ _tag: "addGroup", name }, at);
+      }
+      yield* store.arrange({ _tag: "renameGroup", from: "Creative", to: "Studio" }, at);
+      assert.deepStrictEqual(yield* store.listGroups(), ["Studio", "Engineering", "Operations"]);
+    }),
+  ),
+);
+
+it.effect("lists and moves a group that only a Bot names", () =>
+  withFreshStore((store) =>
+    Effect.gen(function* () {
+      yield* store.arrange({ _tag: "addGroup", name: "Creative" }, at);
+      yield* store.insert(groupedBot("deployer", "Operations"));
+      yield* store.insert(groupedBot("builder", "Engineering"));
+      assert.deepStrictEqual(yield* store.listGroups(), ["Creative", "Engineering", "Operations"]);
+      yield* store.arrange({ _tag: "moveGroup", name: "Operations", beforeName: "Creative" }, at);
+      assert.deepStrictEqual(yield* store.listGroups(), ["Operations", "Creative", "Engineering"]);
+    }),
+  ),
 );

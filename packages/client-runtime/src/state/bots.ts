@@ -589,7 +589,7 @@ export interface BotSidebar {
 
 /**
  * Archived Bots stay out. Bots waiting on the user lead, ahead of the primary Bot. Named groups,
- * `listedGroups` included while empty, sort by name and ungrouped Bots come last.
+ * `listedGroups` included while empty, keep their listed order and ungrouped Bots come last.
  */
 export function groupBotsForSidebar(
   bots: ReadonlyArray<ScopedBotEntry>,
@@ -614,11 +614,7 @@ export function groupBotsForSidebar(
   }
   const groups = [...byGroup]
     .map(([name, members]) => ({ name, bots: members }))
-    .sort((left, right) => {
-      if (left.name === null) return right.name === null ? 0 : 1;
-      if (right.name === null) return -1;
-      return left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
-    });
+    .sort((left, right) => Number(left.name === null) - Number(right.name === null));
   return { waiting, primary, groups };
 }
 

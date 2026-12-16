@@ -175,6 +175,12 @@ const staleAtFor = (createdAt: IsoDateTime, staleAfterMinutes: number) =>
 
 // Bots the sidebar never arranged have no sort order and follow the arranged ones in creation order.
 const ROSTER_ORDER = "sort_order IS NULL, sort_order, created_at, rowid";
+/** Groups a sidebar Bot names that have no `bot_groups` row yet. The primary Bot lists apart. */
+const UNLISTED_GROUPS = `
+  SELECT DISTINCT group_name AS name FROM bots
+  WHERE group_name IS NOT NULL AND archived_at IS NULL AND is_primary = 0
+    AND group_name NOT IN (SELECT name FROM bot_groups)
+`;
 
 const RECENT_TASK_LIMIT = 50;
 const CODING_THREAD_LINK_LIMIT = 200;
@@ -230,7 +236,7 @@ export class BotStore extends Context.Service<
       input: BotArrangeInput,
       updatedAt: IsoDateTime,
     ) => Effect.Effect<void, BotStoreError>;
-    /** Groups added in the sidebar, by name. */
+    /** Every group in use or added in the sidebar, in the sidebar's order. */
     readonly listGroups: () => Effect.Effect<ReadonlyArray<string>, BotStoreError>;
     /**
      * False when a task with the same id, or a coding-thread task for the same Bot and thread,
@@ -633,7 +639,24 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       memory TEXT NOT NULL
     )
   `;
-  yield* sql`CREATE TABLE IF NOT EXISTS bot_groups (name TEXT PRIMARY KEY)`;
+  yield* sql`CREATE TABLE IF NOT EXISTS bot_groups (name TEXT PRIMARY KEY, position INTEGER NOT NULL)`;
+  if (!(yield* hasColumn(sql, "bot_groups", "position"))) {
+    // Groups sorted by name before they had a place, so that order becomes their place.
+    yield* sql.withTransaction(
+      Effect.all([
+        sql`ALTER TABLE bot_groups ADD COLUMN position INTEGER NOT NULL DEFAULT 0`,
+        sql`INSERT INTO bot_groups (name) SELECT name FROM (${sql.literal(UNLISTED_GROUPS)})`,
+        sql`
+          UPDATE bot_groups SET position = ranked.position
+          FROM (
+            SELECT name, ROW_NUMBER() OVER (ORDER BY name COLLATE NOCASE, name) - 1 AS position
+            FROM bot_groups
+          ) AS ranked
+          WHERE ranked.name = bot_groups.name
+        `,
+      ]),
+    );
+  }
   yield* sql`
     CREATE TABLE IF NOT EXISTS bot_team (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -1422,46 +1445,81 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     );
   });
 
+  const moveGroup = Effect.fn("BotStore.moveGroup")(function* (
+    input: Extract<BotArrangeInput, { readonly _tag: "moveGroup" }>,
+  ) {
+    const rows = yield* sql<{ readonly name: string }>`
+      SELECT name FROM bot_groups ORDER BY position, name
+    `;
+    const order = rows.map(({ name }) => name);
+    if (!order.includes(input.name)) return;
+    order.splice(order.indexOf(input.name), 1);
+    const before = input.beforeName === null ? -1 : order.indexOf(input.beforeName);
+    order.splice(before === -1 ? order.length : before, 0, input.name);
+    yield* Effect.forEach(
+      order,
+      (name, position) => sql`UPDATE bot_groups SET position = ${position} WHERE name = ${name}`,
+      { discard: true },
+    );
+  });
+
+  // Each change first gives a place, after the others, to groups that only a Bot names.
+  const adoptUnlistedGroups = sql`
+    INSERT INTO bot_groups (name, position)
+    SELECT name, (SELECT COALESCE(MAX(position), -1) FROM bot_groups)
+      + ROW_NUMBER() OVER (ORDER BY name COLLATE NOCASE, name)
+    FROM (${sql.literal(UNLISTED_GROUPS)})
+  `;
+
+  const arrangeAdopted = (input: BotArrangeInput, updatedAt: IsoDateTime) => {
+    switch (input._tag) {
+      case "moveBot":
+        return moveBot(input, updatedAt);
+      case "moveGroup":
+        return moveGroup(input);
+      case "addGroup":
+        return sql`
+          INSERT OR IGNORE INTO bot_groups (name, position)
+          SELECT ${input.name}, COALESCE(MAX(position) + 1, 0) FROM bot_groups
+        `;
+      case "renameGroup":
+        return Effect.all([
+          sql`
+            UPDATE bots SET group_name = ${input.to}, updated_at = ${updatedAt}
+            WHERE group_name = ${input.from}
+          `,
+          sql`UPDATE OR IGNORE bot_groups SET name = ${input.to} WHERE name = ${input.from}`,
+          sql`DELETE FROM bot_groups WHERE name = ${input.from} AND name != ${input.to}`,
+        ]);
+      case "removeGroup":
+        return Effect.all([
+          sql`
+            UPDATE bots SET group_name = NULL, sort_order = NULL, updated_at = ${updatedAt}
+            WHERE group_name = ${input.name}
+          `,
+          sql`DELETE FROM bot_groups WHERE name = ${input.name}`,
+        ]);
+    }
+  };
+
   const arrange: BotStore["Service"]["arrange"] = Effect.fn("BotStore.arrange")(function* (
     input,
     updatedAt,
   ) {
-    switch (input._tag) {
-      case "moveBot":
-        yield* sql.withTransaction(moveBot(input, updatedAt));
-        return;
-      case "addGroup":
-        yield* sql`INSERT OR IGNORE INTO bot_groups (name) VALUES (${input.name})`;
-        return;
-      case "renameGroup":
-        yield* sql.withTransaction(
-          Effect.all([
-            sql`
-              UPDATE bots SET group_name = ${input.to}, updated_at = ${updatedAt}
-              WHERE group_name = ${input.from}
-            `,
-            sql`UPDATE OR IGNORE bot_groups SET name = ${input.to} WHERE name = ${input.from}`,
-            sql`DELETE FROM bot_groups WHERE name = ${input.from} AND name != ${input.to}`,
-          ]),
-        );
-        return;
-      case "removeGroup":
-        yield* sql.withTransaction(
-          Effect.all([
-            sql`
-              UPDATE bots SET group_name = NULL, sort_order = NULL, updated_at = ${updatedAt}
-              WHERE group_name = ${input.name}
-            `,
-            sql`DELETE FROM bot_groups WHERE name = ${input.name}`,
-          ]),
-        );
-    }
+    yield* sql.withTransaction(
+      adoptUnlistedGroups.pipe(Effect.andThen(arrangeAdopted(input, updatedAt))),
+    );
   }, mapError("arrange"));
 
   const listGroups: BotStore["Service"]["listGroups"] = Effect.fn("BotStore.listGroups")(
     function* () {
       const rows = yield* sql<{ readonly name: string }>`
-        SELECT name FROM bot_groups ORDER BY name
+        SELECT name FROM (
+          SELECT name, position FROM bot_groups
+          UNION ALL
+          SELECT name, NULL FROM (${sql.literal(UNLISTED_GROUPS)})
+        )
+        ORDER BY position IS NULL, position, name COLLATE NOCASE, name
       `.pipe(NodeSqliteClient.readOnly);
       return rows.map(({ name }) => name);
     },

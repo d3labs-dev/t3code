@@ -436,7 +436,7 @@ describe("withoutBotsModeThreads", () => {
 });
 
 describe("groupBotsForSidebar", () => {
-  it("pins the first active primary bot and sorts named groups, empty listed ones too, before ungrouped bots", () => {
+  it("pins the first active primary bot and lists groups in the listed order, empty ones too, before ungrouped bots", () => {
     const archivedPrimary = entry(
       local,
       bot("old-chief", { isPrimary: true, archivedAt: "2026-11-25T00:00:00.000Z" }),
@@ -466,9 +466,9 @@ describe("groupBotsForSidebar", () => {
       waiting: [],
       primary: chief,
       groups: [
-        { name: "Engineering", bots: [builder, reviewer] },
         { name: "Later", bots: [] },
         { name: "writing", bots: [writer, editor] },
+        { name: "Engineering", bots: [builder, reviewer] },
         { name: null, bots: [loose, remoteChief] },
       ],
     });
