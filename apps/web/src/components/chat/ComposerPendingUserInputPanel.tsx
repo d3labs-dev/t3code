@@ -243,6 +243,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   return (
     <Collapsible
+      className="flex min-h-0 flex-col"
       dir={promptDirection}
       open={!isCollapsed}
       data-pending-user-input-options={shortcutOptionCount > 0 ? shortcutOptionCount : undefined}
@@ -311,7 +312,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           ) : null}
         </ComposerBanner.Actions>
       </CollapsibleTrigger>
-      <CollapsiblePanel>
+      <CollapsiblePanel className="flex min-h-0 flex-col">
         <ComposerBanner.Scroll>
           <ComposerBanner.Body className="ps-6 pe-4 pb-1 wrap-anywhere sm:ps-5.5">
             <div id={questionTextId}>
