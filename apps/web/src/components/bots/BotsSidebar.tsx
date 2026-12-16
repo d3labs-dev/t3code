@@ -663,7 +663,7 @@ function BotGroupHeading(props: {
     <li
       ref={setNodeRef}
       className={cn(
-        "relative mx-0.5 h-8 list-none",
+        "relative h-8 list-none px-0.5",
         isDragging && "z-20 rounded-md bg-sidebar shadow-lg",
       )}
       style={{ transform: CSS.Translate.toString(transform), transition }}
@@ -703,7 +703,9 @@ function SortableBotRow(props: {
       ref={setNodeRef}
       className={cn(
         isDragging && "relative z-20 rounded-lg bg-sidebar shadow-lg",
-        props.followsGroupDrag && "relative z-20 bg-sidebar",
+        // Covers the list gap above, so the heading's shadow shows no seam over its Bots.
+        props.followsGroupDrag &&
+          "relative z-20 bg-sidebar before:absolute before:inset-x-0 before:bottom-full before:h-0.5 before:bg-sidebar",
       )}
       style={
         props.followsGroupDrag
