@@ -17,7 +17,7 @@ import { useState, type ReactNode } from "react";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import { cn } from "../../lib/utils";
-import { useBotTasks, useBotsIndex } from "../../state/bots";
+import { useBotTasks, useBotsIndex, useRunningCodingThreadKeys } from "../../state/bots";
 import { useQuietThreadShell } from "../../state/entities";
 import { ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadDetailsDisclosure } from "../chat/ThreadDetailsDisclosure";
@@ -58,8 +58,12 @@ function OwnWork({ entry }: { readonly entry: ScopedBotEntry }) {
   const { environmentId, bot } = entry;
   const index = useBotsIndex();
   const tasks = useBotTasks(environmentId, bot.id);
+  const running = useRunningCodingThreadKeys();
   const work = splitBotWork([
-    ...codingThreadWork(index.codingThreadsByBotKey.get(botKey(environmentId, bot.id)) ?? []),
+    ...codingThreadWork(
+      index.codingThreadsByBotKey.get(botKey(environmentId, bot.id)) ?? [],
+      running,
+    ),
     ...peerTaskWork(index.bots, entry, tasks.data?.tasks ?? []),
   ]);
   const count = work.active.length + work.finished.length;
@@ -107,9 +111,10 @@ function EveryBotWork({ entry }: { readonly entry: ScopedBotEntry }) {
   const gt = useGT();
   const index = useBotsIndex();
   const tasks = useBotTasks(entry.environmentId);
+  const running = useRunningCodingThreadKeys();
   const openThread = useOpenThreadInMode();
   const nowMs = Date.parse(`${useNowMinute()}:00Z`);
-  const groups = botWorkToday(index, entry.environmentId, tasks.data?.tasks ?? [], nowMs);
+  const groups = botWorkToday(index, entry.environmentId, tasks.data?.tasks ?? [], running, nowMs);
   if (groups.length === 0) return null;
   return (
     <WorkDisclosure count={groups.reduce((sum, group) => sum + group.active.length, 0)}>

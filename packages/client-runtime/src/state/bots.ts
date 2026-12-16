@@ -26,7 +26,11 @@ import { botHandoffPreviewLine } from "../botHandoffMessage.ts";
 import { deadlineStore, fromServerClock, toServerClock } from "../clock.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
-import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
+import {
+  type EnvironmentThreadShell,
+  type PendingSubagentRequest,
+  threadFollowsConnection,
+} from "./models.ts";
 import { persistQuery } from "./queryPersistence.ts";
 import { resolveThreadActivityTimestamp } from "./threadSort.ts";
 import {
@@ -234,8 +238,30 @@ const workItem = (
   };
 };
 
+/**
+ * Scoped keys of the Bots' coding threads at work now, read as each thread's own row reads it. A
+ * thread can work on after its Bot's task closed, such as when its own background work finishes.
+ */
+export function runningCodingThreadKeys(
+  index: BotsIndex,
+  threadOf: (
+    thread: ScopedThreadRef,
+  ) => Pick<EnvironmentThreadShell, "runtime" | "pendingBackgroundTasks"> | null,
+): ReadonlySet<string> {
+  const running = new Set<string>();
+  for (const links of index.codingThreadsByBotKey.values()) {
+    for (const { environmentId, link } of links) {
+      const thread = { environmentId, threadId: link.threadId };
+      const shell = threadOf(thread);
+      if (shell !== null && threadFollowsConnection(shell)) running.add(scopedThreadKey(thread));
+    }
+  }
+  return running;
+}
+
 export const codingThreadWork = (
   links: ReadonlyArray<ScopedCodingThreadLink>,
+  running: ReadonlySet<string>,
 ): ReadonlyArray<BotWorkItem> =>
   links.map(({ environmentId, link }) =>
     workItem(
@@ -246,7 +272,9 @@ export const codingThreadWork = (
         threadId: link.threadId,
         lead: null,
         title: null,
-        status: link.status,
+        status: running.has(scopedThreadKey({ environmentId, threadId: link.threadId }))
+          ? "open"
+          : link.status,
       },
       link.createdAt,
       link.closedAt,
@@ -295,6 +323,7 @@ export function botWorkToday(
   index: BotsIndex,
   environmentId: EnvironmentId,
   peerTasks: ReadonlyArray<BotTask>,
+  running: ReadonlySet<string>,
   nowMs: number,
 ) {
   const dayStartMs = DateTime.toEpochMillis(
@@ -308,6 +337,7 @@ export function botWorkToday(
     const items = [
       ...codingThreadWork(
         index.codingThreadsByBotKey.get(botKey(environmentId, entry.bot.id)) ?? [],
+        running,
       ),
       ...peerTaskWork(index.bots, entry, peerTasks),
     ].sort(newestWorkFirst);
@@ -329,7 +359,6 @@ export interface BotsIndex {
   readonly codingThreadsByBotKey: ReadonlyMap<string, ReadonlyArray<ScopedCodingThreadLink>>;
   /** Keyed by `projectKey`. */
   readonly backingProjectKeys: ReadonlySet<string>;
-  readonly activeCodingThreadCount: number;
 }
 
 export const botKey = (environmentId: EnvironmentId, botId: BotId): string =>
@@ -358,7 +387,6 @@ export function indexBotsAcrossEnvironments(
   const supervisorByCodingThreadKey = new Map<string, ScopedCodingThreadSupervisor>();
   const codingThreadsByBotKey = new Map<string, Array<ScopedCodingThreadLink>>();
   const backingProjectKeys = new Set<string>();
-  let activeCodingThreadCount = 0;
 
   for (const [environmentId, result] of entries) {
     if (result.backingProjectId !== null) {
@@ -379,7 +407,6 @@ export function indexBotsAcrossEnvironments(
       const botLinks = codingThreadsByBotKey.get(key);
       if (botLinks === undefined) codingThreadsByBotKey.set(key, [scoped]);
       else botLinks.push(scoped);
-      if (link.status === "open") activeCodingThreadCount++;
       const threadKey = scopedThreadKey({ ...scoped, threadId: link.threadId });
       const current = supervisorByCodingThreadKey.get(threadKey);
       if (current === undefined || isNewer(link, current.link)) {
@@ -396,7 +423,6 @@ export function indexBotsAcrossEnvironments(
     supervisorByCodingThreadKey,
     codingThreadsByBotKey,
     backingProjectKeys,
-    activeCodingThreadCount,
   };
 }
 

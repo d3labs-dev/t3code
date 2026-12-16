@@ -21,7 +21,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { CollapsibleListSection, ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
-import { useBotTasks, useBotsIndex } from "../../state/bots";
+import { useBotTasks, useBotsIndex, useRunningCodingThreadKeys } from "../../state/bots";
 import { useQuietThreadShell } from "../../state/entities";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { BotAvatar } from "./BotAvatar";
@@ -46,9 +46,13 @@ function OwnWork({
   const { environmentId, bot } = entry;
   const index = useBotsIndex();
   const tasks = useBotTasks(environmentId, bot.id);
+  const running = useRunningCodingThreadKeys();
   const [finishedOpen, setFinishedOpen] = useState(false);
   const work = splitBotWork([
-    ...codingThreadWork(index.codingThreadsByBotKey.get(botKey(environmentId, bot.id)) ?? []),
+    ...codingThreadWork(
+      index.codingThreadsByBotKey.get(botKey(environmentId, bot.id)) ?? [],
+      running,
+    ),
     ...peerTaskWork(index.bots, entry, tasks.data?.tasks ?? []),
   ]);
   if (work.active.length + work.finished.length === 0) {
@@ -85,8 +89,9 @@ function EveryBotWork({
   const gt = useGT();
   const index = useBotsIndex();
   const tasks = useBotTasks(entry.environmentId);
+  const running = useRunningCodingThreadKeys();
   const nowMs = useNowMinuteMs();
-  const groups = botWorkToday(index, entry.environmentId, tasks.data?.tasks ?? [], nowMs);
+  const groups = botWorkToday(index, entry.environmentId, tasks.data?.tasks ?? [], running, nowMs);
   if (groups.length === 0) {
     return <Text className="px-4 text-sm text-foreground-muted">{gt`No work today.`}</Text>;
   }

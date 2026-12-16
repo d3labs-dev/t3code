@@ -9,6 +9,7 @@ import {
   botAttentionByKey,
   createBotsEnvironmentAtoms,
   indexBotsAcrossEnvironments,
+  runningCodingThreadKeys,
 } from "@t3tools/client-runtime/state/bots";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type {
@@ -64,6 +65,12 @@ const botAttentionAtom = Atom.make((get): Readonly<Record<string, BotAttention>>
   ),
 ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("web-bots:attention"));
 
+const runningCodingThreadKeysAtom = Atom.make((get) =>
+  runningCodingThreadKeys(get(botsIndexAtom), (thread) =>
+    get(environmentThreadShells.quietThreadShellAtom(thread)),
+  ),
+).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("web-bots:running-coding-threads"));
+
 const NULL_ATOM = Atom.make(null).pipe(Atom.withLabel("web-bots:null"));
 
 const botByThreadKeyAtom = Atom.family((threadKey: string) =>
@@ -99,6 +106,10 @@ export function readBotsIndex(): BotsIndex {
 /** Keyed by `botKey`. */
 export function useBotAttention(): Readonly<Record<string, BotAttention>> {
   return useAtomValue(botAttentionAtom);
+}
+
+export function useRunningCodingThreadKeys(): ReadonlySet<string> {
+  return useAtomValue(runningCodingThreadKeysAtom);
 }
 
 /** The records a message needs for the Bots its text mentions; a Bot gone from the machine gets none. */

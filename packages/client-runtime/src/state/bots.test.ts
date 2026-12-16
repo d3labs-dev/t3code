@@ -191,7 +191,6 @@ describe("indexBotsAcrossEnvironments", () => {
       [local, "thread-shared"],
     ]);
     expect(index.codingThreadsByBotKey.get(botKey(remote, scout.id))).toBeUndefined();
-    expect(index.activeCodingThreadCount).toBe(2);
   });
 
   it("files a link to a thread in another environment under that environment", () => {
@@ -225,7 +224,6 @@ describe("indexBotsAcrossEnvironments", () => {
     expect(index.bots).toEqual([]);
     expect(index.supervisorByCodingThreadKey.size).toBe(0);
     expect(index.backingProjectKeys.size).toBe(0);
-    expect(index.activeCodingThreadCount).toBe(0);
   });
 });
 
@@ -270,6 +268,7 @@ describe("botWorkToday", () => {
       index,
       local,
       [navaniAsksSigzil],
+      new Set(),
       Date.parse("2026-11-26T01:30:00.000Z"),
     );
 
