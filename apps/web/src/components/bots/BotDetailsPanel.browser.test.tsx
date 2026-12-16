@@ -162,8 +162,8 @@ it("lists the Bot's coding threads and peer tasks once each, leaving subagents t
     {
       kind: "bot",
       id: BotTaskId.make("peer-task"),
-      requesterBotId: botId,
-      targetBotId: peerId,
+      requesterBotId: peerId,
+      targetBotId: botId,
       mode: "help",
       parentTaskId: null,
       targetThreadId: ThreadId.make("peer-thread"),
