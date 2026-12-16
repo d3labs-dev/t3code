@@ -2791,4 +2791,47 @@ describe("MessagesTimeline Bot proposals", () => {
       box(screen.getByRole("group", { name: "Warden" })).bottom,
     );
   });
+
+  it("keeps a long SOUL change inside the window, its diff scrolling and Approve in reach", async () => {
+    setup();
+    const fixture = makeStreamingTimelineFixture();
+    const respond = vi.fn(async () => {});
+    const rewrite = (word: string) =>
+      Array.from({ length: 60 }, (_, line) => ({
+        type: word === "old" ? ("removed" as const) : ("added" as const),
+        text: `- ${word} rule ${line}: report the evidence, not the steps.`,
+      }));
+    await using screen = await renderElement(
+      <ApprovalCards
+        pendingApprovals={[
+          {
+            requestId: RuntimeRequestId.make("long-soul"),
+            requestKind: "mcp-elicitation",
+            createdAt: fixture.time(6),
+            detail: 'Change the SOUL of the Bot "Navani" (@navani):',
+            botChange: {
+              bot: {
+                id: BotId.make("bot-navani"),
+                name: "Navani",
+                slug: "navani",
+                role: "Researcher",
+                icon: "squircle",
+                color: "#2563eb",
+              },
+              grants: [],
+              soul: [[...rewrite("old"), ...rewrite("new")]],
+            },
+            responseCapability: "live",
+          },
+        ]}
+        canOperateThread
+        onRespondToApproval={respond}
+      />,
+    );
+    const card = screen.getByRole("group", { name: "Navani" });
+    await expect.element(card.getByText(/new rule 59:/)).toBeInTheDocument();
+    expect(card.element().getBoundingClientRect().height).toBeLessThan(window.innerHeight);
+    await card.getByRole("button", { name: "Approve" }).click();
+    expect(respond).toHaveBeenCalledWith(RuntimeRequestId.make("long-soul"), "accept");
+  });
 });
