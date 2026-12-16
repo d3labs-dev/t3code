@@ -1,5 +1,5 @@
 import type { ThreadPendingApproval, ThreadPendingUserInput } from "../state/threadRequests.ts";
-import { botBackgroundRuns } from "../botBackgroundRuns.ts";
+import { botBackgroundRuns, isBotHelpBrief } from "../botBackgroundRuns.ts";
 import { isBotNoReplyAnswer, isBotWorkWake } from "@t3tools/shared/botPrompts";
 import type { ThreadHistoryRow } from "../state/threadHistoryMerge.ts";
 import { linkRequestTargetName } from "../linkRequest.ts";
@@ -3392,10 +3392,19 @@ export function buildThreadFeed(
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork && !row.workAnchorId) continue;
     if (item.type === "todo_list" || item.type === "checkpoint") continue;
-    // A Bot's background runs show only errors, compactions and request cards.
+    // A Bot's background runs show only help briefs, errors, compactions and request cards.
     if (
       item.runId !== null &&
       backgroundRunIds.has(item.runId) &&
+      !(
+        item.type === "user_message" &&
+        isBotHelpBrief({
+          id: item.messageId,
+          role: "user",
+          text: item.text,
+          createdBy: item.createdBy,
+        })
+      ) &&
       item.type !== "error" &&
       item.type !== "compaction" &&
       item.type !== "link_request" &&

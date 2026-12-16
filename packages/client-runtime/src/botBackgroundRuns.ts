@@ -10,6 +10,11 @@ type BotRunMessage = Parameters<typeof parseBotHandoffMessage>[0] & {
   readonly streaming: boolean;
 };
 
+/** A peer's help brief, which stays in the helper's chat as a "From" card after its run hides. */
+export function isBotHelpBrief(message: Omit<BotRunMessage, "runId" | "streaming">): boolean {
+  return isBotHelpMessage(message) && parseBotHandoffMessage(message)?.kind === "from_bot";
+}
+
 /**
  * A mention or work wake the Bot answered quietly leaves the Bot's chat once its run ends, and so
  * does any run on a help task, which the requester reports. A run that also carries someone's
