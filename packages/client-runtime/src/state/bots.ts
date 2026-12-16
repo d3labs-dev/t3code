@@ -29,7 +29,7 @@ import { scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
 import {
   type EnvironmentThreadShell,
   type PendingSubagentRequest,
-  threadRuntimeIsActive,
+  threadFollowsConnection,
 } from "./models.ts";
 import { persistQuery } from "./queryPersistence.ts";
 import { resolveThreadActivityTimestamp } from "./threadSort.ts";
@@ -239,18 +239,21 @@ const workItem = (
 };
 
 /**
- * Scoped keys of the Bots' coding threads running now. A thread can run again after its Bot's
- * task closed, such as when its own background work finishes, so its run state counts too.
+ * Scoped keys of the Bots' coding threads at work now, read as each thread's own row reads it. A
+ * thread can work on after its Bot's task closed, such as when its own background work finishes.
  */
 export function runningCodingThreadKeys(
   index: BotsIndex,
-  threadOf: (thread: ScopedThreadRef) => Pick<EnvironmentThreadShell, "runtime"> | null,
+  threadOf: (
+    thread: ScopedThreadRef,
+  ) => Pick<EnvironmentThreadShell, "runtime" | "pendingBackgroundTasks"> | null,
 ): ReadonlySet<string> {
   const running = new Set<string>();
   for (const links of index.codingThreadsByBotKey.values()) {
     for (const { environmentId, link } of links) {
       const thread = { environmentId, threadId: link.threadId };
-      if (threadRuntimeIsActive(threadOf(thread)?.runtime)) running.add(scopedThreadKey(thread));
+      const shell = threadOf(thread);
+      if (shell !== null && threadFollowsConnection(shell)) running.add(scopedThreadKey(thread));
     }
   }
   return running;
