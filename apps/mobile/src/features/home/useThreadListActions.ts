@@ -889,8 +889,6 @@ export function useThreadListActions(): {
       section,
       now: new Date().toISOString(),
       queuedThreadKeys: appAtomRegistry.get(queuedThreadKeysAtom),
-      settlementEnvironmentIds: new Set(configs.keys()),
-      snoozeEnvironmentIds: new Set(configs.keys()),
       supervisorByCodingThreadKey: appAtomRegistry.get(botsIndexAtom).supervisorByCodingThreadKey,
     });
     const assignments = createThreadMovePlanner({

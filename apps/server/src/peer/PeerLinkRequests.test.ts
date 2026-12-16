@@ -38,7 +38,7 @@ import * as ServerConfig from "../config.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
-import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapter.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -561,6 +561,9 @@ it.effect("the agent asks without waiting, and the user links the box after its 
           yield* a.orchestrator.getThreadProjection(threadId),
         ).pendingRequests,
       ).toMatchObject([{ kind: "link", blocking: false }]);
+      expect(
+        (yield* a.projections.getAgentAwarenessSnapshot(threadId)).threads[0]?.pendingRequests,
+      ).toMatchObject([{ kind: "link", blocking: false }]);
       expect(yield* a.projections.getSettlementCandidates(threadId)).toEqual([]);
 
       // A chat reply does not answer the card: it keeps asking until the user answers it.
@@ -595,6 +598,7 @@ it.effect("the agent asks without waiting, and the user links the box after its 
         ProjectionStore.threadShellFromProjection(
           yield* a.orchestrator.getThreadProjection(threadId),
         ),
+        (yield* a.projections.getAgentAwarenessSnapshot(threadId)).threads[0],
       ]) {
         expect(shell?.pendingRequests).toMatchObject([{ kind: "link", blocking: false }]);
       }

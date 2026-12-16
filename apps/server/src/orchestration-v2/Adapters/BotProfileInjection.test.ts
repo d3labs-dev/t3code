@@ -62,8 +62,10 @@ import { makeTurnInput } from "./AcpAdapter.testkit.ts";
 import { makeAntigravityAdapter } from "./AntigravityAdapter.ts";
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
 import { ServerConfig } from "../../config.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import * as CodexAdapter from "./CodexAdapter.ts";
+import { CODEX_DEFAULT_INSTANCE_ID } from "./CodexAdapterSupport.ts";
 import {
   event,
   out,
@@ -369,7 +371,7 @@ const PROBES: Partial<Record<string, BotInstructionsProbe>> = {
       const threadStarts: Array<unknown> = [];
       const serverConfig = yield* makeReplayServerConfig("codex-bot-profile").pipe(Effect.orDie);
       const adapter = yield* CodexAdapter.makeCodexAdapter({
-        instanceId: CodexAdapter.CODEX_DEFAULT_INSTANCE_ID,
+        instanceId: CODEX_DEFAULT_INSTANCE_ID,
         settings: CODEX_SETTINGS,
         environment: {},
         clientFactory: {
@@ -383,10 +385,10 @@ const PROBES: Partial<Record<string, BotInstructionsProbe>> = {
           Effect.provide(CodexSampleUsage.layer),
           Effect.provideService(ServerConfig, serverConfig),
         ),
-      });
+      }).pipe(Effect.provide(ServerSettings.layerTest()));
       const threadId = ThreadId.make("thread-codex-bot-profile");
       const modelSelection = {
-        instanceId: CodexAdapter.CODEX_DEFAULT_INSTANCE_ID,
+        instanceId: CODEX_DEFAULT_INSTANCE_ID,
         model: "gpt-5.4",
       };
       const policy = runtimePolicy("/workspace");

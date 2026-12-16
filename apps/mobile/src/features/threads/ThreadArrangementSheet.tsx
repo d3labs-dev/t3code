@@ -221,8 +221,6 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
       now,
       queuedThreadKeys,
       pendingOrder,
-      settlementEnvironmentIds: new Set(configs.keys()),
-      snoozeEnvironmentIds: new Set(configs.keys()),
       supervisorByCodingThreadKey,
     };
     const pinned = getThreadListOrderedSection({ ...shared, section: "pinned" });
@@ -231,13 +229,11 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     const parked = threads.filter(
       (thread) => thread.archivedAt === null && !visible.has(keyOf(thread)),
     );
-    const isSettled = (thread: (typeof threads)[number]) =>
-      configs.has(thread.environmentId) && thread.settledOverride === "settled";
     const bots = parked.filter(
       (thread) =>
         supervisorByCodingThreadKey.has(keyOf(thread)) &&
         !effectiveSnoozed(thread, { now }) &&
-        !isSettled(thread),
+        thread.settledOverride !== "settled",
     );
     const botKeys = new Set(bots.map(keyOf));
     return {
@@ -257,7 +253,6 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     };
   }, [
     threads,
-    configs,
     now,
     queuedThreadKeys,
     pendingOrder,
