@@ -86,10 +86,13 @@ const make = Effect.gen(function* () {
     return { outcome, requestKey: asked?.itemId ?? "waiting" };
   });
 
-  /** One wait on the run there; true once its end woke the Bot. */
+  /** One wait on the thread there; true once its rest woke the Bot. */
   const lookOnce = Effect.fn("LinkedRunFollower.lookOnce")(function* (
-    task: BotStore.LinkedThreadTask,
+    followed: BotStore.LinkedThreadTask,
   ) {
+    // A send while this waits moves the task to the run it started, so each look reads it again.
+    const task = (yield* store.listOpenLinkedThreadTasks()).find((open) => open.id === followed.id);
+    if (task === undefined) return true;
     const runId = task.watchedRunId;
     // A Bot's deletion deletes the tasks it asked for, so nothing is left to wake.
     const bot = Option.getOrUndefined(yield* store.get(task.requesterBotId));
@@ -104,6 +107,9 @@ const make = Effect.gen(function* () {
       threadId: task.targetThreadId,
       runId,
       timeoutMs: MAX_WAIT_TIMEOUT_MS,
+      // Its run can end while its own subagents or awaited jobs still hold it, as
+      // RemoteDelegation's tasks wait out. An older peer ignores this and reports the run alone.
+      untilDelegatedWorkSettled: true,
     });
     if (waited.timedOut) {
       // A run waiting on a question never ends the wait; it shows once the wait runs out.
@@ -112,8 +118,9 @@ const make = Effect.gen(function* () {
       yield* bots.wakeForLinkedRun(task, { type: "waiting", requestKey, outcome });
       return false;
     }
-    const { outcome } = yield* readRun(scope, task, runId, false);
-    yield* bots.wakeForLinkedRun(task, { type: "ended", status: waited.status, outcome });
+    const resultRun = waited.resultRun ?? { runId, status: waited.status };
+    const { outcome } = yield* readRun(scope, task, resultRun.runId, false);
+    yield* bots.wakeForLinkedRun(task, { type: "ended", status: resultRun.status, outcome });
     return true;
   });
 
