@@ -10,7 +10,7 @@ import {
   worktreeSetupSettledTurn,
 } from "@t3tools/client-runtime/worktree-setup";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
-import { botBackgroundRuns } from "@t3tools/client-runtime/bot-background-runs";
+import { botBackgroundRuns, isBotHelpBrief } from "@t3tools/client-runtime/bot-background-runs";
 import { isBotProposalRow, type BotProposalRow } from "@t3tools/client-runtime/bot-proposal";
 import { turnItemAwaitsAnswer } from "@t3tools/client-runtime/state/thread-requests";
 import {
@@ -1838,7 +1838,7 @@ export function withoutBotQuietMessages(
   );
 }
 
-/** Of a Bot's background runs, only errors, compactions and action cards show. */
+/** Of a Bot's background runs, only help briefs, errors, compactions and action cards show. */
 function withoutBotBackgroundRuns(
   entries: ReadonlyArray<TimelineEntry>,
   activeRunId: RunId | null,
@@ -1851,7 +1851,7 @@ function withoutBotBackgroundRuns(
   return entries.filter((entry) => {
     const runId = timelineEntryOwnerRunId(entry);
     if (runId === null || !backgroundRunIds.has(runId)) return true;
-    if (entry.kind === "message") return false;
+    if (entry.kind === "message") return isBotHelpBrief(entry.message);
     if (timelineEntryIsPersistentResourceCard(entry) || timelineEntryIsCompaction(entry))
       return true;
     return entry.kind === "work" && workEntryIsError(entry.entry);

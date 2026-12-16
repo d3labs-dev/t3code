@@ -2346,6 +2346,38 @@ describe("v2 run and attempt history", () => {
       ]),
     ).toEqual(["declined", "sending card", "unsent", "truncated"]);
   });
+
+  it("keeps a peer's help brief in the helper's chat after the help run hides", () => {
+    const helpRun = RunId.make("help");
+    const source = makeStreamingTimelineFixture().visibleTurnItems[0]!;
+    const item = (id: string, second: number, fields: object) => {
+      const at = DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, 0, second));
+      const ids = { id: TurnItemId.make(id), messageId: MessageId.make(id), runId: helpRun };
+      const overrides = { ...ids, startedAt: at, updatedAt: at, ...fields };
+      return { ...source, item: { ...source.item, ...overrides } as OrchestrationV2TurnItem };
+    };
+    const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [
+        item("bot-help:task-9", 0, {
+          createdBy: "agent",
+          text: "[Task from Bot: Manet (manet), task task-9]\n\nDesign the lobby.",
+        }),
+        item("read", 1, { type: "command_execution", input: "cat NOW.md", output: "" }),
+        item("reply", 2, { type: "assistant_message", text: "Lobby designed." }),
+      ].map((projected, position) => ({ ...projected, position })),
+      optimisticMessages: [],
+    });
+
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries,
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      botThread: true,
+    });
+
+    expect(rows.map((row) => row.id)).toEqual(["bot-help:task-9"]);
+  });
 });
 
 it.each([
