@@ -55,7 +55,6 @@ import {
 import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentationCopy";
 import type {
   ChatAttachment,
-  BotSharedPage,
   EnvironmentId,
   MessageId,
   OrchestrationV2Actor,
@@ -94,7 +93,6 @@ import {
   htmlRenderFromToolItem,
   messageSentByToolItem,
   mcpAppFromToolItem,
-  pageSharedByToolItem,
   toolCallShowsAsCard,
 } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
@@ -219,13 +217,6 @@ type RawThreadFeedEntry = (
       readonly toBotSlug: string | null;
     }
   | {
-      readonly type: "shared-page";
-      readonly id: string;
-      readonly createdAt: string;
-      readonly runId: RunId | null;
-      readonly page: BotSharedPage;
-    }
-  | {
       readonly type: "mcp-app";
       readonly id: string;
       readonly createdAt: string;
@@ -255,13 +246,7 @@ type ThreadFeedEntryContent =
   | Extract<
       RawThreadFeedEntry,
       {
-        type:
-          | "message"
-          | "html-render"
-          | "home-widget"
-          | "sent-message"
-          | "shared-page"
-          | "mcp-app";
+        type: "message" | "html-render" | "home-widget" | "sent-message" | "mcp-app";
       }
     >
   | {
@@ -1480,7 +1465,6 @@ function feedEntryFoldRunId(entry: ThreadFeedEntry, runlessKey: RunId | null): R
     entry.type === "html-render" ||
     entry.type === "home-widget" ||
     entry.type === "sent-message" ||
-    entry.type === "shared-page" ||
     entry.type === "mcp-app"
     ? (entry.runId ?? runlessKey)
     : null;
@@ -1923,7 +1907,6 @@ function staysOutOfFold(entry: ThreadFeedEntry): boolean {
     entry.type === "html-render" ||
     entry.type === "home-widget" ||
     entry.type === "sent-message" ||
-    entry.type === "shared-page" ||
     entry.type === "mcp-app" ||
     (entry.type === "activity-group" &&
       entry.activities.some(
@@ -3498,21 +3481,6 @@ export function buildThreadFeed(
         createdAt,
         runId: item.runId,
         ...sentMessage,
-      };
-      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
-      entries.push(entry);
-      entryRows.push(index);
-      continue;
-    }
-    const sharedPage = item.type === "dynamic_tool" ? pageSharedByToolItem(item) : undefined;
-    if (sharedPage !== undefined) {
-      const entry: RawThreadFeedEntry = {
-        type: "shared-page",
-        id: `shared-page:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
-        historyEndOrdinal: item.ordinal,
-        createdAt,
-        runId: item.runId,
-        page: sharedPage,
       };
       projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
       entries.push(entry);

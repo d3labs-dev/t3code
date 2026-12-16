@@ -705,7 +705,6 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       assert.deepStrictEqual((yield* fileSystem.readDirectory(engineerFolder)).toSorted(), [
         "AGENTS.md",
         "notes",
-        "pages",
       ]);
     }),
   ),
@@ -1497,27 +1496,19 @@ it.effect("builds a harness profile only for bot threads, with the bot's tools a
       assert.include(multibyte, `## NOW [1,000/2,048 chars]\n\n${"🚀é".repeat(500)}`);
       assert.include(multibyte, "## MEMORY [0/4,096 chars]\n\n(empty)");
 
-      const writePages = (count: number) =>
-        Effect.forEach(
-          Array.from({ length: count }, (_, index) => index),
-          (index) =>
-            fileSystem.writeFileString(
-              path.join(engineer.folderPath, "pages", `page-${index}.html`),
-              "<h1>Page</h1>",
-            ),
-        );
-      yield* writePages(20);
-      yield* fileSystem.writeFileString(path.join(engineer.folderPath, "pages", "draft.md"), "");
-      assert.notInclude(yield* contextFor({}), "## pages/");
-      yield* writePages(21);
-      const pagesOverCap = yield* contextFor({});
-      assert.include(
-        pagesOverCap,
-        "## pages/ [21/20 pages]\n\nDelete pages for finished work that NOW and MEMORY don't link, oldest first",
+      const pages = path.join(engineer.folderPath, "pages");
+      yield* fileSystem.makeDirectory(pages, { recursive: true });
+      yield* Effect.forEach(
+        Array.from({ length: 21 }, (_, index) => index),
+        (index) =>
+          fileSystem.writeFileString(path.join(pages, `page-${index}.html`), "<h1>Page</h1>"),
       );
+      const withLeftoverPages = yield* contextFor({});
+      const prompt = `${profile.staticInstructions}\n${withLeftoverPages}`;
+      assert.notMatch(prompt, /\bpages?\b|share_page/i);
       assert.strictEqual(
-        pagesOverCap.lastIndexOf("\n## "),
-        pagesOverCap.indexOf("\n## Reply shape"),
+        withLeftoverPages.lastIndexOf("\n## "),
+        withLeftoverPages.indexOf("\n## Reply shape"),
       );
     }),
   ),

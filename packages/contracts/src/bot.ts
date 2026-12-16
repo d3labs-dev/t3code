@@ -23,15 +23,6 @@ export type BotId = typeof BotId.Type;
 export const BotTaskId = TrimmedNonEmptyString.pipe(Schema.brand("BotTaskId"));
 export type BotTaskId = typeof BotTaskId.Type;
 
-/** A `share_page` call's input: the page its card opens beside the chat. */
-export const BotSharedPage = Schema.Struct({
-  path: TrimmedNonEmptyString.annotate({
-    description: "Absolute path of an .html file in your pages/ folder.",
-  }),
-  title: TrimmedNonEmptyString.annotate({ description: "The card's title." }),
-});
-export type BotSharedPage = typeof BotSharedPage.Type;
-
 const BOT_SLUG_MAX_LENGTH = 40;
 const BOT_FALLBACK_SLUG = "bot";
 
@@ -464,11 +455,10 @@ export const BotDoneInput = Schema.Struct({
   fromBotId: BotId,
   taskId: BotTaskId,
   result: TrimmedNonEmptyString.annotate({
-    description:
-      "Two or three sentences. Put anything longer in a page or PR and pass it as `link`.",
+    description: "Two or three sentences. Put anything longer in a PR and pass it as `link`.",
   }),
   link: Schema.optionalKey(TrimmedNonEmptyString).annotate({
-    description: "The PR, page or preview that holds the full result.",
+    description: "The PR or preview that holds the full result.",
   }),
 });
 export type BotDoneInput = typeof BotDoneInput.Type;
