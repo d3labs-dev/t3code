@@ -182,6 +182,23 @@ describe("deliveryForDevice", () => {
     expect(delivery?.data).toMatchObject({ active: "false", activity_expires_at: "0" });
     expect(delivery?.baseline).toBeNull();
   });
+
+  it("stamps the recipient hash the phone's native handler accepts", () => {
+    const running = threadState("a", "running");
+    const delivery = deliveryForDevice({
+      deviceId: "device",
+      userId: "user",
+      preferences: allOn,
+      previousAggregate: null,
+      aggregate: makeAggregateState({ states: [running], nowMs }),
+      changedState: running,
+      nowMs,
+    });
+    // The pair and hash from AgentNotificationsTest.kt, which the phone checks against.
+    expect(delivery?.data.user_hash).toBe(
+      "60a4ea94a99303630c40fff23f4de5c06a8f978289a3889f31edfac3b89f85d7",
+    );
+  });
 });
 
 describe("makeAggregateState", () => {
