@@ -1,4 +1,5 @@
 import "~/index.css";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { BotId, BotTaskId, EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -7,6 +8,7 @@ const state = vi.hoisted(() => ({
   projection: null as unknown,
   codingThreads: [] as ReadonlyArray<unknown>,
   tasks: [] as ReadonlyArray<unknown>,
+  running: new Set<string>(),
 }));
 
 vi.mock(import("../../state/query"), async (original) => ({
@@ -32,6 +34,7 @@ vi.mock(import("../../state/bots"), async (original) => ({
     isPending: false,
     refresh: () => {},
   })) as never,
+  useRunningCodingThreadKeys: (() => state.running) as never,
   useResolvedBotIcon: (() => null) as never,
 }));
 vi.mock(import("../../state/entities"), async (original) => ({
@@ -74,6 +77,7 @@ const setup = (projection: unknown) => {
   state.projection = projection;
   state.codingThreads = [];
   state.tasks = [];
+  state.running = new Set();
 };
 
 const environmentId = EnvironmentId.make("local");
@@ -198,4 +202,25 @@ it("lists the Bot's coding threads and peer tasks once each, leaving subagents t
   await expect
     .element(screen.getByRole("button", { name: /Previous agents/ }))
     .not.toBeInTheDocument();
+});
+
+it("lists a coding thread as active while it runs again after its task closed", async () => {
+  const projection = makeThreadProjectionFixture();
+  setup(projection);
+  const closedAt = "2026-12-16T19:40:00.000Z";
+  const threadId = ThreadId.make("coding");
+  state.codingThreads = [
+    {
+      environmentId,
+      link: { botId, threadId, status: "done", createdAt: "2026-12-16T19:37:00.000Z", closedAt },
+    },
+  ];
+  state.running = new Set([scopedThreadKey({ environmentId, threadId })]);
+
+  await using screen = await renderPanel(projection.thread.id);
+
+  const active = screen.getByRole("region", { name: "Active" });
+  await expect.element(active.getByRole("heading")).toHaveTextContent("Active · 1");
+  await expect.element(active.getByRole("button", { name: /Thread not loaded/ })).toBeVisible();
+  await expect.element(screen.getByRole("region", { name: "Finished" })).not.toBeInTheDocument();
 });
