@@ -1,4 +1,9 @@
-import { headlinePendingRequest, isQuestionKind, isUserRequestKind } from "@t3tools/contracts";
+import {
+  headlinePendingRequest,
+  isLaunchedThreadLineage,
+  isQuestionKind,
+  isUserRequestKind,
+} from "@t3tools/contracts";
 import { mFallback, msg, select, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type {
@@ -1135,7 +1140,11 @@ export function createEnvironmentThreadShellAtoms(input: {
     const grouped = Atom.make((get) => {
       const next = new Map<ThreadId, OrchestrationV2ThreadShell[]>();
       for (const thread of get(quietThreads)) {
-        if (thread.lineage.relationshipToParent !== "subagent") continue;
+        if (
+          thread.lineage.relationshipToParent !== "subagent" &&
+          !isLaunchedThreadLineage(thread.lineage)
+        )
+          continue;
         if (thread.lineage.sideChat === true) continue;
         const parentId = thread.lineage.parentThreadId;
         if (parentId === null || parentId === thread.id) continue;

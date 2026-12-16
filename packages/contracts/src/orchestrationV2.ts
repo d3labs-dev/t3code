@@ -251,6 +251,10 @@ export type OrchestrationV2AppThreadLineage = typeof OrchestrationV2AppThreadLin
  * Subagents and side chats live inside their parent's view, and a workflow run's agent steps
  * inside the run's, never in thread lists.
  */
+/** A thread another thread's agent launched: listed on its own, and shown among the launcher's agents. */
+export const isLaunchedThreadLineage = (lineage: OrchestrationV2AppThreadLineage): boolean =>
+  lineage.relationshipToParent === null && lineage.parentThreadId !== null;
+
 export const isListedThreadLineage = (lineage: OrchestrationV2AppThreadLineage): boolean =>
   lineage.relationshipToParent !== "subagent" &&
   lineage.sideChat !== true &&
@@ -3690,6 +3694,8 @@ export const OrchestrationV2Command = Schema.Union([
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
+    /** Only the server sets this: the thread here whose agent launched this one. */
+    launchedBy: Schema.optional(ThreadId),
     importedNativeThread: Schema.optional(
       Schema.Struct({
         ref: Schema.Struct({
