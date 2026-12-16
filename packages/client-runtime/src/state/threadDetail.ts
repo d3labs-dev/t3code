@@ -605,11 +605,7 @@ export function createEnvironmentThreadDetailAtoms<E>(
       const turnItems =
         ids.size === 0
           ? []
-          : projection.turnItems.filter(
-              (item) =>
-                (item.type === "approval_request" || item.type === "user_input_request") &&
-                ids.has(item.requestId),
-            );
+          : projection.turnItems.filter((item) => "requestId" in item && ids.has(item.requestId));
       if (
         previous === null ||
         !arrayElementsEqual(previous.runtimeRequests, runtimeRequests) ||
