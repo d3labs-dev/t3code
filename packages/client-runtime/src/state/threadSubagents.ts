@@ -8,6 +8,7 @@ import {
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItemStatus,
   type ThreadId,
+  isLaunchedThreadLineage,
 } from "@t3tools/contracts";
 import { copySorted } from "@t3tools/shared/Array";
 
@@ -523,7 +524,8 @@ export function hasAnyThreadSubagents(input: {
       shell.id !== input.currentThreadId &&
       !rolledBackOnlyChildThreadIds.has(shell.id) &&
       shell.lineage.parentThreadId === input.currentThreadId &&
-      shell.lineage.relationshipToParent === "subagent" &&
+      (shell.lineage.relationshipToParent === "subagent" ||
+        isLaunchedThreadLineage(shell.lineage)) &&
       shell.lineage.sideChat !== true,
   );
 }
@@ -553,7 +555,8 @@ export function deriveThreadSubagentsOverview(input: {
     shellsById.set(shell.id, shell);
     if (
       isHidden(shell.id) ||
-      shell.lineage.relationshipToParent !== "subagent" ||
+      (shell.lineage.relationshipToParent !== "subagent" &&
+        !isLaunchedThreadLineage(shell.lineage)) ||
       shell.lineage.sideChat === true
     ) {
       continue;

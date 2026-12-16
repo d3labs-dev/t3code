@@ -3,6 +3,7 @@ import {
   orchestrationV2SubagentDisplayStatus,
   type OrchestrationV2ThreadShell,
   type ThreadId,
+  isLaunchedThreadLineage,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
@@ -123,7 +124,7 @@ export function deriveThreadRelationshipGraph(input: {
       thread.forkedFrom?.type === "run"
         ? thread.forkedFrom.threadId
         : thread.lineage.parentThreadId;
-    if (parentThreadId === null) continue;
+    if (parentThreadId === null || isLaunchedThreadLineage(thread.lineage)) continue;
     addEdge({
       sourceThreadId: parentThreadId,
       targetThreadId: thread.id,

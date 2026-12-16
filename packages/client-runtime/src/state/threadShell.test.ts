@@ -1164,6 +1164,39 @@ describe("v2 thread shell lists", () => {
       harness.registry.dispose();
     }
   });
+  it("lists a thread an agent launched among its launcher's agents and keeps it in navigation", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const launcher = v2ThreadShell;
+    const launchedId = ThreadId.make("launched");
+    const launched = {
+      ...launcher,
+      id: launchedId,
+      lineage: {
+        parentThreadId: launcher.id,
+        relationshipToParent: null,
+        rootThreadId: launchedId,
+      },
+    };
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [launcher, launched],
+    });
+    const agentsAtom = threads.descendantSubagentsAtom({ environmentId, threadId: launcher.id });
+    const dispose = [
+      registry.mount(agentsAtom),
+      registry.mount(threads.navigationThreadShellsAtom),
+    ];
+    try {
+      expect(registry.get(agentsAtom).map((thread) => thread.id)).toEqual([launchedId]);
+      expect(registry.get(threads.navigationThreadShellsAtom).map((thread) => thread.id)).toEqual([
+        launcher.id,
+        launchedId,
+      ]);
+    } finally {
+      for (const unmount of dispose) unmount();
+      registry.dispose();
+    }
+  });
 });
 
 describe("filterVisibleThreadListThreads", () => {
