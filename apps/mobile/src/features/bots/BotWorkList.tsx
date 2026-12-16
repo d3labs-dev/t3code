@@ -106,15 +106,14 @@ function EveryBotWork({
             <Text className="flex-1 font-t3-medium text-sm text-foreground" numberOfLines={1}>
               {worker.bot.name}
             </Text>
-            {active.length > 0 ? (
-              <View className="flex-row items-center gap-1">
-                <View className="size-1.5 rounded-full bg-primary" />
-                <Text className="text-xs text-primary-text">{active.length}</Text>
-              </View>
-            ) : null}
-            {doneToday > 0 ? (
-              <Text className="text-xs text-foreground-muted">{gt`${{ count: doneToday }} done`}</Text>
-            ) : null}
+            <Text className="text-xs text-foreground-muted">
+              {[
+                active.length > 0 ? gt`${{ count: active.length }} active` : null,
+                doneToday > 0 ? gt`${{ count: doneToday }} done` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
             <SymbolView
               name="chevron.right"
               size={12}

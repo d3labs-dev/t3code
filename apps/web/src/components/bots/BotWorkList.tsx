@@ -124,17 +124,14 @@ function EveryBotWork({ entry }: { readonly entry: ScopedBotEntry }) {
             <span className="min-w-0 flex-1 truncate font-medium text-foreground">
               {worker.bot.name}
             </span>
-            {active.length > 0 ? (
-              <span className="flex items-center gap-1 text-xs text-info-foreground tabular-nums">
-                <span className="size-1.5 rounded-full bg-info" aria-hidden />
-                {active.length}
-              </span>
-            ) : null}
-            {doneToday > 0 ? (
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {gt`${{ count: doneToday }} done`}
-              </span>
-            ) : null}
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {[
+                active.length > 0 ? gt`${{ count: active.length }} active` : null,
+                doneToday > 0 ? gt`${{ count: doneToday }} done` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
             <ChevronRightIcon
               className="size-3.5 text-muted-foreground opacity-0 group-hover:opacity-100"
               aria-hidden
