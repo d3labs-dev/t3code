@@ -455,7 +455,7 @@ export const BotDoneInput = Schema.Struct({
   fromBotId: BotId,
   taskId: BotTaskId,
   result: TrimmedNonEmptyString.annotate({
-    description: "Two or three sentences. Put anything longer in a PR and pass it as `link`.",
+    description: "Two or three sentences.",
   }),
   link: Schema.optionalKey(TrimmedNonEmptyString).annotate({
     description: "The PR or preview that holds the full result.",
