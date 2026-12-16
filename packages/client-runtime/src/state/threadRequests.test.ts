@@ -15,8 +15,11 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
 import { v2Now, v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+import { createEnvironmentThreadDetailAtoms } from "./threadDetail.ts";
+import { EMPTY_ENVIRONMENT_THREAD_STATE } from "./threadState.ts";
 import {
   createQuestionHistoryProjector,
   createChildThreadApprovalsAtom,
@@ -268,6 +271,59 @@ describe("pending v2 questions", () => {
         ],
       },
     ]);
+  });
+
+  it("offers a pending card as a question on the thread's pending requests, as phones read them", () => {
+    const cardId = RuntimeRequestId.make("card-plan");
+    const withCard: OrchestrationV2ThreadProjection = {
+      ...projection,
+      runtimeRequests: [{ ...projection.runtimeRequests[0]!, id: cardId, kind: "card" }],
+      turnItems: [
+        {
+          id: TurnItemId.make("card-plan"),
+          threadId: v2Projection.thread.id,
+          runId: null,
+          nodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 0,
+          status: "waiting",
+          title: "Which plan?",
+          startedAt: v2Now,
+          completedAt: null,
+          updatedAt: v2Now,
+          type: "card_request",
+          requestId: cardId,
+          topic: "plan",
+          actions: [
+            { id: "basic", label: "Basic" },
+            { id: "pro", label: "Pro", primary: true },
+          ],
+        },
+      ],
+    };
+    const details = createEnvironmentThreadDetailAtoms(() =>
+      Atom.make(
+        AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(withCard) }),
+      ),
+    );
+    const registry = AtomRegistry.make();
+    const pending = registry.get(
+      details.pendingRequestsAtom({
+        environmentId: EnvironmentId.make("environment-1"),
+        threadId: withCard.thread.id,
+      }),
+    );
+    expect(
+      pending?.userInputs.map(({ requestId, questions }) => ({
+        requestId,
+        header: questions[0]?.header,
+        options: questions[0]?.options.map(({ label }) => label),
+      })),
+    ).toEqual([{ requestId: cardId, header: "Which plan?", options: ["Basic", "Pro"] }]);
+    registry.dispose();
   });
 });
 

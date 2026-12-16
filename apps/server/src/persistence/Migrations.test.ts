@@ -10,7 +10,12 @@ import * as Ref from "effect/Ref";
 import * as Logger from "effect/Logger";
 import * as Console from "effect/Console";
 import * as NodeUtil from "node:util";
-import type { DatabaseMigrationProgress as Progress } from "@t3tools/contracts";
+import {
+  OrchestrationV2RuntimeRequestJson,
+  OrchestrationV2TurnItemJson,
+  type DatabaseMigrationProgress as Progress,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import {
   databaseMigrationProgress,
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
@@ -20,6 +25,10 @@ import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 import { BUILD_MIGRATION_HEAD, migrationManifest, runMigrations } from "./Migrations.ts";
 
 const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
+const decodeRuntimeRequest = Schema.decodeUnknownSync(
+  Schema.fromJsonString(OrchestrationV2RuntimeRequestJson),
+);
+const decodeTurnItem = Schema.decodeUnknownSync(Schema.fromJsonString(OrchestrationV2TurnItemJson));
 const newerMigrationId = BUILD_MIGRATION_HEAD + 1;
 
 const history = Effect.gen(function* () {
@@ -200,6 +209,120 @@ describe("runMigrations", () => {
         SELECT payload_json FROM orchestration_events WHERE event_id = 'event-read'
       `;
       assert.deepStrictEqual(JSON.parse(event!.payload_json), JSON.parse(row!.payload_json));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("cancels each pending card the user already wrote past, leaving the others", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 137 });
+      const at = (minute: number) => `2026-12-07T10:${String(minute).padStart(2, "0")}:00.000Z`;
+      const record = (id: string) =>
+        JSON.stringify({
+          id,
+          nodeId: "node",
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "card",
+          status: "pending",
+          responseCapability: { type: "message" },
+          createdAt: at(10),
+          resolvedAt: null,
+        });
+      const item = (id: string, threadId: string) =>
+        JSON.stringify({
+          id,
+          threadId,
+          runId: "run",
+          nodeId: "node",
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "waiting",
+          title: "Which plan?",
+          startedAt: at(10),
+          completedAt: null,
+          updatedAt: at(10),
+          type: "card_request",
+          requestId: id,
+          actions: [{ id: "pro", label: "Pro" }],
+        });
+      const cards = [
+        ["card-replied", "thread-replied", record("card-replied"), true],
+        ["card-without-item", "thread-replied", record("card-without-item"), false],
+        ["card-open", "thread-open", record("card-open"), true],
+        ["card-malformed", "thread-malformed", "{not json", false],
+      ] as const;
+      for (const [id, threadId, payload, hasItem] of cards) {
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_runtime_requests (
+            runtime_request_id, thread_id, node_id, kind, status, created_at, payload_json
+          ) VALUES (${id}, ${threadId}, 'node', 'card', 'pending', ${at(10)}, ${payload})
+        `;
+        if (!hasItem) continue;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_turn_items (
+            turn_item_id, thread_id, run_id, node_id, ordinal, type, status, updated_at, payload_json
+          ) VALUES (${id}, ${threadId}, 'run', 'node', 1, 'card_request', 'waiting', ${at(10)},
+            ${item(id, threadId)})
+        `;
+      }
+      const messages = [
+        ["reply", "thread-replied", 15, "user", { createdBy: "user" }],
+        ["later", "thread-malformed", 15, "user", { createdBy: "user" }],
+        ["before", "thread-open", 5, "user", { createdBy: "user" }],
+        ["bot", "thread-open", 11, "user", { createdBy: "agent" }],
+        ["scheduled", "thread-open", 12, "user", { createdBy: "user", scheduledTaskId: "task" }],
+        ["answer", "thread-open", 13, "assistant", { createdBy: "agent" }],
+        ["garbled", "thread-open", 14, "user", null],
+      ] as const;
+      for (const [id, threadId, minute, role, fields] of messages) {
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_messages (
+            message_id, thread_id, role, streaming, created_at, updated_at, payload_json
+          ) VALUES (${id}, ${threadId}, ${role}, 0, ${at(minute)}, ${at(minute)},
+            ${fields === null ? "{oops" : JSON.stringify({ text: "Go with Pro", ...fields })})
+        `;
+      }
+
+      yield* runMigrations();
+
+      const records = yield* sql<{
+        readonly runtime_request_id: string;
+        readonly status: string;
+        readonly payload_json: string;
+      }>`SELECT runtime_request_id, status, payload_json FROM orchestration_v2_projection_runtime_requests`;
+      assert.deepStrictEqual(
+        Object.fromEntries(records.map((row) => [row.runtime_request_id, row.status])),
+        {
+          "card-replied": "cancelled",
+          "card-without-item": "cancelled",
+          "card-open": "pending",
+          "card-malformed": "pending",
+        },
+      );
+      const closed = decodeRuntimeRequest(
+        records.find((row) => row.runtime_request_id === "card-replied")!.payload_json,
+      );
+      assert.strictEqual(closed.status, "cancelled");
+      assert.isNotNull(closed.resolvedAt);
+      assert.isUndefined(closed.card);
+      const items = yield* sql<{
+        readonly turn_item_id: string;
+        readonly status: string;
+        readonly payload_json: string;
+      }>`SELECT turn_item_id, status, payload_json FROM orchestration_v2_projection_turn_items`;
+      assert.deepStrictEqual(
+        Object.fromEntries(items.map((row) => [row.turn_item_id, row.status])),
+        { "card-replied": "cancelled", "card-open": "waiting" },
+      );
+      const closedItem = decodeTurnItem(
+        items.find((row) => row.turn_item_id === "card-replied")!.payload_json,
+      );
+      assert.strictEqual(closedItem.status, "cancelled");
+      assert.isNotNull(closedItem.completedAt);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 });

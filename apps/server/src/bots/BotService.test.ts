@@ -1142,11 +1142,11 @@ it.effect(
             expected: { status: "idle", since: seconds(10), unread: true },
           },
           {
-            name: "card already seen",
+            name: "waiting on a card the user can leave for later",
             status: "completed",
             shell: { ...replied, pendingRequests: [card(4)] },
             shownReplyRunCompletedAt: minute(3),
-            expected: { status: "idle", since: seconds(10), unread: false },
+            expected: { status: "waiting", since: seconds(4), unread: false },
           },
           {
             name: "interrupted after a reply",
@@ -1225,7 +1225,7 @@ it.effect(
         assert.isUndefined((yield* Queue.take(updates)).bots[0]?.unread);
         thread.shell = { ...replied, lastVisitedAt: minute(12), pendingRequests: [card(13)] };
         yield* cardEvent("pending");
-        assert.isTrue((yield* Queue.take(updates)).bots[0]?.unread);
+        assert.strictEqual((yield* Queue.take(updates)).bots[0]?.status, "waiting");
         thread.shell = { ...replied, lastVisitedAt: minute(12) };
         yield* cardEvent("resolved");
         assert.isUndefined((yield* Queue.take(updates)).bots[0]?.unread);
@@ -2962,7 +2962,7 @@ it.effect.each([
         const asked = yield* Queue.take(harness.sent);
         assert.include(
           asked.text,
-          `[Your coding thread is waiting: Pick a database (${threadId} in environment ${mac}). Answer it with t3_pending_request if you can; otherwise text the user what it needs.]`,
+          `[Your coding thread is waiting: Pick a database (${threadId} in environment ${mac}). Answer it if you can; otherwise text the user what it needs.]`,
         );
         assert.include(asked.text, `t3_pending_request, environmentId ${mac}`);
         if (showsCard) assert.include(asked.text, "Which database should the session store use?");
@@ -3446,6 +3446,59 @@ it.effect(
           reask!.text,
           `[You haven't told the user what Shallan found yet (task ${help.task.id}). Text the user now in one or two sentences: what's ready and its link.]\n\nLinks: https://example.com/pages/lobby.html`,
         );
+      }),
+    ),
+);
+
+it.effect(
+  "wakes a Bot to text the user about a card its coding thread asks, which only they answer",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.start();
+        const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const codingThreadId = harness.addThread("Pick a plan");
+        const runId = RunId.make(harness.nextId("run"));
+        yield* Queue.offer(
+          harness.events,
+          messageUpdated(
+            message({
+              id: harness.nextId("message"),
+              threadId: codingThreadId,
+              runId,
+              role: "user",
+              text: "Set up billing.",
+              createdBy: "agent",
+              senderThreadId: engineer.threadId,
+            }),
+          ),
+        );
+        yield* Queue.offer(harness.events, {
+          id: EventId.make("event"),
+          threadId: codingThreadId,
+          runId,
+          occurredAt: at,
+          type: "runtime-request.updated",
+          payload: {
+            id: RuntimeRequestId.make("request:plan"),
+            nodeId: NodeId.make("node:plan"),
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "card",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: at,
+            resolvedAt: null,
+          },
+        });
+
+        const [wake] = yield* harness.sentUntilFlushed(engineer);
+        assert.include(
+          wake!.text,
+          `[Your coding thread is waiting: Pick a plan (${codingThreadId}). Answer it if you can; otherwise text the user what it needs.]`,
+        );
+        assert.include(wake!.text, "Waiting on the user to answer a card request; only they can.");
+        assert.notInclude(wake!.text, "t3_pending_request");
       }),
     ),
 );
