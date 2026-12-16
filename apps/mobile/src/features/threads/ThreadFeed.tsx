@@ -1593,46 +1593,6 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   );
 });
 
-function BotPageCard(props: {
-  readonly title: string;
-  readonly fileName: string;
-  readonly onOpen: () => void;
-}) {
-  const gt = useGT();
-  const openLabel = gt`Open ${{ title: props.title }}`;
-  const direction = textDirection(props.title);
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={openLabel} onPress={props.onOpen}>
-      <View
-        className="my-2 min-w-0 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3 py-3"
-        style={direction ? { direction } : undefined}
-      >
-        <View className="min-w-0 flex-1 gap-1">
-          <View className="min-w-0 flex-row items-center gap-3">
-            <View className="min-w-0 flex-1 flex-row items-baseline gap-2">
-              <Text className="shrink font-t3-bold text-sm text-foreground" numberOfLines={1}>
-                {props.title}
-              </Text>
-              <Text className="text-xs text-foreground-muted">
-                {gt({ context: "web page" })`Page`}
-              </Text>
-            </View>
-            <Button
-              label={gt({ context: "verb, opens a page" })`Open`}
-              tone="secondary"
-              accessibilityLabel={openLabel}
-              onPress={props.onOpen}
-            />
-          </View>
-          <Text className="font-mono text-xs text-foreground-muted" numberOfLines={1}>
-            {props.fileName}
-          </Text>
-        </View>
-      </View>
-    </Pressable>
-  );
-}
-
 // Folds split first, so an artifact card inside a fold stays inside it.
 function AssistantMarkdownBlocks(props: {
   readonly markdown: string;
@@ -2613,18 +2573,6 @@ function renderFeedEntry(
             skills={props.skills}
           />
         </MarkdownImageAvailableWidthContext>
-      </View>
-    );
-  }
-
-  if (entry.type === "shared-page") {
-    return (
-      <View className="px-1">
-        <BotPageCard
-          title={entry.page.title}
-          fileName={entry.page.path.slice(entry.page.path.lastIndexOf("/") + 1)}
-          onOpen={() => props.markdownLinkHandlers.onLinkPress(entry.page.path)}
-        />
       </View>
     );
   }

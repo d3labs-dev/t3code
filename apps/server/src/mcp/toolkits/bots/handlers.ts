@@ -14,8 +14,6 @@ import {
 import { structuredPatch } from "diff";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -32,7 +30,6 @@ import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller } from "../../threadAccess.ts";
-import { isWithinRoot } from "../../../workspace/KnownWorkspaces.ts";
 import { BotsToolkit } from "./tools.ts";
 
 const toMcpFailure = (error: BotError) =>
@@ -385,23 +382,6 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
           link: McpInvocationContext.threadLinkFor(scope, match.threadId),
         })),
       };
-    }),
-  ),
-  share_page: McpToolAccess.readsAsCaller((input) =>
-    Effect.gen(function* () {
-      const { bot } = yield* callingBot("share_page");
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const notAPage = invalidRequest(`${input.path} is not an .html file in your pages/ folder.`);
-      if (!path.isAbsolute(input.path)) return yield* notAPage;
-      const [page, pages] = yield* Effect.all([
-        fs.realPath(input.path),
-        fs.realPath(path.join(bot.folderPath, "pages")),
-      ]).pipe(Effect.catch(() => notAPage));
-      if (!/\.html?$/i.test(page) || !isWithinRoot(path, page, pages) || page === pages) {
-        return yield* notAPage;
-      }
-      return { shared: true as const };
     }),
   ),
   // Whatever the caller's runtime mode, a new Bot is the user's call, made from the card.

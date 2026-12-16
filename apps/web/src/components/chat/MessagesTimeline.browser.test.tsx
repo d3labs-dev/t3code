@@ -58,8 +58,6 @@ import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
 import { thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
 import { TimelineRowCtx } from "./timelineRowContext";
-import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
-import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
@@ -2821,37 +2819,6 @@ it("restores timeline minimap interactivity after mouse release in a thread pop-
 });
 
 // Fork-only tests stay below so upstream syncs merge cleanly.
-describe("MessagesTimeline shared pages", () => {
-  it("shows a Bot's share_page call as a card that opens the page beside the chat", async () => {
-    const path = "/home/user/.t3/userdata/bots/b1/pages/vendor-comparison.html";
-    const entries = deriveTimelineEntriesFromVisibleTurnItems({
-      visibleTurnItems: [
-        v2Item("dynamic_tool", {
-          toolName: "mcp__t3-code__share_page",
-          input: { path, title: "Vendor comparison" },
-          output: { shared: true },
-          updatedAt: DateTime.makeUnsafe(CREATED_AT),
-        }),
-      ],
-      optimisticMessages: [],
-    });
-    const props = baseProps();
-    await using screen = await renderElement(
-      <MessagesTimeline {...props} timelineEntries={entries} />,
-    );
-    await expect
-      .element(
-        page.getByRole("group", { name: "Vendor comparison" }).getByText("vendor-comparison.html"),
-      )
-      .toBeVisible();
-    await click(screen.button("Open Vendor comparison"));
-    const threadRef = parseScopedThreadKey(props.routeThreadKey)!;
-    expect(
-      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
-    ).toMatchObject({ kind: "file", relativePath: path });
-  });
-});
-
 it("shows a Bot's SOUL change as the Bot's card with a diff, and Approve answers it", async () => {
   setup();
   const fixture = makeStreamingTimelineFixture();

@@ -356,7 +356,6 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
           ["bot_task", { "anthropic/alwaysLoad": true }],
           ["bot_done", { "anthropic/alwaysLoad": true }],
           ["bot_message", { "anthropic/alwaysLoad": true }],
-          ["share_page", { "anthropic/alwaysLoad": true }],
         ]);
       }),
   );
