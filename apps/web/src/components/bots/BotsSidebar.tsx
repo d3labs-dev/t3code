@@ -11,9 +11,22 @@ import {
   groupBotsForSidebar,
 } from "@t3tools/client-runtime/state/bots";
 import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
-import { DndContext, type DragEndEvent, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
+import {
+  type CollisionDetection,
+  DndContext,
+  type DragEndEvent,
+  type DragStartEvent,
+  closestCenter,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
-import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import {
+  SortableContext,
+  type SortingStrategy,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { T, useGT, useMessages } from "gt-react";
 import {
@@ -25,7 +38,7 @@ import {
   PlusIcon,
   Settings2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useThreadRouteRef } from "../../hooks/useThreadRouteTarget";
@@ -34,14 +47,20 @@ import { cn } from "../../lib/utils";
 import { botsEnvironment, useBotAttention, useBotsIndex } from "../../state/bots";
 import { SIDEBAR_AUTO_SCROLL, SIDEBAR_DRAG_DISTANCE } from "../Sidebar";
 import {
+  createSidebarCollisionDetection,
+  restrictCarriedRowsToScrollContent,
+} from "../Sidebar.drag";
+import {
   type SidebarListItem,
   animateSidebarLayoutChanges,
   resolveSidebarDropTarget,
+  sidebarListItemId,
 } from "../Sidebar.logic";
 import { SidebarPointerSensor } from "../Sidebar.pointer";
 import { SidebarChromeFooter } from "../sidebar/SidebarChrome";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import {
+  SIDEBAR_GROUP_DRAG_OFFSET,
   SIDEBAR_SORTABLE_DRAG_DISABLED,
   SIDEBAR_SORTABLE_DRAG_ENABLED,
 } from "../sidebar/SidebarThreadRow";
@@ -360,6 +379,29 @@ function BotGroupList(props: {
       ? dropped.order.flatMap((id) => itemById.get(id) ?? [])
       : items;
 
+  const listItems = shown.map((item): SidebarListItem => {
+    if (item.kind === "heading")
+      return { kind: "group", key: item.id, section: "pinned", group: item.id };
+    const group = groupKey(item.entry.bot.groupName);
+    return showHeadings
+      ? { kind: "thread", key: item.id, section: "pinned", group }
+      : { kind: "thread", key: item.id, section: "pinned" };
+  });
+  const [draggedGroup, setDraggedGroup] = useState<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const carriedRef = useRef<{ height: number; contentHeight: number } | null>(null);
+  // Ungrouped lists last, so a group never drops among its rows.
+  const headingCollision = createSidebarCollisionDetection(
+    (id) => {
+      const item = itemById.get(id);
+      if (item === undefined) return false;
+      return (item.kind === "heading" ? item.group.name : item.entry.bot.groupName) !== null;
+    },
+    { items: listItems },
+  );
+  const collisionDetection: CollisionDetection = (args) =>
+    draggedGroup === null ? closestCenter(args) : headingCollision(args);
+
   const ungroup = (name: string) =>
     Promise.all(
       environmentsWithGroup(index, name).map((environmentId) =>
@@ -367,23 +409,8 @@ function BotGroupList(props: {
       ),
     );
 
-  const moveBot = ({ active, over, collisions }: DragEndEvent) => {
-    const moved = itemById.get(String(active.id));
-    // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
-    const overId = collisions?.[0]?.id ?? over?.id;
-    if (moved?.kind !== "bot" || overId === undefined) return;
-    const target = resolveSidebarDropTarget(
-      shown.map((item): SidebarListItem => {
-        if (item.kind === "heading")
-          return { kind: "group", key: item.id, section: "pinned", group: item.id };
-        const group = groupKey(item.entry.bot.groupName);
-        return showHeadings
-          ? { kind: "thread", key: item.id, section: "pinned", group }
-          : { kind: "thread", key: item.id, section: "pinned" };
-      }),
-      moved.id,
-      String(overId),
-    );
+  const moveBot = (moved: Extract<GroupListItem, { kind: "bot" }>, overId: string) => {
+    const target = resolveSidebarDropTarget(listItems, moved.id, overId);
     if (target === null || target.stays) return;
     const order = target.rows;
     const heading = target.group === null ? undefined : itemById.get(target.group);
@@ -413,16 +440,99 @@ function BotGroupList(props: {
     });
   };
 
+  const moveGroup = (name: string, movedId: string, overId: string) => {
+    const target = resolveSidebarDropTarget(listItems, movedId, overId);
+    if (target === null || target.stays) return;
+    const order = target.rows;
+    const headings = order.flatMap((id) => {
+      const item = itemById.get(id);
+      return item?.kind === "heading" && item.group.name !== null ? [item.group.name] : [];
+    });
+    const namesAfter = headings.slice(headings.indexOf(name) + 1);
+    // Each environment orders its own groups, and the sidebar merges them in environment order.
+    const listings = new Map<EnvironmentId, Array<string>>();
+    for (const listed of index.groups) {
+      listings.set(listed.environmentId, [
+        ...(listings.get(listed.environmentId) ?? []),
+        listed.name,
+      ]);
+    }
+    const moves = [...listings].flatMap(([environmentId, listing]) => {
+      if (!listing.includes(name)) return [];
+      const beforeName = namesAfter.find((after) => listing.includes(after)) ?? null;
+      const next = listing.filter((listed) => listed !== name);
+      const at = beforeName === null ? -1 : next.indexOf(beforeName);
+      next.splice(at === -1 ? next.length : at, 0, name);
+      listings.set(environmentId, next);
+      return [{ environmentId, beforeName }];
+    });
+    // A drop the merged lists cannot show would snap back once saved, so it is refused.
+    const merged = [...new Set([...listings.values()].flat())];
+    if (merged.join("\n") !== headings.filter((heading) => merged.includes(heading)).join("\n"))
+      return;
+    const drop = { index, order };
+    setDropped(drop);
+    void Promise.all(
+      moves.map(({ environmentId, beforeName }) =>
+        arrange(environmentId, { _tag: "moveGroup", name, beforeName }, gt`Could not update group`),
+      ),
+    ).then((saved) => {
+      if (!saved.every(Boolean)) setDropped((current) => (current === drop ? null : current));
+    });
+  };
+
+  const startDrag = ({ active }: DragStartEvent) => {
+    const id = String(active.id);
+    const at = shown.findIndex((item) => item.id === id);
+    if (shown[at]?.kind !== "heading") return;
+    setDraggedGroup(id);
+    let carriedCount = 0;
+    while (shown[at + carriedCount + 1]?.kind === "bot") carriedCount += 1;
+    const heading = listRef.current?.children[at];
+    const last = listRef.current?.children[at + carriedCount];
+    const scroller = scrollParent(listRef.current);
+    carriedRef.current =
+      heading && last && scroller
+        ? {
+            height: last.getBoundingClientRect().bottom - heading.getBoundingClientRect().bottom,
+            contentHeight: scroller.scrollHeight,
+          }
+        : null;
+  };
+
+  const drop = ({ active, over, collisions }: DragEndEvent) => {
+    setDraggedGroup(null);
+    const moved = itemById.get(String(active.id));
+    // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
+    const overId = collisions?.[0]?.id ?? over?.id;
+    if (moved === undefined || overId === undefined) return;
+    if (moved.kind === "bot") moveBot(moved, String(overId));
+    else if (moved.group.name !== null) moveGroup(moved.group.name, moved.id, String(overId));
+  };
+
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCenter}
-      modifiers={DRAG_MODIFIERS}
+      collisionDetection={collisionDetection}
+      modifiers={[
+        ...DRAG_MODIFIERS,
+        // Last: keeping the heading on screen must not push its Bots past the content end.
+        (args) => restrictCarriedRowsToScrollContent(args, carriedRef.current),
+      ]}
       autoScroll={SIDEBAR_AUTO_SCROLL}
-      onDragEnd={moveBot}
+      onDragStart={startDrag}
+      onDragCancel={() => setDraggedGroup(null)}
+      onDragEnd={drop}
     >
-      <SortableContext items={shown.map(({ id }) => id)} strategy={verticalListSortingStrategy}>
-        <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+      <SortableContext
+        items={shown.map(({ id }) => id)}
+        strategy={
+          draggedGroup === null
+            ? verticalListSortingStrategy
+            : createGroupSortingStrategy(listItems)
+        }
+      >
+        <ul ref={listRef} className="m-0 flex list-none flex-col gap-0.5 p-0">
           {shown.map((item) =>
             item.kind === "heading" ? (
               <BotGroupHeading
@@ -439,7 +549,12 @@ function BotGroupList(props: {
                 onUngroup={(name) => void ungroup(name)}
               />
             ) : (
-              <SortableBotRow key={item.id} id={item.id} entry={item.entry} />
+              <SortableBotRow
+                key={item.id}
+                id={item.id}
+                entry={item.entry}
+                followsGroupDrag={draggedGroup === groupKey(item.entry.bot.groupName)}
+              />
             ),
           )}
         </ul>
@@ -448,7 +563,58 @@ function BotGroupList(props: {
   );
 }
 
-/** Sortable so Bots can drop around it, never dragged: groups sort by name. */
+function scrollParent(node: Element | null): Element | null {
+  for (let parent = node?.parentElement; parent; parent = parent.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) return parent;
+  }
+  return null;
+}
+
+/**
+ * Lays a group drag out as the drop would leave it. The dragged heading follows the pointer and
+ * its Bots follow the heading, so only the rows it passes need an offset.
+ */
+function createGroupSortingStrategy(items: ReadonlyArray<SidebarListItem>): SortingStrategy {
+  const indices = new Map(items.map((item, index) => [sidebarListItemId(item), index]));
+  let previous: Parameters<SortingStrategy>[0] | undefined;
+  let offsets: ReadonlyArray<number> = [];
+  const project = ({ rects, activeIndex, overIndex }: Parameters<SortingStrategy>[0]) => {
+    const active = items[activeIndex];
+    const over = items[overIndex];
+    const [first, second] = rects;
+    if (active === undefined || over === undefined || first === undefined) return [];
+    const target = resolveSidebarDropTarget(
+      items,
+      sidebarListItemId(active),
+      sidebarListItemId(over),
+    );
+    if (target === null) return [];
+    const gap = second === undefined ? 0 : second.top - first.bottom;
+    const next = items.map(() => 0);
+    let top = first.top;
+    for (const id of target.rows) {
+      const index = indices.get(id);
+      const rect = index === undefined ? undefined : rects[index];
+      if (index === undefined || rect === undefined) continue;
+      next[index] = top - rect.top;
+      top += rect.height + gap;
+    }
+    return next;
+  };
+  return (args) => {
+    if (
+      previous?.rects !== args.rects ||
+      previous.activeIndex !== args.activeIndex ||
+      previous.overIndex !== args.overIndex
+    ) {
+      previous = args;
+      offsets = project(args);
+    }
+    return { x: 0, y: offsets[args.index] ?? 0, scaleX: 1, scaleY: 1 };
+  };
+}
+
+/** Bots drop around it; a named group's heading drags its Bots along. Ungrouped stays last. */
 function BotGroupHeading(props: {
   readonly id: string;
   readonly group: BotSidebarGroup;
@@ -463,11 +629,19 @@ function BotGroupHeading(props: {
   const { name } = group;
   const toggleGroupCollapsed = useBotsUiStore((state) => state.toggleGroupCollapsed);
   const canEdit = useCanArrangeBots(props.environmentId);
-  const { setNodeRef, transform, transition } = useSortable({
+  const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
-    disabled: SIDEBAR_SORTABLE_DRAG_DISABLED,
+    disabled:
+      name !== null && canEdit ? SIDEBAR_SORTABLE_DRAG_ENABLED : SIDEBAR_SORTABLE_DRAG_DISABLED,
     animateLayoutChanges: animateSidebarLayoutChanges,
   });
+  const offset = isDragging ? (transform?.y ?? 0) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the lifted heading's offset to its Bots' rows, so they move in the same frame
+  useLayoutEffect(() => {
+    const list = node.current?.parentElement;
+    if (offset === null) list?.style.removeProperty(SIDEBAR_GROUP_DRAG_OFFSET);
+    else list?.style.setProperty(SIDEBAR_GROUP_DRAG_OFFSET, `${offset}px`);
+  }, [node, offset]);
   const showMenu = async (position: { x: number; y: number }, source: ContextMenuSource) => {
     const api = readLocalApi();
     if (name === null || !canEdit || !api) return;
@@ -488,8 +662,15 @@ function BotGroupHeading(props: {
   return (
     <li
       ref={setNodeRef}
-      className="relative mx-0.5 h-8 list-none"
+      className={cn(
+        "relative h-8 list-none px-0.5",
+        isDragging && "z-20 rounded-md bg-sidebar shadow-lg",
+      )}
       style={{ transform: CSS.Translate.toString(transform), transition }}
+      // React bubbles events from the portaled menu here; only the heading's own DOM counts.
+      onPointerDown={(event) => {
+        if (event.currentTarget.contains(event.target as Node)) listeners?.onPointerDown?.(event);
+      }}
     >
       <CollapsibleSectionHeader
         expanded={!props.collapsed}
@@ -506,7 +687,11 @@ function BotGroupHeading(props: {
   );
 }
 
-function SortableBotRow(props: { readonly id: string; readonly entry: ScopedBotEntry }) {
+function SortableBotRow(props: {
+  readonly id: string;
+  readonly entry: ScopedBotEntry;
+  readonly followsGroupDrag: boolean;
+}) {
   const canArrange = useCanArrangeBots(props.entry.environmentId);
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: props.id,
@@ -516,8 +701,17 @@ function SortableBotRow(props: { readonly id: string; readonly entry: ScopedBotE
   return (
     <li
       ref={setNodeRef}
-      className={cn(isDragging && "relative z-20 rounded-lg bg-sidebar shadow-lg")}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={cn(
+        isDragging && "relative z-20 rounded-lg bg-sidebar shadow-lg",
+        // Covers the list gap above, so the heading's shadow shows no seam over its Bots.
+        props.followsGroupDrag &&
+          "relative z-20 bg-sidebar before:absolute before:inset-x-0 before:bottom-full before:h-0.5 before:bg-sidebar",
+      )}
+      style={
+        props.followsGroupDrag
+          ? { transform: `translate3d(0, var(${SIDEBAR_GROUP_DRAG_OFFSET}, 0px), 0)` }
+          : { transform: CSS.Translate.toString(transform), transition }
+      }
       // React bubbles events from portaled tooltips here; only the row's own DOM starts a drag.
       onPointerDown={(event) => {
         if (event.currentTarget.contains(event.target as Node)) listeners?.onPointerDown?.(event);

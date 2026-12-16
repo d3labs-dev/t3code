@@ -325,7 +325,7 @@ export const BotListResult = Schema.Struct({
   /** The internal project that owns every Bot thread; null until the first Bot exists. */
   backingProjectId: Schema.NullOr(ProjectId),
   codingThreads: ForwardCompatibleArray(BotCodingThreadLink),
-  /** Groups added in the sidebar, which stay listed while no Bot is in them. Older servers omit it. */
+  /** Every group in use or added in the sidebar, in the sidebar's order. Older servers omit it. */
   groups: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
@@ -404,6 +404,11 @@ export const BotArrangeInput = Schema.Union([
     botId: BotId,
     groupName: Schema.NullOr(TrimmedNonEmptyString),
     beforeBotId: Schema.NullOr(BotId),
+  }),
+  /** The group lands before `beforeName`, or last when that group is not listed. */
+  Schema.TaggedStruct("moveGroup", {
+    name: TrimmedNonEmptyString,
+    beforeName: Schema.NullOr(TrimmedNonEmptyString),
   }),
   Schema.TaggedStruct("addGroup", { name: NewBotGroupName }),
   Schema.TaggedStruct("renameGroup", { from: TrimmedNonEmptyString, to: NewBotGroupName }),

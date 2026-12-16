@@ -23,7 +23,7 @@ export function switchSidebarMode(
   state: SidebarModeState,
   shown: ShownPage,
   to: BotsSidebarMode,
-  bots: Pick<BotsIndex, "bots" | "botByThreadKey">,
+  bots: Pick<BotsIndex, "bots" | "botByThreadKey" | "groups">,
 ): { readonly state: SidebarModeState; readonly destination: SidebarModeDestination } {
   const lastBotChat = shown.botChat ?? state.lastBotChat;
   const lastThreadsHref = shown.botChat === null ? shown.href : state.lastThreadsHref;
@@ -32,7 +32,7 @@ export function switchSidebarMode(
   if (lastBotChat !== null && bots.botByThreadKey.has(scopedThreadKey(lastBotChat))) {
     return { state: next, destination: lastBotChat };
   }
-  const { primary, groups } = groupBotsForSidebar(bots.bots, {});
+  const { primary, groups } = groupBotsForSidebar(bots.bots, {}, bots.groups);
   const top = primary ?? groups[0]?.bots[0];
   return {
     state: next,
