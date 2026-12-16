@@ -230,7 +230,7 @@ describe("indexBotsAcrossEnvironments", () => {
 });
 
 describe("botWorkToday", () => {
-  it("groups each Bot's open work, peer tasks it requested included, with what it finished today", () => {
+  it("groups each Bot's open work, peer tasks it was given included, with what it finished today", () => {
     const navani = bot("navani");
     const sigzil = bot("sigzil");
     const rushu = bot("rushu");
@@ -279,7 +279,10 @@ describe("botWorkToday", () => {
         active.map((item) => item.key),
         doneToday,
       ]),
-    ).toEqual([["navani", ["peer:task", "thread:sync"], 1]]);
+    ).toEqual([
+      ["navani", ["thread:sync"], 1],
+      ["sigzil", ["peer:task"], 0],
+    ]);
   });
 });
 

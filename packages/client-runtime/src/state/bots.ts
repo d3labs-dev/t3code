@@ -199,9 +199,9 @@ export interface BotWorkItem {
   readonly kind: "thread" | "peer";
   readonly key: string;
   readonly environmentId: EnvironmentId;
-  /** What a click opens; null for a peer Bot gone from the roster. */
+  /** What a click opens; null for a requester gone from the roster. */
   readonly threadId: ThreadId | null;
-  /** The peer Bot's name; null when unknown. */
+  /** The requesting Bot's name; null when unknown. */
   readonly lead: string | null;
   readonly title: string | null;
   readonly status: BotTaskStatus;
@@ -253,26 +253,24 @@ export const codingThreadWork = (
     ),
   );
 
-/** Thread tasks are left out: the roster's coding-thread links already hold one per thread. */
+/** A peer task is the target's work. Thread tasks are left out: the roster's coding-thread links already hold one per thread. */
 export const peerTaskWork = (
   bots: ReadonlyArray<ScopedBotEntry>,
   owner: ScopedBotEntry,
   tasks: ReadonlyArray<BotTask>,
 ): ReadonlyArray<BotWorkItem> =>
   tasks.flatMap((task) => {
-    if (task.kind !== "bot") return [];
-    const outgoing = task.requesterBotId === owner.bot.id;
-    const peer = bots.find(
+    if (task.kind !== "bot" || task.targetBotId !== owner.bot.id) return [];
+    const requester = bots.find(
       ({ environmentId, bot }) =>
-        environmentId === owner.environmentId &&
-        bot.id === (outgoing ? task.targetBotId : task.requesterBotId),
+        environmentId === owner.environmentId && bot.id === task.requesterBotId,
     )?.bot;
     const fields = {
       kind: "peer" as const,
       id: task.id,
       environmentId: owner.environmentId,
-      threadId: outgoing ? task.targetThreadId : (peer?.threadId ?? null),
-      lead: peer?.name ?? null,
+      threadId: requester?.threadId ?? null,
+      lead: requester?.name ?? null,
       title: botHandoffPreviewLine(task.brief),
       status: task.status,
     };
@@ -291,7 +289,7 @@ export function splitBotWork(items: ReadonlyArray<BotWorkItem>) {
 
 /**
  * The primary Bot's view of every Bot on its environment with work today, in roster order. A
- * Bot's group holds the work it orchestrates: its coding threads and the peer tasks it requested.
+ * Bot's group holds the work it does: its coding threads and the peer tasks it was given.
  */
 export function botWorkToday(
   index: BotsIndex,
@@ -307,14 +305,11 @@ export function botWorkToday(
   );
   return index.bots.flatMap((entry) => {
     if (entry.environmentId !== environmentId || entry.bot.archivedAt !== null) return [];
-    const requested = peerTasks.filter(
-      (task) => task.kind === "bot" && task.requesterBotId === entry.bot.id,
-    );
     const items = [
       ...codingThreadWork(
         index.codingThreadsByBotKey.get(botKey(environmentId, entry.bot.id)) ?? [],
       ),
-      ...peerTaskWork(index.bots, entry, requested),
+      ...peerTaskWork(index.bots, entry, peerTasks),
     ].sort(newestWorkFirst);
     const active = items.filter(isActiveWork);
     const doneToday = items.filter(
