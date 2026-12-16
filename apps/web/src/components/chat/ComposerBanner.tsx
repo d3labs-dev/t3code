@@ -78,7 +78,7 @@ function Attachment({ className, ...props }: ComponentProps<"div">) {
     <div
       data-slot="composer-banner-attachment"
       className={cn(
-        "mx-auto -mb-[calc(1rem+1px)] w-[calc(100%-2*var(--chat-composer-drawer-inset))]",
+        "mx-auto -mb-[calc(1rem+1px)] w-[calc(100%-2*var(--chat-composer-drawer-inset))] has-data-[slot=composer-banner-scroll]:flex has-data-[slot=composer-banner-scroll]:min-h-0 has-data-[slot=composer-banner-scroll]:flex-col",
         // Only the banner touching the composer gets the dark seam shade; stacked ones would band.
         "[&:has(+[data-slot=composer-banner-attachment])]:[--chat-composer-attached-seam:transparent]",
         "[&+[data-slot=composer-banner-attachment]_[data-composer-banner-surface=attached]]:before:rounded-none [&+[data-slot=composer-banner-attachment]_[data-composer-banner-surface=attached]]:before:border-t-0 [&+[data-slot=composer-banner-attachment]_[data-composer-banner-surface=attached]]:[--composer-banner-corner-top:var(--control-radius)]",
@@ -89,11 +89,15 @@ function Attachment({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
+/**
+ * Its parent bounds it to the room above the composer. Each box down to a banner's Scroll
+ * shrinks with it, so the Scroll gives up height before the banner's header or actions do.
+ */
 function Dock({ className, ...props }: ComponentProps<"div">) {
   return (
     <Attachment
       className={cn(
-        "flex items-end gap-1 not-has-data-[composer-banner-surface=attached]:hidden",
+        "flex min-h-0 items-end gap-1 not-has-data-[composer-banner-surface=attached]:hidden",
         className,
       )}
       {...props}
@@ -105,7 +109,7 @@ function Column({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-1 flex-col empty:hidden",
+        "flex min-h-0 min-w-0 flex-1 flex-col justify-end self-stretch empty:hidden",
         "[&>[data-slot=composer-banner-attachment]]:w-full [&>[data-slot=composer-banner-attachment]:last-child]:mb-0",
         className,
       )}
@@ -127,7 +131,7 @@ function Root({
   return (
     <Surface
       className={cn(
-        "min-w-0 px-1 py-(--composer-banner-padding-block) after:block after:h-(--chat-composer-attachment-overlap) text-xs/4 [--composer-banner-corner-top:var(--radius-xl)] [--composer-banner-icon-column:--spacing(7)] [--composer-banner-padding-block:--spacing(1)] sm:[--composer-banner-icon-column:--spacing(6)]",
+        "min-w-0 px-1 py-(--composer-banner-padding-block) after:block after:h-(--chat-composer-attachment-overlap) after:shrink-0 text-xs/4 has-data-[slot=composer-banner-scroll]:flex has-data-[slot=composer-banner-scroll]:min-h-0 has-data-[slot=composer-banner-scroll]:flex-col [--composer-banner-corner-top:var(--radius-xl)] [--composer-banner-icon-column:--spacing(7)] [--composer-banner-padding-block:--spacing(1)] sm:[--composer-banner-icon-column:--spacing(6)]",
         density === "comfortable" && "[--composer-banner-padding-block:--spacing(1.25)]",
         density === "spacious" && "px-3 [--composer-banner-padding-block:--spacing(3)]",
         width === "content" ? "w-fit max-w-full flex-none" : "@container",
@@ -251,9 +255,13 @@ function Children({ className, render, ...props }: useRender.ComponentProps<"div
 function Scroll({ className, children, ...props }: ComponentProps<typeof ScrollArea>) {
   return (
     <ScrollArea
+      data-slot="composer-banner-scroll"
       radius="none"
       scrollFade
-      className={cn("h-auto max-h-[min(24rem,40dvh)]", className)}
+      className={cn(
+        "flex h-auto max-h-[min(24rem,40dvh)] flex-col *:data-[slot=scroll-area-viewport]:min-h-0",
+        className,
+      )}
       {...props}
     >
       {}

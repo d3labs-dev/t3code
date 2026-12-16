@@ -51,7 +51,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
   const canRespond = approval.responseCapability === "live";
   if (approval.botChange) {
     return (
-      <div className="pb-2">
+      <div className="flex min-h-0 flex-col pb-2">
         <BotChangeApprovalCard
           environmentId={environmentId}
           change={approval.botChange}

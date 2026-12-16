@@ -248,7 +248,7 @@ function BotCard(props: {
       role="group"
       aria-labelledby={nameId}
       className={cn(
-        "flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4",
+        "flex min-h-0 min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4",
         open && "col-span-full",
       )}
     >
@@ -313,7 +313,7 @@ function BotCard(props: {
         ) : null}
       </div>
       {open ? (
-        <div className="flex min-w-0 flex-col gap-2 border-t border-border/60 pt-3 select-text">
+        <div className="flex min-h-0 min-w-0 flex-col gap-2 border-t border-border/60 pt-3 select-text">
           {props.details}
         </div>
       ) : null}
@@ -335,7 +335,7 @@ export function BotChangeApprovalCard(props: {
   const card = botChangeCard(props.change, m);
   const { onRespond } = props;
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-2">
+    <div className="grid min-h-0 auto-rows-[minmax(0,1fr)] grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-2">
       <BotCard
         avatar={
           card.avatar === null ? (

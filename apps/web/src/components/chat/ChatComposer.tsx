@@ -4642,7 +4642,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerDock = (
     <div
       ref={composerDockRef}
-      className="mx-auto w-full min-w-0 max-w-(--chat-content-max-width)"
+      className="mx-auto flex min-h-0 w-full min-w-0 max-w-(--chat-content-max-width) flex-col"
       onFocusCapture={() => {
         if (composerBlurFrameRef.current !== null) {
           window.cancelAnimationFrame(composerBlurFrameRef.current);

@@ -47,6 +47,7 @@ import { PortalContainerContext } from "../ui/portal-container";
 import { ScrollToEndButton } from "./TimelineOverlays";
 import { useTimelineFollow } from "./useTimelineFollow";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
+import { ComposerBanner } from "./ComposerBanner";
 import { WorkLogBlock } from "./WorkLog";
 import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
 import { makeStreamingTimelineFixture } from "../../test-fixtures";
@@ -2962,38 +2963,39 @@ describe("MessagesTimeline Bot proposals", () => {
     );
   });
 
-  it("keeps a long SOUL change inside the window, its diff scrolling and Approve in reach", async () => {
-    setup();
-    const fixture = makeStreamingTimelineFixture();
-    const respond = vi.fn(async () => {});
+  const longSoulApproval = (): PendingApproval => {
     const rewrite = (word: string) =>
       Array.from({ length: 60 }, (_, line) => ({
         type: word === "old" ? ("removed" as const) : ("added" as const),
         text: `- ${word} rule ${line}: report the evidence, not the steps.`,
       }));
+    return {
+      requestId: RuntimeRequestId.make("long-soul"),
+      requestKind: "mcp-elicitation",
+      createdAt: makeStreamingTimelineFixture().time(6),
+      detail: 'Change the SOUL of the Bot "Navani" (@navani):',
+      botChange: {
+        bot: {
+          id: BotId.make("bot-navani"),
+          name: "Navani",
+          slug: "navani",
+          role: "Researcher",
+          icon: "squircle",
+          color: "#2563eb",
+        },
+        grants: [],
+        soul: [[...rewrite("old"), ...rewrite("new")]],
+      },
+      responseCapability: "live",
+    };
+  };
+
+  it("keeps a long SOUL change inside the window, its diff scrolling and Approve in reach", async () => {
+    setup();
+    const respond = vi.fn(async () => {});
     await using screen = await renderElement(
       <ApprovalCards
-        pendingApprovals={[
-          {
-            requestId: RuntimeRequestId.make("long-soul"),
-            requestKind: "mcp-elicitation",
-            createdAt: fixture.time(6),
-            detail: 'Change the SOUL of the Bot "Navani" (@navani):',
-            botChange: {
-              bot: {
-                id: BotId.make("bot-navani"),
-                name: "Navani",
-                slug: "navani",
-                role: "Researcher",
-                icon: "squircle",
-                color: "#2563eb",
-              },
-              grants: [],
-              soul: [[...rewrite("old"), ...rewrite("new")]],
-            },
-            responseCapability: "live",
-          },
-        ]}
+        pendingApprovals={[longSoulApproval()]}
         canOperateThread
         onRespondToApproval={respond}
       />,
@@ -3003,5 +3005,40 @@ describe("MessagesTimeline Bot proposals", () => {
     expect(card.element().getBoundingClientRect().height).toBeLessThan(window.innerHeight);
     await card.getByRole("button", { name: "Approve" }).click();
     expect(respond).toHaveBeenCalledWith(RuntimeRequestId.make("long-soul"), "accept");
+  });
+
+  it("keeps a docked SOUL change between the top of the chat and a growing composer", async () => {
+    setup();
+    await using screen = await renderElement(
+      <div className="fixed inset-0 flex flex-col justify-end">
+        <ComposerBanner.Dock>
+          <ComposerBanner.Column>
+            <ComposerBanner.Attachment>
+              <ComposerBanner.Root>
+                <TimelinePendingApprovalRow
+                  approval={longSoulApproval()}
+                  environmentId={ENVIRONMENT_ID}
+                  respondingRequestIds={[]}
+                  canOperateThread
+                  onRespondToApproval={async () => {}}
+                />
+              </ComposerBanner.Root>
+            </ComposerBanner.Attachment>
+          </ComposerBanner.Column>
+        </ComposerBanner.Dock>
+        <textarea aria-label="Composer" className="shrink-0 field-sizing-content leading-6" />
+      </div>,
+    );
+    const card = screen.getByRole("group", { name: "Navani" });
+    await expect.element(card.getByText(/new rule 59:/)).toBeInTheDocument();
+    const composer = screen.getByRole("textbox", { name: "Composer" });
+    await composer.fill(Array.from({ length: 24 }, (_, line) => `Line ${line}`).join("\n"));
+    const composerTop = composer.element().getBoundingClientRect().top;
+    expect(composerTop).toBeLessThan(window.innerHeight / 2);
+    expect(card.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+    expect(card.getByText("Navani").element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      0,
+    );
+    expect(card.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(composerTop);
   });
 });
