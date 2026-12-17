@@ -2841,8 +2841,9 @@ const runThere = (input: {
     const there: Partial<PeerForwarding.PeerForwarding["Service"]> = {
       waitForThread: (_scope, environmentId, wait) =>
         Effect.gen(function* () {
+          // A wait without a run asks whether the thread as a whole rests; here, this run is all of it.
           assert.deepStrictEqual(
-            [environmentId, wait.threadId, wait.runId],
+            [environmentId, wait.threadId, wait.runId ?? input.runId],
             [mac, input.threadId, input.runId],
           );
           const base = { threadId: input.threadId, runId: input.runId };
@@ -3037,6 +3038,149 @@ it.effect("follows a Bot's linked run again after a restart", () =>
       assert.strictEqual(yield* taskStatus(bots, engineer, "task:before-restart"), "done");
     }),
   ),
+);
+
+it.effect(
+  "wakes a Bot once when its linked thread comes to rest, not when a turn ends while a subagent still holds it",
+  () =>
+    withBots((harness, bots, store) =>
+      Effect.gen(function* () {
+        yield* bots.start();
+        const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const threadId = ThreadId.make("thread:reviewed-on-mac");
+        const sentRunId = RunId.make("run:sent");
+        const wokenRunId = RunId.make("run:woken-by-reviewers");
+        const lookedAgain = yield* Deferred.make<void>();
+        const rested = yield* Deferred.make<void>();
+        let looks = 0;
+        const follower = yield* linkedRuns(bots, store, {
+          waitForThread: (_scope, _environmentId, wait) =>
+            Effect.gen(function* () {
+              const sentRunEnded = { threadId, runId: sentRunId, status: "completed" as const };
+              // A peer without the option answers for the run alone.
+              if (wait.untilDelegatedWorkSettled !== true)
+                return { ...sentRunEnded, timedOut: false };
+              looks += 1;
+              if (looks === 1) return { ...sentRunEnded, timedOut: true };
+              yield* Deferred.succeed(lookedAgain, undefined);
+              yield* Deferred.await(rested);
+              return {
+                ...sentRunEnded,
+                timedOut: false,
+                resultRun: { runId: wokenRunId, status: "completed" as const },
+              };
+            }),
+          readThread: () =>
+            Effect.succeed({
+              thread: { title: "Review the login fix", linkedPullRequest: null },
+              recentRuns: [],
+              items: [
+                {
+                  type: "assistant_message",
+                  runId: sentRunId,
+                  text: "Lint is clean. I'm waiting on the two reviewers.",
+                },
+                { type: "assistant_message", runId: wokenRunId, text: "Both reviews pass. PR #7." },
+              ],
+              nextPosition: null,
+              hasMore: false,
+            } as never),
+        });
+        yield* forwardedBy(follower, engineer, threadId, sentRunId);
+
+        const atTurnEnd = yield* Effect.raceFirst(
+          Deferred.await(lookedAgain).pipe(Effect.as(null)),
+          Queue.take(harness.sent).pipe(Effect.map(({ text }) => text)),
+        );
+        assert.isNull(atTurnEnd);
+
+        yield* Deferred.succeed(rested, undefined);
+        const wake = yield* Queue.take(harness.sent);
+        assert.strictEqual(
+          wake.text,
+          `[Your coding thread is ready: Review the login fix (${threadId} in environment ${mac}). Text the user now in one or two sentences: what's ready and its link.]\n\nBoth reviews pass. PR #7.`,
+        );
+        yield* harness.flushReactor(engineer);
+        assert.strictEqual(yield* Queue.size(harness.sent), 0);
+        assert.strictEqual((yield* bots.list({})).codingThreads[0]?.status, "done");
+      }),
+    ),
+);
+
+it.effect(
+  "follows the latest run a Bot sent its linked thread, waking once with that run's result",
+  () =>
+    withBots((harness, bots, store) =>
+      Effect.gen(function* () {
+        yield* bots.start();
+        const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+        const threadId = ThreadId.make("thread:resent-on-mac");
+        const firstRunId = RunId.make("run:first-ask");
+        const latestRunId = RunId.make("run:latest-ask");
+        const followingFirst = yield* Deferred.make<void>();
+        const firstEnded = yield* Deferred.make<void>();
+        const latestEnded = yield* Deferred.make<void>();
+        const followedLatest = yield* Deferred.make<void>();
+        const lookedAtFirstAgain = yield* Deferred.make<void>();
+        let firstLooks = 0;
+        const follower = yield* linkedRuns(bots, store, {
+          waitForThread: (_scope, _environmentId, wait) =>
+            Effect.gen(function* () {
+              if (wait.runId === firstRunId) {
+                firstLooks += 1;
+                yield* Deferred.succeed(
+                  firstLooks === 1 ? followingFirst : lookedAtFirstAgain,
+                  undefined,
+                );
+                yield* Deferred.await(firstEnded);
+              } else {
+                yield* Deferred.succeed(followedLatest, undefined);
+                yield* Deferred.await(latestEnded);
+              }
+              const runId = wait.runId ?? latestRunId;
+              return {
+                threadId,
+                runId,
+                status: "completed" as const,
+                timedOut: false,
+                resultRun: { runId, status: "completed" as const },
+              };
+            }),
+          readThread: () =>
+            Effect.succeed({
+              thread: { title: "Polish the dialog", linkedPullRequest: null },
+              recentRuns: [],
+              items: [
+                { type: "assistant_message", runId: firstRunId, text: "Moved the button." },
+                { type: "assistant_message", runId: latestRunId, text: "Relabelled it too." },
+              ],
+              nextPosition: null,
+              hasMore: false,
+            } as never),
+        });
+        yield* forwardedBy(follower, engineer, threadId, firstRunId);
+        yield* Deferred.await(followingFirst);
+        yield* forwardedBy(follower, engineer, threadId, latestRunId);
+        // Lets the second send's follow start while the first still waits, as it does in practice.
+        yield* Effect.yieldNow;
+
+        yield* Deferred.succeed(firstEnded, undefined);
+        const next = yield* Effect.raceFirst(
+          Deferred.await(followedLatest).pipe(Effect.as("followed the latest run")),
+          Deferred.await(lookedAtFirstAgain).pipe(Effect.as("looked at the first run again")),
+        );
+        assert.strictEqual(next, "followed the latest run");
+        assert.strictEqual(yield* Queue.size(harness.sent), 0);
+
+        yield* Deferred.succeed(latestEnded, undefined);
+        const wake = yield* Queue.take(harness.sent);
+
+        assert.isTrue(wake.text.endsWith("\n\nRelabelled it too."));
+        yield* harness.flushReactor(engineer);
+        assert.strictEqual(yield* Queue.size(harness.sent), 0);
+        assert.strictEqual((yield* bots.list({})).codingThreads[0]?.status, "done");
+      }),
+    ),
 );
 
 const mentioning = (
