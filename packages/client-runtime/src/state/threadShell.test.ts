@@ -5,6 +5,7 @@ import {
   RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ShellSnapshot,
+  type ScopedThreadRef,
   type OrchestrationV2ThreadFamily,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
@@ -18,6 +19,7 @@ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentShellState } from "./shell.ts";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { presentThreadShell } from "./models.ts";
+import { threadKey } from "./entities.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { isThreadWorking } from "./threadInbox.ts";
@@ -52,6 +54,7 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
   const threadFamilyAtom = (familyEnvironmentId: EnvironmentId, threadId: ThreadId) =>
     familyAtom(JSON.stringify([familyEnvironmentId, threadId]));
   const threadGroupsEnabledAtom = Atom.family((_environmentId: EnvironmentId) => Atom.make(true));
+  const unlistedThreadsAtom = Atom.make<ReadonlyArray<ScopedThreadRef>>([]);
   const catalogValueAtom = Atom.make({
     isReady: true,
     entries: new Map(
@@ -78,6 +81,7 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
     shellStateAtom,
     threadFamilyAtom,
     threadGroupsEnabledAtom,
+    unlistedThreadsAtom,
     threads: createEnvironmentThreadShellAtoms({
       catalogValueAtom,
       snapshotAtom,
@@ -86,6 +90,7 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
       threadFamilyAtom,
       hiddenThreadTagsAtom: () => Atom.make(null),
       threadGroupsEnabledAtom,
+      unlistedThreadsAtom,
     }),
   };
 }
@@ -1248,6 +1253,65 @@ describe("v2 thread shell lists", () => {
         launcher.id,
         launchedId,
       ]);
+    } finally {
+      for (const unmount of dispose) unmount();
+      registry.dispose();
+    }
+  });
+
+  it("lists a Bot's tasks here and on a linked environment on their own, though the Bot hears them", () => {
+    const { registry, threads, snapshotAtom, unlistedThreadsAtom } = makeHarness([
+      environmentId,
+      remoteEnvironmentId,
+    ]);
+    const parent = v2ThreadShell;
+    const bot = { ...v2ThreadShell, id: ThreadId.make("bot-chat"), title: "Manet" };
+    const fromBot = { environmentId, threadId: bot.id, title: bot.title };
+    const launchedHereId = ThreadId.make("launched-here");
+    const launchedHere = {
+      ...v2ThreadShell,
+      id: launchedHereId,
+      lineage: { parentThreadId: bot.id, relationshipToParent: null, rootThreadId: launchedHereId },
+      delegatedFrom: fromBot,
+    };
+    const launchedThere = {
+      ...v2ThreadShell,
+      id: ThreadId.make("launched-there"),
+      delegatedFrom: fromBot,
+    };
+    const task = {
+      ...v2ThreadShell,
+      id: ThreadId.make("remote-task"),
+      delegatedFrom: { environmentId, threadId: parent.id, title: parent.title },
+    };
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [parent, bot, launchedHere],
+    });
+    registry.set(snapshotAtom(remoteEnvironmentId), {
+      ...v2ShellSnapshot,
+      threads: [launchedThere, task],
+    });
+    // The app's lists leave the Bot's chat out.
+    registry.set(unlistedThreadsAtom, [{ environmentId, threadId: bot.id }]);
+    const dispose = [
+      registry.mount(threads.navigationThreadShellsAtom),
+      registry.mount(threads.delegatedToParentAtom),
+    ];
+    try {
+      expect(registry.get(threads.navigationThreadShellsAtom).map((thread) => thread.id)).toEqual([
+        parent.id,
+        bot.id,
+        launchedHere.id,
+        launchedThere.id,
+      ]);
+      expect(registry.get(threads.delegatedToParentAtom)).toEqual(
+        new Set([
+          threadKey({ environmentId, threadId: launchedHere.id }),
+          threadKey({ environmentId: remoteEnvironmentId, threadId: launchedThere.id }),
+          threadKey({ environmentId: remoteEnvironmentId, threadId: task.id }),
+        ]),
+      );
     } finally {
       for (const unmount of dispose) unmount();
       registry.dispose();

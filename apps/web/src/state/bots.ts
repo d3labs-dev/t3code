@@ -2,14 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import type { BotAvatarOwner } from "@t3tools/client-runtime/bot-avatar";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
-  type BotAttention,
   type BotsIndex,
   type ScopedBotEntry,
   type ScopedCodingThreadSupervisor,
-  botAttentionByKey,
   createBotsEnvironmentAtoms,
   indexBotsAcrossEnvironments,
-  runningCodingThreadKeys,
 } from "@t3tools/client-runtime/state/bots";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type {
@@ -32,7 +29,6 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentQuery } from "./query";
 import { serverEnvironment } from "./server";
-import { environmentThreadShells } from "./threads";
 
 export const botsEnvironment = createBotsEnvironmentAtoms(connectionAtomRuntime, {
   serverConfigValueAtom: serverEnvironment.configValueAtom,
@@ -54,22 +50,10 @@ const botListResultsAtom = Atom.make((get) => {
   return entries;
 }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("web-bots:list-results"));
 
-const botsIndexAtom = Atom.make((get): BotsIndex => {
+export const botsIndexAtom = Atom.make((get): BotsIndex => {
   const entries = get(botListResultsAtom);
   return entries.length === 0 ? EMPTY_BOTS_INDEX : indexBotsAcrossEnvironments(entries);
 }).pipe(Atom.withLabel("web-bots:index"));
-
-const botAttentionAtom = Atom.make((get): Readonly<Record<string, BotAttention>> =>
-  botAttentionByKey(get(botsIndexAtom), (thread) =>
-    get(environmentThreadShells.quietThreadShellAtom(thread)),
-  ),
-).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("web-bots:attention"));
-
-const runningCodingThreadKeysAtom = Atom.make((get) =>
-  runningCodingThreadKeys(get(botsIndexAtom), (thread) =>
-    get(environmentThreadShells.quietThreadShellAtom(thread)),
-  ),
-).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("web-bots:running-coding-threads"));
 
 const NULL_ATOM = Atom.make(null).pipe(Atom.withLabel("web-bots:null"));
 
@@ -101,15 +85,6 @@ export function useBotsIndex(): BotsIndex {
 
 export function readBotsIndex(): BotsIndex {
   return appAtomRegistry.get(botsIndexAtom);
-}
-
-/** Keyed by `botKey`. */
-export function useBotAttention(): Readonly<Record<string, BotAttention>> {
-  return useAtomValue(botAttentionAtom);
-}
-
-export function useRunningCodingThreadKeys(): ReadonlySet<string> {
-  return useAtomValue(runningCodingThreadKeysAtom);
 }
 
 /** The records a message needs for the Bots its text mentions; a Bot gone from the machine gets none. */

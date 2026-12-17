@@ -21,32 +21,33 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
   ...(await original()),
   useAtomValue: (() => false) as never,
 }));
-vi.mock(import("../../state/bots"), async (original) => {
+const codingThreadsByBotKey = vi.hoisted(() => ({
+  get: () => state.codingThreads,
+  values: () => [state.codingThreads],
+}));
+vi.mock(import("../../state/bots"), async (original) => ({
+  ...(await original()),
+  useBotsIndex: (() => ({
+    bots: [{ environmentId: "local", bot: { id: "peer", name: "Sazed", threadId: "peer-thread" } }],
+    codingThreadsByBotKey,
+  })) as never,
+  useBotTasks: (() => ({
+    data: { tasks: state.tasks },
+    error: null,
+    isPending: false,
+    refresh: () => {},
+  })) as never,
+  useResolvedBotIcon: (() => null) as never,
+}));
+vi.mock(import("../../state/botActivity"), async (original) => {
   const { runningCodingThreadKeys } = await import("@t3tools/client-runtime/state/bots");
-  const codingThreadsByBotKey = {
-    get: () => state.codingThreads,
-    values: () => [state.codingThreads],
-  };
   return {
     ...(await original()),
-    useBotsIndex: (() => ({
-      bots: [
-        { environmentId: "local", bot: { id: "peer", name: "Sazed", threadId: "peer-thread" } },
-      ],
-      codingThreadsByBotKey,
-    })) as never,
-    useBotTasks: (() => ({
-      data: { tasks: state.tasks },
-      error: null,
-      isPending: false,
-      refresh: () => {},
-    })) as never,
     useRunningCodingThreadKeys: (() =>
       runningCodingThreadKeys(
         { codingThreadsByBotKey } as never,
         () => state.shell as never,
       )) as never,
-    useResolvedBotIcon: (() => null) as never,
   };
 });
 vi.mock(import("../../state/entities"), async (original) => ({
