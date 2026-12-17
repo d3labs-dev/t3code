@@ -1317,6 +1317,41 @@ describe("v2 thread shell lists", () => {
       registry.dispose();
     }
   });
+
+  it("rolls a task's approval up to the thread here that delegated it", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const parent = v2ThreadShell;
+    const taskId = ThreadId.make("task-here");
+    const task = {
+      ...v2ThreadShell,
+      id: taskId,
+      status: "running" as const,
+      activityRunStatus: "running" as const,
+      lineage: { parentThreadId: parent.id, relationshipToParent: null, rootThreadId: taskId },
+      delegatedFrom: { environmentId, threadId: parent.id, title: parent.title },
+      pendingRequests: [
+        {
+          id: RuntimeRequestId.make("cat-file"),
+          kind: "command" as const,
+          createdAt: v2Now,
+          blocking: true,
+        },
+      ],
+    };
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [parent, task] });
+    const parentRef = { environmentId, threadId: parent.id };
+    const inputs = threads.childThreadInputsAtom(parentRef);
+    const dispose = [registry.mount(threads.threadShellAtom(parentRef)), registry.mount(inputs)];
+    try {
+      expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest).toBe(
+        "approval",
+      );
+      expect(registry.get(inputs).map((thread) => thread.id)).toEqual([taskId]);
+    } finally {
+      for (const unmount of dispose) unmount();
+      registry.dispose();
+    }
+  });
 });
 
 describe("filterVisibleThreadListThreads", () => {
