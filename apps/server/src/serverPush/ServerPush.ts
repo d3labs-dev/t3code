@@ -375,12 +375,12 @@ export const make = Effect.gen(function* () {
     const icon = bot.value.icon.trim();
     const avatar = isBotAvatarReference(icon) ? icon : null;
     if (botState.phase !== "completed") {
-      botAlerts.set(threadId, { reply: null, avatar });
+      botAlerts.set(threadId, { id: bot.value.id, reply: null, avatar });
       return { thread, state: botState };
     }
     const reply = yield* readBotReply(thread.value);
     if (reply === null) return { thread, state: null };
-    botAlerts.set(threadId, { reply: reply ?? null, avatar });
+    botAlerts.set(threadId, { id: bot.value.id, reply: reply ?? null, avatar });
     return { thread, state: botState };
   });
 

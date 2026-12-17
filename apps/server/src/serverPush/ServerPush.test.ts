@@ -714,7 +714,7 @@ describe("ServerPush", { concurrent: false }, () => {
   );
 
   it.effect(
-    "names a Bot's portrait on its alerts so the phone can show it, and nothing else's",
+    "names a Bot and its portrait on its alerts so the phone can show a chat, and nothing else's",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -727,7 +727,10 @@ describe("ServerPush", { concurrent: false }, () => {
           const withPortrait = ThreadId.make("bot-portrait");
           const withShape = ThreadId.make("bot-shape");
           const plain = ThreadId.make("plain-thread");
-          harness.bots.set(withPortrait, bot(withPortrait, { icon: portrait }));
+          harness.bots.set(
+            withPortrait,
+            bot(withPortrait, { id: BotId.make("kelsier"), icon: portrait }),
+          );
           harness.bots.set(
             withShape,
             bot(withShape, { id: BotId.make("bot-shape"), name: "Vin", icon: "squircle" }),
@@ -752,11 +755,15 @@ describe("ServerPush", { concurrent: false }, () => {
             const alerts = harness.requests
               .flat()
               .filter((message) => message.data.alert_id !== undefined)
-              .map((message) => [message.data.alert_title, message.data.alert_avatar]);
+              .map((message) => [
+                message.data.alert_title,
+                message.data.alert_avatar,
+                message.data.alert_bot,
+              ]);
             expect(alerts).toEqual([
-              ["Kelsier", portrait],
-              ["Vin", undefined],
-              ["Task plain-thread", undefined],
+              ["Kelsier", portrait, "kelsier"],
+              ["Vin", undefined, undefined],
+              ["Task plain-thread", undefined, undefined],
             ]);
           }).pipe(Effect.provide(harness.layer));
         }),

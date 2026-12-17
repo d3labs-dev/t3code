@@ -1,3 +1,4 @@
+import { BotId } from "@t3tools/contracts";
 import type {
   RelayAgentActivityState,
   RelayAgentAwarenessPreferences,
@@ -43,7 +44,7 @@ function threadState(
   };
 }
 
-const botReply = (reply: string): BotAlert => ({ reply, avatar: null });
+const botReply = (reply: string): BotAlert => ({ id: BotId.make("bot"), reply, avatar: null });
 
 function deliver(input: {
   readonly before: ReadonlyArray<RelayAgentActivityState> | null;

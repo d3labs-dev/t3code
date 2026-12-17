@@ -16,6 +16,11 @@ import android.os.Build
 import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
+import androidx.core.content.LocusIdCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.google.firebase.messaging.RemoteMessage
@@ -67,6 +72,9 @@ object AgentNotifications {
   private const val MAX_LIFETIME_MS = 24 * 60 * 60 * 1000L
   private const val BOT_AVATAR_DIR = "bot-avatars"
   private const val MAX_BOT_AVATARS = 64
+
+  // expo-quick-actions owns this app's other dynamic shortcuts.
+  private const val BOT_SHORTCUT_PREFIX = "bot:"
   private val BOT_AVATAR_REFERENCE = Regex("^avatar:([0-9a-f]{64})\\.(?:webp|png|jpeg|gif)$")
 
   /** Keeps a Bot portrait the app already shows, so an alert naming it can use it offline. */
@@ -136,6 +144,11 @@ object AgentNotifications {
         it.tag?.startsWith("$ALERT_TAG-summary:") == true
     }
       .forEach { manager.cancel(it.tag, it.id) }
+    val botShortcuts = ShortcutManagerCompat.getShortcuts(
+      context,
+      ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED
+    ).map { it.id }.filter { it.startsWith(BOT_SHORTCUT_PREFIX) }
+    ShortcutManagerCompat.removeLongLivedShortcuts(context, botShortcuts)
   }
 
   @Volatile private var threadOnScreen: String? = null
@@ -238,18 +251,69 @@ object AgentNotifications {
     val tag = threadGroup?.let { "$ALERT_THREAD_TAG$it" } ?: ALERT_TAG
     val id = if (threadGroup != null) 0 else alertId.hashCode()
     val group = threadGroup ?: ALERT_TAG
-    val notification = base(context, alertChannel(data))
+    val avatar = botAvatar(context, data["alert_avatar"])
+    val builder = base(context, alertChannel(data))
       .setContentTitle(title).setContentText(body)
-      .setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setAutoCancel(true)
       .setGroup(group)
       .setContentIntent(
         contentIntent(context, scheme, data["alert_path"], (threadGroup ?: alertId).hashCode()),
       )
-      .setLargeIcon(botAvatar(context, data["alert_avatar"]))
-      .build()
-    manager(context).notify(tag, id, notification)
+    val conversation = if (threadGroup != null && avatar != null) {
+      botConversation(context, scheme, data, title, avatar)
+    } else {
+      null
+    }
+    if (conversation == null) {
+      builder.setStyle(NotificationCompat.BigTextStyle().bigText(body)).setLargeIcon(avatar)
+    } else {
+      val (shortcut, bot) = conversation
+      val sentAt = data["updated_at"]?.toLongOrNull() ?: System.currentTimeMillis()
+      builder.setCategory(NotificationCompat.CATEGORY_MESSAGE).setShortcutInfo(shortcut).setStyle(
+        NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
+          .setGroupConversation(false)
+          .addMessage(body, sentAt, bot),
+      )
+    }
+    manager(context).notify(tag, id, builder.build())
     postGroupSummary(context, scheme, group, data)
+  }
+
+  /**
+   * Publishes the Bot's conversation shortcut, which Android requires before it shows an alert as
+   * a chat. Keyed by the Bot, not the thread, so resetting its conversation keeps one chat.
+   */
+  private fun botConversation(
+    context: Context,
+    scheme: String,
+    data: Map<String, String>,
+    name: String,
+    avatar: Bitmap
+  ): Pair<ShortcutInfoCompat, Person>? {
+    val botId = data["alert_bot"]?.takeIf { it.isNotBlank() }
+    val intent = threadIntent(context, scheme, data["alert_path"])
+    if (Build.VERSION.SDK_INT < 30 || botId == null || intent == null) return null
+    val shortcutId = "$BOT_SHORTCUT_PREFIX$botId"
+    val label = name.ifBlank { "Bot" }
+    val icon = IconCompat.createWithBitmap(avatar)
+    val bot = Person.Builder().setKey(shortcutId).setName(label).setIcon(icon).build()
+    val shortcut = ShortcutInfoCompat.Builder(context, shortcutId)
+      .setShortLabel(label)
+      .setIcon(icon)
+      .setPerson(bot)
+      .setLongLived(true)
+      .setLocusId(LocusIdCompat(shortcutId))
+      .setIsConversation()
+      .setIntent(intent)
+      .build()
+    val published = try {
+      ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
+    } catch (_: IllegalArgumentException) {
+      false
+    } catch (_: IllegalStateException) {
+      false
+    }
+    return if (published) shortcut to bot else null
   }
 
   // updated_at is when the relay read the thread's current state, so unlike the turn's own
@@ -468,18 +532,22 @@ object AgentNotifications {
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setShowWhen(false)
 
+  private fun threadIntent(context: Context, scheme: String, path: String?): Intent? {
+    val threadPath = path?.takeIf { it.startsWith("/threads/") }
+    val route = threadPath?.takeUnless { it.contains('?') || it.contains('#') } ?: "/"
+    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+      ?: return null
+    return intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse("$scheme:/$route"))
+      .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+  }
+
   private fun contentIntent(
     context: Context,
     scheme: String,
     path: String?,
     id: Int
   ): PendingIntent? {
-    val threadPath = path?.takeIf { it.startsWith("/threads/") }
-    val route = threadPath?.takeUnless { it.contains('?') || it.contains('#') } ?: "/"
-    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-      ?: return null
-    intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse("$scheme:/$route"))
-      .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    val intent = threadIntent(context, scheme, path) ?: return null
     return PendingIntent.getActivity(
       context,
       id,
