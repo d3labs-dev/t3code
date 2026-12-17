@@ -331,9 +331,6 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
                         <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
                           {group.name ?? gt`Ungrouped`}
                         </Text>
-                        <Text textRole="caption" className="tabular-nums text-foreground-muted/70">
-                          {group.bots.length}
-                        </Text>
                       </Pressable>
                     ) : null}
                     {(showGroupHeaders && collapsed) || group.bots.length === 0 ? null : (

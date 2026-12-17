@@ -679,7 +679,6 @@ function BotGroupHeading(props: {
           event.preventDefault();
           void showMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
         }}
-        accessory={<span className="font-normal tabular-nums">{group.bots.length}</span>}
       >
         {name ?? gt`Ungrouped`}
       </CollapsibleSectionHeader>
