@@ -544,6 +544,12 @@ const launchesThread = McpToolAccess.startsThreads(
           )?.supportedRuntimeModes,
         });
       }
+      // A link names its own delegating thread; a Bot's coding thread is the Bot's delegated task.
+      const delegatedFrom =
+        (linkOrigin === undefined ? undefined : input.delegatedFrom) ??
+        (scope.bot === undefined || caller === undefined
+          ? undefined
+          : { environmentId: scope.environmentId, threadId: caller.id, title: caller.title });
       const result = yield* ThreadMessageIntake.launchThread({
         commandId,
         threadId,
@@ -576,8 +582,7 @@ const launchesThread = McpToolAccess.startsThreads(
         createdBy: "agent",
         creationSource: "mcp",
         ...(linkOrigin === undefined ? {} : { linkOrigin }),
-        // Kept only alongside linkOrigin: thread.create drops it otherwise.
-        ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
+        ...(delegatedFrom === undefined ? {} : { delegatedFrom }),
         ...(caller === undefined ? {} : { launchedBy: caller.id }),
         // A link's word for it, like `delegatedFrom`: nothing else may name a run.
         ...(linkOrigin === undefined || input.workflowRun === undefined
@@ -611,7 +616,7 @@ const launchesThread = McpToolAccess.startsThreads(
       const run = result.projection.runs.find((run) => run.userMessageId === messageId);
       // A retry leaves the thread's group to the user. One that raced the first call only
       // shows as resumed.
-      if (caller !== undefined && !replaying && !result.resumed)
+      if (caller !== undefined && delegatedFrom === undefined && !replaying && !result.resumed)
         yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
           SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
         );
@@ -655,10 +660,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             environmentId,
             link: launched.link,
           });
-        // A task or a workflow step there belongs to its run here, not to a group.
+        // A task, a Bot's coding thread or a workflow step there belongs to its parent here, not to a group.
         if (
           caller === undefined ||
           Option.isNone(forwarding) ||
+          scope.bot !== undefined ||
           input.delegatedFrom !== undefined ||
           input.workflowRun !== undefined
         )

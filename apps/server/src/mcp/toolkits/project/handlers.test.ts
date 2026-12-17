@@ -1458,3 +1458,57 @@ it.effect("a Bot's launch without a project starts a scratch thread, not one in 
     expect(launched.map((input) => input.projectId)).toEqual([scratchProject, harness.projectId]);
   }),
 );
+
+it.effect("a Bot's coding thread here is its delegated task; another agent's launch is not", () =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("environment");
+    const botThread = liveThreadShell(ThreadId.make("thread:bot"));
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const harness = clientLaunchLayer({
+      runtimeModeCeiling: "full-access",
+      launched,
+      callerThread: botThread,
+    });
+    const launch = (bot: McpInvocationContext.McpInvocationScope["bot"]) =>
+      ProjectToolkit.pipe(
+        Effect.flatMap((toolkit) =>
+          toolkit
+            .handle("t3_thread_launch", {
+              projectId: harness.projectId,
+              title: "Fix typo",
+              message: "Fix it.",
+            })
+            .pipe(Stream.unwrap, Stream.runCollect),
+        ),
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provideMerge(
+              Layer.mergeAll(
+                harness.dependencies,
+                Layer.succeed(McpInvocationContext.McpInvocationContext, {
+                  environmentId,
+                  requestNamespace: `thread:${botThread.id}`,
+                  thread: {
+                    threadId: botThread.id,
+                    providerSessionId: "provider-session-bot",
+                    providerInstanceId: botThread.modelSelection.instanceId,
+                  },
+                  client: undefined,
+                  bot,
+                  issuedAt: 0,
+                  capabilities: new Set(["orchestration" as const]),
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+
+    yield* launch({ codingThreads: true });
+    yield* launch(undefined);
+    expect(launched.map((input) => input.delegatedFrom)).toEqual([
+      { environmentId, threadId: botThread.id, title: botThread.title },
+      undefined,
+    ]);
+  }),
+);

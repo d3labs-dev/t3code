@@ -521,7 +521,7 @@ const SUBAGENT_WAITING_FOR: { readonly [Request in PendingSubagentRequest]: BotW
 };
 
 type AttentionThread = Pick<EnvironmentThreadShell, "pendingSubagentRequest"> & {
-  readonly source: Pick<OrchestrationV2ThreadShell, "pendingRequests">;
+  readonly source: Pick<OrchestrationV2ThreadShell, "id" | "pendingRequests" | "delegatedFrom">;
 };
 
 /**
@@ -539,11 +539,11 @@ const NO_ATTENTION: BotAttention = { kind: "none" };
 const UNREAD: BotAttention = { kind: "unread" };
 
 /** A waiting subagent counts once, as its parent's row in the thread list does. */
-function waitingIn(thread: AttentionThread) {
+function waitingIn(thread: AttentionThread, countsSubagents = true) {
   const requests = thread.source.pendingRequests.filter(
     (request) => WAITING_FOR[request.kind] !== null,
   );
-  const subagent = thread.pendingSubagentRequest ?? null;
+  const subagent = countsSubagents ? (thread.pendingSubagentRequest ?? null) : null;
   const headline = headlinePendingRequest(requests);
   return {
     count: requests.length + (subagent === null ? 0 : 1),
@@ -561,11 +561,19 @@ export function botAttention(
   botThread: AttentionThread | null,
   codingThreads: ReadonlyArray<AttentionThread | null>,
 ): BotAttention {
+  // The Bot's thread also flags what a coding thread it launched asks, which that thread counts.
+  const askedThroughBot =
+    botThread !== null &&
+    codingThreads.some(
+      (thread) =>
+        thread?.source.delegatedFrom?.threadId === botThread.source.id &&
+        waitingIn(thread).count > 0,
+    );
   const threads = [botThread, ...codingThreads].filter((thread) => thread !== null);
   let count = 0;
   let waitingFor: BotWaitingFor | null = null;
   for (const thread of threads) {
-    const waiting = waitingIn(thread);
+    const waiting = waitingIn(thread, thread !== botThread || !askedThroughBot);
     count += waiting.count;
     waitingFor ??= waiting.waitingFor;
   }

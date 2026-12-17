@@ -519,9 +519,12 @@ describe("botAttention", () => {
       readonly pendingRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>;
       readonly status: "idle" | "running";
       readonly latestRunCompletedAt: DateTime.Utc;
+      readonly delegatedFrom: { environmentId: EnvironmentId; threadId: ThreadId; title: string };
     }> = {},
+    id = ThreadId.make("thread"),
   ) => ({
     source: {
+      id,
       status: "idle" as const,
       latestRunCompletedAt: at(15),
       lastVisitedAt: at(20),
@@ -585,6 +588,43 @@ describe("botAttention", () => {
       { kind: "none" },
       { kind: "unread" },
     ]);
+  });
+
+  it("counts a coding thread it launched once, though the Bot's thread hears it ask too", () => {
+    const launcher = bot("launcher");
+    const command = record("command", {
+      type: "live",
+      providerSessionId: ProviderSessionId.make("session"),
+    });
+    const fromLauncher = { environmentId: local, threadId: launcher.threadId, title: "launcher" };
+    const attentionWith = (codingThread: ReturnType<typeof shell>) =>
+      botAttentionByKey(
+        indexBotsAcrossEnvironments([
+          [
+            local,
+            listResult({
+              bots: [{ bot: launcher, status: "idle", since: 0 }],
+              codingThreads: [link(launcher, "coding", "open", 1)],
+            }),
+          ],
+        ]),
+        ({ threadId }) =>
+          threadId === launcher.threadId
+            ? { ...shell({}, launcher.threadId), pendingSubagentRequest: "approval" as const }
+            : codingThread,
+      )[botKey(local, launcher.id)];
+
+    expect(
+      attentionWith(
+        shell({ pendingRequests: [command], delegatedFrom: fromLauncher }, ThreadId.make("coding")),
+      ),
+    ).toEqual({ kind: "waiting", count: 1, waitingFor: "approval" });
+    // A thread it only watches asks elsewhere, so the Bot's own subagent still counts.
+    expect(attentionWith(shell({ pendingRequests: [command] }, ThreadId.make("coding")))).toEqual({
+      kind: "waiting",
+      count: 2,
+      waitingFor: "approval",
+    });
   });
 });
 

@@ -2,7 +2,8 @@ import { codingThreadWork, isActiveWork } from "@t3tools/client-runtime/state/bo
 import { msg, useGT, useMessages } from "gt-react";
 
 import { cn } from "../../lib/utils";
-import { useBotsIndex, useRunningCodingThreadKeys } from "../../state/bots";
+import { useRunningCodingThreadKeys } from "../../state/botActivity";
+import { useBotsIndex } from "../../state/bots";
 import { useSwitchSidebarMode } from "./botActions";
 import { type BotsSidebarMode, useBotsUiStore } from "./botsUiStore";
 

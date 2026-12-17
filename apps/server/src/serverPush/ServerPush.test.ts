@@ -591,4 +591,91 @@ describe("ServerPush", { concurrent: false }, () => {
       }),
     ),
   );
+
+  it.effect(
+    "a Bot's coding threads alert only when they need the user; the Bot reports the rest",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const baseDir = yield* tempBaseDir;
+          const harness = yield* makeHarness(baseDir);
+          const now = yield* DateTime.now;
+          const justNow = DateTime.add(now, { seconds: 1 });
+          const runId = RunId.make("run-1");
+          const botThread = ThreadId.make("bot-thread");
+          harness.bots.set(botThread, bot(botThread));
+          harness.messages.set(botThread, [
+            assistantReply(botThread, runId, "Shipped it.", justNow),
+          ]);
+          const launchedHere = ThreadId.make("launched-here");
+          const launchedFromLink = ThreadId.make("launched-from-link");
+          const byBot = (environment: EnvironmentId): Partial<OrchestrationV2ThreadShell> => ({
+            createdBy: "agent",
+            creationSource: "mcp",
+            delegatedFrom: { environmentId: environment, threadId: botThread, title: "Kelsier" },
+          });
+          const runs: ReadonlyArray<readonly [ThreadId, Partial<OrchestrationV2ThreadShell>]> = [
+            [ThreadId.make("user-thread"), {}],
+            [
+              launchedHere,
+              {
+                ...byBot(environmentId),
+                lineage: {
+                  rootThreadId: launchedHere,
+                  parentThreadId: botThread,
+                  relationshipToParent: null,
+                },
+              },
+            ],
+            [
+              launchedFromLink,
+              {
+                ...byBot(EnvironmentId.make("env-omarchy")),
+                linkOrigin: { sessionId: "session-1", label: "omarchy", access: "full-access" },
+              },
+            ],
+            [botThread, { latestRunId: runId }],
+          ];
+          const approval = (at: DateTime.Utc): Partial<OrchestrationV2ThreadShell> => ({
+            pendingRequests: [
+              {
+                id: RuntimeRequestId.make(`request-${DateTime.toEpochMillis(at)}`),
+                kind: "dynamic_tool_call",
+                createdAt: at,
+                blocking: true,
+              },
+            ],
+          });
+
+          yield* Effect.gen(function* () {
+            const serverPush = yield* ServerPush.ServerPush;
+            yield* serverPush.registerDevice(phone);
+            yield* serverPush.drain;
+
+            for (const [threadId, overrides] of runs) {
+              yield* harness.publish(threadShell(threadId, now, overrides));
+              if (threadId !== botThread && threadId !== runs[0]![0]) {
+                yield* harness.publish(
+                  threadShell(threadId, now, { ...overrides, ...approval(now) }),
+                );
+                yield* harness.publish(threadShell(threadId, now, overrides));
+              }
+              yield* harness.publish(
+                threadShell(threadId, justNow, { ...overrides, ...completed(justNow) }),
+              );
+            }
+            const alerts = harness.requests
+              .flat()
+              .filter((message) => message.data.alert_id !== undefined)
+              .map((message) => [message.data.alert_title, message.data.alert_body]);
+            expect(alerts).toEqual([
+              ["Task user-thread", "Done: T3 Code"],
+              ["Task launched-here", "Approval: T3 Code"],
+              ["Task launched-from-link", "Approval: T3 Code"],
+              ["Kelsier", "Shipped it."],
+            ]);
+          }).pipe(Effect.provide(harness.layer));
+        }),
+      ),
+  );
 });

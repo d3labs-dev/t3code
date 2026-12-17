@@ -44,7 +44,8 @@ import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useThreadRouteRef } from "../../hooks/useThreadRouteTarget";
 import { readLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
-import { botsEnvironment, useBotAttention, useBotsIndex } from "../../state/bots";
+import { useBotAttention } from "../../state/botActivity";
+import { botsEnvironment, useBotsIndex } from "../../state/bots";
 import { SIDEBAR_AUTO_SCROLL, SIDEBAR_DRAG_DISTANCE } from "../Sidebar";
 import {
   createSidebarCollisionDetection,

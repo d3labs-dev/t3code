@@ -32,12 +32,8 @@ import {
   ANDROID_READING_MAX_WIDTH,
   deriveCenteredContentHorizontalPadding,
 } from "../../lib/layout";
-import {
-  botsEnvironment,
-  useBotAttention,
-  useBotsIndex,
-  useBotsRosterPending,
-} from "../../state/bots";
+import { useBotAttention } from "../../state/botActivity";
+import { botsEnvironment, useBotsIndex, useBotsRosterPending } from "../../state/bots";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useWorkspaceState } from "../../state/workspace";

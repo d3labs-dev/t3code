@@ -1143,6 +1143,10 @@ export default function ChatView(props: ChatViewProps) {
           },
           messages,
         );
+  const activeThreadRef = useActiveThreadRef(activeThread);
+  const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
+  const activeBot = useBotForThread(isServerThread ? activeThreadRef : null);
+  const supervisorBot = useSupervisorForThread(isServerThread ? activeThreadRef : null);
   // A linked environment's agent may have delegated this thread from there.
   const delegatedFrom = activeThread?.delegatedFrom ?? null;
   const delegatedFromEnvironment = useEnvironment(delegatedFrom?.environmentId ?? null);
@@ -1212,7 +1216,8 @@ export default function ChatView(props: ChatViewProps) {
         },
       };
     }
-    if (delegatedFrom === null || delegatedFromRef === null) return null;
+    // A Bot's coding thread names its Bot in the supervised banner already.
+    if (delegatedFrom === null || delegatedFromRef === null || supervisorBot) return null;
     const parentRef = delegatedFromRef;
     return {
       title: delegatedFromTitle ?? delegatedFrom.title,
@@ -1305,10 +1310,6 @@ export default function ChatView(props: ChatViewProps) {
     }
     return labels;
   })();
-  const activeThreadRef = useActiveThreadRef(activeThread);
-  const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
-  const activeBot = useBotForThread(isServerThread ? activeThreadRef : null);
-  const supervisorBot = useSupervisorForThread(isServerThread ? activeThreadRef : null);
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
     activeThreadRef?.environmentId ?? null,
   );

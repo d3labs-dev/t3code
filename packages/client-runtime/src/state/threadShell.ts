@@ -75,7 +75,7 @@ const isChildRunLive = (thread: Pick<OrchestrationV2ThreadShell, "activityRunSta
 
 /**
  * Whether a thread shows under its parent rather than in thread lists: a
- * subagent, a side chat, or a task a linked environment delegated here whose parent the
+ * subagent, a side chat, or a delegated task whose parent the
  * client lists (`delegatedUnderParent`, by thread key). A task whose parent
  * the client cannot list stays in the lists, so its work is never out of reach.
  */
@@ -475,6 +475,8 @@ export function createEnvironmentThreadShellAtoms(input: {
   ) => Atom.Atom<ReadonlyArray<string> | null>;
   /** The environment's Thread groups setting. While off, its threads read as having no group. */
   readonly threadGroupsEnabledAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
+  /** Threads the app's lists leave out though these lists hold them, such as Bots' chats. */
+  readonly unlistedThreadsAtom?: Atom.Atom<ReadonlyArray<ScopedThreadRef>>;
 }) {
   // Point reads and aggregate lists share values without keeping an atom alive
   // for every listed thread. Replaced source objects can be collected.
@@ -626,7 +628,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     for (const runsIn of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       for (const thread of get(environmentThreadsAtom(runsIn))) {
         const from = thread.delegatedFrom;
-        if (from === undefined || from.environmentId === runsIn) continue;
+        if (from === undefined) continue;
         const task = { runsIn, thread, parentThreadId: from.threadId };
         const tasks = tasksByDelegator.get(from.environmentId);
         if (tasks === undefined) tasksByDelegator.set(from.environmentId, [task]);
@@ -1089,33 +1091,43 @@ export function createEnvironmentThreadShellAtoms(input: {
     sameQuietThreadShell,
   ).pipe(Atom.withLabel("environment-quiet-thread-shell-list"));
 
-  let previousDelegatedUnderParent: ReadonlySet<string> = new Set();
-  const delegatedUnderParentAtom = Atom.make((get) => {
-    const environmentIds = new Set(enabledEnvironmentIds(get(input.catalogValueAtom)));
-    const next = new Set<string>();
-    for (const environmentId of environmentIds) {
-      for (const thread of get(environmentThreadsAtom(environmentId))) {
-        const parent = thread.delegatedFrom;
-        if (
-          parent !== undefined &&
-          environmentIds.has(parent.environmentId) &&
-          // An archived parent leaves navigation; its task there stays listed on its own.
-          get(environmentThreadIndexAtom(parent.environmentId)).get(parent.threadId)?.archivedAt ===
-            null
-        ) {
-          next.add(threadKey({ environmentId, threadId: thread.id }));
+  const unlistedThreadsAtom = input.unlistedThreadsAtom ?? Atom.make(EMPTY_SCOPED_THREAD_REFS);
+  // Tasks whose parent is loaded and unarchived, which hears what they ask. Lists show such a
+  // task under its parent only where they list the parent too; otherwise it keeps its own row.
+  const delegatedTaskKeysAtom = (underListedParent: boolean) => {
+    let previous: ReadonlySet<string> = new Set();
+    return Atom.make((get) => {
+      const environmentIds = new Set(enabledEnvironmentIds(get(input.catalogValueAtom)));
+      const unlisted = underListedParent ? new Set(get(unlistedThreadsAtom).map(threadKey)) : null;
+      const next = new Set<string>();
+      for (const environmentId of environmentIds) {
+        for (const thread of get(environmentThreadsAtom(environmentId))) {
+          const parent = thread.delegatedFrom;
+          if (
+            parent !== undefined &&
+            environmentIds.has(parent.environmentId) &&
+            unlisted?.has(threadKey(parent)) !== true &&
+            // An archived parent leaves navigation; its task there stays listed on its own.
+            get(environmentThreadIndexAtom(parent.environmentId)).get(parent.threadId)
+              ?.archivedAt === null
+          ) {
+            next.add(threadKey({ environmentId, threadId: thread.id }));
+          }
         }
       }
-    }
-    if (
-      next.size === previousDelegatedUnderParent.size &&
-      [...next].every((key) => previousDelegatedUnderParent.has(key))
-    ) {
-      return previousDelegatedUnderParent;
-    }
-    previousDelegatedUnderParent = next;
-    return next;
-  }).pipe(Atom.withLabel("environment-delegated-under-parent"));
+      if (next.size === previous.size && [...next].every((key) => previous.has(key))) {
+        return previous;
+      }
+      previous = next;
+      return next;
+    });
+  };
+  const delegatedToParentAtom = delegatedTaskKeysAtom(false).pipe(
+    Atom.withLabel("environment-delegated-to-parent"),
+  );
+  const delegatedUnderParentAtom = delegatedTaskKeysAtom(true).pipe(
+    Atom.withLabel("environment-delegated-under-parent"),
+  );
 
   // Lists that arrange threads read navigationThreadShellsAtom; search paths read
   // liveNavigationThreadShellsAtom so open recency stays current while searching.
@@ -1233,6 +1245,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     quietThreadShellsAtom,
     liveNavigationThreadShellsAtom,
     navigationThreadShellsAtom,
+    delegatedToParentAtom,
     delegatedUnderParentAtom,
     pendingSubagentRequestsAtom,
     threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>

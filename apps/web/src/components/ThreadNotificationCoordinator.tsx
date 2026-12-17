@@ -299,18 +299,19 @@ export function startThreadNotifications(
   ) => {
     const previous = entry.previous;
     const next = new Map<ThreadId, NotificationState>();
-    // A parent here also hears of what its tasks on linked environments ask.
+    // A parent announces what its tasks ask, here or on linked environments, even a task that
+    // keeps its own row.
     const subagentRequests = registry.get(
       environmentThreadShells.pendingSubagentRequestsAtom(environmentId),
     );
-    const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
+    const delegatedToParent = registry.get(environmentThreadShells.delegatedToParentAtom);
     const changed: Array<[NotificationState | undefined, NotificationState]> = [];
     for (const rawThread of threads) {
       if (
         isShownUnderParent(
           { environmentId, threadId: rawThread.id },
           rawThread.lineage,
-          delegatedUnderParent,
+          delegatedToParent,
         )
       ) {
         continue;
@@ -420,7 +421,7 @@ export function startThreadNotifications(
       reobserve,
     );
     const unsubscribeDelegated = registry.subscribe(
-      environmentThreadShells.delegatedUnderParentAtom,
+      environmentThreadShells.delegatedToParentAtom,
       reobserve,
     );
     entry.unsubscribe = () => {

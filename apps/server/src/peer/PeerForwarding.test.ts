@@ -605,7 +605,15 @@ const makeLaptop = Effect.gen(function* () {
       }),
       Effect.provideService(McpSchema.McpServerClient, mcpClient),
     );
-  return { links: Context.get(linking, PeerLinks.PeerLinks), call, callAsClient };
+  const callAsBot = (caller: string, name: string, args: Record<string, unknown>) =>
+    server.callTool({ name, arguments: args }).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        ...scopeOf(caller),
+        bot: { codingThreads: true },
+      }),
+      Effect.provideService(McpSchema.McpServerClient, mcpClient),
+    );
+  return { links: Context.get(linking, PeerLinks.PeerLinks), call, callAsClient, callAsBot };
 });
 
 const setupLinked = (access: AuthMcpClientAccess = "auto") =>
@@ -1022,6 +1030,35 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
         expect(failureOf(relayed), name).toMatchObject({ code: "capability_denied" });
       }
       expect(yield* Ref.get(b.bearers)).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a Bot's coding thread in a linked environment is its delegated task there", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, seen } = yield* setupLinked("full-access");
+      const launch = {
+        environmentId: box.environmentId,
+        projectId: boxProject,
+        title: "Fix login",
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        message: "Fix it.",
+      };
+
+      expect((yield* a.callAsBot("thread:laptop-full", "t3_thread_launch", launch)).isError).toBe(
+        false,
+      );
+      expect((yield* a.call("thread:laptop-other", "t3_thread_launch", launch)).isError).toBe(
+        false,
+      );
+      const [botLaunch, agentLaunch] = (yield* Ref.get(seen)).launches;
+      expect(botLaunch?.delegatedFrom).toEqual({
+        environmentId: laptop.environmentId,
+        threadId: ThreadId.make("thread:laptop-full"),
+        title: "thread:laptop-full",
+      });
+      expect(agentLaunch?.delegatedFrom).toBeUndefined();
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

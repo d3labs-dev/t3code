@@ -5,6 +5,7 @@ import {
   RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ShellSnapshot,
+  type ScopedThreadRef,
   type OrchestrationV2ThreadFamily,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
@@ -18,6 +19,7 @@ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentShellState } from "./shell.ts";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { presentThreadShell } from "./models.ts";
+import { threadKey } from "./entities.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { isThreadWorking } from "./threadInbox.ts";
@@ -52,6 +54,7 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
   const threadFamilyAtom = (familyEnvironmentId: EnvironmentId, threadId: ThreadId) =>
     familyAtom(JSON.stringify([familyEnvironmentId, threadId]));
   const threadGroupsEnabledAtom = Atom.family((_environmentId: EnvironmentId) => Atom.make(true));
+  const unlistedThreadsAtom = Atom.make<ReadonlyArray<ScopedThreadRef>>([]);
   const catalogValueAtom = Atom.make({
     isReady: true,
     entries: new Map(
@@ -78,6 +81,7 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
     shellStateAtom,
     threadFamilyAtom,
     threadGroupsEnabledAtom,
+    unlistedThreadsAtom,
     threads: createEnvironmentThreadShellAtoms({
       catalogValueAtom,
       snapshotAtom,
@@ -86,6 +90,7 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
       threadFamilyAtom,
       hiddenThreadTagsAtom: () => Atom.make(null),
       threadGroupsEnabledAtom,
+      unlistedThreadsAtom,
     }),
   };
 }
@@ -1250,6 +1255,120 @@ describe("v2 thread shell lists", () => {
       ]);
     } finally {
       for (const unmount of dispose) unmount();
+      registry.dispose();
+    }
+  });
+
+  it("lists a Bot's tasks here and on a linked environment on their own, though the Bot hears them", () => {
+    const { registry, threads, snapshotAtom, unlistedThreadsAtom } = makeHarness([
+      environmentId,
+      remoteEnvironmentId,
+    ]);
+    const parent = v2ThreadShell;
+    const bot = { ...v2ThreadShell, id: ThreadId.make("bot-chat"), title: "Manet" };
+    const fromBot = { environmentId, threadId: bot.id, title: bot.title };
+    const launchedHereId = ThreadId.make("launched-here");
+    const launchedHere = {
+      ...v2ThreadShell,
+      id: launchedHereId,
+      lineage: { parentThreadId: bot.id, relationshipToParent: null, rootThreadId: launchedHereId },
+      delegatedFrom: fromBot,
+    };
+    const launchedThere = {
+      ...v2ThreadShell,
+      id: ThreadId.make("launched-there"),
+      delegatedFrom: fromBot,
+    };
+    const task = {
+      ...v2ThreadShell,
+      id: ThreadId.make("remote-task"),
+      delegatedFrom: { environmentId, threadId: parent.id, title: parent.title },
+    };
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [parent, bot, launchedHere],
+    });
+    registry.set(snapshotAtom(remoteEnvironmentId), {
+      ...v2ShellSnapshot,
+      threads: [launchedThere, task],
+    });
+    // The app's lists leave the Bot's chat out.
+    registry.set(unlistedThreadsAtom, [{ environmentId, threadId: bot.id }]);
+    const dispose = [
+      registry.mount(threads.navigationThreadShellsAtom),
+      registry.mount(threads.delegatedToParentAtom),
+    ];
+    try {
+      expect(registry.get(threads.navigationThreadShellsAtom).map((thread) => thread.id)).toEqual([
+        parent.id,
+        bot.id,
+        launchedHere.id,
+        launchedThere.id,
+      ]);
+      expect(registry.get(threads.delegatedToParentAtom)).toEqual(
+        new Set([
+          threadKey({ environmentId, threadId: launchedHere.id }),
+          threadKey({ environmentId: remoteEnvironmentId, threadId: launchedThere.id }),
+          threadKey({ environmentId: remoteEnvironmentId, threadId: task.id }),
+        ]),
+      );
+    } finally {
+      for (const unmount of dispose) unmount();
+      registry.dispose();
+    }
+  });
+
+  it("rolls a task's approval up to the thread here that delegated it", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const parent = v2ThreadShell;
+    const taskId = ThreadId.make("task-here");
+    const task = {
+      ...v2ThreadShell,
+      id: taskId,
+      status: "running" as const,
+      activityRunStatus: "running" as const,
+      lineage: { parentThreadId: parent.id, relationshipToParent: null, rootThreadId: taskId },
+      delegatedFrom: { environmentId, threadId: parent.id, title: parent.title },
+      pendingRequests: [
+        {
+          id: RuntimeRequestId.make("cat-file"),
+          kind: "command" as const,
+          createdAt: v2Now,
+          blocking: true,
+        },
+      ],
+    };
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [parent, task] });
+    const parentRef = { environmentId, threadId: parent.id };
+    const inputs = threads.childThreadInputsAtom(parentRef);
+    const dispose = [registry.mount(threads.threadShellAtom(parentRef)), registry.mount(inputs)];
+    try {
+      expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest).toBe(
+        "approval",
+      );
+      expect(registry.get(inputs).map((thread) => thread.id)).toEqual([taskId]);
+    } finally {
+      for (const unmount of dispose) unmount();
+      registry.dispose();
+    }
+  });
+  it("lists a Bot's coding thread here once among the Bot's agents", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const bot = v2ThreadShell;
+    const launchedId = ThreadId.make("bot-launched");
+    const launched = {
+      ...bot,
+      id: launchedId,
+      lineage: { parentThreadId: bot.id, relationshipToParent: null, rootThreadId: launchedId },
+      delegatedFrom: { environmentId, threadId: bot.id, title: bot.title },
+    };
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [bot, launched] });
+    const agentsAtom = threads.descendantSubagentsAtom({ environmentId, threadId: bot.id });
+    const unmount = registry.mount(agentsAtom);
+    try {
+      expect(registry.get(agentsAtom).map((thread) => thread.id)).toEqual([launchedId]);
+    } finally {
+      unmount();
       registry.dispose();
     }
   });
