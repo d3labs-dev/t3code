@@ -1127,12 +1127,8 @@ export const OrchestratorMcpAskUserInput = Schema.Struct({
     .check(Schema.isMinLength(1), Schema.isMaxLength(4))
     .annotate({
       description:
-        "Buttons: each is an answer, or with a field the one that submits it. Hiding the card means no.",
+        "Buttons: each is an answer, or with a field the one that submits it. Dismissing the card means no.",
     }),
-  blocking: Schema.optional(Schema.Boolean).annotate({
-    description:
-      "true: wait for the answer. Default false: keep working; the answer arrives as a message.",
-  }),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId).annotate({
     description: "Retry key.",
   }),
@@ -1159,14 +1155,14 @@ export const OrchestratorMcpAskUserResult = Schema.Union([
   }),
   Schema.Struct({
     status: Schema.Literal("pending").annotate({
-      description: "Still open; the answer arrives as a message.",
+      description: "The run stopped waiting before an answer; it arrives as a message.",
     }),
     replaced: AskUserReplaced,
   }),
   Schema.Struct({
-    status: Schema.Literals(["hidden", "replaced"]).annotate({
+    status: Schema.Literals(["dismissed", "replaced"]).annotate({
       description:
-        "hidden: the user said no; don't ask again. replaced: a newer card on this topic took its place.",
+        "dismissed: the user dismissed it without answering; carry on and don't ask again. replaced: a newer card on this topic took its place.",
     }),
   }),
 ]);

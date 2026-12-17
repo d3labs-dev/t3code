@@ -268,7 +268,7 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpRequestSecretInput,
   ) => Effect.Effect<OrchestratorMcpRequestSecretResult, OrchestratorMcpFailure>;
-  /** Holds the call for the answer only with `blocking`; otherwise the answer comes as a message. */
+  /** Holds the call for the answer; once the run ends first, the answer comes as a message. */
   readonly askUser: (
     scope: McpInvocationScope,
     input: OrchestratorMcpAskUserInput,
@@ -2126,44 +2126,36 @@ const make = Effect.gen(function* () {
       );
 
   /**
-   * Holds a tool call until the user answers its request. Ends with the answered record, with
-   * `ended` once the run ends or a steer replaces its root (the request belonged to that attempt),
-   * or with nothing on timeout.
+   * Holds a tool call until the user answers its request. Ends with the answered record, or with
+   * `ended` once the run ends or a steer replaces its root (the request belonged to that attempt).
    */
-  const awaitUserAnswer = Effect.fn("OrchestratorMcpService.awaitUserAnswer")(
-    function* (input: {
-      readonly threadId: ThreadId;
-      readonly requestId: RuntimeRequestId;
-      readonly runId: RunId;
-      readonly nodeId: NodeId;
-      readonly timeoutMs?: number;
-    }) {
-      while (true) {
-        const records = yield* threadManagement
-          .getThreadRecords(input.threadId, ["runs", "runtimeRequests"], { messageRoles: [] })
-          .pipe(
-            Effect.mapError((error) =>
-              failure("orchestration_error", `Unable to read the request: ${errorMessage(error)}`),
-            ),
-          );
-        const request = records.runtimeRequests.find(({ id }) => id === input.requestId);
-        if (request !== undefined && request.status !== "pending") return request;
-        const run = records.runs.find(({ id }) => id === input.runId);
-        if (
-          run === undefined ||
-          ThreadManagementService.isTerminalRunStatus(run.status) ||
-          run.rootNodeId !== input.nodeId
-        ) {
-          return "ended" as const;
-        }
-        yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
+  const awaitUserAnswer = Effect.fn("OrchestratorMcpService.awaitUserAnswer")(function* (input: {
+    readonly threadId: ThreadId;
+    readonly requestId: RuntimeRequestId;
+    readonly runId: RunId;
+    readonly nodeId: NodeId;
+  }) {
+    while (true) {
+      const records = yield* threadManagement
+        .getThreadRecords(input.threadId, ["runs", "runtimeRequests"], { messageRoles: [] })
+        .pipe(
+          Effect.mapError((error) =>
+            failure("orchestration_error", `Unable to read the request: ${errorMessage(error)}`),
+          ),
+        );
+      const request = records.runtimeRequests.find(({ id }) => id === input.requestId);
+      if (request !== undefined && request.status !== "pending") return request;
+      const run = records.runs.find(({ id }) => id === input.runId);
+      if (
+        run === undefined ||
+        ThreadManagementService.isTerminalRunStatus(run.status) ||
+        run.rootNodeId !== input.nodeId
+      ) {
+        return "ended" as const;
       }
-    },
-    (effect, input) =>
-      effect.pipe(
-        Effect.timeoutOption(Duration.millis(input.timeoutMs ?? DEFAULT_SECRET_REQUEST_TIMEOUT_MS)),
-      ),
-  );
+      yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
+    }
+  });
 
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
@@ -3079,16 +3071,16 @@ const make = Effect.gen(function* () {
       const answered = yield* Effect.acquireUseRelease(
         record("pending"),
         () =>
-          awaitUserAnswer({
-            threadId,
-            requestId,
-            runId,
-            nodeId,
-            timeoutMs: Math.min(
-              input.timeoutMs ?? DEFAULT_SECRET_REQUEST_TIMEOUT_MS,
-              MAX_SECRET_REQUEST_TIMEOUT_MS,
+          awaitUserAnswer({ threadId, requestId, runId, nodeId }).pipe(
+            Effect.timeoutOption(
+              Duration.millis(
+                Math.min(
+                  input.timeoutMs ?? DEFAULT_SECRET_REQUEST_TIMEOUT_MS,
+                  MAX_SECRET_REQUEST_TIMEOUT_MS,
+                ),
+              ),
             ),
-          }),
+          ),
         (_, exit) =>
           Exit.isSuccess(exit) && Option.isSome(exit.value) && exit.value.value !== "ended"
             ? Effect.void
@@ -3184,12 +3176,10 @@ const make = Effect.gen(function* () {
         topic: input.topic,
         ...(input.field === undefined ? {} : { field: input.field }),
         actions: input.actions,
-        held: input.blocking === true,
       });
       const replaced = yield* readReplacedCardTitle(threadId, requestId);
       const replacedPart = replaced === undefined ? {} : { replaced };
       const pending = { status: "pending" as const, ...replacedPart };
-      if (input.blocking !== true) return pending;
 
       const outcome = (
         request: OrchestrationV2RuntimeRequest | undefined,
@@ -3197,7 +3187,7 @@ const make = Effect.gen(function* () {
         if (request === undefined || request.status === "pending") return undefined;
         if (request.replacedBy !== undefined) return { status: "replaced" };
         return request.card === undefined
-          ? { status: "hidden" }
+          ? { status: "dismissed" }
           : { status: "answered", ...request.card, ...replacedPart };
       };
       // Once this call stops waiting, a later answer reaches the agent as a message.
@@ -3207,12 +3197,10 @@ const make = Effect.gen(function* () {
         threadId,
         requestId,
       });
-      const waited = Option.getOrUndefined(
-        yield* awaitUserAnswer({ threadId, requestId, runId, nodeId }).pipe(
-          Effect.onInterrupt(() => release.pipe(Effect.ignore)),
-        ),
+      const waited = yield* awaitUserAnswer({ threadId, requestId, runId, nodeId }).pipe(
+        Effect.onInterrupt(() => release.pipe(Effect.ignore)),
       );
-      if (waited !== undefined && waited !== "ended") return outcome(waited) ?? pending;
+      if (waited !== "ended") return outcome(waited) ?? pending;
       yield* release;
       // The answer may have landed before the release did.
       return outcome(yield* readUserRequest(threadId, requestId)) ?? pending;

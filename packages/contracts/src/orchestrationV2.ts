@@ -4616,8 +4616,6 @@ const OrchestrationV2InternalCommand = Schema.Union([
     topic: TrimmedNonEmptyString,
     field: OrchestrationV2CardRequestFields.field,
     actions: OrchestrationV2CardRequestFields.actions,
-    /** The agent's tool call waits on the answer. */
-    held: Schema.Boolean,
   }),
   /**
    * Proposes a Bot, or records how creating it went. Internal so only `bot_create` can propose

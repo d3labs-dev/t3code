@@ -13155,7 +13155,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         now,
         kind: "card",
         status: "pending",
-        held: command.held,
+        held: true,
         item: (frame) => ({
           ...frame,
           title: command.title,

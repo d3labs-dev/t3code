@@ -302,11 +302,12 @@ const respond = (requestId: RuntimeRequestId, answer: string, n = 1) =>
 /** Lets a held call record its card and reach its first wait. */
 const settle = TestClock.adjust(Duration.millis(1));
 
-it.effect("a blocking card returns the action and values the user submits, Other as a list", () =>
+it.effect("a card holds the run and answers it in the same run, Other as a list", () =>
   Effect.gen(function* () {
     yield* seedRunningThread;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
     const service = yield* mcpService;
-    const call = yield* service.askUser(scope, { ...form, blocking: true }).pipe(Effect.forkChild);
+    const call = yield* service.askUser(scope, form).pipe(Effect.forkChild);
     yield* settle;
     const request = (yield* cardRequest)!;
     assert.deepEqual(request.responseCapability, { type: "held" });
@@ -317,43 +318,36 @@ it.effect("a blocking card returns the action and values the user submits, Other
       actionId: "send",
       values: { who: ["Kaladin"] },
     });
+    const { runs, messages } = yield* orchestrator.getThreadRecords(threadId, ["runs", "messages"]);
+    assert.deepEqual(
+      runs.map(({ id, status }) => ({ id, status })),
+      [{ id: runId, status: "running" }],
+    );
+    assert.deepEqual(messages, []);
   }).pipe(Effect.provide(orchestration)),
 );
 
-it.effect("a card of buttons takes the user's own words as the answer, waiting or not", () =>
+it.effect("a card of buttons takes the user's own words as the answer", () =>
   Effect.gen(function* () {
     yield* seedRunningThread;
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
     const service = yield* mcpService;
-    const held = yield* service
-      .askUser(scope, { ...mergeCard, blocking: true, clientRequestId: "held" })
-      .pipe(Effect.forkChild);
+    const call = yield* service.askUser(scope, mergeCard).pipe(Effect.forkChild);
     yield* settle;
-    yield* respond((yield* cardRequest)!.id, "Wait for the e2e run", 1);
+    yield* respond((yield* cardRequest)!.id, "Wait for the e2e run");
     yield* TestClock.adjust(Duration.seconds(1));
-    assert.deepEqual(yield* Fiber.join(held), {
+    assert.deepEqual(yield* Fiber.join(call), {
       status: "answered",
       reply: "Wait for the e2e run",
     });
-
-    yield* service.askUser(scope, { ...mergeCard, clientRequestId: "later" });
-    const { runtimeRequests } = yield* orchestrator.getThreadRecords(threadId, ["runtimeRequests"]);
-    const later = runtimeRequests.find(
-      (request) => request.kind === "card" && request.status === "pending",
-    )!;
-    yield* respond(later.id, "Merge after lunch", 2);
-    const { messages } = yield* orchestrator.getThreadRecords(threadId, ["messages"]);
-    const wake = messages.find((message) => message.notification !== undefined);
-    assert.include(wake!.text, "in their own words: Merge after lunch");
   }).pipe(Effect.provide(orchestration)),
 );
 
-it.effect("hiding a card answers a waiting call with hidden and closes the card", () =>
+it.effect("dismissing a card answers the waiting call with dismissed and closes the card", () =>
   Effect.gen(function* () {
     yield* seedRunningThread;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const service = yield* mcpService;
-    const call = yield* service.askUser(scope, { ...form, blocking: true }).pipe(Effect.forkChild);
+    const call = yield* service.askUser(scope, form).pipe(Effect.forkChild);
     yield* settle;
     const request = (yield* cardRequest)!;
     yield* orchestrator.dispatch({
@@ -363,54 +357,41 @@ it.effect("hiding a card answers a waiting call with hidden and closes the card"
       requestId: request.id,
     });
     yield* TestClock.adjust(Duration.seconds(1));
-    assert.deepEqual(yield* Fiber.join(call), { status: "hidden" });
+    assert.deepEqual(yield* Fiber.join(call), { status: "dismissed" });
     assert.equal((yield* cardRequest)?.status, "dismissed");
     const shell = yield* orchestrator.getThreadShell(threadId);
     assert.deepEqual(shell?.pendingRequests, []);
   }).pipe(Effect.provide(orchestration)),
 );
 
-it.effect("a card outlives its hold, and its later answer wakes the agent once", () =>
+it.effect("a card outlives the run that asked, and its later answer wakes the agent once", () =>
   Effect.gen(function* () {
     yield* seedRunningThread;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const service = yield* mcpService;
-    const call = yield* service.askUser(scope, { ...form, blocking: true }).pipe(Effect.forkChild);
-    yield* TestClock.adjust(Duration.minutes(10));
-    assert.deepEqual(yield* Fiber.join(call), { status: "pending" });
-    const request = (yield* cardRequest)!;
-    assert.equal(request.status, "pending");
-    assert.deepEqual(request.responseCapability, { type: "message" });
-
-    yield* respond(request.id, "Navani");
-    const again = yield* respond(request.id, "Shallan", 2).pipe(Effect.flip);
-    assert.instanceOf(again, Orchestrator.OrchestratorDispatchError);
-    const { messages } = yield* orchestrator.getThreadRecords(threadId, ["messages"]);
-    const wakes = messages.filter((message) => message.notification !== undefined);
-    assert.lengthOf(wakes, 1);
-    assert.include(wakes[0]!.text, "Navani");
-  }).pipe(Effect.provide(orchestration)),
-);
-
-it.effect("interrupting the run that asked leaves its card open and answerable", () =>
-  Effect.gen(function* () {
-    yield* seedRunningThread;
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    yield* (yield* mcpService).askUser(scope, form);
+    const call = yield* (yield* mcpService).askUser(scope, mergeCard).pipe(Effect.forkChild);
+    yield* settle;
     yield* orchestrator.dispatch({
       type: "run.interrupt",
       commandId: CommandId.make("interrupt-run"),
       threadId,
       runId,
     });
+    yield* TestClock.adjust(Duration.seconds(1));
+    assert.deepEqual(yield* Fiber.join(call), { status: "pending" });
     const shell = yield* orchestrator.getThreadShell(threadId);
     assert.deepEqual(
       shell?.pendingRequests.map(({ kind, blocking }) => ({ kind, blocking })),
       [{ kind: "card", blocking: false }],
     );
+
     const request = (yield* cardRequest)!;
-    yield* respond(request.id, "Navani");
-    assert.equal((yield* cardRequest)?.status, "resolved");
+    yield* respond(request.id, "Merge after lunch");
+    const again = yield* respond(request.id, "Wait", 2).pipe(Effect.flip);
+    assert.instanceOf(again, Orchestrator.OrchestratorDispatchError);
+    const { messages } = yield* orchestrator.getThreadRecords(threadId, ["messages"]);
+    const wakes = messages.filter((message) => message.notification !== undefined);
+    assert.lengthOf(wakes, 1);
+    assert.include(wakes[0]!.text, "in their own words: Merge after lunch");
   }).pipe(Effect.provide(orchestration)),
 );
 
@@ -420,18 +401,20 @@ it.effect("a newer card on the same topic withdraws the pending one, and both as
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const service = yield* mcpService;
     const first = yield* service
-      .askUser(scope, { ...mergeCard, blocking: true, clientRequestId: "merge-1" })
+      .askUser(scope, { ...mergeCard, clientRequestId: "merge-1" })
       .pipe(Effect.forkChild);
     yield* settle;
-    const second = yield* service.askUser(scope, {
-      ...mergeCard,
-      title: "Merge #418 now that CI is green?",
-      clientRequestId: "merge-2",
-    });
-    yield* TestClock.adjust(Duration.minutes(10));
+    const second = yield* service
+      .askUser(scope, {
+        ...mergeCard,
+        title: "Merge #418 now that CI is green?",
+        clientRequestId: "merge-2",
+      })
+      .pipe(Effect.forkChild);
+    yield* settle;
+    yield* TestClock.adjust(Duration.seconds(1));
 
     assert.deepEqual(yield* Fiber.join(first), { status: "replaced" });
-    assert.deepEqual(second, { status: "pending", replaced: mergeCard.title });
     const { runtimeRequests } = yield* orchestrator.getThreadRecords(threadId, ["runtimeRequests"]);
     const [older, newer] = runtimeRequests.filter((request) => request.kind === "card");
     assert.equal(older?.status, "cancelled");
@@ -442,6 +425,15 @@ it.effect("a newer card on the same topic withdraws the pending one, and both as
       shell?.pendingRequests.map(({ id }) => id),
       [newer?.id],
     );
+
+    yield* respond(newer!.id, "merge");
+    yield* TestClock.adjust(Duration.seconds(1));
+    assert.deepEqual(yield* Fiber.join(second), {
+      status: "answered",
+      actionId: "merge",
+      values: {},
+      replaced: mergeCard.title,
+    });
   }).pipe(Effect.provide(orchestration)),
 );
 
@@ -450,8 +442,13 @@ it.effect("rejects a blank answer or a missing required field", () =>
     yield* seedRunningThread;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const service = yield* mcpService;
-    yield* service.askUser(scope, { ...form, clientRequestId: "form" });
-    yield* service.askUser(scope, { ...mergeCard, clientRequestId: "merge" });
+    yield* service.askUser(scope, { ...form, clientRequestId: "form" }).pipe(Effect.forkChild);
+    yield* settle;
+    yield* service
+      .askUser(scope, { ...mergeCard, clientRequestId: "merge" })
+      .pipe(Effect.forkChild);
+    yield* settle;
+    yield* TestClock.adjust(Duration.seconds(1));
     const { runtimeRequests } = yield* orchestrator.getThreadRecords(threadId, ["runtimeRequests"]);
     const [formRequest, mergeRequest] = runtimeRequests.filter(
       (request) => request.kind === "card",
@@ -466,4 +463,56 @@ it.effect("rejects a blank answer or a missing required field", () =>
       ["pending", "pending"],
     );
   }).pipe(Effect.provide(orchestration)),
+);
+
+it.effect(
+  "a wake sent while a card waits queues behind the run, and the call gets the answer",
+  () =>
+    Effect.gen(function* () {
+      yield* seedRunningThread;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const call = yield* (yield* mcpService).askUser(scope, mergeCard).pipe(Effect.forkChild);
+      yield* settle;
+      const wakeMessageId = MessageId.make("message:wake");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("wake"),
+        threadId,
+        messageId: wakeMessageId,
+        text: "The coding thread you linked finished.",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+      });
+      const runs = orchestrator
+        .getThreadRecords(threadId, ["runs"])
+        .pipe(
+          Effect.map(({ runs }) =>
+            runs.map(({ id, status, userMessageId }) => ({ id, status, userMessageId })),
+          ),
+        );
+      const [asking, wake] = yield* runs;
+      assert.deepEqual(asking, {
+        id: runId,
+        status: "running",
+        userMessageId: MessageId.make("message:ask-user"),
+      });
+      assert.deepEqual(
+        { status: wake?.status, userMessageId: wake?.userMessageId },
+        {
+          status: "queued",
+          userMessageId: wakeMessageId,
+        },
+      );
+
+      yield* respond((yield* cardRequest)!.id, "merge");
+      yield* TestClock.adjust(Duration.seconds(1));
+      assert.deepEqual(yield* Fiber.join(call), {
+        status: "answered",
+        actionId: "merge",
+        values: {},
+      });
+      assert.deepEqual(yield* runs, [asking, wake]);
+    }).pipe(Effect.provide(orchestration)),
 );

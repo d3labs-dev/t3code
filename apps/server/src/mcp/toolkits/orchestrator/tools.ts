@@ -233,7 +233,7 @@ const RequestSecretTool = Tool.make("request_secret", {
 
 const AskUserTool = Tool.make("ask_user", {
   description:
-    "Ask the user one question on a card that holds the context to answer it: buttons, or one field and its submit button. For a choice with explained options, use a choice field whose options each carry a short description. A new card on the same `topic` replaces your pending one. Default: keep working; the answer arrives as a message. `blocking: true` waits for it. Hidden means no. Secrets: request_secret.",
+    "Ask the user one question on a card that holds the context to answer it: buttons, or one field and its submit button. For a choice with explained options, use a choice field whose options each carry a short description. A new card on the same `topic` replaces your pending one. The call waits for the answer; then act on it. Dismissed means no. Secrets: request_secret.",
   parameters: OrchestratorMcpAskUserInput,
   success: OrchestratorMcpAskUserResult,
   failure: OrchestratorMcpFailure,
