@@ -248,9 +248,19 @@ function alertForActivityRows(rows: ReadonlyArray<RelayAgentActivityAggregateRow
 interface AndroidAlert {
   /** A stable identity the phone deduplicates on; hash it before sending. */
   readonly alert_id: string;
+  /** The thread a single-thread alert belongs to; its next alert replaces this one. */
+  readonly alert_group?: string;
+  readonly alert_channel: AndroidAlertChannel;
   readonly alert_title: string;
   readonly alert_body: string;
   readonly alert_path: string;
+}
+
+// AgentNotifications.kt's channel ids. A completion is an update; anything else needs the user.
+type AndroidAlertChannel = "agent-needs-you" | "agent-updates";
+
+function alertChannel(rows: ReadonlyArray<Pick<RelayAgentActivityState, "phase">>) {
+  return rows.every((row) => row.phase === "completed") ? "agent-updates" : "agent-needs-you";
 }
 
 function alertIdentity(row: Pick<RelayAgentActivityState, "environmentId" | "threadId">) {
@@ -265,6 +275,8 @@ function singleRowAlert(
   const reply = row.phase === "completed" ? alertBodyByThread?.get(row.threadId)?.trim() : "";
   return {
     alert_id: identity,
+    alert_group: JSON.stringify(alertIdentity(row)),
+    alert_channel: alertChannel([row]),
     alert_title: truncateText(row.threadTitle, MAX_SUMMARY_TEXT_LENGTH),
     alert_body: truncateText(
       reply || `${row.status}: ${row.projectTitle}`,
@@ -320,6 +332,7 @@ function androidAlertForAggregate(input: TransitionInput): AndroidAlert | null {
         .map((row) => [...alertIdentity(row), row.phase, row.updatedAt])
         .toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
     ),
+    alert_channel: alertChannel(activities),
     alert_title: alert.title,
     alert_body: alert.body,
     alert_path: hero?.deepLink ?? "/",

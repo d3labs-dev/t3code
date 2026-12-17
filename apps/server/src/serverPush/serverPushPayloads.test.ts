@@ -199,6 +199,41 @@ describe("deliveryForDevice", () => {
       "60a4ea94a99303630c40fff23f4de5c06a8f978289a3889f31edfac3b89f85d7",
     );
   });
+
+  it("gives each thread one alert the phone replaces turn after turn", () => {
+    const alertFor = (state: RelayAgentActivityState) =>
+      deliver({ before: null, after: [state], changed: state })?.data;
+    const firstTurn = alertFor(threadState("a", "completed", minutesAgo(1)));
+    const secondTurn = alertFor(threadState("a", "completed"));
+    const otherThread = alertFor(threadState("b", "completed"));
+
+    expect(firstTurn?.alert_group).toBe(JSON.stringify(["env", "a"]));
+    expect(secondTurn?.alert_group).toBe(firstTurn?.alert_group);
+    expect(secondTurn?.alert_id).not.toBe(firstTurn?.alert_id);
+    expect(otherThread?.alert_group).toBe(JSON.stringify(["env", "b"]));
+  });
+
+  it("sends completions to the Updates channel and everything else to Needs you", () => {
+    const channelFor = (phase: RelayAgentActivityState["phase"]) => {
+      const state = threadState("a", phase);
+      return deliver({ before: [threadState("a", "running")], after: [state], changed: state })
+        ?.data.alert_channel;
+    };
+    expect(channelFor("completed")).toBe("agent-updates");
+    expect(channelFor("failed")).toBe("agent-needs-you");
+    expect(channelFor("waiting_for_approval")).toBe("agent-needs-you");
+    expect(channelFor("waiting_for_input")).toBe("agent-needs-you");
+
+    const running = [threadState("a", "running"), threadState("b", "running")];
+    const finished = (phases: ReadonlyArray<RelayAgentActivityState["phase"]>) =>
+      deliver({
+        before: running,
+        after: phases.map((phase, index) => threadState(["a", "b"][index]!, phase)),
+        changed: threadState("a", phases[0]!),
+      })?.data.alert_channel;
+    expect(finished(["completed", "completed"])).toBe("agent-updates");
+    expect(finished(["completed", "failed"])).toBe("agent-needs-you");
+  });
 });
 
 describe("makeAggregateState", () => {
