@@ -202,7 +202,7 @@ const make = Effect.gen(function* () {
           };
     // A Bot's coding thread there is its delegated task, as a delegate_task child is.
     if (toolName === "t3_thread_launch" && scope.bot !== undefined && sender !== undefined) {
-      args.delegatedFrom ??= sender;
+      args.delegatedFrom = sender;
     }
     return yield* peers.call({
       environmentId,
