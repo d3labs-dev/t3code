@@ -51,14 +51,20 @@ export const requestAgentNotificationPermission: Effect.Effect<
   }
 
   if (Platform.OS === "android") {
-    yield* Effect.tryPromise({
-      try: () =>
-        Notifications.setNotificationChannelAsync("agent-alerts", {
-          name: m(msg("Agent alerts")),
-          importance: Notifications.AndroidImportance.HIGH,
-        }),
-      catch: (cause) => new NotificationPermissionRequestError({ cause }),
-    });
+    const alertChannels = [
+      { id: "agent-needs-you", name: m(msg("Needs you")), importance: "HIGH" },
+      { id: "agent-updates", name: m(msg("Updates")), importance: "DEFAULT" },
+    ] as const;
+    yield* Effect.forEach(alertChannels, (channel) =>
+      Effect.tryPromise({
+        try: () =>
+          Notifications.setNotificationChannelAsync(channel.id, {
+            name: channel.name,
+            importance: Notifications.AndroidImportance[channel.importance],
+          }),
+        catch: (cause) => new NotificationPermissionRequestError({ cause }),
+      }),
+    );
   }
 
   const existing = yield* Effect.tryPromise({

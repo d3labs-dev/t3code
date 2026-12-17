@@ -50,7 +50,10 @@ class AgentActivityExpiryReceiver : BroadcastReceiver() {
 object AgentNotifications {
   private const val STORE = "t3-agent-notifications"
   private const val ACTIVITY_CHANNEL = "agent-activity"
-  private const val ALERT_CHANNEL = "agent-alerts"
+  // Android freezes a channel's importance once created, so a new loudness needs a new id.
+  private const val NEEDS_YOU_CHANNEL = "agent-needs-you"
+  private const val UPDATES_CHANNEL = "agent-updates"
+  private const val RETIRED_ALERT_CHANNEL = "agent-alerts"
   private const val ACTIVITY_TAG = "t3-agent-activity"
   private const val ALERT_TAG = "t3-agent-alert"
   private const val ALERT_THREAD_TAG = "$ALERT_TAG-thread:"
@@ -177,7 +180,7 @@ object AgentNotifications {
       // Android drops posts to a blocked channel, so that alert shows nothing.
       return !onScreen && current && (
         Build.VERSION.SDK_INT < 26 ||
-          manager(context).getNotificationChannel(ALERT_CHANNEL)?.importance !=
+          manager(context).getNotificationChannel(alertChannel(data))?.importance !=
           NotificationManager.IMPORTANCE_NONE
         )
     }
@@ -199,7 +202,7 @@ object AgentNotifications {
     val tag = threadGroup?.let { "$ALERT_THREAD_TAG$it" } ?: ALERT_TAG
     val id = if (threadGroup != null) 0 else alertId.hashCode()
     val group = threadGroup ?: ALERT_TAG
-    val notification = base(context, ALERT_CHANNEL)
+    val notification = base(context, alertChannel(data))
       .setContentTitle(title).setContentText(body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setAutoCancel(true)
@@ -246,7 +249,7 @@ object AgentNotifications {
     children.forEach {
       style.addLine(it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT))
     }
-    val summary = base(context, ALERT_CHANNEL)
+    val summary = base(context, alertChannel(data))
       .setContentTitle(data["alert_title"].orEmpty().take(120))
       .setContentText(data["alert_body"].orEmpty().take(608))
       .setStyle(style)
@@ -398,7 +401,8 @@ object AgentNotifications {
     if (Build.VERSION.SDK_INT >= 26) {
       manager(context).createNotificationChannels(
         listOf(
-          NotificationChannel(ALERT_CHANNEL, "Agent alerts", NotificationManager.IMPORTANCE_HIGH),
+          NotificationChannel(NEEDS_YOU_CHANNEL, "Needs you", NotificationManager.IMPORTANCE_HIGH),
+          NotificationChannel(UPDATES_CHANNEL, "Updates", NotificationManager.IMPORTANCE_DEFAULT),
           NotificationChannel(
             ACTIVITY_CHANNEL,
             "Ongoing agent activity",
@@ -406,21 +410,23 @@ object AgentNotifications {
           ),
         )
       )
+      manager(context).deleteNotificationChannel(RETIRED_ALERT_CHANNEL)
     }
   }
+
+  private fun alertChannel(data: Map<String, String>) =
+    if (data["alert_channel"] == UPDATES_CHANNEL) UPDATES_CHANNEL else NEEDS_YOU_CHANNEL
 
   private fun base(context: Context, channel: String): NotificationCompat.Builder =
     NotificationCompat.Builder(context, channel)
       .setPriority(
-        if (channel ==
-          ALERT_CHANNEL
-        ) {
-          NotificationCompat.PRIORITY_HIGH
-        } else {
-          NotificationCompat.PRIORITY_LOW
+        when (channel) {
+          NEEDS_YOU_CHANNEL -> NotificationCompat.PRIORITY_HIGH
+          UPDATES_CHANNEL -> NotificationCompat.PRIORITY_DEFAULT
+          else -> NotificationCompat.PRIORITY_LOW
         }
       )
-      .setDefaults(if (channel == ALERT_CHANNEL) Notification.DEFAULT_ALL else 0)
+      .setDefaults(if (channel == ACTIVITY_CHANNEL) 0 else Notification.DEFAULT_ALL)
       .setSmallIcon(R.drawable.agent_activity_mark)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setShowWhen(false)

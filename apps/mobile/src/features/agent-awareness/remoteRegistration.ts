@@ -303,15 +303,21 @@ const nativePushTokenRegistration = Effect.fn("remoteRegistration.nativePushToke
     const alertsEnabled =
       permissions.granted &&
       (Platform.OS === "android" && Number(Platform.Version) >= 26
-        ? yield* Effect.tryPromise({
-            try: () => Notifications.getNotificationChannelAsync("agent-alerts"),
-            catch: (cause) =>
-              new AgentAwarenessOperationError({
-                operation: "read-notification-permissions",
-                cause,
-              }),
-          }).pipe(
-            Effect.map((channel) => channel?.importance !== Notifications.AndroidImportance.NONE),
+        ? yield* Effect.forEach(["agent-needs-you", "agent-updates"], (id) =>
+            Effect.tryPromise({
+              try: () => Notifications.getNotificationChannelAsync(id),
+              catch: (cause) =>
+                new AgentAwarenessOperationError({
+                  operation: "read-notification-permissions",
+                  cause,
+                }),
+            }),
+          ).pipe(
+            Effect.map((channels) =>
+              channels.some(
+                (channel) => channel?.importance !== Notifications.AndroidImportance.NONE,
+              ),
+            ),
             Effect.orElseSucceed(() => false),
           )
         : true);
