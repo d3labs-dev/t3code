@@ -9,14 +9,18 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.google.firebase.messaging.RemoteMessage
 import expo.modules.notifications.service.ExpoFirebaseMessagingService
+import java.io.File
 import java.security.MessageDigest
 
 class AgentMessagingService : ExpoFirebaseMessagingService() {
@@ -61,6 +65,38 @@ object AgentNotifications {
   private const val MAX_MESSAGE_AGE_MS = 10 * 60 * 1000L
   private const val RUNNING_LIFETIME_MS = 2 * 60 * 60 * 1000L
   private const val MAX_LIFETIME_MS = 24 * 60 * 60 * 1000L
+  private const val BOT_AVATAR_DIR = "bot-avatars"
+  private const val MAX_BOT_AVATARS = 64
+  private val BOT_AVATAR_REFERENCE = Regex("^avatar:([0-9a-f]{64})\\.(?:webp|png|jpeg|gif)$")
+
+  /** Keeps a Bot portrait the app already shows, so an alert naming it can use it offline. */
+  fun saveBotAvatar(context: Context, reference: String, dataUrl: String) {
+    val file = botAvatarFile(context, reference) ?: return
+    if (file.exists()) return
+    val bytes = try {
+      Base64.decode(dataUrl.substringAfter("base64,", ""), Base64.DEFAULT)
+    } catch (_: IllegalArgumentException) {
+      return
+    }
+    if (bytes.isEmpty()) return
+    file.parentFile?.mkdirs()
+    val partial = File(file.parentFile, "${file.name}.partial")
+    partial.writeBytes(bytes)
+    partial.renameTo(file)
+    file.parentFile?.listFiles()?.sortedByDescending { it.lastModified() }
+      ?.drop(MAX_BOT_AVATARS)?.forEach { it.delete() }
+  }
+
+  private fun botAvatarFile(context: Context, reference: String?): File? {
+    val sha = reference?.let { BOT_AVATAR_REFERENCE.matchEntire(it) }?.groupValues?.get(1)
+      ?: return null
+    return File(File(context.filesDir, BOT_AVATAR_DIR), sha)
+  }
+
+  private fun botAvatar(context: Context, reference: String?): Bitmap? =
+    botAvatarFile(context, reference)?.takeIf { it.exists() }?.let {
+      BitmapFactory.decodeFile(it.path)
+    }
 
   @Synchronized
   fun configure(
@@ -210,6 +246,7 @@ object AgentNotifications {
       .setContentIntent(
         contentIntent(context, scheme, data["alert_path"], (threadGroup ?: alertId).hashCode()),
       )
+      .setLargeIcon(botAvatar(context, data["alert_avatar"]))
       .build()
     manager(context).notify(tag, id, notification)
     postGroupSummary(context, scheme, group, data)

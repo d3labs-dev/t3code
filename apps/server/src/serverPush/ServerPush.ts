@@ -6,6 +6,7 @@
  */
 import {
   type BotRecord,
+  isBotAvatarReference,
   type OrchestrationV2ThreadShell,
   type Project,
   type ServerPushDeviceRegistration,
@@ -51,7 +52,12 @@ import {
   shouldPublishAgentAwarenessEvent,
 } from "../relay/AgentAwarenessRelay.ts";
 import { forkParked } from "../serverActivation.ts";
-import { deliveryForDevice, fitPushData, makeAggregateState } from "./serverPushPayloads.ts";
+import {
+  type BotAlert,
+  deliveryForDevice,
+  fitPushData,
+  makeAggregateState,
+} from "./serverPushPayloads.ts";
 
 export const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 // Expo accepts at most 100 messages per request.
@@ -168,7 +174,7 @@ export const make = Effect.gen(function* () {
     ]),
   );
   const states = new Map<ThreadId, RelayAgentActivityState>();
-  const botPreviews = new Map<ThreadId, string>();
+  const botAlerts = new Map<ThreadId, BotAlert>();
   const confirmDeadlines = new Map<ThreadId, number>();
 
   const persistDevices = Effect.suspend(() =>
@@ -234,7 +240,7 @@ export const make = Effect.gen(function* () {
         aggregate,
         changedState: input.changedState,
         nowMs,
-        alertBodyByThread: botPreviews,
+        botAlerts,
       });
       if (delivery === null) continue;
       const alertId = delivery.data.alert_id;
@@ -358,17 +364,23 @@ export const make = Effect.gen(function* () {
       project,
       pendingSubagentRequest: null,
     });
-    botPreviews.delete(threadId);
+    botAlerts.delete(threadId);
     if (state === null || Option.isNone(bot) || Option.isNone(thread)) return { thread, state };
     const botState: RelayAgentActivityState = {
       ...state,
       projectTitle: bot.value.role.trim() || "Bot",
       threadTitle: bot.value.name,
     };
-    if (botState.phase !== "completed") return { thread, state: botState };
+    // Shapes and emoji have no image to show, so their alerts keep the app icon.
+    const icon = bot.value.icon.trim();
+    const avatar = isBotAvatarReference(icon) ? icon : null;
+    if (botState.phase !== "completed") {
+      botAlerts.set(threadId, { reply: null, avatar });
+      return { thread, state: botState };
+    }
     const reply = yield* readBotReply(thread.value);
     if (reply === null) return { thread, state: null };
-    if (reply !== undefined) botPreviews.set(threadId, reply);
+    botAlerts.set(threadId, { reply: reply ?? null, avatar });
     return { thread, state: botState };
   });
 
@@ -427,7 +439,7 @@ export const make = Effect.gen(function* () {
         if (firstDevice) {
           // Thread states are not tracked while no phone listens.
           states.clear();
-          botPreviews.clear();
+          botAlerts.clear();
           confirmDeadlines.clear();
           yield* catchUp;
         }
