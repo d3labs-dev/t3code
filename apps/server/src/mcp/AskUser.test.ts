@@ -516,3 +516,26 @@ it.effect(
       assert.deepEqual(yield* runs, [asking, wake]);
     }).pipe(Effect.provide(orchestration)),
 );
+
+it.effect("an answer given before the waiting call sees its run end reaches the agent once", () =>
+  Effect.gen(function* () {
+    yield* seedRunningThread;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const call = yield* (yield* mcpService).askUser(scope, mergeCard).pipe(Effect.forkChild);
+    yield* settle;
+    yield* orchestrator.dispatch({
+      type: "run.interrupt",
+      commandId: CommandId.make("interrupt-run"),
+      threadId,
+      runId,
+    });
+    yield* respond((yield* cardRequest)!.id, "Merge after lunch");
+    yield* TestClock.adjust(Duration.seconds(1));
+    yield* Fiber.join(call);
+
+    const { messages } = yield* orchestrator.getThreadRecords(threadId, ["messages"]);
+    const wakes = messages.filter((message) => message.notification !== undefined);
+    assert.lengthOf(wakes, 1);
+    assert.include(wakes[0]!.text, "in their own words: Merge after lunch");
+  }).pipe(Effect.provide(orchestration)),
+);

@@ -13390,8 +13390,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   /**
-   * Records the user's answer to a card. An agent still holding its call reads the record; one
-   * that moved on hears the answer as a message.
+   * Records the user's answer to a card. An agent still holding its call in a live run reads the
+   * record; one whose call or run ended hears the answer as a message.
    */
   const dispatchCardAnswer = Effect.fn("orchestrationV2.dispatch.cardAnswer")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
@@ -13424,7 +13424,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       now,
       card: answer,
     });
-    if (request.responseCapability.type !== "message") return;
+    if (request.responseCapability.type === "held") {
+      // The call notices its run ended only at its next poll; an answer before that is a message.
+      const run =
+        item.runId === null
+          ? undefined
+          : yield* projectionStore
+              .getRun(command.threadId, item.runId)
+              .pipe(mapDispatchError(command));
+      if (run !== undefined && isActiveRun(run) && run.rootNodeId === request.nodeId) return;
+    } else if (request.responseCapability.type !== "message") {
+      return;
+    }
     yield* dispatchMessage(
       {
         type: "message.dispatch",
