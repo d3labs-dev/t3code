@@ -31,6 +31,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
+  RUN_STOPPED_BY_USER_REASON,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -3685,6 +3686,87 @@ it.effect(
         assert.strictEqual(wake!.threadId, engineer!.threadId);
         assert.deepStrictEqual(awaitedAtWake, ["Fix the login redirect."]);
         assert.deepStrictEqual(awaitedBy(engineer!), []);
+      }),
+    ),
+);
+
+it.effect(
+  "lets a Bot's thread go when the user stops it, and leaves the coding thread running",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.start();
+        const [engineer, scribe] = yield* createBots(bots, ["Engineer", "Scribe"]);
+        const codingThreadId = harness.addThread("Fix login");
+        const codingRunId = RunId.make(harness.nextId("run"));
+        yield* Queue.offer(
+          harness.events,
+          messageUpdated(
+            message({
+              id: harness.nextId("message"),
+              threadId: codingThreadId,
+              runId: codingRunId,
+              role: "user",
+              text: "Fix the login redirect.",
+              createdBy: "agent",
+              senderThreadId: engineer!.threadId,
+            }),
+          ),
+        );
+
+        const botRunId = RunId.make(harness.nextId("run"));
+        yield* Queue.offer(harness.events, {
+          id: EventId.make("event"),
+          threadId: engineer!.threadId,
+          runId: botRunId,
+          occurredAt: at,
+          type: "turn-item.updated",
+          payload: {
+            id: TurnItemId.make("item:stop"),
+            threadId: engineer!.threadId,
+            runId: botRunId,
+            nodeId: NodeId.make("node:stop"),
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            status: "completed",
+            title: "Interrupt requested",
+            startedAt: at,
+            completedAt: at,
+            updatedAt: at,
+            type: "run_interrupt_request",
+            message: RUN_STOPPED_BY_USER_REASON,
+          },
+        });
+        yield* Queue.offer(harness.events, runUpdated(codingThreadId, codingRunId, "completed"));
+        yield* harness.flushReactor(scribe!);
+
+        const awaited = harness.dispatched.findLast(
+          (command) =>
+            command.type === "thread.awaited-bot-tasks.set" &&
+            command.threadId === engineer!.threadId,
+        );
+        assert.deepStrictEqual(
+          awaited?.type === "thread.awaited-bot-tasks.set" ? awaited.awaitedBotTasks : undefined,
+          [],
+        );
+        const { tasks } = yield* bots.listTasks({ botId: engineer!.id });
+        assert.deepStrictEqual(
+          tasks.flatMap((task) =>
+            task.kind === "thread" && task.targetThreadId === codingThreadId ? [task.status] : [],
+          ),
+          ["cancelled"],
+        );
+        assert.deepStrictEqual(
+          harness.dispatched.filter(
+            (command) =>
+              (command.type === "thread.stop" || command.type === "run.interrupt") &&
+              command.threadId === codingThreadId,
+          ),
+          [],
+        );
       }),
     ),
 );

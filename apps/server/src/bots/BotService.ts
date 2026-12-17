@@ -56,6 +56,7 @@ import {
   type OrchestrationV2TurnItem,
   ProjectId,
   ProviderRequestKind,
+  RUN_STOPPED_BY_USER_REASON,
   type RunId,
   RuntimeRequestId,
   type ScheduledTaskId,
@@ -387,6 +388,15 @@ type AskedRequest = Pick<RequestCard, "threadId" | "runId" | "requestId"> & {
 
 const isRequestCard = (item: OrchestrationV2TurnItem): item is RequestCard =>
   item.type === "approval_request" || item.type === "user_input_request";
+
+/**
+ * A Stop without a reason is the user's; agents and sends that cut a turn short give one. Marking
+ * the stop unresponsive later updates the same request, which must not act twice.
+ */
+const isUserStopRequest = (item: OrchestrationV2TurnItem) =>
+  item.type === "run_interrupt_request" &&
+  item.message === RUN_STOPPED_BY_USER_REASON &&
+  item.unresponsiveAt === undefined;
 
 const isApprovalKind = Schema.is(ProviderRequestKind);
 
@@ -2274,6 +2284,26 @@ const make = Effect.gen(function* () {
     yield* settleThreadAtRest(threadId, threadTasks);
   });
 
+  /** The user stopped the Bot's thread, so it no longer owes them the work it was waiting on. */
+  const onBotThreadStopped = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const bot = Option.getOrUndefined(yield* store.findByThreadId(threadId));
+    if (bot === undefined) return;
+    const awaited = yield* store.listAwaitedTasks(bot.id);
+    if (awaited.length === 0) return;
+    const closedAt = yield* nowIso;
+    for (const task of awaited) {
+      yield* store.closeTask({
+        taskId: task.id,
+        from: ["open"],
+        status: "cancelled",
+        result: "The user stopped the Bot's thread.",
+        closedAt,
+      });
+    }
+    yield* notifyChanged;
+    yield* syncAwaitedTasks(bot.id);
+  });
+
   const onRunEnded = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
     const { threadTasks, peerTasks } = byKind(
       yield* store.findOpenTasksByTargetThread(run.threadId),
@@ -2362,9 +2392,12 @@ const make = Effect.gen(function* () {
           wake.status,
           outcome,
         );
-      } else {
-        yield* wakeForThreadTask(task, wake.requestKey, "waiting", outcome);
+        return;
       }
+      // A look waits long enough for a Stop to cancel the task it read.
+      const current = Option.getOrUndefined(yield* store.getTask(task.id));
+      if (current?.status !== "open") return;
+      yield* wakeForThreadTask(task, wake.requestKey, "waiting", outcome);
     },
     Effect.mapError(failed("Couldn't wake the Bot for its linked run.")),
   );
@@ -2404,6 +2437,7 @@ const make = Effect.gen(function* () {
             const asked = askedByCard(event.payload);
             yield* onRequestPending(asked);
           }
+          if (isUserStopRequest(event.payload)) yield* onBotThreadStopped(event.threadId);
           return;
         case "thread.model-selection-updated":
         case "thread.provider-switched":
