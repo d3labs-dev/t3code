@@ -1,4 +1,5 @@
 import type {
+  OrchestrationV2AwaitedBotTask,
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ProviderThread,
   OrchestrationV2Run,
@@ -287,6 +288,7 @@ export function derivePendingBackgroundWork(input: {
   /** Excludes rolled-back runs; optional only when the caller already filtered them, as SQL shell reads do. */
   readonly runs?: ReadonlyArray<PendingBackgroundWorkRun>;
   readonly pullRequests?: ReadonlyArray<PendingBackgroundWorkPullRequest> | undefined;
+  readonly awaitedBotTasks?: ReadonlyArray<OrchestrationV2AwaitedBotTask> | undefined;
 }): ReadonlyArray<PendingBackgroundWorkTask> {
   const hasActiveRun =
     input.hasActiveRun ??
@@ -299,7 +301,10 @@ export function derivePendingBackgroundWork(input: {
   }
   // A rewind leaves the thread's pull request watches in place.
   if (input.latestRun == null || input.latestRun.status === "rolled_back") {
-    return pullRequestWatchTasks(input.pullRequests);
+    return [
+      ...pullRequestWatchTasks(input.pullRequests),
+      ...awaitedBotTaskWork(input.awaitedBotTasks),
+    ];
   }
   if (!isLatestRunSettledForBackgroundWait(input.latestRun)) {
     return [];
@@ -339,6 +344,7 @@ export function derivePendingBackgroundWork(input: {
   }
 
   for (const task of pullRequestWatchTasks(input.pullRequests)) byTaskId.set(task.taskId, task);
+  for (const task of awaitedBotTaskWork(input.awaitedBotTasks)) byTaskId.set(task.taskId, task);
 
   // Follow-up tasks can share a child thread; the pending list counts agents, not messages.
   const childThreadIds = new Set<ThreadId>();
@@ -438,4 +444,14 @@ function pullRequestWatchTasks(
           },
         ],
   );
+}
+
+function awaitedBotTaskWork(
+  tasks: ReadonlyArray<OrchestrationV2AwaitedBotTask> | undefined,
+): Array<PendingBackgroundWorkTask> {
+  return (tasks ?? []).map((task) => ({
+    taskId: `bot-task:${task.taskId}`,
+    description: task.description,
+    kind: "background_task",
+  }));
 }

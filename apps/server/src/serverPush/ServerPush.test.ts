@@ -4,8 +4,10 @@ import {
   BotId,
   BotSlug,
   type BotRecord,
+  BotTaskId,
   EnvironmentId,
   MessageId,
+  type OrchestrationV2AwaitedBotTask,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
@@ -18,6 +20,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -180,6 +183,37 @@ function assistantReply(
     updatedAt: at,
   };
 }
+
+/** A Bot's finished turn, with the background work a shell read derives from its thread. */
+function botTurnShell(
+  threadId: ThreadId,
+  runId: RunId,
+  at: DateTime.Utc,
+  awaitedBotTasks: ReadonlyArray<OrchestrationV2AwaitedBotTask>,
+  overrides: Partial<OrchestrationV2ThreadShell> = {},
+): OrchestrationV2ThreadShell {
+  return threadShell(threadId, at, {
+    ...completed(at),
+    latestRunId: runId,
+    pendingBackgroundTasks: derivePendingBackgroundWork({
+      latestRun: { id: runId, ordinal: 0, status: "completed" },
+      providerThreads: [],
+      turnItems: [],
+      hasActiveRun: false,
+      awaitedBotTasks,
+    }),
+    ...overrides,
+  });
+}
+
+const launchedFix: OrchestrationV2AwaitedBotTask = {
+  taskId: BotTaskId.make("task-1"),
+  description: "Fix the login redirect.",
+};
+
+/** The alert each push raised, in order; a card update alone raises none. */
+const alertBodies = (requests: ReadonlyArray<ReadonlyArray<ExpoMessage>>) =>
+  requests.flat().flatMap(({ data }) => (data.alert_id === undefined ? [] : [data.alert_body]));
 
 function threadEvent(threadId: ThreadId): OrchestrationV2DomainEvent {
   return { type: "run.updated", threadId } as unknown as OrchestrationV2DomainEvent;
@@ -727,5 +761,141 @@ describe("ServerPush", { concurrent: false }, () => {
           }).pipe(Effect.provide(harness.layer));
         }),
       ),
+  );
+
+  it.effect("does not announce a Bot's turn as done while it waits on a task it launched", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const baseDir = yield* tempBaseDir;
+        const harness = yield* makeHarness(baseDir);
+        const now = yield* DateTime.now;
+        const justNow = DateTime.add(now, { seconds: 1 });
+        const threadId = ThreadId.make("bot-thread");
+        const runId = RunId.make("run-1");
+        harness.bots.set(threadId, bot(threadId));
+        harness.messages.set(threadId, [
+          assistantReply(threadId, runId, "Launched the fix. I'll tell you when it's done.", now),
+        ]);
+
+        yield* Effect.gen(function* () {
+          const serverPush = yield* ServerPush.ServerPush;
+          yield* serverPush.registerDevice(phone);
+          yield* serverPush.drain;
+
+          yield* harness.publish(threadShell(threadId, now));
+          yield* harness.publish(botTurnShell(threadId, runId, justNow, [launchedFix]));
+          yield* TestClock.adjust("5 seconds");
+          yield* serverPush.drain;
+          expect(alertBodies(harness.requests)).toEqual([]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
+
+  it.effect("announces only the Bot's report once the task it waited on closes", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const baseDir = yield* tempBaseDir;
+        const harness = yield* makeHarness(baseDir);
+        const now = yield* DateTime.now;
+        const later = DateTime.add(now, { minutes: 5 });
+        const threadId = ThreadId.make("bot-thread");
+        const launchRunId = RunId.make("run-1");
+        const reportRunId = RunId.make("run-2");
+        harness.bots.set(threadId, bot(threadId));
+        const launched = assistantReply(
+          threadId,
+          launchRunId,
+          "Launched the fix. I'll tell you when it's done.",
+          now,
+        );
+        harness.messages.set(threadId, [launched]);
+
+        yield* Effect.gen(function* () {
+          const serverPush = yield* ServerPush.ServerPush;
+          yield* serverPush.registerDevice(phone);
+          yield* serverPush.drain;
+
+          yield* harness.publish(threadShell(threadId, now));
+          yield* harness.publish(botTurnShell(threadId, launchRunId, now, [launchedFix]));
+          // The task closes once its wake run exists, so the wake run is what the shell shows.
+          yield* harness.publish(threadShell(threadId, later, { latestRunId: reportRunId }));
+          harness.messages.set(threadId, [
+            launched,
+            assistantReply(threadId, reportRunId, "The login fix is merged.", later),
+          ]);
+          yield* harness.publish(botTurnShell(threadId, reportRunId, later, []));
+          expect(alertBodies(harness.requests)).toEqual(["The login fix is merged."]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
+
+  it.effect("still asks the user through a Bot's push while it waits on a task", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const baseDir = yield* tempBaseDir;
+        const harness = yield* makeHarness(baseDir);
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("bot-thread");
+        const runId = RunId.make("run-1");
+        harness.bots.set(threadId, bot(threadId));
+        harness.messages.set(threadId, [
+          assistantReply(threadId, runId, "Launched the fix. I'll tell you when it's done.", now),
+        ]);
+
+        yield* Effect.gen(function* () {
+          const serverPush = yield* ServerPush.ServerPush;
+          yield* serverPush.registerDevice(phone);
+          yield* serverPush.drain;
+
+          yield* harness.publish(threadShell(threadId, now));
+          yield* harness.publish(botTurnShell(threadId, runId, now, [launchedFix]));
+          yield* harness.publish(
+            botTurnShell(threadId, runId, now, [launchedFix], {
+              pendingRequests: [
+                {
+                  id: RuntimeRequestId.make("request-1"),
+                  kind: "user_input",
+                  createdAt: now,
+                  blocking: true,
+                },
+              ],
+            }),
+          );
+          expect(alertBodies(harness.requests)).toEqual(["Input: Chief of Staff"]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
+
+  it.effect("announces a Bot's turn that leaves only a dev server running", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const baseDir = yield* tempBaseDir;
+        const harness = yield* makeHarness(baseDir);
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("bot-thread");
+        const runId = RunId.make("run-1");
+        harness.bots.set(threadId, bot(threadId));
+        harness.messages.set(threadId, [
+          assistantReply(threadId, runId, "The preview runs on port 3000.", now),
+        ]);
+
+        yield* Effect.gen(function* () {
+          const serverPush = yield* ServerPush.ServerPush;
+          yield* serverPush.registerDevice(phone);
+          yield* serverPush.drain;
+
+          yield* harness.publish(threadShell(threadId, now));
+          yield* harness.publish(
+            botTurnShell(threadId, runId, now, [], {
+              pendingBackgroundTasks: [{ taskId: "dev-server", kind: "command" }],
+            }),
+          );
+          expect(alertBodies(harness.requests)).toEqual(["The preview runs on port 3000."]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
   );
 });
