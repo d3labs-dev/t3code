@@ -1382,6 +1382,18 @@ const make = Effect.gen(function* () {
         cause,
       });
     const deleteOldThread = `delete thread ${bot.threadId} once it is idle.`;
+    // Under the sync's lock, so a sync that read the old thread before the move lands first.
+    yield* threads
+      .dispatch({
+        type: "thread.awaited-bot-tasks.set",
+        commandId: CommandId.make(`bot-reset:${bot.id}:${resetId}:awaited`),
+        threadId: bot.threadId,
+        awaitedBotTasks: [],
+      })
+      .pipe(
+        awaitedTasksLock.withPermits(1),
+        Effect.mapError(unfinished("its old thread still waits on its tasks.", deleteOldThread)),
+      );
     // Before the delete: deleting a thread also deletes the scheduled tasks bound to it.
     const reboundScheduledTaskIds = yield* scheduledTasks
       .rebindThreadTasks({ fromThreadId: bot.threadId, toThreadId: launched.threadId })
