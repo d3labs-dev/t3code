@@ -408,6 +408,8 @@ function DelegatedFromRow(props: {
   readonly delegatedFrom: OrchestrationV2DelegatedFrom;
   readonly fallbackLabel: string | undefined;
   readonly anyInstanceBadge: boolean;
+  /** A parent on this thread's own environment needs no "on <environment>". */
+  readonly sameEnvironment: boolean;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -421,6 +423,7 @@ function DelegatedFromRow(props: {
   const [opening, setOpening] = useState(false);
   const label = environment?.label ?? props.fallbackLabel;
   const title = parentTitle ?? delegatedFrom.title;
+  const placeLabel = props.sameEnvironment ? undefined : label;
   // The parent may have been deleted there since delegation, and the shell can't
   // tell a deleted parent from one this client never loaded, so ask its environment.
   const openParent = async () => {
@@ -479,10 +482,10 @@ function DelegatedFromRow(props: {
               {title}
             </span>
           </span>
-          {label ? (
+          {placeLabel ? (
             <span className="max-w-1/2 shrink-0 truncate text-2xs text-muted-foreground">
               <T>
-                on <Var>{label}</Var>
+                on <Var>{placeLabel}</Var>
               </T>
             </span>
           ) : null}
@@ -1243,6 +1246,7 @@ export function ThreadRelationshipsPanel(props: {
                 delegatedFrom={delegatedFrom}
                 fallbackLabel={currentThread?.linkOrigin?.label}
                 anyInstanceBadge={hasInstanceBadge(providerEntries)}
+                sameEnvironment={delegatedFrom.environmentId === props.environmentId}
               />
             </ThreadLineageRowList>
           )}
