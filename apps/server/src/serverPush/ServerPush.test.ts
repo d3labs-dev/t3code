@@ -591,4 +591,67 @@ describe("ServerPush", { concurrent: false }, () => {
       }),
     ),
   );
+
+  it.effect("alerts only for work the user started, not for threads another agent launched", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const baseDir = yield* tempBaseDir;
+        const harness = yield* makeHarness(baseDir);
+        const now = yield* DateTime.now;
+        const justNow = DateTime.add(now, { seconds: 1 });
+        const runId = RunId.make("run-1");
+        const botThread = ThreadId.make("bot-thread");
+        harness.bots.set(botThread, bot(botThread));
+        harness.messages.set(botThread, [assistantReply(botThread, runId, "Shipped it.", justNow)]);
+        const linkOrigin = {
+          sessionId: "session-1",
+          label: "Laptop",
+          access: "full-access" as const,
+        };
+        const launchedHere = ThreadId.make("launched-here");
+        const launchedFromLink = ThreadId.make("launched-from-link");
+        const movedHere = ThreadId.make("thread:import:moved");
+        const runs: ReadonlyArray<readonly [ThreadId, Partial<OrchestrationV2ThreadShell>]> = [
+          [ThreadId.make("user-thread"), {}],
+          [movedHere, { createdBy: "agent", creationSource: "mcp", linkOrigin }],
+          [
+            launchedHere,
+            {
+              createdBy: "agent",
+              creationSource: "mcp",
+              lineage: {
+                rootThreadId: launchedHere,
+                parentThreadId: botThread,
+                relationshipToParent: null,
+              },
+            },
+          ],
+          [launchedFromLink, { createdBy: "agent", creationSource: "mcp", linkOrigin }],
+          [botThread, { latestRunId: runId }],
+        ];
+
+        yield* Effect.gen(function* () {
+          const serverPush = yield* ServerPush.ServerPush;
+          yield* serverPush.registerDevice(phone);
+          yield* serverPush.drain;
+
+          for (const [threadId, overrides] of runs) {
+            yield* harness.publish(threadShell(threadId, now, overrides));
+            yield* harness.publish(
+              threadShell(threadId, justNow, { ...overrides, ...completed(justNow) }),
+            );
+          }
+          const alerts = harness.requests
+            .flat()
+            .filter((message) => message.data.alert_id !== undefined)
+            .map((message) => [message.data.alert_title, message.data.alert_body]);
+          expect(alerts).toEqual([
+            ["Task user-thread", "Done: T3 Code"],
+            ["Task thread:import:moved", "Done: T3 Code"],
+            ["Kelsier", "Shipped it."],
+          ]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
 });
