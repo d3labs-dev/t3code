@@ -8,6 +8,7 @@ interface AndroidAgentNotifications {
   setThreadOnScreen?(path: string | null): void;
   openLiveUpdateSettings?(): boolean;
   showShowcaseActivity?(scheme: string, data: Record<string, string>): void;
+  saveBotAvatar?(reference: string, dataUrl: string): Promise<void>;
 }
 
 const native =
@@ -36,6 +37,11 @@ export function showAndroidShowcaseAgentActivity(data: Record<string, string>): 
   if (!native?.showShowcaseActivity) return false;
   native.showShowcaseActivity(appScheme(), data);
   return true;
+}
+
+/** Hands a Bot portrait to the native handler, which shows it on that Bot's alerts. */
+export function saveAndroidBotAvatar(reference: string, dataUrl: string): void {
+  void native?.saveBotAvatar?.(reference, dataUrl).catch(() => undefined);
 }
 
 export function clearAndroidAgentNotifications(): void {

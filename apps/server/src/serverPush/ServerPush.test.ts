@@ -678,4 +678,54 @@ describe("ServerPush", { concurrent: false }, () => {
         }),
       ),
   );
+
+  it.effect(
+    "names a Bot's portrait on its alerts so the phone can show it, and nothing else's",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const baseDir = yield* tempBaseDir;
+          const harness = yield* makeHarness(baseDir);
+          const now = yield* DateTime.now;
+          const justNow = DateTime.add(now, { seconds: 1 });
+          const runId = RunId.make("run-1");
+          const portrait = `avatar:${"a".repeat(64)}.webp`;
+          const withPortrait = ThreadId.make("bot-portrait");
+          const withShape = ThreadId.make("bot-shape");
+          const plain = ThreadId.make("plain-thread");
+          harness.bots.set(withPortrait, bot(withPortrait, { icon: portrait }));
+          harness.bots.set(
+            withShape,
+            bot(withShape, { id: BotId.make("bot-shape"), name: "Vin", icon: "squircle" }),
+          );
+          for (const threadId of [withPortrait, withShape]) {
+            harness.messages.set(threadId, [
+              assistantReply(threadId, runId, "Shipped it.", justNow),
+            ]);
+          }
+
+          yield* Effect.gen(function* () {
+            const serverPush = yield* ServerPush.ServerPush;
+            yield* serverPush.registerDevice(phone);
+            yield* serverPush.drain;
+
+            for (const threadId of [withPortrait, withShape, plain]) {
+              yield* harness.publish(threadShell(threadId, now));
+              yield* harness.publish(
+                threadShell(threadId, justNow, { ...completed(justNow), latestRunId: runId }),
+              );
+            }
+            const alerts = harness.requests
+              .flat()
+              .filter((message) => message.data.alert_id !== undefined)
+              .map((message) => [message.data.alert_title, message.data.alert_avatar]);
+            expect(alerts).toEqual([
+              ["Kelsier", portrait],
+              ["Vin", undefined],
+              ["Task plain-thread", undefined],
+            ]);
+          }).pipe(Effect.provide(harness.layer));
+        }),
+      ),
+  );
 });

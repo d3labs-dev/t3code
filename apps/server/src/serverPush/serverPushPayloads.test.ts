@@ -5,7 +5,12 @@ import type {
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
-import { deliveryForDevice, fitPushData, makeAggregateState } from "./serverPushPayloads.ts";
+import {
+  type BotAlert,
+  deliveryForDevice,
+  fitPushData,
+  makeAggregateState,
+} from "./serverPushPayloads.ts";
 
 const nowMs = Date.parse("2026-09-29T12:00:00.000Z");
 const minutesAgo = (minutes: number) =>
@@ -38,12 +43,14 @@ function threadState(
   };
 }
 
+const botReply = (reply: string): BotAlert => ({ reply, avatar: null });
+
 function deliver(input: {
   readonly before: ReadonlyArray<RelayAgentActivityState> | null;
   readonly after: ReadonlyArray<RelayAgentActivityState>;
   readonly changed: RelayAgentActivityState | null;
   readonly preferences?: RelayAgentAwarenessPreferences;
-  readonly alertBodyByThread?: ReadonlyMap<string, string>;
+  readonly botAlerts?: ReadonlyMap<string, BotAlert>;
 }) {
   return deliveryForDevice({
     deviceId: "device",
@@ -54,9 +61,7 @@ function deliver(input: {
     aggregate: makeAggregateState({ states: input.after, nowMs }),
     changedState: input.changed,
     nowMs,
-    ...(input.alertBodyByThread === undefined
-      ? {}
-      : { alertBodyByThread: input.alertBodyByThread }),
+    ...(input.botAlerts === undefined ? {} : { botAlerts: input.botAlerts }),
   });
 }
 
@@ -107,12 +112,12 @@ describe("deliveryForDevice", () => {
   });
 
   it("shows a finished thread's reply in its completion alert, and only there", () => {
-    const replies = new Map([["a", `Shipped it. ${"x".repeat(200)}`]]);
+    const replies = new Map([["a", botReply(`Shipped it. ${"x".repeat(200)}`)]]);
     const running = threadState("a", "running");
     const done = threadState("a", "completed");
     for (const before of [[running], null]) {
-      const body = deliver({ before, after: [done], changed: done, alertBodyByThread: replies })
-        ?.data.alert_body;
+      const body = deliver({ before, after: [done], changed: done, botAlerts: replies })?.data
+        .alert_body;
       expect(body).toHaveLength(120);
       expect(body).toMatch(/^Shipped it\. x+\.\.\.$/);
     }
@@ -121,19 +126,19 @@ describe("deliveryForDevice", () => {
         before: [running],
         after: [done],
         changed: done,
-        alertBodyByThread: new Map([["a", "🚀".repeat(200)]]),
+        botAlerts: new Map([["a", botReply("🚀".repeat(200))]]),
       })?.data.alert_body,
     ).toBe(`${"🚀".repeat(117)}...`);
 
     const waiting = threadState("a", "waiting_for_approval");
     const failed = threadState("a", "failed");
     expect(
-      deliver({ before: [running], after: [waiting], changed: waiting, alertBodyByThread: replies })
-        ?.data.alert_body,
+      deliver({ before: [running], after: [waiting], changed: waiting, botAlerts: replies })?.data
+        .alert_body,
     ).toBe("Approval: T3 Code");
     expect(
-      deliver({ before: [running], after: [failed], changed: failed, alertBodyByThread: replies })
-        ?.data.alert_body,
+      deliver({ before: [running], after: [failed], changed: failed, botAlerts: replies })?.data
+        .alert_body,
     ).toBe("Failed: T3 Code");
   });
 

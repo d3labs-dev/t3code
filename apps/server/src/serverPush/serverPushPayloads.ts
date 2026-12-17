@@ -3,6 +3,7 @@
  * apps/mobile/modules/t3-agent-notifications reads these keys; keep them in step
  * with the relay's.
  */
+import type { BotAvatarReference } from "@t3tools/contracts";
 import type {
   RelayAgentActivityAggregateRow,
   RelayAgentActivityAggregateState,
@@ -194,15 +195,21 @@ function alertAllowedForPhase(
   }
 }
 
-/** A finished thread's reply text, which its completion alert shows in place of its status. */
-type AlertBodyByThread = ReadonlyMap<string, string>;
+/** What a Bot's thread adds to its alerts, keyed by thread. */
+export interface BotAlert {
+  /** The finished run's reply, which its completion alert shows in place of the status. */
+  readonly reply: string | null;
+  /** The Bot's portrait, which the phone shows from its own avatar cache. */
+  readonly avatar: BotAvatarReference | null;
+}
+type BotAlerts = ReadonlyMap<string, BotAlert>;
 
 interface TransitionInput {
   readonly previousAggregate: RelayAgentActivityAggregateState;
   readonly nextAggregate: RelayAgentActivityAggregateState;
   readonly preferences: RelayAgentAwarenessPreferences;
   readonly nowMs: number;
-  readonly alertBodyByThread?: AlertBodyByThread | undefined;
+  readonly botAlerts?: BotAlerts | undefined;
 }
 
 function attentionTransitionRows(input: TransitionInput) {
@@ -254,6 +261,7 @@ interface AndroidAlert {
   readonly alert_title: string;
   readonly alert_body: string;
   readonly alert_path: string;
+  readonly alert_avatar?: BotAvatarReference;
 }
 
 // AgentNotifications.kt's channel ids. A completion is an update; anything else needs the user.
@@ -270,9 +278,10 @@ function alertIdentity(row: Pick<RelayAgentActivityState, "environmentId" | "thr
 function singleRowAlert(
   row: RelayAgentActivityAggregateRow,
   identity: string,
-  alertBodyByThread: AlertBodyByThread | undefined,
+  botAlerts: BotAlerts | undefined,
 ): AndroidAlert {
-  const reply = row.phase === "completed" ? alertBodyByThread?.get(row.threadId)?.trim() : "";
+  const bot = botAlerts?.get(row.threadId);
+  const reply = row.phase === "completed" ? bot?.reply?.trim() : "";
   return {
     alert_id: identity,
     alert_group: JSON.stringify(alertIdentity(row)),
@@ -283,6 +292,7 @@ function singleRowAlert(
       MAX_SUMMARY_TEXT_LENGTH,
     ),
     alert_path: sanitizeDeepLink(row.deepLink),
+    ...(bot?.avatar == null ? {} : { alert_avatar: bot.avatar }),
   };
 }
 
@@ -291,7 +301,7 @@ function androidAlertForState(input: {
   readonly state: RelayAgentActivityState;
   readonly preferences: RelayAgentAwarenessPreferences;
   readonly nowMs: number;
-  readonly alertBodyByThread: AlertBodyByThread | undefined;
+  readonly botAlerts: BotAlerts | undefined;
 }): AndroidAlert | null {
   const { state, preferences, nowMs } = input;
   if (
@@ -304,7 +314,7 @@ function androidAlertForState(input: {
   return singleRowAlert(
     aggregateRowForState(state),
     JSON.stringify([...alertIdentity(state), state.phase, state.updatedAt]),
-    input.alertBodyByThread,
+    input.botAlerts,
   );
 }
 
@@ -320,7 +330,7 @@ function androidAlertForAggregate(input: TransitionInput): AndroidAlert | null {
     return singleRowAlert(
       first,
       JSON.stringify([...alertIdentity(first), first.phase, first.updatedAt]),
-      input.alertBodyByThread,
+      input.botAlerts,
     );
   }
   const hero = input.nextAggregate.activities.toSorted(
@@ -438,10 +448,9 @@ export function deliveryForDevice(input: {
   readonly aggregate: RelayAgentActivityAggregateState | null;
   readonly changedState: RelayAgentActivityState | null;
   readonly nowMs: number;
-  readonly alertBodyByThread?: AlertBodyByThread;
+  readonly botAlerts?: BotAlerts;
 }): DeviceDelivery | null {
-  const { preferences, previousAggregate, aggregate, changedState, nowMs, alertBodyByThread } =
-    input;
+  const { preferences, previousAggregate, aggregate, changedState, nowMs, botAlerts } = input;
   let alert: AndroidAlert | null = null;
   if (changedState !== null && preferences.notificationsEnabled) {
     if (preferences.liveActivitiesEnabled && previousAggregate !== null && aggregate !== null) {
@@ -450,10 +459,10 @@ export function deliveryForDevice(input: {
         nextAggregate: aggregate,
         preferences,
         nowMs,
-        alertBodyByThread,
+        botAlerts,
       });
     } else if (!isExpiredAgentActivityState(changedState, nowMs)) {
-      alert = androidAlertForState({ state: changedState, preferences, nowMs, alertBodyByThread });
+      alert = androidAlertForState({ state: changedState, preferences, nowMs, botAlerts });
     }
   }
   const displayedAggregate =
