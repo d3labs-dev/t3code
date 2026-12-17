@@ -6,8 +6,6 @@
  */
 import {
   type BotRecord,
-  isLaunchedThreadLineage,
-  isMovedThreadId,
   type OrchestrationV2ThreadShell,
   type Project,
   type ServerPushDeviceRegistration,
@@ -109,16 +107,6 @@ function terminalWorkSinceStart(
     Option.isSome(thread) &&
     thread.value.latestRunCompletedAt != null &&
     DateTime.toEpochMillis(thread.value.latestRunCompletedAt) > startedAt
-  );
-}
-
-// A moved thread keeps the link it came through, but the user moved it, so it stays theirs.
-function isLaunchedByAgent(thread: OrchestrationV2ThreadShell): boolean {
-  return (
-    isLaunchedThreadLineage(thread.lineage) ||
-    (thread.linkOrigin !== undefined &&
-      thread.linkOrigin.adopted !== true &&
-      !isMovedThreadId(thread.id))
   );
 }
 
@@ -364,18 +352,12 @@ export const make = Effect.gen(function* () {
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
-    const snapshot = resolveAgentAwarenessRelayPublishSnapshot({
+    const { state } = resolveAgentAwarenessRelayPublishSnapshot({
       environmentId,
       thread,
       project,
       pendingSubagentRequest: null,
     });
-    // Like a delegated task's, a launched thread's outcome reaches the user through the agent that
-    // launched it, here or in a linked environment.
-    const state =
-      isTerminalState(snapshot.state) && Option.isSome(thread) && isLaunchedByAgent(thread.value)
-        ? null
-        : snapshot.state;
     botPreviews.delete(threadId);
     if (state === null || Option.isNone(bot) || Option.isNone(thread)) return { thread, state };
     const botState: RelayAgentActivityState = {
