@@ -338,6 +338,14 @@ export class BotStore extends Context.Service<
     /** Open tasks whose runs end here. */
     readonly listOpenTasks: () => Effect.Effect<ReadonlyArray<StoredTask>, BotStoreError>;
     /**
+     * Open tasks whose outcome the Bot still owes the user, oldest first: help it asked a peer for
+     * and coding threads it set working. A handover's peer reports itself, a blocked task already
+     * woke the Bot to report it, and a stale one woke it to say so.
+     */
+    readonly listAwaitedTasks: (
+      requesterBotId: BotId,
+    ) => Effect.Effect<ReadonlyArray<BotTask>, BotStoreError>;
+    /**
      * The newest open tasks the Bot requested or received, oldest first, and how many older ones.
      * A blocked Bot task still waits on its target's `bot_done`; a blocked coding-thread task is
      * final.
@@ -882,6 +890,18 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     `,
   });
 
+  const selectAwaitedTasks = SqlSchema.findAll({
+    Request: BotId,
+    Result: BotTask,
+    execute: (botId) => sql`
+      SELECT ${sql.literal(TASK_COLUMNS)}
+      FROM bot_tasks
+      WHERE requester_bot_id = ${botId} AND status = 'open' AND mode = 'help'
+        AND stale_woken_at IS NULL
+      ORDER BY created_at ASC, rowid ASC
+    `,
+  });
+
   const selectOpenTaskCount = SqlSchema.findOne({
     Request: BotId,
     Result: Schema.Struct({ count: Schema.Number }),
@@ -1360,6 +1380,12 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     mapError("listOpenTasks"),
   );
 
+  const listAwaitedTasks: BotStore["Service"]["listAwaitedTasks"] = Effect.fn(
+    "BotStore.listAwaitedTasks",
+  )(function* (botId) {
+    return yield* selectAwaitedTasks(botId).pipe(NodeSqliteClient.readOnly);
+  }, mapError("listAwaitedTasks"));
+
   const listOpenTasksForBot: BotStore["Service"]["listOpenTasksForBot"] = Effect.fn(
     "BotStore.listOpenTasksForBot",
   )(function* (botId) {
@@ -1621,6 +1647,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     findOpenTasksByTargetThread,
     listOpenLinkedThreadTasks,
     listOpenTasks,
+    listAwaitedTasks,
     listOpenTasksForBot,
     readInbox,
     markInboxSeen,

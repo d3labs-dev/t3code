@@ -144,6 +144,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as FiberMap from "effect/FiberMap";
 import * as FiberSet from "effect/FiberSet";
@@ -833,6 +834,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.stop":
     case "thread.handoff.update":
     case "thread.link-origin.adopt":
+    case "thread.awaited-bot-tasks.set":
     case "provider.switch":
       return command.threadId;
     case "delegated_task.request":
@@ -6752,7 +6754,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     if (command.type === "thread.archive" || command.type === "thread.settle") {
-      yield* closeUnheldUserRequests({ command, events, threadId: command.threadId, now });
+      yield* closeUserRequests({ command, events, threadId: command.threadId, now });
     }
 
     if (liveSessions.length > 0) {
@@ -11755,6 +11757,40 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const dispatchAwaitedBotTasksSet = Effect.fn("orchestrationV2.dispatch.awaitedBotTasksSet")(
+    function* (
+      command: Extract<
+        OrchestrationV2InternalCommand,
+        { readonly type: "thread.awaited-bot-tasks.set" }
+      >,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const { thread } = yield* projectionStore
+        .getThreadRecords(command.threadId, [])
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      if (
+        thread.deletedAt !== null ||
+        Equal.equals(thread.awaitedBotTasks ?? [], command.awaitedBotTasks)
+      ) {
+        return;
+      }
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...thread, awaitedBotTasks: command.awaitedBotTasks },
+      });
+    },
+  );
+
   /** Moves a thread through a handoff to a linked environment; see the command. */
   const dispatchThreadHandoffUpdate = Effect.fn("orchestrationV2.dispatch.threadHandoffUpdate")(
     function* (
@@ -13028,31 +13064,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   /**
-   * Closes the link and card requests still waiting for the user that no tool call waits on.
-   * Nobody is woken: settling or archiving the thread means the user is done with it.
+   * Closes the link and card requests still waiting for the user: on settle those no tool call
+   * waits on, on archive all, since archiving cancels their records. Nobody is woken: settling or
+   * archiving the thread means the user is done with it.
    */
-  const closeUnheldUserRequests = Effect.fn("orchestrationV2.closeUnheldUserRequests")(
-    function* (input: {
-      readonly command: OrchestrationV2ServerCommand;
-      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-      readonly threadId: ThreadId;
-      readonly now: DateTime.Utc;
-    }) {
-      const { turnItems, runtimeRequests } = yield* projectionStore
-        .getThreadRecords(input.threadId, ["turnItems", "runtimeRequests"], {
-          turnItemTypes: ["link_request", "card_request", "bot_design_request"],
-          turnItemStatuses: ["waiting"],
-          messageRoles: [],
-        })
-        .pipe(mapDispatchError(input.command));
-      yield* settleUserRequests({
-        ...input,
-        items: turnItems,
-        records: runtimeRequests.filter((request) => request.responseCapability.type === "message"),
-        status: "cancelled",
-      });
-    },
-  );
+  const closeUserRequests = Effect.fn("orchestrationV2.closeUserRequests")(function* (input: {
+    readonly command: OrchestrationV2ServerCommand;
+    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly threadId: ThreadId;
+    readonly now: DateTime.Utc;
+  }) {
+    const { turnItems, runtimeRequests } = yield* projectionStore
+      .getThreadRecords(input.threadId, ["turnItems", "runtimeRequests"], {
+        turnItemTypes: ["link_request", "card_request", "bot_design_request"],
+        turnItemStatuses: ["waiting"],
+        messageRoles: [],
+      })
+      .pipe(mapDispatchError(input.command));
+    yield* settleUserRequests({
+      ...input,
+      items: turnItems,
+      records: runtimeRequests.filter(
+        (request) =>
+          input.command.type === "thread.archive" || request.responseCapability.type === "message",
+      ),
+      status: "cancelled",
+    });
+  });
 
   /**
    * Ends the pending records of `items` with `status`, and their items with it. Items with no
@@ -13155,7 +13193,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         now,
         kind: "card",
         status: "pending",
-        held: command.held,
+        held: true,
         item: (frame) => ({
           ...frame,
           title: command.title,
@@ -13354,8 +13392,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   /**
-   * Records the user's answer to a card. An agent still holding its call reads the record; one
-   * that moved on hears the answer as a message.
+   * Records the user's answer to a card. An agent still holding its call in a live run reads the
+   * record; one whose call or run ended hears the answer as a message.
    */
   const dispatchCardAnswer = Effect.fn("orchestrationV2.dispatch.cardAnswer")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
@@ -13388,7 +13426,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       now,
       card: answer,
     });
-    if (request.responseCapability.type !== "message") return;
+    if (request.responseCapability.type === "held") {
+      // The call notices its run ended only at its next poll; an answer before that is a message.
+      const run =
+        item.runId === null
+          ? undefined
+          : yield* projectionStore
+              .getRun(command.threadId, item.runId)
+              .pipe(mapDispatchError(command));
+      if (run !== undefined && isActiveRun(run) && run.rootNodeId === request.nodeId) return;
+    } else if (request.responseCapability.type !== "message") {
+      return;
+    }
     yield* dispatchMessage(
       {
         type: "message.dispatch",
@@ -19108,6 +19157,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.link-origin.adopt":
         yield* dispatchThreadLinkOriginAdopt(command, events);
         break;
+      case "thread.awaited-bot-tasks.set":
+        yield* dispatchAwaitedBotTasksSet(command, events);
+        break;
       case "delegated_task.remote.complete":
         yield* dispatchRemoteDelegatedTaskComplete(command, events);
         break;
@@ -19304,6 +19356,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "queued-run.reorder" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
+          // BotService resends the whole list after every task change.
+          command.type === "thread.awaited-bot-tasks.set" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({

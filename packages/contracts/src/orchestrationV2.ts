@@ -1,4 +1,4 @@
-import { BotDesign, BotId, BotSlug, ProviderApprovalBotChange } from "./bot.ts";
+import { BotDesign, BotId, BotSlug, BotTaskId, ProviderApprovalBotChange } from "./bot.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import { withCompactShellWire } from "./orchestrationV2ShellWire.ts";
@@ -594,6 +594,17 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+/**
+ * A Bot task its Bot's thread waits on: help it asked a peer for, or a coding thread it set
+ * working. Each holds the thread's finished turn the way background work does, so the turn that
+ * says "I'll tell you when it's done" is not announced as done.
+ */
+export const OrchestrationV2AwaitedBotTask = Schema.Struct({
+  taskId: BotTaskId,
+  description: TrimmedNonEmptyString,
+});
+export type OrchestrationV2AwaitedBotTask = typeof OrchestrationV2AwaitedBotTask.Type;
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -610,6 +621,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   /** Issues linked to this thread; optional so pre-linking servers still decode. */
   issues: Schema.optional(Schema.Array(ThreadIssueLink)),
+  /** Set only on a Bot's thread, by its BotService; absent reads as none. */
+  awaitedBotTasks: Schema.optional(Schema.Array(OrchestrationV2AwaitedBotTask)),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
@@ -4616,8 +4629,6 @@ const OrchestrationV2InternalCommand = Schema.Union([
     topic: TrimmedNonEmptyString,
     field: OrchestrationV2CardRequestFields.field,
     actions: OrchestrationV2CardRequestFields.actions,
-    /** The agent's tool call waits on the answer. */
-    held: Schema.Boolean,
   }),
   /**
    * Proposes a Bot, or records how creating it went. Internal so only `bot_create` can propose
@@ -4637,6 +4648,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     botDesign: Schema.optional(
       Schema.Union([OrchestrationV2BotDesignCreated, OrchestrationV2BotDesignFailed]),
     ),
+  }),
+  /** Replaces the Bot tasks a Bot's thread waits on. Internal so only BotService holds a thread. */
+  Schema.Struct({
+    type: Schema.Literal("thread.awaited-bot-tasks.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    awaitedBotTasks: Schema.Array(OrchestrationV2AwaitedBotTask),
   }),
   /** The tool call that waited on a card stopped waiting, so its answer comes as a message. */
   Schema.Struct({

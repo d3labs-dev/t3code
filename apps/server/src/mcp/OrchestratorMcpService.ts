@@ -268,7 +268,7 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpRequestSecretInput,
   ) => Effect.Effect<OrchestratorMcpRequestSecretResult, OrchestratorMcpFailure>;
-  /** Holds the call for the answer only with `blocking`; otherwise the answer comes as a message. */
+  /** Holds the call for the answer; once the run ends first, the answer comes as a message. */
   readonly askUser: (
     scope: McpInvocationScope,
     input: OrchestratorMcpAskUserInput,
@@ -2097,12 +2097,17 @@ const make = Effect.gen(function* () {
   });
 
   const readUserRequest = (threadId: ThreadId, requestId: RuntimeRequestId) =>
-    threadManagement.getThreadRecords(threadId, ["runtimeRequests"], { messageRoles: [] }).pipe(
-      Effect.map(({ runtimeRequests }) => runtimeRequests.find(({ id }) => id === requestId)),
-      Effect.mapError((error) =>
-        failure("orchestration_error", `Unable to read the request: ${errorMessage(error)}`),
-      ),
-    );
+    threadManagement
+      .getThreadRecords(threadId, ["runtimeRequests"], {
+        runtimeRequestIds: [requestId],
+        messageRoles: [],
+      })
+      .pipe(
+        Effect.map(({ runtimeRequests }) => runtimeRequests[0]),
+        Effect.mapError((error) =>
+          failure("orchestration_error", `Unable to read the request: ${errorMessage(error)}`),
+        ),
+      );
 
   /** The title of the card that `requestId` withdrew, if it replaced one on its topic. */
   const readReplacedCardTitle = (threadId: ThreadId, requestId: RuntimeRequestId) =>
@@ -2126,44 +2131,40 @@ const make = Effect.gen(function* () {
       );
 
   /**
-   * Holds a tool call until the user answers its request. Ends with the answered record, with
-   * `ended` once the run ends or a steer replaces its root (the request belonged to that attempt),
-   * or with nothing on timeout.
+   * Holds a tool call until the user answers its request. Ends with the answered record, or with
+   * `ended` once the run ends or a steer replaces its root (the request belonged to that attempt).
    */
-  const awaitUserAnswer = Effect.fn("OrchestratorMcpService.awaitUserAnswer")(
-    function* (input: {
-      readonly threadId: ThreadId;
-      readonly requestId: RuntimeRequestId;
-      readonly runId: RunId;
-      readonly nodeId: NodeId;
-      readonly timeoutMs?: number;
-    }) {
-      while (true) {
-        const records = yield* threadManagement
-          .getThreadRecords(input.threadId, ["runs", "runtimeRequests"], { messageRoles: [] })
-          .pipe(
-            Effect.mapError((error) =>
-              failure("orchestration_error", `Unable to read the request: ${errorMessage(error)}`),
-            ),
-          );
-        const request = records.runtimeRequests.find(({ id }) => id === input.requestId);
-        if (request !== undefined && request.status !== "pending") return request;
-        const run = records.runs.find(({ id }) => id === input.runId);
-        if (
-          run === undefined ||
-          ThreadManagementService.isTerminalRunStatus(run.status) ||
-          run.rootNodeId !== input.nodeId
-        ) {
-          return "ended" as const;
-        }
-        yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
+  const awaitUserAnswer = Effect.fn("OrchestratorMcpService.awaitUserAnswer")(function* (input: {
+    readonly threadId: ThreadId;
+    readonly requestId: RuntimeRequestId;
+    readonly runId: RunId;
+    readonly nodeId: NodeId;
+  }) {
+    while (true) {
+      const records = yield* threadManagement
+        .getThreadRecords(input.threadId, ["runs", "runtimeRequests"], {
+          runIds: [input.runId],
+          runtimeRequestIds: [input.requestId],
+          messageRoles: [],
+        })
+        .pipe(
+          Effect.mapError((error) =>
+            failure("orchestration_error", `Unable to read the request: ${errorMessage(error)}`),
+          ),
+        );
+      const [request] = records.runtimeRequests;
+      if (request !== undefined && request.status !== "pending") return request;
+      const [run] = records.runs;
+      if (
+        run === undefined ||
+        ThreadManagementService.isTerminalRunStatus(run.status) ||
+        run.rootNodeId !== input.nodeId
+      ) {
+        return "ended" as const;
       }
-    },
-    (effect, input) =>
-      effect.pipe(
-        Effect.timeoutOption(Duration.millis(input.timeoutMs ?? DEFAULT_SECRET_REQUEST_TIMEOUT_MS)),
-      ),
-  );
+      yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
+    }
+  });
 
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
@@ -3079,16 +3080,16 @@ const make = Effect.gen(function* () {
       const answered = yield* Effect.acquireUseRelease(
         record("pending"),
         () =>
-          awaitUserAnswer({
-            threadId,
-            requestId,
-            runId,
-            nodeId,
-            timeoutMs: Math.min(
-              input.timeoutMs ?? DEFAULT_SECRET_REQUEST_TIMEOUT_MS,
-              MAX_SECRET_REQUEST_TIMEOUT_MS,
+          awaitUserAnswer({ threadId, requestId, runId, nodeId }).pipe(
+            Effect.timeoutOption(
+              Duration.millis(
+                Math.min(
+                  input.timeoutMs ?? DEFAULT_SECRET_REQUEST_TIMEOUT_MS,
+                  MAX_SECRET_REQUEST_TIMEOUT_MS,
+                ),
+              ),
             ),
-          }),
+          ),
         (_, exit) =>
           Exit.isSuccess(exit) && Option.isSome(exit.value) && exit.value.value !== "ended"
             ? Effect.void
@@ -3172,48 +3173,49 @@ const make = Effect.gen(function* () {
               failure("orchestration_error", `Could not record the card: ${errorMessage(error)}`),
             ),
           );
-      yield* dispatch({
-        type: "card_request.record",
-        commandId: stableCommandId({ scope, requestKey: key, operation: "card" }),
-        threadId,
-        runId,
-        nodeId,
-        turnItemId,
-        title: input.title,
-        body: input.body,
-        topic: input.topic,
-        ...(input.field === undefined ? {} : { field: input.field }),
-        actions: input.actions,
-        held: input.blocking === true,
-      });
-      const replaced = yield* readReplacedCardTitle(threadId, requestId);
-      const replacedPart = replaced === undefined ? {} : { replaced };
-      const pending = { status: "pending" as const, ...replacedPart };
-      if (input.blocking !== true) return pending;
-
-      const outcome = (
-        request: OrchestrationV2RuntimeRequest | undefined,
-      ): OrchestratorMcpAskUserResult | undefined => {
-        if (request === undefined || request.status === "pending") return undefined;
-        if (request.replacedBy !== undefined) return { status: "replaced" };
-        return request.card === undefined
-          ? { status: "hidden" }
-          : { status: "answered", ...request.card, ...replacedPart };
-      };
-      // Once this call stops waiting, a later answer reaches the agent as a message.
+      // Once this call stops waiting without an answer, a later one reaches the agent as a message.
       const release = dispatch({
         type: "card_request.release",
         commandId: stableCommandId({ scope, requestKey: key, operation: "card-release" }),
         threadId,
         requestId,
       });
-      const waited = Option.getOrUndefined(
-        yield* awaitUserAnswer({ threadId, requestId, runId, nodeId }).pipe(
-          Effect.onInterrupt(() => release.pipe(Effect.ignore)),
-        ),
+      const { replaced, waited } = yield* Effect.acquireUseRelease(
+        dispatch({
+          type: "card_request.record",
+          commandId: stableCommandId({ scope, requestKey: key, operation: "card" }),
+          threadId,
+          runId,
+          nodeId,
+          turnItemId,
+          title: input.title,
+          body: input.body,
+          topic: input.topic,
+          ...(input.field === undefined ? {} : { field: input.field }),
+          actions: input.actions,
+        }),
+        () =>
+          Effect.all({
+            replaced: readReplacedCardTitle(threadId, requestId),
+            waited: awaitUserAnswer({ threadId, requestId, runId, nodeId }),
+          }),
+        (_, exit) =>
+          Exit.isSuccess(exit) && exit.value.waited !== "ended" ? Effect.void : release,
       );
-      if (waited !== undefined && waited !== "ended") return outcome(waited) ?? pending;
-      yield* release;
+      const replacedPart = replaced === undefined ? {} : { replaced };
+      const pending = { status: "pending" as const, ...replacedPart };
+
+      const outcome = (
+        request: OrchestrationV2RuntimeRequest | undefined,
+      ): OrchestratorMcpAskUserResult | undefined => {
+        if (request?.replacedBy !== undefined) return { status: "replaced" };
+        if (request?.status === "dismissed") return { status: "dismissed" };
+        if (request?.card !== undefined) {
+          return { status: "answered", ...request.card, ...replacedPart };
+        }
+        return undefined;
+      };
+      if (waited !== "ended") return outcome(waited) ?? pending;
       // The answer may have landed before the release did.
       return outcome(yield* readUserRequest(threadId, requestId)) ?? pending;
     }),

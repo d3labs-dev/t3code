@@ -56,6 +56,7 @@ import {
   type OrchestrationV2TurnItem,
   ProjectId,
   ProviderRequestKind,
+  RUN_STOPPED_BY_USER_REASON,
   type RunId,
   RuntimeRequestId,
   type ScheduledTaskId,
@@ -357,6 +358,17 @@ const activityOf = (
   return unread ? { status, since, unread } : { status, since };
 };
 
+const AWAITED_TASK_DESCRIPTION_LENGTH = 120;
+
+/** The brief's first line; a linked run's task has no brief. */
+const awaitedTaskDescription = (task: BotTask) => {
+  const firstLine = task.brief.trim().split("\n", 1)[0]?.trim() ?? "";
+  if (firstLine === "") return task.kind === "thread" ? "Coding thread" : "Peer Bot";
+  return firstLine.length <= AWAITED_TASK_DESCRIPTION_LENGTH
+    ? firstLine
+    : `${firstLine.slice(0, AWAITED_TASK_DESCRIPTION_LENGTH).trimEnd()}…`;
+};
+
 const iconsOf = (rules: BotIconRules) =>
   Object.values(rules).flatMap((steps) => steps.map((step) => step.icon));
 
@@ -376,6 +388,15 @@ type AskedRequest = Pick<RequestCard, "threadId" | "runId" | "requestId"> & {
 
 const isRequestCard = (item: OrchestrationV2TurnItem): item is RequestCard =>
   item.type === "approval_request" || item.type === "user_input_request";
+
+/**
+ * A Stop without a reason is the user's; agents and sends that cut a turn short give one. Marking
+ * the stop unresponsive later updates the same request, which must not act twice.
+ */
+const isUserStopRequest = (item: OrchestrationV2TurnItem) =>
+  item.type === "run_interrupt_request" &&
+  item.message === RUN_STOPPED_BY_USER_REASON &&
+  item.unresponsiveAt === undefined;
 
 const isApprovalKind = Schema.is(ProviderRequestKind);
 
@@ -648,6 +669,47 @@ const make = Effect.gen(function* () {
   const workStreaks = new Map<ThreadId, WorkStreak>();
 
   const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+
+  // Each sync sends the whole list it read, so one that read earlier must not land later.
+  const awaitedTasksLock = yield* Semaphore.make(1);
+
+  /**
+   * Copies the tasks the Bot still owes the user onto its thread, which holds the thread's finished
+   * turn while any is listed. A close wakes the Bot before this runs: cleared first, the turn that
+   * announced the work would show as done for a moment and be pushed.
+   */
+  const syncAwaitedTasks = Effect.fn("BotService.syncAwaitedTasks")(
+    function* (botId: BotId) {
+      const bot = Option.getOrUndefined(yield* store.get(botId));
+      if (bot === undefined) return;
+      const tasks = yield* store.listAwaitedTasks(bot.id);
+      yield* threads.dispatch({
+        type: "thread.awaited-bot-tasks.set",
+        commandId: CommandId.make(`bot-awaited-tasks:${bot.id}:${yield* randomUuidV4}`),
+        threadId: bot.threadId,
+        awaitedBotTasks: tasks.map((task) => ({
+          taskId: task.id,
+          description: awaitedTaskDescription(task),
+        })),
+      });
+    },
+    awaitedTasksLock.withPermits(1),
+    (effect, botId) =>
+      effect.pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Couldn't update the tasks a Bot waits on.", { botId, cause }),
+        ),
+      ),
+  );
+
+  const syncAllAwaitedTasks = store.list({ includeArchived: true }).pipe(
+    Effect.flatMap((bots) =>
+      Effect.forEach(bots, (bot) => syncAwaitedTasks(bot.id), { discard: true }),
+    ),
+    Effect.catch((cause) =>
+      Effect.logWarning("Couldn't update the tasks the Bots wait on.", { cause }),
+    ),
+  );
 
   // Clients upload an avatar as a data URL; the record keeps only the stored file's reference.
   const storeIcon = Effect.fn("BotService.storeIcon")(function* (folderPath: string, icon: string) {
@@ -1242,6 +1304,7 @@ const make = Effect.gen(function* () {
             }),
           ),
         );
+      yield* syncAllAwaitedTasks;
       yield* notifyChanged;
       return { botId: bot.id };
     },
@@ -1307,6 +1370,7 @@ const make = Effect.gen(function* () {
         updatedAt: yield* nowIso,
       })
       .pipe(Effect.mapError(failed("Couldn't move the Bot to its new thread.")));
+    yield* syncAwaitedTasks(bot.id);
     workStreaks.delete(bot.threadId);
     unreadBotThreads.delete(bot.threadId);
 
@@ -1318,6 +1382,18 @@ const make = Effect.gen(function* () {
         cause,
       });
     const deleteOldThread = `delete thread ${bot.threadId} once it is idle.`;
+    // Under the sync's lock, so a sync that read the old thread before the move lands first.
+    yield* threads
+      .dispatch({
+        type: "thread.awaited-bot-tasks.set",
+        commandId: CommandId.make(`bot-reset:${bot.id}:${resetId}:awaited`),
+        threadId: bot.threadId,
+        awaitedBotTasks: [],
+      })
+      .pipe(
+        awaitedTasksLock.withPermits(1),
+        Effect.mapError(unfinished("its old thread still waits on its tasks.", deleteOldThread)),
+      );
     // Before the delete: deleting a thread also deletes the scheduled tasks bound to it.
     const reboundScheduledTaskIds = yield* scheduledTasks
       .rebindThreadTasks({ fromThreadId: bot.threadId, toThreadId: launched.threadId })
@@ -1462,6 +1538,7 @@ const make = Effect.gen(function* () {
         ),
       );
       yield* store.markStaleWoken({ taskId: task.id, at: now });
+      yield* syncAwaitedTasks(task.requesterBotId);
     }
   });
 
@@ -1538,6 +1615,7 @@ const make = Effect.gen(function* () {
     if (Option.isNone(handedOver)) {
       return yield* invalidRequest(`Task ${taskId} isn't an open task you asked ${input.to} for.`);
     }
+    yield* syncAwaitedTasks(sender.id);
     // Keeps the brief's prefix, so this turn serves the task but isn't hidden like help.
     const noteId = `${BRIEF_PREFIX.handover}${taskId}:handover`;
     const sent = yield* sendToBotThread({
@@ -1619,6 +1697,7 @@ const make = Effect.gen(function* () {
             })
             .pipe(Effect.ignore),
         ),
+        Effect.ensuring(syncAwaitedTasks(sender.id)),
       );
       yield* notifyChanged;
       return {
@@ -1695,6 +1774,7 @@ const make = Effect.gen(function* () {
         ),
       );
     }
+    yield* syncAwaitedTasks(task.requesterBotId);
     return { task: closed.value };
   });
 
@@ -1981,7 +2061,7 @@ const make = Effect.gen(function* () {
     yield* wakeRequester(task, {
       key: `${BOT_WORK_WAKE_PREFIX.taskUpdate}${task.id}:blocked`,
       text: helpUpdate(target.value, task.id, "blocked", `${TEXT_THE_USER} what happened.`, body),
-    });
+    }).pipe(Effect.ensuring(syncAwaitedTasks(task.requesterBotId)));
   });
 
   /** Claims the outcome first, so however often it is seen, the Bot wakes once. */
@@ -2000,7 +2080,9 @@ const make = Effect.gen(function* () {
     });
     if (!claimed) return;
     yield* notifyChanged;
-    const runId = yield* wakeForThreadTask(task, claim.outcomeKey, status, outcome);
+    const runId = yield* wakeForThreadTask(task, claim.outcomeKey, status, outcome).pipe(
+      Effect.ensuring(syncAwaitedTasks(task.requesterBotId)),
+    );
     // Work for a help task reaches the user through the requester, so the helper owes no text.
     if (runId !== null && task.parentTaskId === null) {
       yield* store.recordOwedRun({ taskId: task.id, outcomeKey: claim.outcomeKey, runId });
@@ -2178,7 +2260,9 @@ const make = Effect.gen(function* () {
       createdAt: yield* nowIso,
       closedAt: null,
     });
-    if (Option.isSome(opened)) yield* notifyChanged;
+    if (Option.isNone(opened)) return;
+    yield* notifyChanged;
+    yield* syncAwaitedTasks(sender.value.id);
   });
 
   const notifyIfBotThread = Effect.fnUntraced(function* (threadId: ThreadId) {
@@ -2210,6 +2294,26 @@ const make = Effect.gen(function* () {
   const onChildWorkSettled = Effect.fnUntraced(function* (threadId: ThreadId) {
     const { threadTasks } = byKind(yield* store.findOpenTasksByTargetThread(threadId));
     yield* settleThreadAtRest(threadId, threadTasks);
+  });
+
+  /** The user stopped the Bot's thread, so it no longer owes them the work it was waiting on. */
+  const onBotThreadStopped = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const bot = Option.getOrUndefined(yield* store.findByThreadId(threadId));
+    if (bot === undefined) return;
+    const awaited = yield* store.listAwaitedTasks(bot.id);
+    if (awaited.length === 0) return;
+    const closedAt = yield* nowIso;
+    for (const task of awaited) {
+      yield* store.closeTask({
+        taskId: task.id,
+        from: ["open"],
+        status: "cancelled",
+        result: "The user stopped the Bot's thread.",
+        closedAt,
+      });
+    }
+    yield* notifyChanged;
+    yield* syncAwaitedTasks(bot.id);
   });
 
   const onRunEnded = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
@@ -2281,6 +2385,7 @@ const make = Effect.gen(function* () {
       });
       if (Option.isNone(opened)) return Option.none();
       yield* notifyChanged;
+      yield* syncAwaitedTasks(bot.value.id);
       return Option.some({ ...opened.value, watchedEnvironmentId: input.environmentId });
     },
     Effect.mapError(failed("Couldn't record the Bot's linked run.")),
@@ -2299,9 +2404,12 @@ const make = Effect.gen(function* () {
           wake.status,
           outcome,
         );
-      } else {
-        yield* wakeForThreadTask(task, wake.requestKey, "waiting", outcome);
+        return;
       }
+      // A look waits long enough for a Stop to cancel the task it read.
+      const current = Option.getOrUndefined(yield* store.getTask(task.id));
+      if (current?.status !== "open") return;
+      yield* wakeForThreadTask(task, wake.requestKey, "waiting", outcome);
     },
     Effect.mapError(failed("Couldn't wake the Bot for its linked run.")),
   );
@@ -2341,6 +2449,7 @@ const make = Effect.gen(function* () {
             const asked = askedByCard(event.payload);
             yield* onRequestPending(asked);
           }
+          if (isUserStopRequest(event.payload)) yield* onBotThreadStopped(event.threadId);
           return;
         case "thread.model-selection-updated":
         case "thread.provider-switched":
@@ -2401,6 +2510,7 @@ const make = Effect.gen(function* () {
             Effect.logWarning("Couldn't settle tasks whose runs ended while stopped.", { cause }),
           ),
         );
+        yield* syncAllAwaitedTasks;
         yield* Stream.runForEach(Stream.fromQueue(events), handleEvent);
       }).pipe(Effect.catch((cause) => Effect.logError("Bot reactor stopped.", { cause }))),
     );
