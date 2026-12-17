@@ -1352,6 +1352,26 @@ describe("v2 thread shell lists", () => {
       registry.dispose();
     }
   });
+  it("lists a Bot's coding thread here once among the Bot's agents", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const bot = v2ThreadShell;
+    const launchedId = ThreadId.make("bot-launched");
+    const launched = {
+      ...bot,
+      id: launchedId,
+      lineage: { parentThreadId: bot.id, relationshipToParent: null, rootThreadId: launchedId },
+      delegatedFrom: { environmentId, threadId: bot.id, title: bot.title },
+    };
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [bot, launched] });
+    const agentsAtom = threads.descendantSubagentsAtom({ environmentId, threadId: bot.id });
+    const unmount = registry.mount(agentsAtom);
+    try {
+      expect(registry.get(agentsAtom).map((thread) => thread.id)).toEqual([launchedId]);
+    } finally {
+      unmount();
+      registry.dispose();
+    }
+  });
 });
 
 describe("filterVisibleThreadListThreads", () => {
