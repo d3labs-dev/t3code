@@ -684,8 +684,8 @@ describe("makeRelayDeviceRegistrationRequest", () => {
         data: "fcm-token",
       });
       vi.mocked(Notifications.getNotificationChannelAsync).mockResolvedValue({
-        id: "agent-alerts",
-        name: "Agent alerts",
+        id: "agent-needs-you",
+        name: "Needs you",
         importance: Notifications.AndroidImportance.NONE,
       } as Awaited<ReturnType<typeof Notifications.getNotificationChannelAsync>>);
       if (channelState === "unavailable") {

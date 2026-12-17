@@ -680,7 +680,7 @@ class AgentNotificationChannelsTest {
       "activity_title" to "Agent activity"
     )
     manager.createNotificationChannel(
-      NotificationChannel("agent-alerts", "Agent alerts", NotificationManager.IMPORTANCE_NONE)
+      NotificationChannel("agent-needs-you", "Needs you", NotificationManager.IMPORTANCE_NONE)
     )
     AgentNotifications.receive(context, running)
     val initialCard = manager.activeNotifications.single()
@@ -793,7 +793,7 @@ class AgentNotificationsCompletionTest : AgentNotificationsFixture() {
   @Test
   @Config(sdk = [26, 33, 36])
   fun blockedAlertChannelKeepsTheFinishedCard() {
-    manager.getNotificationChannel("agent-alerts").importance = NotificationManager.IMPORTANCE_NONE
+    manager.getNotificationChannel("agent-updates").importance = NotificationManager.IMPORTANCE_NONE
     AgentNotifications.receive(
       context,
       finished("completion", System.currentTimeMillis() + 900000)

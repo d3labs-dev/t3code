@@ -11,7 +11,8 @@ Get push alerts, Live Activities, and home-screen widgets on iOS and Android whe
 ## Live updates and widgets
 
 - **Live progress**: Enable **Live Activity Updates** (iOS), **Agent Live Updates** (Android 16+, check **Live Update Settings** if missing), or **Ongoing Agent Activity** (older Android). Finished results stay visible for up to 15 minutes.
-- **Silent live updates (Android 8+)**: Keep **Ongoing agent activity** on and disable **Agent alerts** in Android system notification settings.
+- **Alert loudness (Android 8+)**: **Needs you** (approvals, questions, failures) pops up on screen. **Updates** (finished work) arrives without a pop-up. Change either one in Android system notification settings. Each thread keeps a single alert that its next one replaces.
+- **Silent live updates (Android 8+)**: Keep **Ongoing agent activity** on and turn off **Needs you** and **Updates**.
 - **iOS widget**: Add the **Agent Activity** widget to your Home Screen or Lock Screen (refreshes when you open T3; marks unfinished work stale after 10 minutes).
 
 ## Notes
