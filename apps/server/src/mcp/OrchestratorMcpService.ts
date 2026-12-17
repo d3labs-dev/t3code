@@ -2097,12 +2097,17 @@ const make = Effect.gen(function* () {
   });
 
   const readUserRequest = (threadId: ThreadId, requestId: RuntimeRequestId) =>
-    threadManagement.getThreadRecords(threadId, ["runtimeRequests"], { messageRoles: [] }).pipe(
-      Effect.map(({ runtimeRequests }) => runtimeRequests.find(({ id }) => id === requestId)),
-      Effect.mapError((error) =>
-        failure("orchestration_error", `Unable to read the request: ${errorMessage(error)}`),
-      ),
-    );
+    threadManagement
+      .getThreadRecords(threadId, ["runtimeRequests"], {
+        runtimeRequestIds: [requestId],
+        messageRoles: [],
+      })
+      .pipe(
+        Effect.map(({ runtimeRequests }) => runtimeRequests[0]),
+        Effect.mapError((error) =>
+          failure("orchestration_error", `Unable to read the request: ${errorMessage(error)}`),
+        ),
+      );
 
   /** The title of the card that `requestId` withdrew, if it replaced one on its topic. */
   const readReplacedCardTitle = (threadId: ThreadId, requestId: RuntimeRequestId) =>
@@ -2137,15 +2142,19 @@ const make = Effect.gen(function* () {
   }) {
     while (true) {
       const records = yield* threadManagement
-        .getThreadRecords(input.threadId, ["runs", "runtimeRequests"], { messageRoles: [] })
+        .getThreadRecords(input.threadId, ["runs", "runtimeRequests"], {
+          runIds: [input.runId],
+          runtimeRequestIds: [input.requestId],
+          messageRoles: [],
+        })
         .pipe(
           Effect.mapError((error) =>
             failure("orchestration_error", `Unable to read the request: ${errorMessage(error)}`),
           ),
         );
-      const request = records.runtimeRequests.find(({ id }) => id === input.requestId);
+      const [request] = records.runtimeRequests;
       if (request !== undefined && request.status !== "pending") return request;
-      const run = records.runs.find(({ id }) => id === input.runId);
+      const [run] = records.runs;
       if (
         run === undefined ||
         ThreadManagementService.isTerminalRunStatus(run.status) ||
