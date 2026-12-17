@@ -3184,11 +3184,12 @@ const make = Effect.gen(function* () {
       const outcome = (
         request: OrchestrationV2RuntimeRequest | undefined,
       ): OrchestratorMcpAskUserResult | undefined => {
-        if (request === undefined || request.status === "pending") return undefined;
-        if (request.replacedBy !== undefined) return { status: "replaced" };
-        return request.card === undefined
-          ? { status: "dismissed" }
-          : { status: "answered", ...request.card, ...replacedPart };
+        if (request?.replacedBy !== undefined) return { status: "replaced" };
+        if (request?.status === "dismissed") return { status: "dismissed" };
+        if (request?.card !== undefined) {
+          return { status: "answered", ...request.card, ...replacedPart };
+        }
+        return undefined;
       };
       // Once this call stops waiting, a later answer reaches the agent as a message.
       const release = dispatch({

@@ -6754,7 +6754,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     if (command.type === "thread.archive" || command.type === "thread.settle") {
-      yield* closeUnheldUserRequests({ command, events, threadId: command.threadId, now });
+      yield* closeUserRequests({ command, events, threadId: command.threadId, now });
     }
 
     if (liveSessions.length > 0) {
@@ -13064,31 +13064,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   /**
-   * Closes the link and card requests still waiting for the user that no tool call waits on.
-   * Nobody is woken: settling or archiving the thread means the user is done with it.
+   * Closes the link and card requests still waiting for the user: on settle those no tool call
+   * waits on, on archive all, since archiving cancels their records. Nobody is woken: settling or
+   * archiving the thread means the user is done with it.
    */
-  const closeUnheldUserRequests = Effect.fn("orchestrationV2.closeUnheldUserRequests")(
-    function* (input: {
-      readonly command: OrchestrationV2ServerCommand;
-      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-      readonly threadId: ThreadId;
-      readonly now: DateTime.Utc;
-    }) {
-      const { turnItems, runtimeRequests } = yield* projectionStore
-        .getThreadRecords(input.threadId, ["turnItems", "runtimeRequests"], {
-          turnItemTypes: ["link_request", "card_request", "bot_design_request"],
-          turnItemStatuses: ["waiting"],
-          messageRoles: [],
-        })
-        .pipe(mapDispatchError(input.command));
-      yield* settleUserRequests({
-        ...input,
-        items: turnItems,
-        records: runtimeRequests.filter((request) => request.responseCapability.type === "message"),
-        status: "cancelled",
-      });
-    },
-  );
+  const closeUserRequests = Effect.fn("orchestrationV2.closeUserRequests")(function* (input: {
+    readonly command: OrchestrationV2ServerCommand;
+    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly threadId: ThreadId;
+    readonly now: DateTime.Utc;
+  }) {
+    const { turnItems, runtimeRequests } = yield* projectionStore
+      .getThreadRecords(input.threadId, ["turnItems", "runtimeRequests"], {
+        turnItemTypes: ["link_request", "card_request", "bot_design_request"],
+        turnItemStatuses: ["waiting"],
+        messageRoles: [],
+      })
+      .pipe(mapDispatchError(input.command));
+    yield* settleUserRequests({
+      ...input,
+      items: turnItems,
+      records: runtimeRequests.filter(
+        (request) =>
+          input.command.type === "thread.archive" || request.responseCapability.type === "message",
+      ),
+      status: "cancelled",
+    });
+  });
 
   /**
    * Ends the pending records of `items` with `status`, and their items with it. Items with no

@@ -539,3 +539,24 @@ it.effect("an answer given before the waiting call sees its run end reaches the 
     assert.include(wakes[0]!.text, "in their own words: Merge after lunch");
   }).pipe(Effect.provide(orchestration)),
 );
+
+it.effect("archiving the thread closes a waiting card, and the call does not hear dismissed", () =>
+  Effect.gen(function* () {
+    yield* seedRunningThread;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const call = yield* (yield* mcpService).askUser(scope, mergeCard).pipe(Effect.forkChild);
+    yield* settle;
+    yield* orchestrator.dispatch({
+      type: "thread.archive",
+      commandId: CommandId.make("archive-thread"),
+      threadId,
+    });
+    yield* TestClock.adjust(Duration.seconds(1));
+    assert.deepEqual(yield* Fiber.join(call), { status: "pending" });
+
+    const { turnItems } = yield* orchestrator.getThreadRecords(threadId, ["turnItems"]);
+    const card = turnItems.find((item) => item.type === "card_request");
+    assert.equal(card?.status, "cancelled");
+    assert.equal((yield* cardRequest)?.status, "cancelled");
+  }).pipe(Effect.provide(orchestration)),
+);
