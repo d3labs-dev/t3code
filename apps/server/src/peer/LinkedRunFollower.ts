@@ -86,14 +86,18 @@ const make = Effect.gen(function* () {
     return { outcome, requestKey: asked?.itemId ?? "waiting" };
   });
 
+  // A send while a look waits moves the task to the run it started, so each look reads it again.
+  const openTask = (taskId: BotStore.LinkedThreadTask["id"]) =>
+    store
+      .listOpenLinkedThreadTasks()
+      .pipe(Effect.map((open) => open.find((task) => task.id === taskId)));
+
   /** One wait on the thread there; true once its rest woke the Bot. */
   const lookOnce = Effect.fn("LinkedRunFollower.lookOnce")(function* (
-    followed: BotStore.LinkedThreadTask,
+    taskId: BotStore.LinkedThreadTask["id"],
   ) {
-    // A send while this waits moves the task to the run it started, so each look reads it again.
-    const task = (yield* store.listOpenLinkedThreadTasks()).find((open) => open.id === followed.id);
+    const task = yield* openTask(taskId);
     if (task === undefined) return true;
-    const runId = task.watchedRunId;
     // A Bot's deletion deletes the tasks it asked for, so nothing is left to wake.
     const bot = Option.getOrUndefined(yield* store.get(task.requesterBotId));
     if (bot === undefined) return true;
@@ -103,29 +107,42 @@ const make = Effect.gen(function* () {
       "bot-link",
       task.targetThreadId,
     );
-    const waited = yield* forwarding.waitForThread(scope, task.watchedEnvironmentId, {
-      threadId: task.targetThreadId,
-      runId,
-      timeoutMs: MAX_WAIT_TIMEOUT_MS,
-      // Its run can end while its own subagents or awaited jobs still hold it, as
-      // RemoteDelegation's tasks wait out. An older peer ignores this and reports the run alone.
-      untilDelegatedWorkSettled: true,
-    });
+    const waitThere = (runId: RunId | undefined) =>
+      forwarding.waitForThread(scope, task.watchedEnvironmentId, {
+        threadId: task.targetThreadId,
+        ...(runId === undefined ? {} : { runId }),
+        timeoutMs: MAX_WAIT_TIMEOUT_MS,
+        // A run can end while subagents or awaited jobs still hold the thread, as
+        // RemoteDelegation's tasks wait out. An older peer ignores this and reports the run alone.
+        untilDelegatedWorkSettled: true,
+      });
+    // A wait on the sent run leaves out work an earlier run still runs, so once the sent run is
+    // done the thread as a whole must rest too, as a coding thread here does.
+    const sent = yield* waitThere(task.watchedRunId);
+    const waited = sent.timedOut ? sent : yield* waitThere(undefined);
     if (waited.timedOut) {
       // A run waiting on a question never ends the wait; it shows once the wait runs out.
-      if (waited.status !== "waiting") return false;
-      const { outcome, requestKey } = yield* readRun(scope, task, runId, true);
+      if (waited.status !== "waiting" || waited.runId === null) return false;
+      const { outcome, requestKey } = yield* readRun(scope, task, waited.runId, true);
       yield* bots.wakeForLinkedRun(task, { type: "waiting", requestKey, outcome });
       return false;
     }
-    const resultRun = waited.resultRun ?? { runId, status: waited.status };
+    const resultRun = waited.resultRun ?? {
+      runId: waited.runId ?? task.watchedRunId,
+      status: waited.status,
+    };
     const { outcome } = yield* readRun(scope, task, resultRun.runId, false);
     yield* bots.wakeForLinkedRun(task, { type: "ended", status: resultRun.status, outcome });
     return true;
   });
 
-  const unavailable = (task: BotStore.LinkedThreadTask, reason: string) =>
-    bots.wakeForLinkedRun(task, {
+  const unavailable = Effect.fnUntraced(function* (
+    taskId: BotStore.LinkedThreadTask["id"],
+    reason: string,
+  ) {
+    const task = yield* openTask(taskId);
+    if (task === undefined) return;
+    yield* bots.wakeForLinkedRun(task, {
       type: "ended",
       status: "unavailable",
       outcome: {
@@ -136,17 +153,20 @@ const make = Effect.gen(function* () {
         pullRequest: null,
       },
     });
+  });
 
   const followTask = (task: BotStore.LinkedThreadTask) =>
     followOne(
       task.id,
       RemoteDelegation.follow({
         retry,
-        lookOnce: lookOnce(task),
+        lookOnce: lookOnce(task.id),
         onRefused: (error) =>
-          RemoteDelegation.isFinal(error) ? unavailable(task, error.message) : Effect.fail(error),
+          RemoteDelegation.isFinal(error)
+            ? unavailable(task.id, error.message)
+            : Effect.fail(error),
         onGaveUp: unavailable(
-          task,
+          task.id,
           `Following the thread ${task.targetThreadId} there failed repeatedly, so it may still run.`,
         ),
       }),

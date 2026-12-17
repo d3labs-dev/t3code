@@ -2841,8 +2841,9 @@ const runThere = (input: {
     const there: Partial<PeerForwarding.PeerForwarding["Service"]> = {
       waitForThread: (_scope, environmentId, wait) =>
         Effect.gen(function* () {
+          // A wait without a run asks whether the thread as a whole rests; here, this run is all of it.
           assert.deepStrictEqual(
-            [environmentId, wait.threadId, wait.runId],
+            [environmentId, wait.threadId, wait.runId ?? input.runId],
             [mac, input.threadId, input.runId],
           );
           const base = { threadId: input.threadId, runId: input.runId };
@@ -3136,13 +3137,13 @@ it.effect(
                 yield* Deferred.succeed(followedLatest, undefined);
                 yield* Deferred.await(latestEnded);
               }
-              const runId = wait.runId ?? null;
+              const runId = wait.runId ?? latestRunId;
               return {
                 threadId,
                 runId,
                 status: "completed" as const,
                 timedOut: false,
-                ...(runId === null ? {} : { resultRun: { runId, status: "completed" as const } }),
+                resultRun: { runId, status: "completed" as const },
               };
             }),
           readThread: () =>
