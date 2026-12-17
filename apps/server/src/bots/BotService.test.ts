@@ -807,6 +807,7 @@ it.effect(
         );
         assert.deepStrictEqual(
           harness.dispatched
+            .filter((command) => command.type !== "thread.awaited-bot-tasks.set")
             .slice(-1)
             .map((command) => [command.type, "threadId" in command ? command.threadId : null]),
           [["thread.delete", scout.threadId]],
@@ -3634,6 +3635,56 @@ it.effect(
         );
         assert.include(wake!.text, "Waiting on the user to answer a card request; only they can.");
         assert.notInclude(wake!.text, "t3_pending_request");
+      }),
+    ),
+);
+
+it.effect(
+  "holds a Bot's thread on the coding thread it set working, and wakes it before letting go",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        yield* bots.start();
+        const [engineer, scribe] = yield* createBots(bots, ["Engineer", "Scribe"]);
+        const awaitedBy = (bot: BotRecord) =>
+          harness.dispatched
+            .flatMap((command) =>
+              command.type === "thread.awaited-bot-tasks.set" && command.threadId === bot.threadId
+                ? [command.awaitedBotTasks.map(({ description }) => description)]
+                : [],
+            )
+            .at(-1) ?? [];
+
+        const codingThreadId = harness.addThread("Fix login");
+        const codingRunId = RunId.make(harness.nextId("run"));
+        yield* Queue.offer(
+          harness.events,
+          messageUpdated(
+            message({
+              id: harness.nextId("message"),
+              threadId: codingThreadId,
+              runId: codingRunId,
+              role: "user",
+              text: "Fix the login redirect.\n\nThe callback drops the next param.",
+              createdBy: "agent",
+              senderThreadId: engineer!.threadId,
+            }),
+          ),
+        );
+        yield* harness.flushReactor(scribe!);
+        assert.deepStrictEqual(awaitedBy(engineer!), ["Fix the login redirect."]);
+
+        let awaitedAtWake: ReadonlyArray<string> = [];
+        harness.afterNextSend(() =>
+          Effect.sync(() => {
+            awaitedAtWake = awaitedBy(engineer!);
+          }),
+        );
+        yield* Queue.offer(harness.events, runUpdated(codingThreadId, codingRunId, "completed"));
+        const [wake] = yield* harness.sentUntilFlushed(scribe!);
+        assert.strictEqual(wake!.threadId, engineer!.threadId);
+        assert.deepStrictEqual(awaitedAtWake, ["Fix the login redirect."]);
+        assert.deepStrictEqual(awaitedBy(engineer!), []);
       }),
     ),
 );
