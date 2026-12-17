@@ -3164,20 +3164,35 @@ const make = Effect.gen(function* () {
               failure("orchestration_error", `Could not record the card: ${errorMessage(error)}`),
             ),
           );
-      yield* dispatch({
-        type: "card_request.record",
-        commandId: stableCommandId({ scope, requestKey: key, operation: "card" }),
+      // Once this call stops waiting without an answer, a later one reaches the agent as a message.
+      const release = dispatch({
+        type: "card_request.release",
+        commandId: stableCommandId({ scope, requestKey: key, operation: "card-release" }),
         threadId,
-        runId,
-        nodeId,
-        turnItemId,
-        title: input.title,
-        body: input.body,
-        topic: input.topic,
-        ...(input.field === undefined ? {} : { field: input.field }),
-        actions: input.actions,
+        requestId,
       });
-      const replaced = yield* readReplacedCardTitle(threadId, requestId);
+      const { replaced, waited } = yield* Effect.acquireUseRelease(
+        dispatch({
+          type: "card_request.record",
+          commandId: stableCommandId({ scope, requestKey: key, operation: "card" }),
+          threadId,
+          runId,
+          nodeId,
+          turnItemId,
+          title: input.title,
+          body: input.body,
+          topic: input.topic,
+          ...(input.field === undefined ? {} : { field: input.field }),
+          actions: input.actions,
+        }),
+        () =>
+          Effect.all({
+            replaced: readReplacedCardTitle(threadId, requestId),
+            waited: awaitUserAnswer({ threadId, requestId, runId, nodeId }),
+          }),
+        (_, exit) =>
+          Exit.isSuccess(exit) && exit.value.waited !== "ended" ? Effect.void : release,
+      );
       const replacedPart = replaced === undefined ? {} : { replaced };
       const pending = { status: "pending" as const, ...replacedPart };
 
@@ -3191,18 +3206,7 @@ const make = Effect.gen(function* () {
         }
         return undefined;
       };
-      // Once this call stops waiting, a later answer reaches the agent as a message.
-      const release = dispatch({
-        type: "card_request.release",
-        commandId: stableCommandId({ scope, requestKey: key, operation: "card-release" }),
-        threadId,
-        requestId,
-      });
-      const waited = yield* awaitUserAnswer({ threadId, requestId, runId, nodeId }).pipe(
-        Effect.onInterrupt(() => release.pipe(Effect.ignore)),
-      );
       if (waited !== "ended") return outcome(waited) ?? pending;
-      yield* release;
       // The answer may have landed before the release did.
       return outcome(yield* readUserRequest(threadId, requestId)) ?? pending;
     }),
