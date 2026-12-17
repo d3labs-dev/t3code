@@ -679,7 +679,8 @@ function BotGroupHeading(props: {
           event.preventDefault();
           void showMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
         }}
-        accessory={<span className="font-normal tabular-nums">{group.bots.length}</span>}
+        // The header hides its rule only when given an accessory; Bot groups show no rule.
+        accessory={<></>}
       >
         {name ?? gt`Ungrouped`}
       </CollapsibleSectionHeader>
