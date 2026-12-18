@@ -9097,7 +9097,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         from <= -1
           ? sql`${hasRenderMarker} AND ${itemInRuns}`
           : sql`CASE WHEN ${itemInRuns} THEN ${hasRenderMarker} ELSE 0 END`;
-      const [messages, renders, answerFiles] = yield* Effect.all([
+      const [messages, renders, answerFiles, cardFiles] = yield* Effect.all([
         sql<{ id: string }>`
       SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
       FROM orchestration_v2_projection_messages AS message,
@@ -9121,10 +9121,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         AND item.type = 'user_input_request'
         AND ${runOrdinalBetween("item.run_id", from, through)}
     `,
+        sql<{ id: string }>`
+      SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
+      FROM orchestration_v2_projection_turn_items AS item
+      JOIN orchestration_v2_projection_runtime_requests AS request
+        ON request.thread_id = item.thread_id
+        AND request.runtime_request_id = json_extract(item.payload_json, '$.requestId'),
+        json_each(request.payload_json, '$.card.attachments') AS attachment
+      WHERE item.thread_id = ${threadId}
+        AND item.type = 'card_request'
+        AND ${runOrdinalBetween("item.run_id", from, through)}
+    `,
       ]);
       return [
         ...messages.map((row) => row.id),
         ...answerFiles.map((row) => row.id),
+        ...cardFiles.map((row) => row.id),
         ...threadHtmlRenderAttachmentIds(
           threadId,
           renders.map((row) => {

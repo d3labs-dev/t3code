@@ -169,7 +169,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
           enumerable: true,
         });
       }
-      // An answer by message carries its files as message attachments, not paths in its text.
+      // An answer by message, or to a card, carries its files as attachments, not paths in its text.
       const { runtimeRequests } = yield* threads
         .getThreadRecords(command.threadId, ["runtimeRequests"], {
           runtimeRequestStatuses: ["pending"],
@@ -183,10 +183,10 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
               }),
           ),
         );
-      const answersByMessage =
-        runtimeRequests.find((request) => request.id === command.requestId)?.responseCapability
-          .type === "message";
-      const answers = answersByMessage
+      const request = runtimeRequests.find((candidate) => candidate.id === command.requestId);
+      const keepsFilesApart =
+        request?.kind === "card" || request?.responseCapability.type === "message";
+      const answers = keepsFilesApart
         ? (command.answers ?? {})
         : yield* appendUserInputAttachmentPaths({
             answers: command.answers ?? {},
@@ -209,22 +209,24 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
         Effect.tap((result) => {
           // Replayed receipts refer to the first answer; release this attempt's unused copies only with a resolved item.
           // Missing questionAnswer means no accepted attachments; missing resolution leaves delivery ambiguous.
-          const answeredItems = result.storedEvents.flatMap(({ event }) =>
+          const keptFiles = result.storedEvents.flatMap(({ event }) =>
             event.type === "turn-item.updated" &&
             event.payload.type === "user_input_request" &&
             event.payload.requestId === command.requestId
-              ? [event.payload]
-              : [],
-          );
-          return answeredItems.length > 0
-            ? releaseUnusedClaims(
-                claimedPaths,
-                answeredItems.flatMap((item) =>
-                  item.questionAnswer === undefined
+              ? [
+                  event.payload.questionAnswer === undefined
                     ? []
-                    : Object.values(item.questionAnswer.attachmentsByQuestionId).flat(),
-                ),
-              )
+                    : Object.values(event.payload.questionAnswer.attachmentsByQuestionId).flat(),
+                ]
+              : event.type === "runtime-request.updated" &&
+                  event.payload.kind === "card" &&
+                  event.payload.id === command.requestId &&
+                  event.payload.card !== undefined
+                ? [event.payload.card.attachments ?? []]
+                : [],
+          );
+          return keptFiles.length > 0
+            ? releaseUnusedClaims(claimedPaths, keptFiles.flat())
             : Effect.void;
         }),
         Effect.tapError((error) =>

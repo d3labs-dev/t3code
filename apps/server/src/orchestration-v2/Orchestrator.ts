@@ -999,6 +999,9 @@ type BotDesignRequestItem = Extract<
 
 /** The message that brings a later answer to the agent that asked without waiting. */
 function cardAnswerText(card: CardRequestItem, answer: OrchestrationV2CardAnswer): string {
+  if (!("actionId" in answer) && !("reply" in answer)) {
+    return `The user answered your card "${card.title}" with the attached files.`;
+  }
   if ("reply" in answer) {
     return `The user answered your card "${card.title}" in their own words: ${answer.reply}`;
   }
@@ -13490,9 +13493,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (request.kind !== "card" || command.answers === undefined) {
       return yield* fail("Answer this request in its own card.");
     }
-    if (command.attachmentsByQuestionId !== undefined) return yield* fail("A card takes no files.");
     const item = yield* loadRequestItem(command, request, "card_request");
-    const answer = cardAnswer(item, command.answers);
+    const files = Object.values(command.attachmentsByQuestionId ?? {}).flat();
+    const answer = cardAnswer(item, command.answers, files.length === 0 ? undefined : files);
     const problem = cardAnswerProblem(item, answer);
     if (problem !== undefined) return yield* fail(problem);
     const now = yield* DateTime.now;
@@ -13530,7 +13533,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           outcome: "completed",
           summary: `Answered: ${item.title ?? "card"}`,
         },
-        attachments: [],
+        attachments: answer.attachments ?? [],
         dispatchMode: { type: "queue_after_active" },
         createdBy: "agent",
         creationSource: "server",
