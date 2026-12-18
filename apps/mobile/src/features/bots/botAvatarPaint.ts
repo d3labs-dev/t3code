@@ -98,6 +98,22 @@ export interface BotAvatarThemeColors {
   readonly surface: string;
 }
 
+export function botAvatarThemeColors(
+  colors: Readonly<
+    Record<
+      "--color-primary" | "--color-primary-foreground" | "--color-foreground" | "--color-card",
+      string
+    >
+  >,
+): BotAvatarThemeColors {
+  return {
+    primary: colors["--color-primary"],
+    primaryForeground: colors["--color-primary-foreground"],
+    foreground: colors["--color-foreground"],
+    surface: colors["--color-card"],
+  };
+}
+
 export interface BotAvatarPaint {
   readonly fill: string;
   readonly stroke: string | undefined;

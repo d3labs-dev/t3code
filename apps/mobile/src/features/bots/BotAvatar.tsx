@@ -7,6 +7,7 @@ import {
   type BotAvatarShape,
   type BotVisualStyle,
   botAvatarExpression,
+  botAvatarEyesPath,
   DEFAULT_BOT_AVATAR_SHAPE,
   resolveBotAvatarGlyph,
 } from "@t3tools/client-runtime/bot-avatar";
@@ -16,14 +17,14 @@ import { Image } from "expo-image";
 import { msg, type Msg } from "gt-react-native";
 import { type ReactNode, useState } from "react";
 import { View } from "react-native";
-import Svg, { G, Path, Rect } from "react-native-svg";
+import Svg, { Path } from "react-native-svg";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { assetImageSource } from "../../lib/assetImageSource";
 import { botAvatarUrlAtom } from "../../state/assets";
 import { botsEnvironment } from "../../state/bots";
-import { botAvatarPaint } from "./botAvatarPaint";
+import { botAvatarPaint, botAvatarThemeColors } from "./botAvatarPaint";
 import { useBotVisualStyle } from "./botFormHelpers";
 
 export type BotAvatarSize = "xs" | "sm" | "md" | "lg" | "xl";
@@ -84,24 +85,7 @@ function BotFace(props: {
       />
     );
   }
-  const shift = props.expression === "focused" ? 0.7 * scale : 0;
-  const width = (props.expression === "attentive" ? 3.3 : 2.7) * scale;
-  const height =
-    (props.expression === "attentive" ? 4.5 : props.expression === "focused" ? 3.7 : 4.2) * scale;
-  return (
-    <G fill={props.color}>
-      {centers.map((cx) => (
-        <Rect
-          key={cx}
-          x={cx + shift - width / 2}
-          y={y - shift - height / 2}
-          width={width}
-          height={height}
-          rx={width / 2}
-        />
-      ))}
-    </G>
-  );
+  return <Path d={botAvatarEyesPath(props.eyes, props.expression)} fill={props.color} />;
 }
 
 /** A bare silhouette for shape pickers. */
@@ -195,12 +179,7 @@ export function BotAvatar({
         }),
   );
   const dimension = SIZE_PX[size];
-  const paint = botAvatarPaint(color, visualStyle ?? preferredStyle, {
-    primary: colors["--color-primary"],
-    primaryForeground: colors["--color-primary-foreground"],
-    foreground: colors["--color-foreground"],
-    surface: colors["--color-card"],
-  });
+  const paint = botAvatarPaint(color, visualStyle ?? preferredStyle, botAvatarThemeColors(colors));
   const dotSize = STATUS_DOT_PX[size];
   const dotColor =
     status === "working"

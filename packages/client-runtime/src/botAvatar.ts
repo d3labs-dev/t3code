@@ -227,6 +227,26 @@ export function botAvatarExpression(status: BotStatus | null, muted: boolean): B
   }
 }
 
+/** Both open eyes as one fill path in the shape's 24-unit box, each a pill as wide as it is round. */
+export function botAvatarEyesPath(
+  eyes: BotAvatarEyes,
+  expression: Exclude<BotAvatarExpression, "error" | "asleep">,
+): string {
+  const { x, y, gap, scale } = eyes;
+  const shift = expression === "focused" ? 0.7 * scale : 0;
+  const width = (expression === "attentive" ? 3.3 : 2.7) * scale;
+  const height = (expression === "attentive" ? 4.5 : expression === "focused" ? 3.7 : 4.2) * scale;
+  const radius = width / 2;
+  const top = y - shift - height / 2;
+  return [x - gap, x + gap]
+    .map(
+      (cx) =>
+        `M${cx + shift - radius} ${top + radius}a${radius} ${radius} 0 0 1 ${width} 0` +
+        `v${height - width}a${radius} ${radius} 0 0 1 ${-width} 0Z`,
+    )
+    .join("");
+}
+
 export const BOT_THEME_COLOR = "theme";
 
 export const BOT_AVATAR_COLORS = [
