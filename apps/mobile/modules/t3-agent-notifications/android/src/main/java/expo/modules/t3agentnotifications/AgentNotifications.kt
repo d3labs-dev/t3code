@@ -32,6 +32,7 @@ import com.google.firebase.messaging.RemoteMessage
 import expo.modules.notifications.service.ExpoFirebaseMessagingService
 import java.io.File
 import java.security.MessageDigest
+import kotlin.math.abs
 
 class AgentMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
@@ -60,6 +61,15 @@ class AgentActivityExpiryReceiver : BroadcastReceiver() {
   }
 }
 
+internal const val READ_AT = "read_at"
+
+class AgentAlertReadReceiver : BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent) {
+    val group = intent.data?.schemeSpecificPart ?: return
+    AgentNotifications.markRead(context, group, intent.getLongExtra(READ_AT, 0))
+  }
+}
+
 /** Handles data pushes natively so delivery does not depend on a running JS bridge. */
 object AgentNotifications {
   private const val STORE = "t3-agent-notifications"
@@ -75,6 +85,10 @@ object AgentNotifications {
   private const val MAX_MESSAGE_AGE_MS = 10 * 60 * 1000L
   private const val RUNNING_LIFETIME_MS = 2 * 60 * 60 * 1000L
   private const val MAX_LIFETIME_MS = 24 * 60 * 60 * 1000L
+  // Reads belong to an environment's thread, not to push registration, so clear() keeps them.
+  private const val READS_STORE = "t3-agent-alert-reads"
+  private const val ALERT_READS = "alertReads"
+  private const val MAX_ALERT_READS = 64
   private const val BOT_AVATAR_DIR = "bot-avatars"
   private const val MAX_BOT_AVATARS = 64
 
@@ -157,6 +171,51 @@ object AgentNotifications {
   }
 
   @Volatile private var threadOnScreen: String? = null
+
+  @Volatile var readListener: (() -> Unit)? = null
+
+  /**
+   * Dismisses a thread's alert and keeps it read until the app tells its server. The read is
+   * stamped with the alert's server time, as opening a thread sends the server's own time, so a
+   * skewed phone clock neither leaves this reply unread nor marks a later one read.
+   */
+  @Synchronized
+  fun markRead(context: Context, group: String, readAt: Long) {
+    manager(context).cancel("$ALERT_THREAD_TAG$group", 0)
+    val prefs = context.getSharedPreferences(READS_STORE, Context.MODE_PRIVATE)
+    saveReads(prefs, pendingReads(prefs, System.currentTimeMillis()) - group + (group to readAt))
+    readListener?.invoke()
+  }
+
+  /** Thread groups read from an alert that the app has not yet reported, with when. */
+  @Synchronized
+  fun pendingReads(context: Context, now: Long = System.currentTimeMillis()): Map<String, Long> =
+    pendingReads(context.getSharedPreferences(READS_STORE, Context.MODE_PRIVATE), now)
+
+  @Synchronized
+  fun forgetRead(context: Context, group: String, readAt: Long) {
+    val prefs = context.getSharedPreferences(READS_STORE, Context.MODE_PRIVATE)
+    val reads = pendingReads(prefs, System.currentTimeMillis())
+    // A later read of the same thread stays until the app reports it too.
+    if (reads[group] == readAt) saveReads(prefs, reads - group)
+  }
+
+  // A read the app could not report within a day is about a thread it can no longer reach. Reads
+  // carry server time, so the window spans both ways for a phone whose clock runs behind.
+  private fun pendingReads(prefs: SharedPreferences, now: Long): Map<String, Long> =
+    prefs.getString(ALERT_READS, null)?.lines().orEmpty()
+      .mapNotNull { line ->
+        val parts = line.split('\t', limit = 2)
+        parts.getOrNull(1)?.let { group -> parts[0].toLongOrNull()?.let { group to it } }
+      }
+      .filter { (_, at) -> abs(now - at) <= MAX_LIFETIME_MS }
+      .toMap()
+
+  private fun saveReads(prefs: SharedPreferences, reads: Map<String, Long>) {
+    val kept = reads.entries.toList().takeLast(MAX_ALERT_READS)
+    prefs.edit().putString(ALERT_READS, kept.joinToString("\n") { "${it.value}\t${it.key}" })
+      .apply()
+  }
 
   fun setThreadOnScreen(path: String?) {
     threadOnScreen = path
@@ -281,8 +340,32 @@ object AgentNotifications {
           .addMessage(body, sentAt, bot),
       )
     }
+    if (threadGroup != null && data["alert_mark_read"] == "1") {
+      val readAt = data["updated_at"]?.toLongOrNull() ?: System.currentTimeMillis()
+      builder.addAction(markReadAction(context, threadGroup, readAt))
+    }
     manager(context).notify(tag, id, builder.build())
     postGroupSummary(context, scheme, group, data)
+  }
+
+  // The group rides in the data URI, which keeps each thread's PendingIntent distinct.
+  private fun markReadAction(
+    context: Context,
+    group: String,
+    readAt: Long
+  ): NotificationCompat.Action {
+    val intent = PendingIntent.getBroadcast(
+      context,
+      0,
+      Intent(context, AgentAlertReadReceiver::class.java)
+        .setData(Uri.fromParts("t3-alert-read", group, null))
+        .putExtra(READ_AT, readAt),
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    return NotificationCompat.Action.Builder(0, "Mark as read", intent)
+      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+      .setShowsUserInterface(false)
+      .build()
   }
 
   /**

@@ -140,6 +140,23 @@ describe("deliveryForDevice", () => {
     expect(Array.from(bodyFor(botSays("🚀".repeat(200)))!)).toHaveLength(90);
   });
 
+  it("offers Mark as read on a Bot's alerts except an approval", () => {
+    const running = threadState("a", "running");
+    const markReadFor = (state: RelayAgentActivityState, bot: ThreadAlert["bot"]) =>
+      deliver({
+        before: [running],
+        after: [state],
+        changed: state,
+        threadAlerts: new Map([["a", { detail: "Ready?", bot }]]),
+      })?.data.alert_mark_read;
+    const botAlert = botSays("Ready?").bot;
+
+    expect(markReadFor(threadState("a", "completed"), botAlert)).toBe("1");
+    expect(markReadFor(threadState("a", "waiting_for_input"), botAlert)).toBe("1");
+    expect(markReadFor(threadState("a", "waiting_for_approval"), botAlert)).toBeUndefined();
+    expect(markReadFor(threadState("a", "completed"), null)).toBeUndefined();
+  });
+
   it("cuts a long thread title at a word break", () => {
     const state = {
       ...threadState("a", "completed"),
