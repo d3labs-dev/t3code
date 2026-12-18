@@ -19,7 +19,7 @@ object BotFaces {
   private const val ICON_PX = 192
 
   // The farthest point of the shape's outline, as a share of the disc's radius.
-  private const val SHAPE_REACH = 0.8f
+  private const val SHAPE_REACH = 0.9f
   private const val OUTLINE_SAMPLE_STEP = 0.25f
 
   /** Replaces every saved face with [facesJson], an object of faces keyed by Bot id. */
