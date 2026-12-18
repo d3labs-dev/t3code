@@ -49,7 +49,6 @@ function OwnWork({
   const index = useBotsIndex();
   const tasks = useBotTasks(environmentId, bot.id);
   const running = useRunningCodingThreadKeys();
-  const [finishedOpen, setFinishedOpen] = useState(false);
   const work = splitBotWork([
     ...codingThreadWork(
       index.codingThreadsByBotKey.get(botKey(environmentId, bot.id)) ?? [],
@@ -67,16 +66,7 @@ function OwnWork({
           <WorkRows items={work.active} onOpen={onOpen} />
         </ListSection>
       )}
-      {work.finished.length === 0 ? null : (
-        <CollapsibleListSection
-          title={gt`Finished`}
-          count={work.finished.length}
-          expanded={finishedOpen}
-          onToggle={() => setFinishedOpen(!finishedOpen)}
-        >
-          <WorkRows items={work.finished} onOpen={onOpen} />
-        </CollapsibleListSection>
-      )}
+      <FinishedWork title={gt`Finished`} items={work.finished} onOpen={onOpen} />
     </View>
   );
 }
@@ -93,7 +83,6 @@ function EveryBotWork({
   const tasks = useBotTasks(entry.environmentId);
   const running = useRunningCodingThreadKeys();
   const nowMs = useNowMinuteMs();
-  const [finishedOpen, setFinishedOpen] = useState(false);
   const work = botWorkToday(index, entry.environmentId, tasks.data?.tasks ?? [], running, nowMs);
   if (work.busy.length === 0 && work.finishedToday.length === 0) {
     return <Text className="px-4 text-sm text-foreground-muted">{gt`No work today.`}</Text>;
@@ -135,17 +124,27 @@ function EveryBotWork({
           ))}
         </ListSection>
       )}
-      {work.finishedToday.length === 0 ? null : (
-        <CollapsibleListSection
-          title={gt`Finished today`}
-          count={work.finishedToday.length}
-          expanded={finishedOpen}
-          onToggle={() => setFinishedOpen(!finishedOpen)}
-        >
-          <WorkRows items={work.finishedToday} onOpen={onOpen} />
-        </CollapsibleListSection>
-      )}
+      <FinishedWork title={gt`Finished today`} items={work.finishedToday} onOpen={onOpen} />
     </View>
+  );
+}
+
+function FinishedWork(props: {
+  readonly title: string;
+  readonly items: ReadonlyArray<BotWorkItem | OwnedBotWorkItem>;
+  readonly onOpen: OpenThread;
+}) {
+  const [open, setOpen] = useState(false);
+  if (props.items.length === 0) return null;
+  return (
+    <CollapsibleListSection
+      title={props.title}
+      count={props.items.length}
+      expanded={open}
+      onToggle={() => setOpen(!open)}
+    >
+      <WorkRows items={props.items} onOpen={props.onOpen} />
+    </CollapsibleListSection>
   );
 }
 
@@ -181,6 +180,7 @@ function WorkRow({
     !active &&
     (shell?.pullRequests.some((pullRequest) => pullRequest.snapshot?.state === "merged") ?? false);
   const exception = workExceptionLabel(item);
+  const owner = "owner" in item ? item.owner : null;
   return (
     <Pressable
       accessibilityRole="button"
@@ -201,14 +201,9 @@ function WorkRow({
           />
         </View>
       )}
-      {"owner" in item ? (
-        <BotAvatar
-          icon={item.owner.bot.icon}
-          color={item.owner.bot.color}
-          owner={item.owner}
-          size="xs"
-        />
-      ) : null}
+      {owner === null ? null : (
+        <BotAvatar icon={owner.bot.icon} color={owner.bot.color} owner={owner} size="xs" />
+      )}
       <Text
         className={cn("flex-1 text-sm", active ? "text-foreground" : "text-foreground-muted")}
         numberOfLines={1}

@@ -80,9 +80,7 @@ function OwnWork({ entry }: { readonly entry: ScopedBotEntry }) {
           <WorkRows items={work.active} />
         </section>
       )}
-      {work.finished.length === 0 ? null : (
-        <FinishedWork title={gt`Finished`} items={work.finished} />
-      )}
+      <FinishedWork title={gt`Finished`} items={work.finished} />
     </WorkDisclosure>
   );
 }
@@ -95,6 +93,7 @@ function FinishedWork({
   readonly items: ReadonlyArray<BotWorkItem | OwnedBotWorkItem>;
 }) {
   const [open, setOpen] = useState(false);
+  if (items.length === 0) return null;
   return (
     <section aria-label={title}>
       <h4 className={WORK_HEADING_CLASS}>
@@ -126,7 +125,9 @@ function EveryBotWork({ entry }: { readonly entry: ScopedBotEntry }) {
   const work = botWorkToday(index, entry.environmentId, tasks.data?.tasks ?? [], running, nowMs);
   if (work.busy.length === 0 && work.finishedToday.length === 0) return null;
   return (
-    <WorkDisclosure count={work.busy.reduce((sum, group) => sum + group.active.length, 0)}>
+    <WorkDisclosure
+      count={work.busy.reduce((sum, group) => sum + group.active.length, work.finishedToday.length)}
+    >
       {work.busy.map(({ entry: worker, active }) => (
         <section key={worker.bot.id} aria-label={worker.bot.name} className="mt-2 first:mt-0.5">
           <button
@@ -149,9 +150,7 @@ function EveryBotWork({ entry }: { readonly entry: ScopedBotEntry }) {
           <WorkRows items={active} />
         </section>
       ))}
-      {work.finishedToday.length === 0 ? null : (
-        <FinishedWork title={gt`Finished today`} items={work.finishedToday} />
-      )}
+      <FinishedWork title={gt`Finished today`} items={work.finishedToday} />
     </WorkDisclosure>
   );
 }
@@ -222,6 +221,7 @@ function WorkButton({ item }: { readonly item: BotWorkItem | OwnedBotWorkItem })
     !active &&
     (shell?.pullRequests.some((pullRequest) => pullRequest.snapshot?.state === "merged") ?? false);
   const exception = workExceptionLabel(item);
+  const owner = "owner" in item ? item.owner : null;
   const lead = item.lead ?? (item.kind === "peer" ? gt`Another Bot` : null);
   const title =
     item.kind === "thread"
@@ -244,14 +244,9 @@ function WorkButton({ item }: { readonly item: BotWorkItem | OwnedBotWorkItem })
       }
     >
       <StatusMark running={active} merged={merged} />
-      {"owner" in item ? (
-        <BotAvatar
-          icon={item.owner.bot.icon}
-          color={item.owner.bot.color}
-          owner={item.owner}
-          size="xs"
-        />
-      ) : null}
+      {owner === null ? null : (
+        <BotAvatar icon={owner.bot.icon} color={owner.bot.color} owner={owner} size="xs" />
+      )}
       <WorkTitle active={active}>{title}</WorkTitle>
       {exception === null ? null : (
         <span className="shrink-0 text-xs text-warning-foreground">{m(exception)}</span>
