@@ -3,7 +3,7 @@ import {
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
-import { mSource, msg } from "gt-i18n";
+import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 /**
@@ -39,10 +39,33 @@ export function cardOutcome(
       answered: false,
       label: resolve(msg({ context: "a card that ended without an answer" })`Closed`),
     };
+  const count = request.card.attachments?.length ?? 0;
+  const files =
+    count === 0
+      ? []
+      : [
+          resolve(
+            msg`${plural({ count }, { one: part`${{ count }} file`, other: part`${{ count }} files` })}`,
+          ),
+        ];
   if ("reply" in request.card) {
     return {
       answered: true,
-      label: [resolve(msg`You answered`), request.card.reply].join(" · "),
+      label: [resolve(msg`You answered`), request.card.reply, ...files].join(" · "),
+    };
+  }
+  if (!("actionId" in request.card)) {
+    return {
+      answered: true,
+      label: resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`You answered with ${{ count }} file`,
+            other: part`You answered with ${{ count }} files`,
+          },
+        )}`,
+      ),
     };
   }
   const { actionId, values } = request.card;
@@ -53,6 +76,7 @@ export function cardOutcome(
     label: [
       resolve(msg`You chose ${{ action }}`),
       ...(picked.length === 0 ? [] : [picked.join(", ")]),
+      ...files,
     ].join(" · "),
   };
 }

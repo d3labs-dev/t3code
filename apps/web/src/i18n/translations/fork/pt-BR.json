@@ -103,6 +103,16 @@
   "464502744aae506f": "Substituído por um cartão mais recente",
   "d6ec935f2fb66523": "Fechado",
   "c5231e664dbe6dc5": "Você respondeu",
+  "4c65070544a4d279": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Você respondeu com ", ["count"], " arquivo"],
+        "other": ["Você respondeu com ", ["count"], " arquivos"]
+      }
+    ]
+  ],
   "8cf9d2d71824ac63": ["Você escolheu ", ["action"]],
   "022d9260b1392e3c": ["Ao receber ", ["event"], " de ", ["server"]],
   "459ff627953ebdf5": ["Ao receber ", ["event"], " (", ["filters"], ") de ", ["server"]],

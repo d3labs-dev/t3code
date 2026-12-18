@@ -17,6 +17,7 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  type ChatImageAttachment,
   type OrchestratorMcpAskUserInput,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -41,6 +42,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
@@ -123,6 +125,9 @@ const mcpService = Effect.gen(function* () {
               dispatch: (command) => orchestrator.dispatch(command),
             }),
             ServerSettings.layerTest(),
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-ask-user-" }).pipe(
+              Layer.provide(NodeServices.layer),
+            ),
             Layer.mock(ProviderRegistry.ProviderRegistry)({}),
             Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
             Layer.mock(ProjectService.ProjectService)({}),
@@ -287,7 +292,12 @@ const cardRequest = Effect.gen(function* () {
   return runtimeRequests.find((request) => request.kind === "card");
 });
 
-const respond = (requestId: RuntimeRequestId, answer: string, n = 1) =>
+const respond = (
+  requestId: RuntimeRequestId,
+  answer: string,
+  n = 1,
+  files: ReadonlyArray<ChatImageAttachment> = [],
+) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     return yield* orchestrator.dispatch({
@@ -296,8 +306,17 @@ const respond = (requestId: RuntimeRequestId, answer: string, n = 1) =>
       threadId,
       requestId,
       answers: { [CARD_QUESTION_ID]: answer },
+      ...(files.length === 0 ? {} : { attachmentsByQuestionId: { [CARD_QUESTION_ID]: files } }),
     });
   });
+
+const screenshot: ChatImageAttachment = {
+  type: "image",
+  id: "thread-ask-user-screenshot",
+  name: "failing-build.png",
+  mimeType: "image/png",
+  sizeBytes: 2048,
+};
 
 /** Lets a held call record its card and reach its first wait. */
 const settle = TestClock.adjust(Duration.millis(1));
@@ -559,4 +578,48 @@ it.effect("archiving the thread closes a waiting card, and the call does not hea
     assert.equal(card?.status, "cancelled");
     assert.equal((yield* cardRequest)?.status, "cancelled");
   }).pipe(Effect.provide(orchestration)),
+);
+
+it.effect("a screenshot pasted into the answer reaches the waiting agent as a path", () =>
+  Effect.gen(function* () {
+    yield* seedRunningThread;
+    const call = yield* (yield* mcpService).askUser(scope, mergeCard).pipe(Effect.forkChild);
+    yield* settle;
+    yield* respond((yield* cardRequest)!.id, "Wait, CI broke", 1, [screenshot]);
+    yield* TestClock.adjust(Duration.seconds(1));
+    const result = yield* Fiber.join(call);
+    assert.deepInclude(result, { status: "answered", reply: "Wait, CI broke" });
+    const attachments = "attachments" in result ? result.attachments : [];
+    assert.deepEqual(
+      attachments?.map(({ type, name, mimeType }) => ({ type, name, mimeType })),
+      [{ type: "image", name: "failing-build.png", mimeType: "image/png" }],
+    );
+    assert.isTrue(attachments?.[0]?.path.endsWith("/thread-ask-user-screenshot.png"));
+  }).pipe(Effect.provide(orchestration)),
+);
+
+it.effect(
+  "files alone answer a card, and a late answer brings them to the agent as a message",
+  () =>
+    Effect.gen(function* () {
+      yield* seedRunningThread;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const call = yield* (yield* mcpService).askUser(scope, mergeCard).pipe(Effect.forkChild);
+      yield* settle;
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("interrupt-run"),
+        threadId,
+        runId,
+      });
+      yield* TestClock.adjust(Duration.seconds(1));
+      assert.deepEqual(yield* Fiber.join(call), { status: "pending" });
+
+      yield* respond((yield* cardRequest)!.id, "", 1, [screenshot]);
+      assert.deepEqual((yield* cardRequest)?.card, { attachments: [screenshot] });
+      const { messages } = yield* orchestrator.getThreadRecords(threadId, ["messages"]);
+      const wake = messages.find((message) => message.notification !== undefined);
+      assert.include(wake?.text, "with the attached files");
+      assert.deepEqual(wake?.attachments, [screenshot]);
+    }).pipe(Effect.provide(orchestration)),
 );

@@ -1,6 +1,7 @@
 import type {
   OrchestrationV2CardAction,
   OrchestrationV2CardAnswer,
+  OrchestrationV2CardAnswerFiles,
   OrchestrationV2CardField,
   OrchestrationV2UserInputQuestion,
 } from "./orchestrationV2.ts";
@@ -55,16 +56,19 @@ export function cardQuestion(
 export function cardAnswer(
   card: CardQuestionSource,
   answers: Readonly<Record<string, unknown>>,
+  attachments?: OrchestrationV2CardAnswerFiles,
 ): OrchestrationV2CardAnswer {
   const answer = answers[CARD_QUESTION_ID];
   const firstAction = card.actions[0]?.id ?? "";
+  const files = attachments === undefined ? {} : { attachments };
   const { field } = card;
   if (field === undefined) {
-    if (typeof answer !== "string") return { actionId: firstAction, values: {} };
+    if (typeof answer !== "string") return { actionId: firstAction, values: {}, ...files };
     const reply = answer.trim();
+    if (reply === "" && attachments !== undefined) return { attachments };
     return reply === "" || card.actions.some((action) => action.id === reply)
-      ? { actionId: reply, values: {} }
-      : { reply };
+      ? { actionId: reply, values: {}, ...files }
+      : { reply, ...files };
   }
   const multiple = field.type === "choice" && field.multiple === true;
   const value =
@@ -78,5 +82,6 @@ export function cardAnswer(
   return {
     actionId: firstAction,
     values: value === undefined ? {} : { [field.name]: value },
+    ...files,
   };
 }

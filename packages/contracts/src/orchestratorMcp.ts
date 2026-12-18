@@ -1152,17 +1152,40 @@ const AskUserReplaced = Schema.optional(Schema.String).annotate({
   description: "Title of your pending card on this topic that this one withdrew.",
 });
 
+export const OrchestratorMcpAskUserAttachment = Schema.Struct({
+  type: Schema.Literals(["image", "file"]),
+  name: Schema.String,
+  mimeType: Schema.String,
+  path: Schema.String,
+  extractedTextPath: Schema.optional(Schema.String),
+});
+export type OrchestratorMcpAskUserAttachment = typeof OrchestratorMcpAskUserAttachment.Type;
+
+const AskUserAttachments = Schema.Array(OrchestratorMcpAskUserAttachment).annotate({
+  description:
+    "Files the user attached to the answer, such as screenshots. Open each `path` to see it.",
+});
+
 export const OrchestratorMcpAskUserResult = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("answered"),
     actionId: TrimmedNonEmptyString,
     values: OrchestrationV2CardValues,
+    attachments: Schema.optional(AskUserAttachments),
     replaced: AskUserReplaced,
   }),
   Schema.Struct({
     status: Schema.Literal("answered"),
     reply: TrimmedNonEmptyString.annotate({
       description: "The user's own words instead of a button.",
+    }),
+    attachments: Schema.optional(AskUserAttachments),
+    replaced: AskUserReplaced,
+  }),
+  Schema.Struct({
+    status: Schema.Literal("answered"),
+    attachments: AskUserAttachments.annotate({
+      description: "The user answered with files alone. Open each `path` to see it.",
     }),
     replaced: AskUserReplaced,
   }),

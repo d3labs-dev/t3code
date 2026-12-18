@@ -48,7 +48,12 @@ import {
 } from "./baseSchemas.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
-import { ChatAttachment } from "./chatAttachment.ts";
+import {
+  ChatAttachment,
+  ChatFileAttachment,
+  ChatImageAttachment,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+} from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
@@ -1633,15 +1638,28 @@ export const OrchestrationV2CardValues = Schema.Record(
 );
 export type OrchestrationV2CardValues = typeof OrchestrationV2CardValues.Type;
 
+export const OrchestrationV2CardAnswerFiles = Schema.Array(
+  Schema.Union([ChatImageAttachment, ChatFileAttachment]),
+).check(Schema.isMinLength(1), Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS));
+export type OrchestrationV2CardAnswerFiles = typeof OrchestrationV2CardAnswerFiles.Type;
+
 const OrchestrationV2CardActionAnswer = Schema.Struct({
   actionId: TrimmedNonEmptyString,
   values: OrchestrationV2CardValues,
+  attachments: Schema.optional(OrchestrationV2CardAnswerFiles),
 });
 
-/** A button pressed with the field's values, or the user's own words on a card of buttons. */
+/**
+ * A button pressed with the field's values, the user's own words on a card of buttons, or files
+ * alone. Files can ride along with either of the first two.
+ */
 export const OrchestrationV2CardAnswer = Schema.Union([
   OrchestrationV2CardActionAnswer,
-  Schema.Struct({ reply: TrimmedNonEmptyString }),
+  Schema.Struct({
+    reply: TrimmedNonEmptyString,
+    attachments: Schema.optional(OrchestrationV2CardAnswerFiles),
+  }),
+  Schema.Struct({ attachments: OrchestrationV2CardAnswerFiles }),
 ]);
 export type OrchestrationV2CardAnswer = typeof OrchestrationV2CardAnswer.Type;
 
@@ -1667,6 +1685,9 @@ export function cardAnswerProblem(
 ): string | undefined {
   if ("reply" in answer) return undefined;
   const { field } = card;
+  if (!("actionId" in answer)) {
+    return field?.required === true ? `"${field.label}" is required.` : undefined;
+  }
   if (!card.actions.some((action) => action.id === answer.actionId)) {
     return `The card has no action "${answer.actionId}".`;
   }

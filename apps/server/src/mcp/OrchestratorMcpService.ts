@@ -77,6 +77,7 @@ import {
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
   type OrchestrationV2InternalCommand,
+  type OrchestrationV2CardAnswerFiles,
   type OrchestrationV2RuntimeRequest,
   RuntimeRequestId,
 } from "@t3tools/contracts";
@@ -100,6 +101,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -142,6 +144,9 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ServerConfig from "../config.ts";
+import { resolveAttachmentPath } from "../attachmentStore.ts";
+import { resolveExtractedTextPath } from "../provider/DocumentText.ts";
 import {
   clientModeCeiling,
   type McpInvocationScope,
@@ -1617,6 +1622,8 @@ function threadListRowsWithinBudget(
 
 const make = Effect.gen(function* () {
   const observe = yield* HistoryReads.HistoryReads;
+  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const fileSystem = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -2231,6 +2238,25 @@ const make = Effect.gen(function* () {
       yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
     }
   });
+
+  /** Where an answer's files sit on this host, which is where the asking agent runs. */
+  const attachmentPaths = (attachments: OrchestrationV2CardAnswerFiles) =>
+    Effect.forEach(attachments, (attachment) => {
+      const path = resolveAttachmentPath({ attachmentsDir, attachment });
+      if (path === null) return Effect.succeed([]);
+      return resolveExtractedTextPath(path).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.map((extractedTextPath) => [
+          {
+            type: attachment.type,
+            name: attachment.name,
+            mimeType: attachment.mimeType,
+            path,
+            ...(extractedTextPath === undefined ? {} : { extractedTextPath }),
+          },
+        ]),
+      );
+    }).pipe(Effect.map((paths) => paths.flat()));
 
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
@@ -3271,19 +3297,37 @@ const make = Effect.gen(function* () {
       const replacedPart = replaced === undefined ? {} : { replaced };
       const pending = { status: "pending" as const, ...replacedPart };
 
-      const outcome = (
+      const outcome = Effect.fnUntraced(function* (
         request: OrchestrationV2RuntimeRequest | undefined,
-      ): OrchestratorMcpAskUserResult | undefined => {
+      ): Effect.fn.Return<OrchestratorMcpAskUserResult | undefined> {
         if (request?.replacedBy !== undefined) return { status: "replaced" };
         if (request?.status === "dismissed") return { status: "dismissed" };
-        if (request?.card !== undefined) {
-          return { status: "answered", ...request.card, ...replacedPart };
+        const card = request?.card;
+        if (card === undefined) return undefined;
+        if (!("actionId" in card) && !("reply" in card)) {
+          return {
+            status: "answered",
+            attachments: yield* attachmentPaths(card.attachments),
+            ...replacedPart,
+          };
         }
-        return undefined;
-      };
-      if (waited !== "ended") return outcome(waited) ?? pending;
+        const files =
+          card.attachments === undefined
+            ? {}
+            : { attachments: yield* attachmentPaths(card.attachments) };
+        return "reply" in card
+          ? { status: "answered", reply: card.reply, ...files, ...replacedPart }
+          : {
+              status: "answered",
+              actionId: card.actionId,
+              values: card.values,
+              ...files,
+              ...replacedPart,
+            };
+      });
+      if (waited !== "ended") return (yield* outcome(waited)) ?? pending;
       // The answer may have landed before the release did.
-      return outcome(yield* readUserRequest(threadId, requestId)) ?? pending;
+      return (yield* outcome(yield* readUserRequest(threadId, requestId))) ?? pending;
     }),
 
     capabilities: Effect.fn("OrchestratorMcpService.capabilities")(function* (scope, input = {}) {
@@ -4666,4 +4710,6 @@ export const layer: Layer.Layer<
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
+  | ServerConfig.ServerConfig
+  | FileSystem.FileSystem
 > = Layer.effect(OrchestratorMcpService, make);
