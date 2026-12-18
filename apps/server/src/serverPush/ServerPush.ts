@@ -6,6 +6,7 @@
  */
 import {
   type BotRecord,
+  headlinePendingRequest,
   isBotAvatarReference,
   type OrchestrationV2ThreadShell,
   type Project,
@@ -53,10 +54,16 @@ import {
 } from "../relay/AgentAwarenessRelay.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
+  backgroundTaskDetail,
   type BotAlert,
   deliveryForDevice,
+  failureDetail,
   fitPushData,
   makeAggregateState,
+  replySummary,
+  requestDetail,
+  requestItemType,
+  type ThreadAlert,
 } from "./serverPushPayloads.ts";
 
 export const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
@@ -124,20 +131,6 @@ function isSilentBot(bot: BotRecord): boolean {
 const botCardKey = (bot: BotRecord) =>
   JSON.stringify([bot.muted, bot.archivedAt, bot.name, bot.role]);
 
-/** A Bot's reply as one plain line, or null when the Bot chose not to reply. */
-function botReplyPreview(text: string): string | null {
-  if (isBotNoReplyMessage(text)) return null;
-  return text
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-    .replace(/\*\*([^*\n]+)\*\*|__([^_\n]+)__/g, "$1$2")
-    .replace(/(^|[^\w*])([*_])([^*_\n]+)\2(?![\w*])/g, "$1$3")
-    .replace(/`([^`\n]+)`/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 /** @public */
 export const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -174,7 +167,8 @@ export const make = Effect.gen(function* () {
     ]),
   );
   const states = new Map<ThreadId, RelayAgentActivityState>();
-  const botAlerts = new Map<ThreadId, BotAlert>();
+  const publishedIdentities = new Map<ThreadId, string>();
+  const threadAlerts = new Map<ThreadId, ThreadAlert>();
   const confirmDeadlines = new Map<ThreadId, number>();
 
   const persistDevices = Effect.suspend(() =>
@@ -240,7 +234,7 @@ export const make = Effect.gen(function* () {
         aggregate,
         changedState: input.changedState,
         nowMs,
-        botAlerts,
+        threadAlerts,
       });
       if (delivery === null) continue;
       const alertId = delivery.data.alert_id;
@@ -320,7 +314,7 @@ export const make = Effect.gen(function* () {
 
   // Null when the run ended without a reply, undefined when it could not be read, so the alert
   // falls back to the status line.
-  const readBotReply = (shell: OrchestrationV2ThreadShell) =>
+  const readLastReply = (shell: OrchestrationV2ThreadShell) =>
     shell.latestRunId === null
       ? Effect.undefined
       : threads
@@ -329,19 +323,47 @@ export const make = Effect.gen(function* () {
             messageRoles: ["assistant"],
           })
           .pipe(
-            Effect.map((records) => {
-              const reply = records.messages.findLast(
-                (message) => message.role === "assistant" && !message.streaming,
-              );
-              return reply === undefined ? null : botReplyPreview(reply.text);
-            }),
+            Effect.map(
+              (records) =>
+                records.messages.findLast(
+                  (message) => message.role === "assistant" && !message.streaming,
+                )?.text ?? null,
+            ),
             Effect.catchCause((cause) =>
-              Effect.logWarning("server push could not read the Bot's reply", {
+              Effect.logWarning("server push could not read the thread's reply", {
                 threadId: shell.id,
                 cause: Cause.pretty(cause),
               }).pipe(Effect.as(undefined)),
             ),
           );
+
+  // Reads through the (thread, type) index, so it touches only this thread's requests of one type.
+  const readWaitDetail = (shell: OrchestrationV2ThreadShell) => {
+    const request = headlinePendingRequest(shell.pendingRequests);
+    if (request === undefined)
+      return Effect.succeed(backgroundTaskDetail(shell.pendingBackgroundTasks ?? []));
+    const itemType = requestItemType(request.kind);
+    if (itemType === null) return Effect.succeed(null);
+    return threads
+      .getThreadRecords(shell.id, ["turnItems"], {
+        turnItemTypes: [itemType],
+        turnItemRequestIds: [request.id],
+      })
+      .pipe(
+        Effect.map((records) => {
+          const item = records.turnItems.findLast(
+            (candidate) => candidate.type === itemType && candidate.requestId === request.id,
+          );
+          return item?.type === itemType ? requestDetail(item) : null;
+        }),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("server push could not read the pending request", {
+            threadId: shell.id,
+            cause: Cause.pretty(cause),
+          }).pipe(Effect.as(null)),
+        ),
+      );
+  };
 
   const resolveThreadState = Effect.fn("ServerPush.resolveThreadState")(function* (
     threadId: ThreadId,
@@ -358,41 +380,76 @@ export const make = Effect.gen(function* () {
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
-    const { state } = resolveAgentAwarenessRelayPublishSnapshot({
+    const { state, waitRequestId } = resolveAgentAwarenessRelayPublishSnapshot({
       environmentId,
       thread,
       project,
       pendingSubagentRequest: null,
     });
-    botAlerts.delete(threadId);
-    if (state === null || Option.isNone(bot) || Option.isNone(thread)) return { thread, state };
+    if (state === null || Option.isNone(thread) || Option.isNone(bot)) {
+      return { thread, state, waitRequestId, bot: null, botReply: undefined };
+    }
+    const icon = bot.value.icon.trim();
+    const botAlert: BotAlert = {
+      id: bot.value.id,
+      // Shapes and emoji have no image to show, so their alerts keep the app icon.
+      avatar: isBotAvatarReference(icon) ? icon : null,
+    };
     const botState: RelayAgentActivityState = {
       ...state,
       projectTitle: bot.value.role.trim() || "Bot",
       threadTitle: bot.value.name,
     };
-    // Shapes and emoji have no image to show, so their alerts keep the app icon.
-    const icon = bot.value.icon.trim();
-    const avatar = isBotAvatarReference(icon) ? icon : null;
     if (botState.phase !== "completed") {
-      botAlerts.set(threadId, { id: bot.value.id, reply: null, avatar });
-      return { thread, state: botState };
+      return { thread, state: botState, waitRequestId, bot: botAlert, botReply: undefined };
     }
-    const reply = yield* readBotReply(thread.value);
-    if (reply === null) return { thread, state: null };
-    botAlerts.set(threadId, { id: bot.value.id, reply: reply ?? null, avatar });
-    return { thread, state: botState };
+    // A Bot that ended its turn without a reply, or chose not to reply, stays silent.
+    const botReply = yield* readLastReply(thread.value);
+    if (botReply === null || (botReply !== undefined && isBotNoReplyMessage(botReply))) {
+      return { thread, state: null, waitRequestId, bot: null, botReply: undefined };
+    }
+    return { thread, state: botState, waitRequestId, bot: botAlert, botReply };
+  });
+
+  /** What the thread's alert says beyond its status; read only once its state changed. */
+  const readAlertDetail = Effect.fn("ServerPush.readAlertDetail")(function* (
+    shell: OrchestrationV2ThreadShell,
+    phase: RelayAgentActivityState["phase"],
+    bot: BotAlert | null,
+    botReply: string | undefined,
+  ) {
+    switch (phase) {
+      case "waiting_for_input":
+      case "waiting_for_approval":
+        return yield* readWaitDetail(shell);
+      case "failed":
+        return failureDetail(shell, yield* Clock.currentTimeMillis);
+      case "completed": {
+        if (bot !== null) return botReply === undefined ? null : replySummary(botReply);
+        if (shell.hasActionableProposedPlan) return "Plan ready";
+        const reply = yield* readLastReply(shell);
+        return reply == null ? null : replySummary(reply);
+      }
+      default:
+        return null;
+    }
   });
 
   // The relay publisher's guards against startup and transient noise.
   const updateThread = Effect.fn("ServerPush.updateThread")(function* (threadId: ThreadId) {
     if (devices.size === 0) return;
-    const { thread, state } = yield* resolveThreadState(threadId);
+    const { thread, state, waitRequestId, bot, botReply } = yield* resolveThreadState(threadId);
     const previous = states.get(threadId);
     if (isTerminalState(state) && previous === undefined) {
       if (!terminalWorkSinceStart(thread, startedAt)) return;
     }
-    if (agentAwarenessPublishIdentity(state) === agentAwarenessPublishIdentity(previous ?? null)) {
+    // The request and run ids make a next question or a next turn's result a new state.
+    const identity = agentAwarenessPublishIdentity(
+      state,
+      waitRequestId,
+      Option.isSome(thread) ? thread.value.latestRunId : null,
+    );
+    if (identity === (publishedIdentities.get(threadId) ?? agentAwarenessPublishIdentity(null))) {
       confirmDeadlines.delete(threadId);
       return;
     }
@@ -415,10 +472,17 @@ export const make = Effect.gen(function* () {
     }
     confirmDeadlines.delete(threadId);
 
-    if (state === null) {
+    if (state === null || Option.isNone(thread)) {
       states.delete(threadId);
+      publishedIdentities.delete(threadId);
+      threadAlerts.delete(threadId);
     } else {
       states.set(threadId, state);
+      publishedIdentities.set(threadId, identity);
+      threadAlerts.set(threadId, {
+        detail: yield* readAlertDetail(thread.value, state.phase, bot, botReply),
+        bot,
+      });
     }
     yield* deliver({ changedState: state, deviceIds: [...devices.keys()] });
   });
@@ -439,7 +503,8 @@ export const make = Effect.gen(function* () {
         if (firstDevice) {
           // Thread states are not tracked while no phone listens.
           states.clear();
-          botAlerts.clear();
+          publishedIdentities.clear();
+          threadAlerts.clear();
           confirmDeadlines.clear();
           yield* catchUp;
         }
