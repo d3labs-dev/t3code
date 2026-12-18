@@ -10,7 +10,7 @@ import {
   buildComposerPromptHistoryEntries,
   stepComposerPromptHistory,
 } from "./composerPromptHistory";
-import { environmentContextRecord } from "../../lib/composerContextRecords";
+import { environmentContextRecord } from "@t3tools/shared/composerContextReferences";
 
 describe("buildComposerPromptHistoryEntries", () => {
   it("keeps thread, machine and Bot mentions with the records the draft needs to resolve them", () => {
