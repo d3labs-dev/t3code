@@ -315,9 +315,12 @@ export function splitBotWork(items: ReadonlyArray<BotWorkItem>) {
   };
 }
 
+export type OwnedBotWorkItem = BotWorkItem & { readonly owner: ScopedBotEntry };
+
 /**
- * The primary Bot's view of every Bot on its environment with work today, in roster order. A
- * Bot's group holds the work it does: its coding threads and the peer tasks it was given.
+ * The primary Bot's view of its environment today: each Bot with active work, in roster order, and
+ * everything any Bot finished today, newest first. A Bot's work is its coding threads and the peer
+ * tasks it was given.
  */
 export function botWorkToday(
   index: BotsIndex,
@@ -332,7 +335,7 @@ export function botWorkToday(
       "day",
     ),
   );
-  return index.bots.flatMap((entry) => {
+  const workByBot = index.bots.flatMap((entry) => {
     if (entry.environmentId !== environmentId || entry.bot.archivedAt !== null) return [];
     const items = [
       ...codingThreadWork(
@@ -341,12 +344,21 @@ export function botWorkToday(
       ),
       ...peerTaskWork(index.bots, entry, peerTasks),
     ].sort(newestWorkFirst);
-    const active = items.filter(isActiveWork);
-    const doneToday = items.filter(
-      (item) => !isActiveWork(item) && Date.parse(item.at) >= dayStartMs,
-    ).length;
-    return active.length === 0 && doneToday === 0 ? [] : [{ entry, active, doneToday }];
+    return [{ entry, items }];
   });
+  return {
+    busy: workByBot.flatMap(({ entry, items }) => {
+      const active = items.filter(isActiveWork);
+      return active.length === 0 ? [] : [{ entry, active }];
+    }),
+    finishedToday: workByBot
+      .flatMap(({ entry, items }) =>
+        items
+          .filter((item) => !isActiveWork(item) && Date.parse(item.at) >= dayStartMs)
+          .map((item): OwnedBotWorkItem => ({ ...item, owner: entry })),
+      )
+      .sort(newestWorkFirst),
+  };
 }
 
 export interface BotsIndex {

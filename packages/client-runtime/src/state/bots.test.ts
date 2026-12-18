@@ -245,6 +245,7 @@ describe("botWorkToday", () => {
             link(navani, "sync", "open", 10),
             link(navani, "dock", "done", 5),
             { ...link(rushu, "old", "done", 1), closedAt: "2026-11-20T01:00:00.000Z" },
+            { ...link(rushu, "ship", "done", 7), closedAt: "2026-11-26T01:10:00.000Z" },
           ],
         }),
       ],
@@ -273,14 +274,14 @@ describe("botWorkToday", () => {
     );
 
     expect(
-      today.map(({ entry, active, doneToday }) => [
-        entry.bot.slug,
-        active.map((item) => item.key),
-        doneToday,
-      ]),
+      today.busy.map(({ entry, active }) => [entry.bot.slug, active.map((item) => item.key)]),
     ).toEqual([
-      ["navani", ["thread:sync"], 1],
-      ["sigzil", ["peer:task"], 0],
+      ["navani", ["thread:sync"]],
+      ["sigzil", ["peer:task"]],
+    ]);
+    expect(today.finishedToday.map((item) => [item.owner.bot.slug, item.key])).toEqual([
+      ["rushu", "thread:ship"],
+      ["navani", "thread:dock"],
     ]);
   });
 });

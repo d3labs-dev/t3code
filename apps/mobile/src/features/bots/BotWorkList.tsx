@@ -1,6 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   type BotWorkItem,
+  type OwnedBotWorkItem,
   type ScopedBotEntry,
   botKey,
   botWorkToday,
@@ -92,55 +93,76 @@ function EveryBotWork({
   const tasks = useBotTasks(entry.environmentId);
   const running = useRunningCodingThreadKeys();
   const nowMs = useNowMinuteMs();
-  const groups = botWorkToday(index, entry.environmentId, tasks.data?.tasks ?? [], running, nowMs);
-  if (groups.length === 0) {
+  const [finishedOpen, setFinishedOpen] = useState(false);
+  const work = botWorkToday(index, entry.environmentId, tasks.data?.tasks ?? [], running, nowMs);
+  if (work.busy.length === 0 && work.finishedToday.length === 0) {
     return <Text className="px-4 text-sm text-foreground-muted">{gt`No work today.`}</Text>;
   }
   return (
-    <ListSection>
-      {groups.map(({ entry: worker, active, doneToday }, groupIndex) => (
-        <Fragment key={worker.bot.id}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => onOpen(worker.environmentId, worker.bot.threadId)}
-            className={cn(
-              "h-11 flex-row items-center gap-2.5 px-4 active:opacity-75",
-              groupIndex > 0 && "border-t border-border-subtle",
-            )}
-          >
-            <BotAvatar icon={worker.bot.icon} color={worker.bot.color} owner={worker} size="xs" />
-            <Text className="flex-1 font-t3-medium text-sm text-foreground" numberOfLines={1}>
-              {worker.bot.name}
-            </Text>
-            <Text className="text-xs text-foreground-muted">
-              {[
-                active.length > 0 ? gt`${{ count: active.length }} active` : null,
-                doneToday > 0 ? gt`${{ count: doneToday }} done` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </Text>
-            <SymbolView
-              name="chevron.right"
-              size={12}
-              tintColorClassName="accent-foreground-muted"
-            />
-          </Pressable>
-          <WorkRows items={active} onOpen={onOpen} />
-        </Fragment>
-      ))}
-    </ListSection>
+    <View className="gap-5">
+      {work.busy.length === 0 ? null : (
+        <ListSection>
+          {work.busy.map(({ entry: worker, active }, groupIndex) => (
+            <Fragment key={worker.bot.id}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => onOpen(worker.environmentId, worker.bot.threadId)}
+                className={cn(
+                  "h-11 flex-row items-center gap-2.5 px-4 active:opacity-75",
+                  groupIndex > 0 && "border-t border-border-subtle",
+                )}
+              >
+                <BotAvatar
+                  icon={worker.bot.icon}
+                  color={worker.bot.color}
+                  owner={worker}
+                  size="xs"
+                />
+                <Text className="flex-1 font-t3-medium text-sm text-foreground" numberOfLines={1}>
+                  {worker.bot.name}
+                </Text>
+                <Text className="text-xs text-foreground-muted">
+                  {gt`${{ count: active.length }} active`}
+                </Text>
+                <SymbolView
+                  name="chevron.right"
+                  size={12}
+                  tintColorClassName="accent-foreground-muted"
+                />
+              </Pressable>
+              <WorkRows items={active} onOpen={onOpen} />
+            </Fragment>
+          ))}
+        </ListSection>
+      )}
+      {work.finishedToday.length === 0 ? null : (
+        <CollapsibleListSection
+          title={gt`Finished today`}
+          count={work.finishedToday.length}
+          expanded={finishedOpen}
+          onToggle={() => setFinishedOpen(!finishedOpen)}
+        >
+          <WorkRows items={work.finishedToday} onOpen={onOpen} />
+        </CollapsibleListSection>
+      )}
+    </View>
   );
 }
 
 function WorkRows(props: {
-  readonly items: ReadonlyArray<BotWorkItem>;
+  readonly items: ReadonlyArray<BotWorkItem | OwnedBotWorkItem>;
   readonly onOpen: OpenThread;
 }) {
   return props.items.map((item) => <WorkRow key={item.key} item={item} onOpen={props.onOpen} />);
 }
 
-function WorkRow({ item, onOpen }: { readonly item: BotWorkItem; readonly onOpen: OpenThread }) {
+function WorkRow({
+  item,
+  onOpen,
+}: {
+  readonly item: BotWorkItem | OwnedBotWorkItem;
+  readonly onOpen: OpenThread;
+}) {
   const gt = useGT();
   const m = useMessages();
   const { threadId } = item;
@@ -179,6 +201,14 @@ function WorkRow({ item, onOpen }: { readonly item: BotWorkItem; readonly onOpen
           />
         </View>
       )}
+      {"owner" in item ? (
+        <BotAvatar
+          icon={item.owner.bot.icon}
+          color={item.owner.bot.color}
+          owner={item.owner}
+          size="xs"
+        />
+      ) : null}
       <Text
         className={cn("flex-1 text-sm", active ? "text-foreground" : "text-foreground-muted")}
         numberOfLines={1}

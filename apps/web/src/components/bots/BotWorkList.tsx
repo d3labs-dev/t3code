@@ -1,6 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   type BotWorkItem,
+  type OwnedBotWorkItem,
   type ScopedBotEntry,
   botKey,
   botWorkToday,
@@ -79,16 +80,23 @@ function OwnWork({ entry }: { readonly entry: ScopedBotEntry }) {
           <WorkRows items={work.active} />
         </section>
       )}
-      {work.finished.length === 0 ? null : <FinishedWork items={work.finished} />}
+      {work.finished.length === 0 ? null : (
+        <FinishedWork title={gt`Finished`} items={work.finished} />
+      )}
     </WorkDisclosure>
   );
 }
 
-function FinishedWork({ items }: { readonly items: ReadonlyArray<BotWorkItem> }) {
-  const gt = useGT();
+function FinishedWork({
+  title,
+  items,
+}: {
+  readonly title: string;
+  readonly items: ReadonlyArray<BotWorkItem | OwnedBotWorkItem>;
+}) {
   const [open, setOpen] = useState(false);
   return (
-    <section aria-label={gt`Finished`}>
+    <section aria-label={title}>
       <h4 className={WORK_HEADING_CLASS}>
         <button
           type="button"
@@ -96,7 +104,7 @@ function FinishedWork({ items }: { readonly items: ReadonlyArray<BotWorkItem> })
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          {gt`Finished`} · {items.length}
+          {title} · {items.length}
           <ChevronRightIcon
             className={cn("size-3.5 transition-transform", open && "rotate-90")}
             aria-hidden
@@ -115,11 +123,11 @@ function EveryBotWork({ entry }: { readonly entry: ScopedBotEntry }) {
   const running = useRunningCodingThreadKeys();
   const openThread = useOpenThreadInMode();
   const nowMs = Date.parse(`${useNowMinute()}:00Z`);
-  const groups = botWorkToday(index, entry.environmentId, tasks.data?.tasks ?? [], running, nowMs);
-  if (groups.length === 0) return null;
+  const work = botWorkToday(index, entry.environmentId, tasks.data?.tasks ?? [], running, nowMs);
+  if (work.busy.length === 0 && work.finishedToday.length === 0) return null;
   return (
-    <WorkDisclosure count={groups.reduce((sum, group) => sum + group.active.length, 0)}>
-      {groups.map(({ entry: worker, active, doneToday }) => (
+    <WorkDisclosure count={work.busy.reduce((sum, group) => sum + group.active.length, 0)}>
+      {work.busy.map(({ entry: worker, active }) => (
         <section key={worker.bot.id} aria-label={worker.bot.name} className="mt-2 first:mt-0.5">
           <button
             type="button"
@@ -131,12 +139,7 @@ function EveryBotWork({ entry }: { readonly entry: ScopedBotEntry }) {
               {worker.bot.name}
             </span>
             <span className="text-xs text-muted-foreground tabular-nums">
-              {[
-                active.length > 0 ? gt`${{ count: active.length }} active` : null,
-                doneToday > 0 ? gt`${{ count: doneToday }} done` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+              {gt`${{ count: active.length }} active`}
             </span>
             <ChevronRightIcon
               className="size-3.5 text-muted-foreground opacity-0 group-hover:opacity-100"
@@ -146,11 +149,14 @@ function EveryBotWork({ entry }: { readonly entry: ScopedBotEntry }) {
           <WorkRows items={active} />
         </section>
       ))}
+      {work.finishedToday.length === 0 ? null : (
+        <FinishedWork title={gt`Finished today`} items={work.finishedToday} />
+      )}
     </WorkDisclosure>
   );
 }
 
-function WorkRows({ items }: { readonly items: ReadonlyArray<BotWorkItem> }) {
+function WorkRows({ items }: { readonly items: ReadonlyArray<BotWorkItem | OwnedBotWorkItem> }) {
   return (
     <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
       {items.map((item) => (
@@ -201,7 +207,7 @@ function WorkTitle(props: { readonly active: boolean; readonly children: ReactNo
   );
 }
 
-function WorkButton({ item }: { readonly item: BotWorkItem }) {
+function WorkButton({ item }: { readonly item: BotWorkItem | OwnedBotWorkItem }) {
   const gt = useGT();
   const m = useMessages();
   const openThread = useOpenThreadInMode();
@@ -238,6 +244,14 @@ function WorkButton({ item }: { readonly item: BotWorkItem }) {
       }
     >
       <StatusMark running={active} merged={merged} />
+      {"owner" in item ? (
+        <BotAvatar
+          icon={item.owner.bot.icon}
+          color={item.owner.bot.color}
+          owner={item.owner}
+          size="xs"
+        />
+      ) : null}
       <WorkTitle active={active}>{title}</WorkTitle>
       {exception === null ? null : (
         <span className="shrink-0 text-xs text-warning-foreground">{m(exception)}</span>
