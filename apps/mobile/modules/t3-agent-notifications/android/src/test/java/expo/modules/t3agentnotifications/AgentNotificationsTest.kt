@@ -883,6 +883,34 @@ class AgentNotificationsBotConversationTest : AgentNotificationsFixture() {
   }
 
   @Test
+  @Config(sdk = [33, 36])
+  fun aShapeBotAlertIsOneChatWithTheFaceTheAppSaved() {
+    val squircle = "M12 2.7C18.9 2.7 21.3 5.1 21.3 12S18.9 21.3 12 21.3 2.7 18.9 2.7 12" +
+      " 5.1 2.7 12 2.7Z"
+    val eyes = "M7.25 10.85a1.35 1.35 0 0 1 2.7 0v1.5a1.35 1.35 0 0 1 -2.7 0Z"
+    BotFaces.save(
+      context,
+      """{"sigzil":{"body":"$squircle","eyes":"$eyes","fill":${0xFFE0B03B.toInt()},""" +
+        """"stroke":null,"strokeWidth":0,"eyeColor":${0xFF18181B.toInt()},"disc":${0x2EE0B03B}}}"""
+    )
+    AgentNotifications.receive(
+      context,
+      update("shape", false) + mapOf(
+        "alert_title" to "Sigzil",
+        "alert_body" to "Shipped it.",
+        "alert_bot" to "sigzil",
+      )
+    )
+
+    val alert = manager.activeNotifications.single().notification
+    val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(alert)
+    val message = style!!.messages.single()
+    assertEquals("Sigzil", message.person?.name.toString())
+    assertNotNull(message.person?.icon)
+    assertEquals("bot:sigzil", alert.shortcutId)
+  }
+
+  @Test
   fun aBotAlertThatCannotBeAChatKeepsTheAppIconLook() {
     val bigText = "android.app.Notification\$BigTextStyle"
     saveKelsierPortrait()

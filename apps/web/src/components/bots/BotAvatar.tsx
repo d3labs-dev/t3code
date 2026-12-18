@@ -7,6 +7,7 @@ import {
   type BotAvatarShape,
   type BotVisualStyle,
   botAvatarExpression,
+  botAvatarEyesPath,
   DEFAULT_BOT_AVATAR_SHAPE,
   resolveBotAvatarGlyph,
 } from "@t3tools/client-runtime/bot-avatar";
@@ -84,24 +85,7 @@ function BotFace(props: {
       />
     );
   }
-  const shift = props.expression === "focused" ? 0.7 * scale : 0;
-  const width = (props.expression === "attentive" ? 3.3 : 2.7) * scale;
-  const height =
-    (props.expression === "attentive" ? 4.5 : props.expression === "focused" ? 3.7 : 4.2) * scale;
-  return (
-    <g fill={props.color}>
-      {centers.map((cx) => (
-        <rect
-          key={cx}
-          x={cx + shift - width / 2}
-          y={y - shift - height / 2}
-          width={width}
-          height={height}
-          rx={width / 2}
-        />
-      ))}
-    </g>
-  );
+  return <path d={botAvatarEyesPath(props.eyes, props.expression)} fill={props.color} />;
 }
 
 /** A bare silhouette in the current text color, for pickers. */

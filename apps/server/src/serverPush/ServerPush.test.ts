@@ -798,7 +798,7 @@ describe("ServerPush", { concurrent: false }, () => {
   );
 
   it.effect(
-    "names a Bot and its portrait on its alerts so the phone can show a chat, and nothing else's",
+    "names a Bot on its alerts, and its portrait when it has one, so the phone can show a chat",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -846,7 +846,7 @@ describe("ServerPush", { concurrent: false }, () => {
               ]);
             expect(alerts).toEqual([
               ["Kelsier", portrait, "kelsier"],
-              ["Vin", undefined, undefined],
+              ["Vin", undefined, "bot-shape"],
               ["Task plain-thread", undefined, undefined],
             ]);
           }).pipe(Effect.provide(harness.layer));

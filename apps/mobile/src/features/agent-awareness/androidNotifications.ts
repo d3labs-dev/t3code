@@ -9,6 +9,7 @@ interface AndroidAgentNotifications {
   openLiveUpdateSettings?(): boolean;
   showShowcaseActivity?(scheme: string, data: Record<string, string>): void;
   saveBotAvatar?(reference: string, dataUrl: string): Promise<void>;
+  saveBotFaces?(facesJson: string): void;
 }
 
 const native =
@@ -42,6 +43,11 @@ export function showAndroidShowcaseAgentActivity(data: Record<string, string>): 
 /** Hands a Bot portrait to the native handler, which shows it on that Bot's alerts. */
 export function saveAndroidBotAvatar(reference: string, dataUrl: string): void {
   void native?.saveBotAvatar?.(reference, dataUrl).catch(() => undefined);
+}
+
+/** Replaces every face the native handler draws on alerts from Bots with a shape avatar. */
+export function saveAndroidBotFaces(facesJson: string): void {
+  native?.saveBotFaces?.(facesJson);
 }
 
 export function clearAndroidAgentNotifications(): void {
