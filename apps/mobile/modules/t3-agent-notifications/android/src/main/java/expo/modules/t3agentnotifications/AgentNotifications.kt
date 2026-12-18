@@ -11,6 +11,11 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.util.Base64
@@ -295,7 +300,7 @@ object AgentNotifications {
     if (Build.VERSION.SDK_INT < 30 || botId == null || intent == null) return null
     val shortcutId = "$BOT_SHORTCUT_PREFIX$botId"
     val label = name.ifBlank { "Bot" }
-    val icon = IconCompat.createWithBitmap(avatar)
+    val icon = IconCompat.createWithBitmap(circleCrop(avatar))
     val bot = Person.Builder().setKey(shortcutId).setName(label).setIcon(icon).build()
     val shortcut = ShortcutInfoCompat.Builder(context, shortcutId)
       .setShortLabel(label)
@@ -314,6 +319,22 @@ object AgentNotifications {
       false
     }
     return if (published) shortcut to bot else null
+  }
+
+  // One UI and older Android shades draw a conversation's shortcut icon unclipped, so a square
+  // portrait shows as a square unless the circle is in the bitmap itself.
+  private fun circleCrop(avatar: Bitmap): Bitmap {
+    val side = minOf(avatar.width, avatar.height)
+    val crop = Matrix().apply {
+      setTranslate((side - avatar.width) / 2f, (side - avatar.height) / 2f)
+    }
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      shader = BitmapShader(avatar, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        .apply { setLocalMatrix(crop) }
+    }
+    return Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888).also {
+      Canvas(it).drawCircle(side / 2f, side / 2f, side / 2f, paint)
+    }
   }
 
   // updated_at is when the relay read the thread's current state, so unlike the turn's own
