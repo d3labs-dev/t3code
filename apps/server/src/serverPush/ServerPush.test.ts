@@ -11,6 +11,7 @@ import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2TurnItem,
   type Project,
   ProjectId,
   ProviderInstanceId,
@@ -18,6 +19,7 @@ import {
   RuntimeRequestId,
   ServerPushDeviceRegistration,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -211,6 +213,34 @@ const launchedFix: OrchestrationV2AwaitedBotTask = {
   description: "Fix the login redirect.",
 };
 
+/** A pending question's turn item, which ServerPush reads for the alert's text. */
+function questionItem(
+  threadId: ThreadId,
+  requestId: RuntimeRequestId,
+  question: string,
+  at: DateTime.Utc,
+): OrchestrationV2TurnItem {
+  return {
+    id: TurnItemId.make(`item-${requestId}`),
+    threadId,
+    runId: null,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 0,
+    status: "waiting",
+    title: null,
+    startedAt: at,
+    completedAt: null,
+    updatedAt: at,
+    type: "user_input_request",
+    requestId,
+    questions: [{ id: "q", header: "Export", question, options: [] }],
+  };
+}
+
 /** The alert each push raised, in order; a card update alone raises none. */
 const alertBodies = (requests: ReadonlyArray<ReadonlyArray<ExpoMessage>>) =>
   requests.flat().flatMap(({ data }) => (data.alert_id === undefined ? [] : [data.alert_body]));
@@ -227,6 +257,7 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
   const bots = new Map<ThreadId, BotRecord>();
   const botLists = yield* Queue.unbounded<ReadonlyArray<BotRecord>>();
   const messages = new Map<ThreadId, ReadonlyArray<OrchestrationV2ConversationMessage>>();
+  const turnItems = new Map<ThreadId, ReadonlyArray<OrchestrationV2TurnItem>>();
   const requests: Array<ReadonlyArray<ExpoMessage>> = [];
   const urls = new Set<string>();
   let nextTicket: ExpoTicket = { status: "ok", id: "ticket" };
@@ -265,9 +296,12 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
           streamDomainEvents: Stream.fromQueue(events),
           getThreadShell: (threadId) =>
             Queue.offer(threadReads, threadId).pipe(Effect.as(threads.get(threadId) ?? null)),
-          // ServerPush reads only the messages.
+          // ServerPush reads only messages and turn items.
           getThreadRecords: (threadId) =>
-            Effect.succeed({ messages: messages.get(threadId) ?? [] } as never),
+            Effect.succeed({
+              messages: messages.get(threadId) ?? [],
+              turnItems: turnItems.get(threadId) ?? [],
+            } as never),
           getShellSnapshot: () =>
             Effect.sync(() => ({
               schemaVersion: 2,
@@ -323,6 +357,7 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
     bots,
     saveBots,
     messages,
+    turnItems,
     publish,
     threadReads,
     rejectNextPushes: (error: string) => {
@@ -491,10 +526,7 @@ describe("ServerPush", { concurrent: false }, () => {
             alert_title: "Kelsier",
             activity_line_0: "Done\tKelsier\tChief of Staff",
           });
-          expect(done!.data.alert_body).toMatch(
-            /^Update Shipped the release notes for v2\. More detail\. .*\.\.\.$/,
-          );
-          expect(done!.data.alert_body).toHaveLength(120);
+          expect(done!.data.alert_body).toBe("Shipped the release notes for v2.");
 
           for (const quiet of [silent, toolOnly]) {
             yield* harness.publish(threadShell(quiet, now));
@@ -524,6 +556,58 @@ describe("ServerPush", { concurrent: false }, () => {
         }).pipe(Effect.provide(harness.layer));
       }),
     ),
+  );
+
+  it.effect(
+    "says what a thread asks, alerts again for its next question, and sums up its reply",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const baseDir = yield* tempBaseDir;
+          const harness = yield* makeHarness(baseDir);
+          const now = yield* DateTime.now;
+          const later = DateTime.add(now, { seconds: 1 });
+          const done = DateTime.add(now, { seconds: 2 });
+          const threadId = ThreadId.make("thread-asks");
+          const runId = RunId.make("run-1");
+          const first = RuntimeRequestId.make("request-1");
+          const second = RuntimeRequestId.make("request-2");
+          const asking = (id: RuntimeRequestId, at: DateTime.Utc) =>
+            threadShell(threadId, at, {
+              pendingRequests: [{ id, kind: "user_input", createdAt: at, blocking: true }],
+            });
+          harness.turnItems.set(threadId, [
+            questionItem(threadId, first, "Keep legacy CSV export or drop it?", now),
+            questionItem(threadId, second, "Ship it to staging first?", later),
+          ]);
+          harness.messages.set(threadId, [
+            assistantReply(
+              threadId,
+              runId,
+              "## Summary\n\n- Ported **14** lead queries\n- All `12` tests pass\n\n```ts\nconst x = 1;\n```",
+              done,
+            ),
+          ]);
+
+          yield* Effect.gen(function* () {
+            const serverPush = yield* ServerPush.ServerPush;
+            yield* serverPush.registerDevice(phone);
+            yield* serverPush.drain;
+
+            yield* harness.publish(threadShell(threadId, now));
+            yield* harness.publish(asking(first, now));
+            yield* harness.publish(asking(second, later));
+            yield* harness.publish(
+              threadShell(threadId, done, { ...completed(done), latestRunId: runId }),
+            );
+            expect(alertBodies(harness.requests)).toEqual([
+              "T3 Code · Keep legacy CSV export or drop it?",
+              "T3 Code · Ship it to staging first?",
+              "T3 Code · Ported 14 lead queries; All 12 tests pass",
+            ]);
+          }).pipe(Effect.provide(harness.layer));
+        }),
+      ),
   );
 
   it.effect("never shows a muted Bot, and clears its card once it is muted", () =>

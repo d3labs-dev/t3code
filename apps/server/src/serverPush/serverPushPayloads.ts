@@ -3,7 +3,14 @@
  * apps/mobile/modules/t3-agent-notifications reads these keys; keep them in step
  * with the relay's.
  */
-import type { BotAvatarReference, BotRecord } from "@t3tools/contracts";
+import type {
+  BotAvatarReference,
+  BotRecord,
+  OrchestrationV2PendingBackgroundTask,
+  OrchestrationV2PendingRequestSummary,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts";
 import type {
   RelayAgentActivityAggregateRow,
   RelayAgentActivityAggregateState,
@@ -20,6 +27,9 @@ const TERMINAL_AGENT_ACTIVITY_DISPLAY_TTL_MS = 15 * 60 * 1_000;
 const TERMINAL_NOTIFICATION_FRESHNESS_MS = 2 * 60 * 1_000;
 const MAX_SUMMARY_TEXT_LENGTH = 120;
 const MAX_STATUS_TEXT_LENGTH = 40;
+// A collapsed lock-screen alert shows about this much of each line.
+const MAX_ALERT_TITLE_LENGTH = 40;
+const MAX_ALERT_BODY_LENGTH = 90;
 const MAX_DEEP_LINK_LENGTH = 512;
 const MAX_ACTIVITY_ROWS = 5;
 // The relay fits FCM's 4 KB data budget at 3800 bytes. Expo adds its own keys
@@ -73,6 +83,17 @@ function truncateText(value: string, maxLength: number): string {
         .slice(0, maxLength - 3)
         .join("")
         .trimEnd() + "...";
+}
+
+/** Cuts at the last word break before the limit, unless that drops most of the line. */
+function truncateAtWord(value: string, maxLength: number): string {
+  const characters = Array.from(value.trim());
+  if (characters.length <= maxLength) return characters.join("");
+  const cut = characters.slice(0, maxLength - 1).join("");
+  if (/\s/.test(characters[maxLength - 1]!)) return cut.trimEnd() + "…";
+  const wordEnd = cut.search(/\s\S*$/);
+  const kept = wordEnd >= cut.length * 0.6 ? cut.slice(0, wordEnd) : cut;
+  return kept.replace(/[\s,;:.\-–—·]+$/, "") + "…";
 }
 
 function sanitizeDeepLink(value: string): string {
@@ -195,32 +216,232 @@ function alertAllowedForPhase(
   }
 }
 
-/** What a Bot's thread adds to its alerts, keyed by thread. */
+function oneLine(value: string | null | undefined): string | null {
+  const line = value?.replace(/\s+/g, " ").trim();
+  return line ? line : null;
+}
+
+/** The first line with what could identify the machine or unlock an account taken out. */
+export function redactedFirstLine(value: string): string | null {
+  const line = value
+    .split("\n")
+    .map((candidate) => candidate.trim())
+    .find((candidate) => candidate !== "");
+  if (line === undefined) return null;
+  return oneLine(
+    line
+      .replace(/^(?:\w*Error|Exception):\s*/, "")
+      .replace(/(\w+:\/\/)[^\s/@]+@/g, "$1")
+      .replace(/(\w+:\/\/[^\s?#]+)[?#]\S*/g, "$1")
+      .replace(
+        /(^|[\s('"`=])(?:~|[A-Za-z]:)?(?:[\\/][^\s\\/'"`),;]+){2,}/g,
+        (path, lead: string) => {
+          const name = path.slice(lead.length).split(/[\\/]/).at(-1);
+          return `${lead}${name}`;
+        },
+      )
+      .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]")
+      .replace(/\b(token|key|secret|password|authorization)(\s*[=:]\s*)\S+/gi, "$1$2[redacted]")
+      .replace(
+        /\b(?:sk|pk|rk|ghp|gho|ghs|ghu|github_pat|xox[abpr]|AKIA)[-_][\w-]{8,}/g,
+        "[redacted]",
+      )
+      .replace(/[A-Za-z0-9_\-+/=]{32,}/g, "[redacted]"),
+  );
+}
+
+/** The turn item that holds what each kind of pending request asks. */
+export function requestItemType(kind: OrchestrationV2PendingRequestSummary["kind"]) {
+  switch (kind) {
+    case "user_input":
+      return "user_input_request";
+    case "card":
+      return "card_request";
+    case "bot_design":
+      return "bot_design_request";
+    case "secret":
+      return "secret_request";
+    case "link":
+      return "link_request";
+    case "feedback":
+      return "feedback_request";
+    case "command":
+    case "file-read":
+    case "file-change":
+    case "mcp-elicitation":
+    case "permission":
+      return "approval_request";
+    case "dynamic_tool_call":
+    case "auth_refresh":
+      return null;
+  }
+}
+
+type PendingRequestItem = Extract<
+  OrchestrationV2TurnItem,
+  { readonly type: NonNullable<ReturnType<typeof requestItemType>> }
+>;
+
+/** What a pending request asks of the user, in the user's terms. */
+export function requestDetail(item: PendingRequestItem): string | null {
+  switch (item.type) {
+    case "user_input_request":
+      return oneLine(item.questions[0]?.question ?? item.title);
+    case "card_request":
+      return oneLine(item.title) ?? oneLine(item.field?.label) ?? oneLine(item.body);
+    case "bot_design_request":
+      return `Create Bot ${item.design.name}?`;
+    case "secret_request":
+      return `Needs secret: ${item.label}`;
+    case "link_request":
+      return oneLine(item.reason) ?? oneLine(item.label) ?? "Link an environment";
+    case "feedback_request": {
+      const subject = oneLine(item.preview.subject);
+      return subject === null ? "Send feedback?" : `Send feedback: ${subject}`;
+    }
+    case "approval_request": {
+      if (item.botChange !== undefined) return `Approve change to ${item.botChange.bot.name}`;
+      if (item.pushHooks !== undefined) return `Approve push to ${item.pushHooks.branch}`;
+      const asked = [item.prompt, item.title, item.reason].find((text) => oneLine(text) !== null);
+      const summary = asked == null ? null : redactedFirstLine(asked);
+      return summary === null ? null : `Approve: ${summary}`;
+    }
+  }
+}
+
+export function backgroundTaskDetail(
+  tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+): string | null {
+  const task = tasks.find((candidate) => candidate.needsUserAction === true);
+  return oneLine(task?.description);
+}
+
+/**
+ * An assistant reply's opening paragraph as one plain line, without code, tables or headings.
+ * A paragraph ending in a colon keeps the list or paragraph it introduces.
+ */
+export function replySummary(markdown: string): string | null {
+  type Line = { readonly text: string; readonly listItem: boolean };
+  const blocks: Array<Array<Line>> = [[]];
+  const endBlock = () => {
+    if (blocks.at(-1)!.length > 0) blocks.push([]);
+  };
+  let inFence = false;
+  for (const raw of markdown.split("\n")) {
+    if (/^\s{0,3}(```|~~~)/.test(raw)) {
+      inFence = !inFence;
+      endBlock();
+      continue;
+    }
+    if (inFence || /^\s{0,3}(#{1,6}\s|\||[-*_]{3,}\s*$|<\/?\w)|^\s*$/.test(raw)) {
+      endBlock();
+      continue;
+    }
+    const listItem = /^\s*(?:[-*+]|\d+[.)])\s+/.test(raw);
+    const text = raw
+      .replace(/^\s*(?:>\s*)+/, "")
+      .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, "")
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\*\*([^*\n]+)\*\*|__([^_\n]+)__/g, "$1$2")
+      .replace(/(^|[^\w*])([*_])([^*_\n]+)\2(?![\w*])/g, "$1$3")
+      .replace(/~~([^~\n]+)~~/g, "$1")
+      .replace(/`([^`\n]+)`/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (text !== "") blocks.at(-1)!.push({ text, listItem });
+  }
+  const lines: Array<Line> = [];
+  for (const block of blocks) {
+    if (block.length === 0) break;
+    if (lines.length > 0 && !lines.at(-1)!.text.endsWith(":")) break;
+    lines.push(...block);
+  }
+  // A list item that does not end its sentence would otherwise run into the next.
+  const joined = lines
+    .map(({ text, listItem }, index) =>
+      listItem && index < lines.length - 1 && !/[.!?:;]$/.test(text) ? `${text};` : text,
+    )
+    .join(" ");
+  return oneLine(joined);
+}
+
+type ThreadFailure = Pick<
+  OrchestrationV2ThreadShell,
+  "lastError" | "lastErrorClass" | "usageLimitResetAt"
+>;
+
+function failureClassLabel(failureClass: ThreadFailure["lastErrorClass"]): string | null {
+  switch (failureClass) {
+    case "usage_limit":
+      return "Usage limit reached";
+    case "transport_error":
+      return "Lost the connection to the provider";
+    case "permission_error":
+      return "Provider denied access";
+    case "provider_error":
+      return "Provider error";
+    default:
+      return null;
+  }
+}
+
+/** Why a run failed, safe to send through a push service. */
+export function failureDetail(
+  failure: ThreadFailure,
+  nowMs: number,
+  timeZone?: string,
+): string | null {
+  const resetAtMs = failure.usageLimitResetAt ? Date.parse(failure.usageLimitResetAt) : NaN;
+  if (failure.lastErrorClass === "usage_limit") {
+    if (!Number.isFinite(resetAtMs) || resetAtMs <= nowMs) return "Usage limit reached";
+    const time = new Intl.DateTimeFormat("en-US", {
+      ...(resetAtMs - nowMs < 20 * 60 * 60 * 1_000 ? {} : { weekday: "short" }),
+      hour: "numeric",
+      minute: "2-digit",
+      ...(timeZone === undefined ? {} : { timeZone }),
+    }).format(resetAtMs);
+    return `Usage limit reached, resets ${time}`;
+  }
+  const reason = failure.lastError ? redactedFirstLine(failure.lastError) : null;
+  const summary = reason ?? failureClassLabel(failure.lastErrorClass ?? null);
+  return summary === null ? null : `Failed: ${summary}`;
+}
+
+/** The Bot a thread belongs to, which its alerts speak as. */
 export interface BotAlert {
   readonly id: BotRecord["id"];
-  /** The finished run's reply, which its completion alert shows in place of the status. */
-  readonly reply: string | null;
   /** The Bot's portrait, which the phone shows from its own avatar cache. */
   readonly avatar: BotAvatarReference | null;
 }
-type BotAlerts = ReadonlyMap<string, BotAlert>;
+
+/** What a thread's alert says beyond its status, keyed by thread. */
+export interface ThreadAlert {
+  /** What the thread asks, reports or failed with; null keeps the status line. */
+  readonly detail: string | null;
+  readonly bot: BotAlert | null;
+}
+type ThreadAlerts = ReadonlyMap<string, ThreadAlert>;
 
 interface TransitionInput {
   readonly previousAggregate: RelayAgentActivityAggregateState;
   readonly nextAggregate: RelayAgentActivityAggregateState;
   readonly preferences: RelayAgentAwarenessPreferences;
   readonly nowMs: number;
-  readonly botAlerts?: BotAlerts | undefined;
+  readonly threadAlerts?: ThreadAlerts | undefined;
 }
 
+// A waiting row's time moves only when its published state does, such as a next question.
 function attentionTransitionRows(input: TransitionInput) {
-  const previouslyAttention = new Set(
-    input.previousAggregate.activities.filter((row) => isAttentionPhase(row.phase)).map(rowKey),
+  const previousWaits = new Set(
+    input.previousAggregate.activities
+      .filter((row) => isAttentionPhase(row.phase))
+      .map((row) => JSON.stringify([rowKey(row), row.updatedAt])),
   );
   return input.nextAggregate.activities.filter(
     (row) =>
       isAttentionPhase(row.phase) &&
-      !previouslyAttention.has(rowKey(row)) &&
+      !previousWaits.has(JSON.stringify([rowKey(row), row.updatedAt])) &&
       alertAllowedForPhase(input.preferences, row.phase),
   );
 }
@@ -241,16 +462,13 @@ function terminalTransitionRows(input: TransitionInput) {
   });
 }
 
-function alertForActivityRows(rows: ReadonlyArray<RelayAgentActivityAggregateRow>) {
-  const first = rows[0];
-  if (!first) return null;
-  if (rows.length === 1) {
-    return { title: first.threadTitle, body: `${first.status}: ${first.projectTitle}` };
-  }
-  return {
-    title: `${rows.length} agents ${isAttentionPhase(first.phase) ? "need attention" : "finished"}`,
-    body: rows.map((row) => row.threadTitle).join(", "),
-  };
+function groupedAlertTitle(rows: ReadonlyArray<RelayAgentActivityAggregateRow>): string {
+  if (isAttentionPhase(rows[0]!.phase)) return `${rows.length} agents need attention`;
+  const failed = rows.filter((row) => row.phase === "failed").length;
+  const finished = rows.length - failed;
+  if (failed === 0) return `${finished} agents finished`;
+  if (finished === 0) return `${failed} agents failed`;
+  return `${finished} finished, ${failed} failed`;
 }
 
 interface AndroidAlert {
@@ -281,19 +499,23 @@ function alertIdentity(row: Pick<RelayAgentActivityState, "environmentId" | "thr
 function singleRowAlert(
   row: RelayAgentActivityAggregateRow,
   identity: string,
-  botAlerts: BotAlerts | undefined,
+  threadAlerts: ThreadAlerts | undefined,
 ): AndroidAlert {
-  const bot = botAlerts?.get(row.threadId);
-  const reply = row.phase === "completed" ? bot?.reply?.trim() : "";
+  const alert = threadAlerts?.get(row.threadId);
+  const bot = alert?.bot ?? null;
+  const detail = alert?.detail?.trim();
+  // A Bot's alert reads as its message, so it skips the project a thread's alert leads with.
+  const body = !detail
+    ? `${row.status}: ${row.projectTitle}`
+    : bot === null
+      ? `${row.projectTitle} · ${detail}`
+      : detail;
   return {
     alert_id: identity,
     alert_group: JSON.stringify(alertIdentity(row)),
     alert_channel: alertChannel([row]),
-    alert_title: truncateText(row.threadTitle, MAX_SUMMARY_TEXT_LENGTH),
-    alert_body: truncateText(
-      reply || `${row.status}: ${row.projectTitle}`,
-      MAX_SUMMARY_TEXT_LENGTH,
-    ),
+    alert_title: truncateAtWord(row.threadTitle, MAX_ALERT_TITLE_LENGTH),
+    alert_body: truncateAtWord(body, MAX_ALERT_BODY_LENGTH),
     alert_path: sanitizeDeepLink(row.deepLink),
     ...(bot?.avatar == null ? {} : { alert_avatar: bot.avatar, alert_bot: bot.id }),
   };
@@ -304,7 +526,7 @@ function androidAlertForState(input: {
   readonly state: RelayAgentActivityState;
   readonly preferences: RelayAgentAwarenessPreferences;
   readonly nowMs: number;
-  readonly botAlerts: BotAlerts | undefined;
+  readonly threadAlerts: ThreadAlerts | undefined;
 }): AndroidAlert | null {
   const { state, preferences, nowMs } = input;
   if (
@@ -317,7 +539,7 @@ function androidAlertForState(input: {
   return singleRowAlert(
     aggregateRowForState(state),
     JSON.stringify([...alertIdentity(state), state.phase, state.updatedAt]),
-    input.botAlerts,
+    input.threadAlerts,
   );
 }
 
@@ -327,13 +549,12 @@ function androidAlertForAggregate(input: TransitionInput): AndroidAlert | null {
   const attention = attentionTransitionRows(input);
   const activities = attention.length > 0 ? attention : terminalTransitionRows(input);
   const first = activities[0];
-  const alert = alertForActivityRows(activities);
-  if (!first || !alert) return null;
+  if (!first) return null;
   if (activities.length === 1) {
     return singleRowAlert(
       first,
       JSON.stringify([...alertIdentity(first), first.phase, first.updatedAt]),
-      input.botAlerts,
+      input.threadAlerts,
     );
   }
   const hero = input.nextAggregate.activities.toSorted(
@@ -346,8 +567,8 @@ function androidAlertForAggregate(input: TransitionInput): AndroidAlert | null {
         .toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
     ),
     alert_channel: alertChannel(activities),
-    alert_title: alert.title,
-    alert_body: alert.body,
+    alert_title: groupedAlertTitle(activities),
+    alert_body: activities.map((row) => row.threadTitle).join(", "),
     alert_path: hero?.deepLink ?? "/",
   };
 }
@@ -451,9 +672,9 @@ export function deliveryForDevice(input: {
   readonly aggregate: RelayAgentActivityAggregateState | null;
   readonly changedState: RelayAgentActivityState | null;
   readonly nowMs: number;
-  readonly botAlerts?: BotAlerts;
+  readonly threadAlerts?: ThreadAlerts;
 }): DeviceDelivery | null {
-  const { preferences, previousAggregate, aggregate, changedState, nowMs, botAlerts } = input;
+  const { preferences, previousAggregate, aggregate, changedState, nowMs, threadAlerts } = input;
   let alert: AndroidAlert | null = null;
   if (changedState !== null && preferences.notificationsEnabled) {
     if (preferences.liveActivitiesEnabled && previousAggregate !== null && aggregate !== null) {
@@ -462,10 +683,10 @@ export function deliveryForDevice(input: {
         nextAggregate: aggregate,
         preferences,
         nowMs,
-        botAlerts,
+        threadAlerts,
       });
     } else if (!isExpiredAgentActivityState(changedState, nowMs)) {
-      alert = androidAlertForState({ state: changedState, preferences, nowMs, botAlerts });
+      alert = androidAlertForState({ state: changedState, preferences, nowMs, threadAlerts });
     }
   }
   const displayedAggregate =

@@ -1,4 +1,4 @@
-import { BotId } from "@t3tools/contracts";
+import { BotId, RuntimeRequestId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import type {
   RelayAgentActivityState,
   RelayAgentAwarenessPreferences,
@@ -7,10 +7,14 @@ import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
 import {
-  type BotAlert,
   deliveryForDevice,
+  failureDetail,
   fitPushData,
   makeAggregateState,
+  redactedFirstLine,
+  replySummary,
+  requestDetail,
+  type ThreadAlert,
 } from "./serverPushPayloads.ts";
 
 const nowMs = Date.parse("2026-09-29T12:00:00.000Z");
@@ -44,14 +48,17 @@ function threadState(
   };
 }
 
-const botReply = (reply: string): BotAlert => ({ id: BotId.make("bot"), reply, avatar: null });
+const botSays = (detail: string): ThreadAlert => ({
+  detail,
+  bot: { id: BotId.make("bot"), avatar: null },
+});
 
 function deliver(input: {
   readonly before: ReadonlyArray<RelayAgentActivityState> | null;
   readonly after: ReadonlyArray<RelayAgentActivityState>;
   readonly changed: RelayAgentActivityState | null;
   readonly preferences?: RelayAgentAwarenessPreferences;
-  readonly botAlerts?: ReadonlyMap<string, BotAlert>;
+  readonly threadAlerts?: ReadonlyMap<string, ThreadAlert>;
 }) {
   return deliveryForDevice({
     deviceId: "device",
@@ -62,7 +69,7 @@ function deliver(input: {
     aggregate: makeAggregateState({ states: input.after, nowMs }),
     changedState: input.changed,
     nowMs,
-    ...(input.botAlerts === undefined ? {} : { botAlerts: input.botAlerts }),
+    ...(input.threadAlerts === undefined ? {} : { threadAlerts: input.threadAlerts }),
   });
 }
 
@@ -112,35 +119,56 @@ describe("deliveryForDevice", () => {
     );
   });
 
-  it("shows a finished thread's reply in its completion alert, and only there", () => {
-    const replies = new Map([["a", botReply(`Shipped it. ${"x".repeat(200)}`)]]);
+  it("lets a Bot speak its detail, and leads a thread's detail with its project", () => {
     const running = threadState("a", "running");
     const done = threadState("a", "completed");
-    for (const before of [[running], null]) {
-      const body = deliver({ before, after: [done], changed: done, botAlerts: replies })?.data
-        .alert_body;
-      expect(body).toHaveLength(120);
-      expect(body).toMatch(/^Shipped it\. x+\.\.\.$/);
-    }
-    expect(
+    const bodyFor = (alert: ThreadAlert, state = done) =>
       deliver({
         before: [running],
-        after: [done],
-        changed: done,
-        botAlerts: new Map([["a", botReply("🚀".repeat(200))]]),
-      })?.data.alert_body,
-    ).toBe(`${"🚀".repeat(117)}...`);
+        after: [state],
+        changed: state,
+        threadAlerts: new Map([["a", alert]]),
+      })?.data.alert_body;
 
-    const waiting = threadState("a", "waiting_for_approval");
-    const failed = threadState("a", "failed");
+    expect(bodyFor(botSays("Shipped it."))).toBe("Shipped it.");
+    expect(bodyFor({ detail: "Shipped it.", bot: null })).toBe("T3 Code · Shipped it.");
+    expect(bodyFor({ detail: null, bot: null })).toBe("Done: T3 Code");
+
+    const long = bodyFor(botSays(`Shipped it to staging and production. ${"word ".repeat(40)}`));
+    expect(Array.from(long!).length).toBeLessThanOrEqual(90);
+    expect(long).toMatch(/^Shipped it to staging and production\. (word )+word…$/);
+    expect(Array.from(bodyFor(botSays("🚀".repeat(200)))!)).toHaveLength(90);
+  });
+
+  it("cuts a long thread title at a word break", () => {
+    const state = {
+      ...threadState("a", "completed"),
+      threadTitle: "FanLink leads rework (port from v1) and cleanup",
+    };
     expect(
-      deliver({ before: [running], after: [waiting], changed: waiting, botAlerts: replies })?.data
-        .alert_body,
-    ).toBe("Approval: T3 Code");
+      deliver({ before: [threadState("a", "running")], after: [state], changed: state })?.data
+        .alert_title,
+    ).toBe("FanLink leads rework (port from v1) and…");
+  });
+
+  it("alerts again when a waiting thread asks its next question", () => {
+    const first = threadState("a", "waiting_for_input", minutesAgo(1));
+    const next = threadState("a", "waiting_for_input");
+    expect(deliver({ before: [first], after: [next], changed: next })?.data.alert_id).toBeDefined();
     expect(
-      deliver({ before: [running], after: [failed], changed: failed, botAlerts: replies })?.data
-        .alert_body,
-    ).toBe("Failed: T3 Code");
+      deliver({ before: [next], after: [next], changed: next })?.data.alert_id,
+    ).toBeUndefined();
+  });
+
+  it("counts finished and failed threads apart in a grouped alert", () => {
+    const before = [threadState("a", "running"), threadState("b", "running")];
+    const titleFor = (phases: ReadonlyArray<RelayAgentActivityState["phase"]>) => {
+      const after = phases.map((phase, index) => threadState(["a", "b"][index]!, phase));
+      return deliver({ before, after, changed: after[0]! })?.data.alert_title;
+    };
+    expect(titleFor(["completed", "failed"])).toBe("1 finished, 1 failed");
+    expect(titleFor(["completed", "completed"])).toBe("2 agents finished");
+    expect(titleFor(["failed", "failed"])).toBe("2 agents failed");
   });
 
   it("honors the phone's per-phase and notification switches", () => {
@@ -239,6 +267,88 @@ describe("deliveryForDevice", () => {
       })?.data.alert_channel;
     expect(finished(["completed", "completed"])).toBe("agent-updates");
     expect(finished(["completed", "failed"])).toBe("agent-needs-you");
+  });
+});
+
+describe("alert text", () => {
+  it("sums up a reply as its opening prose, without code, tables or headings", () => {
+    expect(
+      replySummary(
+        [
+          "## Summary",
+          "Ported **14** lead queries; see [the PR](https://example.com/pr).",
+          "",
+          "| File | Change |",
+          "| --- | --- |",
+          "",
+          "More detail nobody reads on a lock screen.",
+        ].join("\n"),
+      ),
+    ).toBe("Ported 14 lead queries; see the PR.");
+    expect(
+      replySummary(
+        [
+          "```ts",
+          "const secret = 1;",
+          "```",
+          "Done:",
+          "",
+          "- All `12` tests pass",
+          "- [x] Docs updated",
+        ].join("\n"),
+      ),
+    ).toBe("Done: All 12 tests pass; Docs updated");
+    expect(replySummary("```\nonly code\n```")).toBeNull();
+  });
+
+  it("names the usage limit's reset, and keeps secrets and paths out of an error", () => {
+    expect(
+      failureDetail(
+        {
+          lastError: "Individual quota reached.",
+          lastErrorClass: "usage_limit",
+          usageLimitResetAt: "2026-09-29T16:00:00.000Z",
+        },
+        nowMs,
+        "UTC",
+      ),
+    ).toBe("Usage limit reached, resets 4:00 PM");
+    expect(
+      redactedFirstLine(
+        "Error: git fetch failed in /home/diego/Work/secret-client/repo with token=ghp_abcdefghijklmnop (Bearer abc.def)\n    at fetchRemote (/app/x.ts:1:1)",
+      ),
+    ).toBe("git fetch failed in repo with token=[redacted] (Bearer [redacted]");
+    expect(
+      failureDetail(
+        { lastError: null, lastErrorClass: "transport_error", usageLimitResetAt: null },
+        nowMs,
+      ),
+    ).toBe("Failed: Lost the connection to the provider");
+  });
+
+  it("says what an approval asks", () => {
+    const base = {
+      id: TurnItemId.make("item"),
+      threadId: ThreadId.make("a"),
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 0,
+      status: "waiting" as const,
+      title: null,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: DateTime.makeUnsafe(nowMs),
+      type: "approval_request" as const,
+      requestId: RuntimeRequestId.make("request"),
+    };
+    expect(
+      requestDetail({ ...base, requestKind: "command", prompt: "pnpm db:migrate\n--force" }),
+    ).toBe("Approve: pnpm db:migrate");
+    expect(requestDetail({ ...base, requestKind: "command" })).toBeNull();
   });
 });
 
