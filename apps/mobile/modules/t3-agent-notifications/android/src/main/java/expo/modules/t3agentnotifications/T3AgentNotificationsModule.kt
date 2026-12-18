@@ -34,6 +34,10 @@ class T3AgentNotificationsModule : Module() {
       appContext.reactContext?.let { AgentNotifications.saveBotAvatar(it, reference, dataUrl) }
     }
 
+    Function("saveBotFaces") { facesJson: String ->
+      appContext.reactContext?.let { BotFaces.save(it, facesJson) }
+    }
+
     Function("setThreadOnScreen") { path: String? ->
       AgentNotifications.setThreadOnScreen(path)
     }

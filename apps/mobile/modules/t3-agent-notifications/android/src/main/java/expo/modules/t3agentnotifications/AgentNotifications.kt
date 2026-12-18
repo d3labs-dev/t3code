@@ -257,6 +257,7 @@ object AgentNotifications {
     val id = if (threadGroup != null) 0 else alertId.hashCode()
     val group = threadGroup ?: ALERT_TAG
     val avatar = botAvatar(context, data["alert_avatar"])
+      ?: BotFaces.draw(context, data["alert_bot"])
     val builder = base(context, alertChannel(data))
       .setContentTitle(title).setContentText(body)
       .setAutoCancel(true)
