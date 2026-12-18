@@ -517,7 +517,8 @@ function singleRowAlert(
     alert_title: truncateAtWord(row.threadTitle, MAX_ALERT_TITLE_LENGTH),
     alert_body: truncateAtWord(body, MAX_ALERT_BODY_LENGTH),
     alert_path: sanitizeDeepLink(row.deepLink),
-    ...(bot?.avatar == null ? {} : { alert_avatar: bot.avatar, alert_bot: bot.id }),
+    ...(bot === null ? {} : { alert_bot: bot.id }),
+    ...(bot?.avatar == null ? {} : { alert_avatar: bot.avatar }),
   };
 }
 

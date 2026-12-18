@@ -392,7 +392,7 @@ export const make = Effect.gen(function* () {
     const icon = bot.value.icon.trim();
     const botAlert: BotAlert = {
       id: bot.value.id,
-      // Shapes and emoji have no image to show, so their alerts keep the app icon.
+      // The phone draws a shape Bot's face itself; emoji Bots keep the app icon.
       avatar: isBotAvatarReference(icon) ? icon : null,
     };
     const botState: RelayAgentActivityState = {
