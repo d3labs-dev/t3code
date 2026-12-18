@@ -327,7 +327,10 @@ export function useSelectedThreadRequests() {
     // The option replaces the custom answer, which can be attachments alone. Left on the
     // question they would be sent with the option, so they move to the thread's own draft,
     // and the option is not taken while they cannot: still being prepared, or no room.
-    if (question.allowCustomAnswer !== false) {
+    const optionsKeepFiles = activePendingUserInputs.some(
+      (request) => request.requestId === requestId && request.optionsKeepFiles === true,
+    );
+    if (question.allowCustomAnswer !== false && !optionsKeepFiles) {
       const key = questionAttachmentDraftKey(
         selectedThreadShell.environmentId,
         selectedThreadShell.id,

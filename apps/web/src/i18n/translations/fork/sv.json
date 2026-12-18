@@ -103,6 +103,16 @@
   "464502744aae506f": "Ersatt av ett nyare kort",
   "d6ec935f2fb66523": "Stängd",
   "c5231e664dbe6dc5": "Du svarade",
+  "4c65070544a4d279": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du svarade med ", ["count"], " fil"],
+        "other": ["Du svarade med ", ["count"], " filer"]
+      }
+    ]
+  ],
   "8cf9d2d71824ac63": ["Du valde ", ["action"]],
   "022d9260b1392e3c": ["Vid ", ["event"], " från ", ["server"]],
   "459ff627953ebdf5": ["Vid ", ["event"], " (", ["filters"], ") från ", ["server"]],

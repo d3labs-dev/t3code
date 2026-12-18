@@ -107,6 +107,16 @@
   "464502744aae506f": "Replaced by a newer card",
   "d6ec935f2fb66523": "Closed",
   "c5231e664dbe6dc5": "You answered",
+  "4c65070544a4d279": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You answered with ", ["count"], " file"],
+        "other": ["You answered with ", ["count"], " files"]
+      }
+    ]
+  ],
   "8cf9d2d71824ac63": ["You chose ", ["action"]],
   "022d9260b1392e3c": ["On ", ["event"], " from ", ["server"]],
   "459ff627953ebdf5": ["On ", ["event"], " (", ["filters"], ") from ", ["server"]],

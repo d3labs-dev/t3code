@@ -104,6 +104,16 @@
   "464502744aae506f": "Reemplazada por una tarjeta más reciente",
   "d6ec935f2fb66523": "Cerrada",
   "c5231e664dbe6dc5": "Respondiste",
+  "4c65070544a4d279": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Respondiste con ", ["count"], " archivo"],
+        "other": ["Respondiste con ", ["count"], " archivos"]
+      }
+    ]
+  ],
   "8cf9d2d71824ac63": ["Elegiste ", ["action"]],
   "022d9260b1392e3c": ["Al recibir ", ["event"], " de ", ["server"]],
   "459ff627953ebdf5": ["Al recibir ", ["event"], " (", ["filters"], ") de ", ["server"]],

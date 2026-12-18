@@ -55,7 +55,18 @@ export function cardOutcome(
     };
   }
   if (!("actionId" in request.card)) {
-    return { answered: true, label: [resolve(msg`You answered`), ...files].join(" · ") };
+    return {
+      answered: true,
+      label: resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`You answered with ${{ count }} file`,
+            other: part`You answered with ${{ count }} files`,
+          },
+        )}`,
+      ),
+    };
   }
   const { actionId, values } = request.card;
   const action = item.actions.find((candidate) => candidate.id === actionId)?.label ?? actionId;
