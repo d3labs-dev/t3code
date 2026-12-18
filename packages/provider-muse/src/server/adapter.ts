@@ -103,7 +103,7 @@ import {
   subagentThreadTitle,
 } from "@t3tools/provider-core/server/subagentProjection";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
-import { museItemStatus, museToolPresentation } from "./itemPresentation.ts";
+import { isMuseCommand, museItemStatus, museToolPresentation } from "./itemPresentation.ts";
 
 const MUSE_PROVIDER = ProviderDriverKind.make("muse");
 import { MuseProviderCapabilities } from "./capabilities.ts";
@@ -1414,7 +1414,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
           case "item/started":
           case "item/updated":
           case "item/completed": {
-            const item = itemEvent!;
+            let item = itemEvent!;
             if (
               item.turnId &&
               !owns(turn, item.turnId) &&
@@ -1423,6 +1423,17 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
               return;
             const previous = turn.items.get(item.itemId);
             if (previous && previous.revision >= item.revision) return;
+            if (
+              previous?.kind === item.kind &&
+              (item.tool === undefined || item.tool === previous.tool) &&
+              isMuseCommand(previous)
+            ) {
+              item = {
+                ...item,
+                tool: item.tool ?? previous.tool,
+                args: item.args ?? previous.args,
+              };
+            }
             if (method === "item/started" && MODEL_OUTPUT_KINDS.has(item.kind))
               yield* settleRetries(turn, "completed");
             turn.items.set(item.itemId, item);
@@ -1712,6 +1723,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
         const environment = McpProviderSession.withAgentDeviceEnvironment(
           {
             ...options.environment,
+            ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
             // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
             T3CODE_THREAD_ID: input.threadId,
           },
@@ -2069,6 +2081,9 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
           status: "running",
           startedAt,
           completedAt: null,
+          ...(session.model && session.model !== MUSE_DEFAULT_MODEL
+            ? { model: session.model }
+            : {}),
         };
         const turn: ActiveTurn = {
           input: turnInput,

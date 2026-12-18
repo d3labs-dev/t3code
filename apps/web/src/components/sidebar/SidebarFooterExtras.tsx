@@ -73,7 +73,9 @@ function SidebarBackgroundMenu() {
                     <MenuRadioItem
                       key={playlist.id}
                       value={playlist.id}
-                      onClick={() => updateClientSettings({ activeCustomBackgroundId: playlist.id })}
+                      onClick={() =>
+                        updateClientSettings({ activeCustomBackgroundId: playlist.id })
+                      }
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         <span className="min-w-0 flex-1 truncate">{playlist.name}</span>

@@ -14,7 +14,7 @@ import type { M, Msg } from "gt-i18n";
 
 import { BOT_CAPABILITIES, extraBotTools, hasBotCapability } from "./botForm.ts";
 import { type ApprovalTextPart, approvalTextParts } from "./state/threadRequests.ts";
-import { formatModelSelectionEffort, readSelectedEffortValue } from "./state/threadExecution.ts";
+import { formatModelSelectionEffort, formatSelectedEffort } from "./state/threadExecution.ts";
 
 const RUNTIME_MODE_LABELS = {
   "approval-required": msg({ context: "permission mode, agent asks before acting" })`Supervised`,
@@ -90,7 +90,7 @@ export function botProposalCard(
     formatModelSelectionEffort(
       selection,
       providers.find((provider) => provider.instanceId === selection.instanceId)?.models,
-    ) ?? readSelectedEffortValue(selection);
+    ) ?? formatSelectedEffort(selection);
   const facts = [
     { label: resolve(msg("Model")), value: effort === null ? model : `${model} · ${effort}` },
     {

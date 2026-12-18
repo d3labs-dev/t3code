@@ -1,9 +1,12 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Migrator from "effect/sql/Migrator";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as Option from "effect/Option";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Ref from "effect/Ref";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 import {
@@ -235,6 +238,7 @@ const migrationEntries = [
     "ProjectionThreadsAutoSettleDisabledAt",
     () => import("./Migrations/054_ProjectionThreadsAutoSettleDisabledAt.ts"),
   ],
+  // Preserve this migration's schema. Future V2 schema changes need new migrations.
   [55, "OrchestrationV2", () => import("./Migrations/055_OrchestrationV2.ts")],
   [
     56,
@@ -440,16 +444,70 @@ const migrationEntries = [
     "HomeWidgetInlineWorkOutput",
     () => import("./Migrations/150_HomeWidgetInlineWorkOutput.ts"),
   ],
+  [151, "ActiveThreadGroupIndex", () => import("./Migrations/151_ActiveThreadGroupIndex.ts")],
+  [152, "WebhookTaskDueIndex", () => import("./Migrations/152_WebhookTaskDueIndex.ts")],
+  [153, "GuestShareLookupIndex", () => import("./Migrations/153_GuestShareLookupIndex.ts")],
+  [154, "RunUpdatedEventIndex", () => import("./Migrations/154_RunUpdatedEventIndex.ts")],
+  [
+    155,
+    "WorkflowRunsByWorkflowIndex",
+    () => import("./Migrations/155_WorkflowRunsByWorkflowIndex.ts"),
+  ],
+  [156, "WorkflowExpiryIndexes", () => import("./Migrations/156_WorkflowExpiryIndexes.ts")],
+  [157, "WorkflowRunningStepIndex", () => import("./Migrations/157_WorkflowRunningStepIndex.ts")],
+  [158, "FreshContextRunIndex", () => import("./Migrations/158_FreshContextRunIndex.ts")],
+  [
+    159,
+    "WorkflowRunsParentWaitIndex",
+    () => import("./Migrations/159_WorkflowRunsParentWaitIndex.ts"),
+  ],
+  [160, "LiveRunForkIndex", () => import("./Migrations/160_LiveRunForkIndex.ts")],
+  [
+    161,
+    "ProjectSettledThreadsIndex",
+    () => import("./Migrations/161_ProjectSettledThreadsIndex.ts"),
+  ],
+  [
+    162,
+    "TimelineHistoryReadIndexes",
+    () => import("./Migrations/162_TimelineHistoryReadIndexes.ts"),
+  ],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
 
-// Each of these scans or rewrites every turn item, event, or message: 140 took 38s on a 10 GB
-// database while the rest took milliseconds. Startup screens warn before these, so tag new ones.
+// Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 // Fork-only: ids above 120 are upstream's + 1, like the entries above.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
-  60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 131, 134, 135, 140, 150,
+  60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 131, 134, 135, 140, 150, 154,
+  162,
 ]);
+
+// On cold APFS files, skipping overflow pages defeats read-ahead during the item and event scans.
+// Read sequentially alongside SQLite. Closing a second descriptor in this process would release
+// SQLite's POSIX locks, so a scoped child does the read and discards the bytes.
+const prefetchMigrationPages = Effect.fn("prefetchMigrationPages")(function* () {
+  if ((yield* HostProcess.Platform) !== "darwin") return;
+  const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
+  if (Option.isNone(spawner)) return;
+  const sql = yield* SqlClient.SqlClient;
+  const [db] = yield* sql<{ file: string; bytes: number }>`
+    SELECT file, page_count * page_size AS bytes
+    FROM pragma_database_list, pragma_page_count, pragma_page_size
+    WHERE name = 'main'
+  `;
+  const MiB = 1024 * 1024;
+  if (!db?.file || db.bytes < 128 * MiB) return;
+  const totalMemory = yield* HostProcess.TotalMemoryBytes;
+  const blocks = Math.floor(totalMemory() / 2 / MiB);
+  yield* spawner.value.spawn(
+    ChildProcess.make("/bin/dd", [`if=${db.file}`, "of=/dev/null", "bs=1m", `count=${blocks}`], {
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    }),
+  );
+}, Effect.ignore);
 
 const makeMigrationLoader = (throughId?: number): Migrator.Loader<never> =>
   Effect.succeed(
@@ -573,6 +631,9 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   // restart then resumes after the last finished migration instead of rolling all of them back.
   const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
   yield* Effect.gen(function* () {
+    if (latestRecordedId > 0 && pending.some(([id]) => id === 140 || id === 150 || id === 154)) {
+      yield* prefetchMigrationPages();
+    }
     for (const [index, [id, name]] of pending.entries()) {
       const step = {
         current: index + 1,
@@ -593,6 +654,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
       executedMigrations.push(...(yield* run({ loader: makeMigrationLoader(id) })));
     }
   }).pipe(
+    Effect.scoped,
     Effect.ensuring(Option.isSome(progress) ? Ref.set(progress.value.current, null) : Effect.void),
   );
   const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
