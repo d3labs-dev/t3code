@@ -483,6 +483,8 @@ interface AndroidAlert {
   readonly alert_avatar?: BotAvatarReference;
   /** The Bot whose conversation this alert belongs to; stable across conversation resets. */
   readonly alert_bot?: BotRecord["id"];
+  /** Offers Mark as read; an approval stays a reminder, since reading it unblocks nothing. */
+  readonly alert_mark_read?: "1";
 }
 
 // AgentNotifications.kt's channel ids. A completion is an update; anything else needs the user.
@@ -519,6 +521,7 @@ function singleRowAlert(
     alert_path: sanitizeDeepLink(row.deepLink),
     ...(bot === null ? {} : { alert_bot: bot.id }),
     ...(bot?.avatar == null ? {} : { alert_avatar: bot.avatar }),
+    ...(bot === null || row.phase === "waiting_for_approval" ? {} : { alert_mark_read: "1" }),
   };
 }
 

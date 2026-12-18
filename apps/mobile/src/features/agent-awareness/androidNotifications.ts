@@ -2,6 +2,12 @@ import Constants from "expo-constants";
 import { requireOptionalNativeModule } from "expo";
 import { Linking, Platform } from "react-native";
 
+/** A thread read from its alert's Mark as read, by its `alert_group`, at epoch milliseconds. */
+export interface AndroidAlertRead {
+  readonly group: string;
+  readonly readAt: number;
+}
+
 interface AndroidAgentNotifications {
   configure(deviceId: string, userId: string, scheme: string, ongoingEnabled: boolean): void;
   clear(): void;
@@ -10,6 +16,9 @@ interface AndroidAgentNotifications {
   showShowcaseActivity?(scheme: string, data: Record<string, string>): void;
   saveBotAvatar?(reference: string, dataUrl: string): Promise<void>;
   saveBotFaces?(facesJson: string): void;
+  pendingAlertReads?(): ReadonlyArray<AndroidAlertRead>;
+  forgetAlertRead?(group: string, readAt: number): void;
+  addListener(event: "onAlertRead", listener: () => void): { remove(): void };
 }
 
 const native =
@@ -52,6 +61,21 @@ export function saveAndroidBotFaces(facesJson: string): void {
 
 export function clearAndroidAgentNotifications(): void {
   native?.clear?.();
+}
+
+export function pendingAndroidAlertReads(): ReadonlyArray<AndroidAlertRead> {
+  return native?.pendingAlertReads?.() ?? [];
+}
+
+export function forgetAndroidAlertRead(read: AndroidAlertRead): void {
+  native?.forgetAlertRead?.(read.group, read.readAt);
+}
+
+/** Calls `listener` whenever an alert is marked read while the app runs. */
+export function onAndroidAlertRead(listener: () => void): () => void {
+  if (!native?.pendingAlertReads) return () => undefined;
+  const subscription = native.addListener("onAlertRead", listener);
+  return () => subscription.remove();
 }
 
 export function setAndroidThreadOnScreen(path: string | null): void {

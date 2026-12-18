@@ -85,6 +85,27 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
   }
 
   @Test
+  fun markAsReadDismissesTheThreadAlertAndKeepsTheReadUntilTheAppReportsIt() {
+    AgentNotifications.receive(context, update("plain", false))
+    assertNull(manager.activeNotifications.single().notification.actions)
+
+    val readable = update("readable", false) + ("alert_mark_read" to "1")
+    AgentNotifications.receive(context, readable)
+    val action = manager.activeNotifications.single().notification.actions.single()
+    assertEquals("Mark as read", action.title.toString())
+    AgentAlertReadReceiver().onReceive(context, shadowOf(action.actionIntent).savedIntent)
+
+    assertTrue(manager.activeNotifications.isEmpty())
+    AgentNotifications.clear(context)
+    val readAt = AgentNotifications.pendingReads(context).getValue("environment/thread")
+    assertEquals(readable.getValue("updated_at").toLong(), readAt)
+    AgentNotifications.forgetRead(context, "environment/thread", readAt - 1)
+    assertEquals(setOf("environment/thread"), AgentNotifications.pendingReads(context).keys)
+    AgentNotifications.forgetRead(context, "environment/thread", readAt)
+    assertTrue(AgentNotifications.pendingReads(context).isEmpty())
+  }
+
+  @Test
   fun alertsStackByThreadGroup() {
     AgentNotifications.receive(context, update("grouped", false))
     assertEquals("environment/thread", manager.activeNotifications.single().notification.group)
