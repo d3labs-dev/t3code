@@ -3,7 +3,7 @@
  * apps/mobile/modules/t3-agent-notifications reads these keys; keep them in step
  * with the relay's.
  */
-import type { BotAvatarReference } from "@t3tools/contracts";
+import type { BotAvatarReference, BotRecord } from "@t3tools/contracts";
 import type {
   RelayAgentActivityAggregateRow,
   RelayAgentActivityAggregateState,
@@ -197,6 +197,7 @@ function alertAllowedForPhase(
 
 /** What a Bot's thread adds to its alerts, keyed by thread. */
 export interface BotAlert {
+  readonly id: BotRecord["id"];
   /** The finished run's reply, which its completion alert shows in place of the status. */
   readonly reply: string | null;
   /** The Bot's portrait, which the phone shows from its own avatar cache. */
@@ -262,6 +263,8 @@ interface AndroidAlert {
   readonly alert_body: string;
   readonly alert_path: string;
   readonly alert_avatar?: BotAvatarReference;
+  /** The Bot whose conversation this alert belongs to; stable across conversation resets. */
+  readonly alert_bot?: BotRecord["id"];
 }
 
 // AgentNotifications.kt's channel ids. A completion is an update; anything else needs the user.
@@ -292,7 +295,7 @@ function singleRowAlert(
       MAX_SUMMARY_TEXT_LENGTH,
     ),
     alert_path: sanitizeDeepLink(row.deepLink),
-    ...(bot?.avatar == null ? {} : { alert_avatar: bot.avatar }),
+    ...(bot?.avatar == null ? {} : { alert_avatar: bot.avatar, alert_bot: bot.id }),
   };
 }
 

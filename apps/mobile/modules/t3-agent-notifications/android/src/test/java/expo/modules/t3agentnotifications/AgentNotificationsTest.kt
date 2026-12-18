@@ -9,6 +9,7 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ShortcutManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.Lifecycle
@@ -16,6 +17,8 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ProcessLifecycleOwner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -837,5 +840,65 @@ class AgentNotificationsCompletionTest : AgentNotificationsFixture() {
     shadowOf(manager).setNotificationsEnabled(false)
     AgentNotifications.receive(context, update("revoked-permission", true))
     assertEquals(1, manager.activeNotifications.size)
+  }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [24, 26, 33, 36], manifest = Config.NONE)
+class AgentNotificationsBotConversationTest : AgentNotificationsFixture() {
+  private val kelsierPortrait = "avatar:${"a".repeat(64)}.png"
+
+  private fun botAlert(alertId: String, body: String) = update(alertId, false) + mapOf(
+    "alert_title" to "Kelsier",
+    "alert_body" to body,
+    "alert_avatar" to kelsierPortrait,
+    "alert_bot" to "kelsier",
+  )
+
+  private fun saveKelsierPortrait() = AgentNotifications.saveBotAvatar(
+    context,
+    kelsierPortrait,
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk" +
+      "+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+  )
+
+  @Test
+  @Config(sdk = [33, 36])
+  fun aBotAlertWithItsPortraitIsOneChatWithTheBot() {
+    saveKelsierPortrait()
+    AgentNotifications.receive(context, botAlert("first", "Shipped it."))
+    AgentNotifications.receive(context, botAlert("second", "Next one is up."))
+
+    val alert = manager.activeNotifications.single().notification
+    val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(alert)
+    val message = style!!.messages.single()
+    assertEquals("Next one is up.", message.text.toString())
+    assertEquals("Kelsier", message.person?.name.toString())
+    assertNotNull(message.person?.icon)
+    assertNull(alert.getLargeIcon())
+    assertEquals(Notification.CATEGORY_MESSAGE, alert.category)
+    assertEquals("bot:kelsier", alert.shortcutId)
+    val shortcuts = context.getSystemService(ShortcutManager::class.java).dynamicShortcuts
+    assertEquals(listOf("bot:kelsier"), shortcuts.map { it.id })
+  }
+
+  @Test
+  fun aBotAlertThatCannotBeAChatKeepsTheAppIconLook() {
+    val bigText = "android.app.Notification\$BigTextStyle"
+    saveKelsierPortrait()
+    AgentNotifications.receive(context, botAlert("portrait-only", "Shipped it.") - "alert_bot")
+    val portraitOnly = manager.activeNotifications.single().notification
+    assertEquals(bigText, portraitOnly.extras.getString(Notification.EXTRA_TEMPLATE))
+    assertNotNull(portraitOnly.getLargeIcon())
+
+    val uncached = "avatar:${"b".repeat(64)}.png"
+    AgentNotifications.receive(
+      context,
+      botAlert("uncached", "Next.") + ("alert_avatar" to uncached)
+    )
+    val withoutPortrait = manager.activeNotifications.single().notification
+    assertEquals(bigText, withoutPortrait.extras.getString(Notification.EXTRA_TEMPLATE))
+    assertNull(withoutPortrait.getLargeIcon())
+    assertNull(NotificationCompat.getShortcutId(withoutPortrait))
   }
 }
