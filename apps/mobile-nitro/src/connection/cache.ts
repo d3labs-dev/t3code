@@ -105,12 +105,12 @@ function reviveThreadRow(row: unknown): boolean {
     if (dt === null) return false;
     row[key] = dt;
   }
-  if (isRecord(row.pendingRuntimeRequest)) {
-    const dt = reviveUtc(row.pendingRuntimeRequest.createdAt);
+  if (!Array.isArray(row.pendingRequests)) return false;
+  for (const request of row.pendingRequests) {
+    if (!isRecord(request)) return false;
+    const dt = reviveUtc(request.createdAt);
     if (dt === null) return false;
-    row.pendingRuntimeRequest.createdAt = dt;
-  } else if (row.pendingRuntimeRequest !== null) {
-    return false;
+    request.createdAt = dt;
   }
   if (isRecord(row.latestVisibleMessage)) {
     const dt = reviveUtc(row.latestVisibleMessage.updatedAt);

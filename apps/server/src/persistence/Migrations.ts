@@ -440,6 +440,29 @@ const migrationEntries = [
     "HomeWidgetInlineWorkOutput",
     () => import("./Migrations/150_HomeWidgetInlineWorkOutput.ts"),
   ],
+  [151, "ActiveThreadGroupIndex", () => import("./Migrations/151_ActiveThreadGroupIndex.ts")],
+  [152, "WebhookTaskDueIndex", () => import("./Migrations/152_WebhookTaskDueIndex.ts")],
+  [153, "GuestShareLookupIndex", () => import("./Migrations/153_GuestShareLookupIndex.ts")],
+  [154, "RunUpdatedEventIndex", () => import("./Migrations/154_RunUpdatedEventIndex.ts")],
+  [
+    155,
+    "WorkflowRunsByWorkflowIndex",
+    () => import("./Migrations/155_WorkflowRunsByWorkflowIndex.ts"),
+  ],
+  [156, "WorkflowExpiryIndexes", () => import("./Migrations/156_WorkflowExpiryIndexes.ts")],
+  [157, "WorkflowRunningStepIndex", () => import("./Migrations/157_WorkflowRunningStepIndex.ts")],
+  [158, "FreshContextRunIndex", () => import("./Migrations/158_FreshContextRunIndex.ts")],
+  [
+    159,
+    "WorkflowRunsParentWaitIndex",
+    () => import("./Migrations/159_WorkflowRunsParentWaitIndex.ts"),
+  ],
+  [160, "LiveRunForkIndex", () => import("./Migrations/160_LiveRunForkIndex.ts")],
+  [
+    161,
+    "ProjectSettledThreadsIndex",
+    () => import("./Migrations/161_ProjectSettledThreadsIndex.ts"),
+  ],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
