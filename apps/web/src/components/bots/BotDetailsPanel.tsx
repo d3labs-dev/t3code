@@ -4,6 +4,7 @@ import type { BotStatus, EditorId, ResolvedKeybindingsConfig } from "@t3tools/co
 import { T, useGT, useMessages } from "gt-react";
 import { BellIcon, BellOffIcon, Settings2Icon, SettingsIcon, StarIcon } from "lucide-react";
 
+import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { botsEnvironment } from "../../state/bots";
 import { OpenInPicker } from "../chat/OpenInPicker";
@@ -62,7 +63,10 @@ export function BotDetailsPanel({
         <div className="flex flex-col">
           {showOpenInPicker ? (
             <OpenInPicker
-              keybindings={keybindings}
+              openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
+                keybindings,
+                "editor.openFavorite",
+              )}
               environmentId={entry.environmentId}
               availableEditors={availableEditors}
               openInCwd={entry.bot.folderPath}
