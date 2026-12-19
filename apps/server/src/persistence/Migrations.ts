@@ -472,6 +472,12 @@ const migrationEntries = [
     "TimelineHistoryReadIndexes",
     () => import("./Migrations/162_TimelineHistoryReadIndexes.ts"),
   ],
+  [
+    163,
+    "LegacyCommandReceiptsIndex",
+    () => import("./Migrations/163_LegacyCommandReceiptsIndex.ts"),
+  ],
+  [164, "ThreadMessageCjkSearch", () => import("./Migrations/164_ThreadMessageCjkSearch.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -480,7 +486,7 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Fork-only: ids above 120 are upstream's + 1, like the entries above.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 131, 134, 135, 140, 150, 154,
-  162,
+  162, 164,
 ]);
 
 // On cold APFS files, skipping overflow pages defeats read-ahead during the item and event scans.
