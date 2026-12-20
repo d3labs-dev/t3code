@@ -2314,6 +2314,52 @@ describe("buildThreadFeed", () => {
 
     expect(rows).toEqual(["message-user", "Worked for 6s", "message-assistant"]);
   });
+
+  it("keeps the cards a Bot's help run rendered after the run hides", () => {
+    const helpRun = RunId.make("help-run");
+    const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;
+    const item = (id: string, second: number, fields: object) =>
+      ({ ...fields, ...base(id, at(second), second), runId: helpRun }) as OrchestrationV2TurnItem;
+    const tool = (id: string, second: number, toolName: string, structuredContent: object) =>
+      item(id, second, {
+        type: "dynamic_tool",
+        toolName,
+        input: {},
+        output: { structuredContent, content: [] },
+      });
+    const feed = buildThreadFeed(
+      [
+        item("brief", 0, {
+          ...userMessage(),
+          createdBy: "agent",
+          messageId: MessageId.make("bot-help:task-9"),
+          text: "[Task from Bot: Kelsier (kelsier), task task-9]\n\nChart the lobby.",
+        }),
+        item("read", 1, command()),
+        tool("render", 2, "mcp__t3-code__html_render", {
+          htmlRender: { attachmentId: "render-lobby.html", title: "Lobby", height: 420 },
+        }),
+        tool("app", 3, "github.create_pull_request", {
+          t3McpApp: {
+            attachmentId: "app-html",
+            server: "github",
+            tool: "create_pull_request",
+            resourceUri: "ui://github/pr",
+          },
+        }),
+        tool("widget", 4, "mcp__t3-code__t3_widget_set", { homeWidgetId: "lobby-widget" }),
+        tool("done", 5, "mcp__t3-code__bot_done", {}),
+        item("reply", 6, { ...assistantMessage(), text: "Lobby charted." }),
+      ].map((item, position) => projected(item, position)),
+    );
+
+    expect(feed.map((entry) => entry.type)).toEqual([
+      "message",
+      "html-render",
+      "mcp-app",
+      "home-widget",
+    ]);
+  });
 });
 
 describe("retained v2 feed presentation", () => {
