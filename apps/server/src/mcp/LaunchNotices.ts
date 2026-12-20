@@ -181,7 +181,7 @@ const make = Effect.gen(function* () {
       messageId: MessageId.make(`message:launch-notice:${key}`),
       text: `The thread you launched, ${notice.link ?? notice.threadId}, ended: ${status}. Read it with t3_thread_read threadId ${notice.threadId}${where}.`,
       notification: {
-        source: { kind: "system" },
+        source: { kind: "system", launchedThreadId: notice.threadId },
         outcome:
           status === "completed" || status === "failed"
             ? status

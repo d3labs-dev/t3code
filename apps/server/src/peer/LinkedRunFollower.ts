@@ -156,8 +156,7 @@ const make = Effect.gen(function* () {
   });
 
   const followTask = (task: BotStore.LinkedThreadTask) =>
-    followOne(
-      task.id,
+    followOne(task.id, () =>
       RemoteDelegation.follow({
         retry,
         lookOnce: lookOnce(task.id),
