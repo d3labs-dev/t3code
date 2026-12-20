@@ -55,7 +55,11 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
-import { remoteQuestionNotice } from "./remoteQuestion.ts";
+import {
+  REMOTE_QUESTION_MESSAGE_PREFIX,
+  remoteQuestionNotice,
+  remoteQuestionPrefix,
+} from "./remoteQuestion.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
 /** How long one follow of a remote task waits on its thread there before checking again. */
@@ -786,7 +790,7 @@ const make = Effect.gen(function* () {
     known: Set<RuntimeRequestId>,
     pending: readonly RuntimeRequestId[],
   ) {
-    const prefix = `remote-question:${encodeURIComponent(taskId)}:`;
+    const prefix = remoteQuestionPrefix(taskId);
     for (const id of known) {
       if (pending.includes(id)) continue;
       const messageId = MessageId.make(`message:${prefix}${id}`);
@@ -1062,12 +1066,12 @@ const make = Effect.gen(function* () {
       Effect.map(({ task }) => task?.remoteChild?.stoppedThere === true),
     );
 
-  const followOneTask = makeFollowOne<NodeId>();
+  const followOneTask = makeFollowOne<NodeId, RuntimeRequestId>();
   const followOne = (
     parentThreadId: ThreadId,
     taskId: NodeId,
     questions = new Set<RuntimeRequestId>(),
-  ) => followOneTask(taskId, followTask(parentThreadId, taskId, questions));
+  ) => followOneTask(taskId, (known) => followTask(parentThreadId, taskId, known), questions);
 
   const cancel: RemoteDelegation["Service"]["cancel"] = Effect.fn("RemoteDelegation.cancel")(
     function* (scope, task, input) {
@@ -1180,7 +1184,7 @@ const make = Effect.gen(function* () {
                 runStatuses: ["queued"],
               })
               .pipe(Effect.orElseSucceed(() => ({ runs: [] })));
-            const prefix = "message:remote-question:";
+            const prefix = REMOTE_QUESTION_MESSAGE_PREFIX;
             const queued = new Map<string, Set<RuntimeRequestId>>();
             for (const { userMessageId } of runs) {
               if (!userMessageId?.startsWith(prefix)) continue;
@@ -1275,18 +1279,23 @@ export const follow = <E, EGaveUp>(input: {
  * `follow` at most once per key. Asked again while it runs, say by a Stop here on a task that
  * already has its result, it looks once more before it ends, so that request is not missed.
  */
-export const makeFollowOne = <Key>() => {
-  const following = new Map<Key, { again: boolean }>();
-  return (key: Key, followed: Effect.Effect<void>) =>
+export const makeFollowOne = <Key, Item = never>() => {
+  const following = new Map<Key, { again: boolean; readonly items: Set<Item> }>();
+  return (
+    key: Key,
+    followed: (items: Set<Item>) => Effect.Effect<void>,
+    items: Iterable<Item> = [],
+  ) =>
     Effect.suspend(() => {
       const running = following.get(key);
       if (running !== undefined) {
+        for (const item of items) running.items.add(item);
         running.again = true;
         return Effect.void;
       }
-      const state = { again: false };
+      const state = { again: false, items: new Set(items) };
       following.set(key, state);
-      return followed.pipe(
+      return followed(state.items).pipe(
         // Checked and released in one step, so a request between them is never lost.
         Effect.repeat({
           while: () => {
