@@ -2378,6 +2378,64 @@ describe("v2 run and attempt history", () => {
 
     expect(rows.map((row) => row.id)).toEqual(["bot-help:task-9"]);
   });
+
+  it("keeps the cards a help run rendered in the helper's chat after the run hides", () => {
+    const helpRun = RunId.make("help");
+    const source = makeStreamingTimelineFixture().visibleTurnItems[0]!;
+    const item = (id: string, second: number, fields: object) => {
+      const at = DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, 0, second));
+      const ids = { id: TurnItemId.make(id), messageId: MessageId.make(id), runId: helpRun };
+      const overrides = { ...ids, startedAt: at, updatedAt: at, ...fields };
+      return { ...source, item: { ...source.item, ...overrides } as OrchestrationV2TurnItem };
+    };
+    const tool = (id: string, second: number, toolName: string, structuredContent: object) =>
+      item(id, second, {
+        type: "dynamic_tool",
+        status: "completed",
+        toolName,
+        input: {},
+        output: { structuredContent, content: [] },
+      });
+    const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [
+        item("bot-help:task-9", 0, {
+          createdBy: "agent",
+          text: "[Task from Bot: Kelsier (kelsier), task task-9]\n\nChart the lobby.",
+        }),
+        item("read", 1, { type: "command_execution", input: "cat NOW.md", output: "" }),
+        tool("render", 2, "mcp__t3-code__html_render", {
+          htmlRender: { attachmentId: "render-lobby.html", title: "Lobby", height: 420 },
+        }),
+        tool("app", 3, "github.create_pull_request", {
+          t3McpApp: {
+            attachmentId: "app-html",
+            server: "github",
+            tool: "create_pull_request",
+            resourceUri: "ui://github/pr",
+          },
+        }),
+        tool("widget", 4, "mcp__t3-code__t3_widget_set", { homeWidgetId: "lobby-widget" }),
+        tool("done", 5, "mcp__t3-code__bot_done", {}),
+        item("reply", 6, { type: "assistant_message", text: "Lobby charted." }),
+      ].map((projected, position) => ({ ...projected, position })),
+      optimisticMessages: [],
+    });
+
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries,
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      botThread: true,
+    });
+
+    expect(rows.map((row) => row.kind)).toEqual([
+      "message",
+      "html-render",
+      "mcp-app",
+      "home-widget",
+    ]);
+  });
 });
 
 it.each([

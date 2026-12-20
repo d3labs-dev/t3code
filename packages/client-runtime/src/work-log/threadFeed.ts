@@ -3388,6 +3388,16 @@ const LIVE_TURN_ITEM_STATUSES: ReadonlySet<OrchestrationV2TurnItem["status"]> = 
   "waiting",
 ]);
 
+function toolItemRendersCard(
+  item: Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>,
+): boolean {
+  return (
+    mcpAppFromToolItem(item) !== undefined ||
+    (item.status === "completed" &&
+      (htmlRenderFromToolItem(item) !== undefined || homeWidgetIdFromToolItem(item) !== undefined))
+  );
+}
+
 export function buildThreadFeed(
   visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
   options?: {
@@ -3551,10 +3561,10 @@ export function buildThreadFeed(
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork && !row.workAnchorId) continue;
     if (item.type === "todo_list" || item.type === "checkpoint") continue;
-    // A Bot's background runs show only help briefs, errors, compactions and request cards.
+    const inBackgroundRun = item.runId !== null && backgroundRunIds.has(item.runId);
+    // A Bot's background runs show only help briefs, errors, compactions, request and rendered cards.
     if (
-      item.runId !== null &&
-      backgroundRunIds.has(item.runId) &&
+      inBackgroundRun &&
       !(
         item.type === "user_message" &&
         isBotHelpBrief({
@@ -3570,7 +3580,8 @@ export function buildThreadFeed(
       item.type !== "secret_request" &&
       item.type !== "feedback_request" &&
       item.type !== "card_request" &&
-      item.type !== "bot_design_request"
+      item.type !== "bot_design_request" &&
+      !(item.type === "dynamic_tool" && toolItemRendersCard(item))
     )
       continue;
     if (turnItemIsWithdrawnReply(item)) continue;
@@ -3594,10 +3605,12 @@ export function buildThreadFeed(
     ) {
       continue;
     }
+    const showsCardAlone = inBackgroundRun && item.type === "dynamic_tool";
     const attemptId = resolveAttemptId(item);
     const cached = projectedEntriesCache.get(row);
     if (cached?.attemptId === attemptId && cached.locale === locale) {
       for (const entry of cached.entries) {
+        if (showsCardAlone && entry.type === "activity") continue;
         entries.push(entry);
         entryRows.push(index);
       }
@@ -3718,6 +3731,7 @@ export function buildThreadFeed(
     }
     projectedEntriesCache.set(row, { attemptId, locale, entries: rowEntries });
     for (const entry of rowEntries) {
+      if (showsCardAlone && entry.type === "activity") continue;
       entries.push(entry);
       entryRows.push(index);
     }
