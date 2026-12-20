@@ -1901,7 +1901,7 @@ export function withoutBotQuietMessages(
   );
 }
 
-/** Of a Bot's background runs, only help briefs, errors, compactions and action cards show. */
+/** Of a Bot's background runs, only help briefs, errors, compactions, action and rendered cards show. */
 function withoutBotBackgroundRuns(
   entries: ReadonlyArray<TimelineEntry>,
   activeRunId: RunId | null,
@@ -1915,7 +1915,13 @@ function withoutBotBackgroundRuns(
     const runId = timelineEntryOwnerRunId(entry);
     if (runId === null || !backgroundRunIds.has(runId)) return true;
     if (entry.kind === "message") return isBotHelpBrief(entry.message);
-    if (timelineEntryIsPersistentResourceCard(entry) || timelineEntryIsCompaction(entry))
+    if (
+      timelineEntryIsPersistentResourceCard(entry) ||
+      timelineEntryIsCompaction(entry) ||
+      entry.kind === "html-render" ||
+      entry.kind === "mcp-app" ||
+      entry.kind === "home-widget"
+    )
       return true;
     return entry.kind === "work" && workEntryIsError(entry.entry);
   });

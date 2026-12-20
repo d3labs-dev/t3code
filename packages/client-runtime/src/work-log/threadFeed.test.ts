@@ -2353,7 +2353,18 @@ describe("buildThreadFeed", () => {
       ].map((item, position) => projected(item, position)),
     );
 
-    expect(feed.map((entry) => entry.type)).toEqual([
+    const rows = deriveThreadFeedPresentation(
+      feed,
+      null,
+      new Set([helpRun]),
+      new Set(),
+      null,
+      false,
+      undefined,
+      { toolCallVisibility: "showAll", revealedMessageId: null, botThread: true },
+    );
+
+    expect(rows.map((row) => row.type)).toEqual([
       "message",
       "html-render",
       "mcp-app",
