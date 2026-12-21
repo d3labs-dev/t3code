@@ -171,7 +171,7 @@ const BotUpdateTool = Tool.make("bot_update", {
   ...shared,
   dependencies: [...shared.dependencies, ProviderRegistry.ProviderRegistry],
   description:
-    "Change the Bot `botId` or `slug` names, else the calling Bot. Omitted fields stay. `soul`, `now`, `memory` and the shared `team` replace those documents. `archived: true` hides it from the roster. `resetConversation: true` moves it to a fresh thread and deletes its old thread, that thread's subagents, side chats and delegated threads, and their Claude and Antigravity sessions, for good; its folder, scheduled tasks and open Bot tasks stay. Not from the Bot's own thread, and only while it is idle. A new `soul` or `team`, adding `tools`, a broader `runtimeMode` or another agent mode in `modelSelection`, waits for the user's approval. A Bot can't move a Bot to another provider.",
+    "Change the Bot `botId` or `slug` names, else the calling Bot. Omitted fields stay. `soul`, `now`, `memory` and the shared `team` replace those documents. `archived: true` hides it from the roster. `resetConversation: true` moves it to a fresh thread and deletes its old thread, that thread's subagents, side chats and delegated threads, and their Claude and Antigravity sessions, for good; its folder, scheduled tasks and open Bot tasks stay. Not from the Bot's own thread, and only while it is idle. A new `soul` or `team`, adding `tools`, a broader `runtimeMode`, or another provider or agent mode in `modelSelection`, opens its own approval card.",
   parameters: Schema.Struct({
     botId: Schema.optionalKey(BotId),
     slug: Schema.optionalKey(BotSlug),
@@ -181,6 +181,7 @@ const BotUpdateTool = Tool.make("bot_update", {
   }),
   success: Schema.Struct({
     ...BotSaved.fields,
+    note: Schema.optionalKey(Schema.String),
     reset: Schema.optionalKey(BotConversationReset),
   }),
 })

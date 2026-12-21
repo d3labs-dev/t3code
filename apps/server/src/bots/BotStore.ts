@@ -72,6 +72,13 @@ const BotDbRow = Schema.Struct({
   skills: BotNamesJson,
 });
 
+const ModelSelectionJson = Schema.fromJsonString(ModelSelection);
+const encodeModelSelection = Schema.encodeEffect(ModelSelectionJson);
+
+/** The model a Bot moves to once its thread has no turn running. */
+const NextModel = Schema.Struct({ threadId: ThreadId, modelSelection: ModelSelectionJson });
+export type NextModel = typeof NextModel.Type;
+
 export type BotOwnDocuments = Omit<BotDocuments, "team">;
 const EMPTY_DOCUMENTS: BotOwnDocuments = { soul: "", now: "", memory: "" };
 
@@ -212,6 +219,13 @@ export class BotStore extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<BotId>, BotStoreError>;
     /** Replaces every record column; a primary bot clears the others in the same write. */
     readonly update: (bot: StoredBot) => Effect.Effect<void, BotStoreError>;
+    /** Replaces the model the Bot moves to once its running turn ends. */
+    readonly setNextModel: (
+      botId: BotId,
+      modelSelection: ModelSelection,
+    ) => Effect.Effect<void, BotStoreError>;
+    readonly listNextModels: () => Effect.Effect<ReadonlyArray<NextModel>, BotStoreError>;
+    readonly clearNextModel: (threadId: ThreadId) => Effect.Effect<void, BotStoreError>;
     /** Moves the bot to another thread, with the unfinished tasks its old thread received. */
     readonly moveThread: (input: {
       readonly botId: BotId;
@@ -684,6 +698,12 @@ const setup = Effect.fn("BotStore.setup")(function* () {
     )
   `;
   yield* sql`
+    CREATE TABLE IF NOT EXISTS bot_next_models (
+      bot_id TEXT PRIMARY KEY REFERENCES bots (bot_id) ON DELETE CASCADE,
+      model_selection_json TEXT NOT NULL
+    )
+  `;
+  yield* sql`
     CREATE TABLE IF NOT EXISTS bot_session_setup (
       native_thread_id TEXT PRIMARY KEY,
       bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
@@ -1083,6 +1103,41 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
       ),
     );
   }, mapError("update"));
+
+  const setNextModel: BotStore["Service"]["setNextModel"] = Effect.fn("BotStore.setNextModel")(
+    function* (botId, modelSelection) {
+      const json = yield* encodeModelSelection(modelSelection);
+      yield* sql`
+        INSERT INTO bot_next_models (bot_id, model_selection_json) VALUES (${botId}, ${json})
+        ON CONFLICT (bot_id) DO UPDATE SET model_selection_json = excluded.model_selection_json
+      `;
+    },
+    mapError("setNextModel"),
+  );
+
+  const selectNextModels = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: NextModel,
+    execute: () => sql`
+      SELECT bots.thread_id AS "threadId", next.model_selection_json AS "modelSelection"
+      FROM bot_next_models AS next JOIN bots ON bots.bot_id = next.bot_id
+    `,
+  });
+
+  const listNextModels: BotStore["Service"]["listNextModels"] = Effect.fn(
+    "BotStore.listNextModels",
+  )(function* () {
+    return yield* selectNextModels().pipe(NodeSqliteClient.readOnly);
+  }, mapError("listNextModels"));
+
+  const clearNextModel: BotStore["Service"]["clearNextModel"] = Effect.fn(
+    "BotStore.clearNextModel",
+  )(function* (threadId) {
+    yield* sql`
+      DELETE FROM bot_next_models
+      WHERE bot_id IN (SELECT bot_id FROM bots WHERE thread_id = ${threadId})
+    `;
+  }, mapError("clearNextModel"));
 
   const moveThread: BotStore["Service"]["moveThread"] = Effect.fn("BotStore.moveThread")(function* (
     input,
@@ -1639,6 +1694,9 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     listStaleTasks,
     markStaleWoken,
     moveThread,
+    setNextModel,
+    listNextModels,
+    clearNextModel,
     getTask,
     closeTask,
     handOverTask,

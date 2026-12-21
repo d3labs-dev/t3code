@@ -64,6 +64,7 @@ import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessRes
 import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
@@ -400,9 +401,19 @@ const makeHarness = Effect.gen(function* () {
         return { run: { id: runId } } as never;
       }),
     dispatch: (command) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         dispatched.push(command);
         const thread = "threadId" in command ? threads.get(command.threadId) : undefined;
+        if (
+          command.type === "thread.model-selection.set" &&
+          thread?.activeRunId != null &&
+          thread.modelSelection.instanceId !== command.modelSelection.instanceId
+        ) {
+          return yield* new Orchestrator.OrchestratorProviderSelectionBusyError({
+            commandId: command.commandId,
+            threadId: command.threadId,
+          });
+        }
         if (command.type === "thread.model-selection.set" && thread !== undefined) {
           thread.modelSelection = command.modelSelection;
         }
@@ -3767,6 +3778,48 @@ it.effect(
           ),
           [],
         );
+      }),
+    ),
+);
+
+it.effect(
+  "moves a working Bot to its new provider once its turn ends, unless the user picks another model first",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const [mover, chooser] = yield* createBots(bots, ["Mover", "Chooser"]);
+        const codex = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" };
+        const modelOf = (bot: BotRecord) =>
+          bots.get({ botId: bot.id }).pipe(Effect.map((found) => found.bot.modelSelection));
+        yield* bots.start();
+        yield* harness.flushReactor(mover!);
+        const runId = RunId.make("run:moving");
+
+        for (const bot of [mover!, chooser!]) {
+          harness.threads.get(bot.threadId)!.activeRunId = runId;
+          const refused = yield* bots
+            .update({ botId: bot.id, modelSelection: codex })
+            .pipe(Effect.flip);
+          assert.strictEqual(refused.code, "operation_failed");
+          yield* bots.update({ botId: bot.id, modelSelection: codex }, { moveAfterTurn: true });
+          assert.deepStrictEqual(yield* modelOf(bot), modelSelection);
+        }
+
+        yield* Queue.offer(harness.events, {
+          id: EventId.make("event"),
+          threadId: chooser!.threadId,
+          occurredAt: at,
+          type: "thread.model-selection-updated",
+          payload: {} as never,
+        });
+        for (const bot of [mover!, chooser!]) {
+          harness.threads.get(bot.threadId)!.activeRunId = null;
+          yield* Queue.offer(harness.events, runUpdated(bot.threadId, runId, "completed"));
+        }
+        yield* harness.flushReactor(mover!);
+
+        assert.deepStrictEqual(yield* modelOf(mover!), codex);
+        assert.deepStrictEqual(yield* modelOf(chooser!), modelSelection);
       }),
     ),
 );
