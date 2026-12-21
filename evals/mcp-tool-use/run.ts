@@ -96,6 +96,7 @@ import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidget
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../apps/server/src/mcp/toolkits/worktree/tools.ts";
 import {
+  CLAUDE_BOT_TOOLS,
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
 } from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts";
@@ -886,7 +887,7 @@ type Base = Omit<ReturnType<typeof buildBase>, "gitStatusAt"> & {
 
 /**
  * A Bot's DM on Claude in custom mode, as `claudeBotQueryOptions` sends it: the Bot profile
- * replaces Claude Code's prompt and T3's append, and the Bot's tools replace Claude Code's. Claude
+ * replaces Claude Code's prompt and T3's append, and T3's list of Bot tools replaces Claude Code's. Claude
  * Code still sends one identity line, the date, and the deferred tool list; with no preset prompt
  * to hold that list, it goes in the first message here.
  */
@@ -897,7 +898,7 @@ export const buildBotBase = (template: typeof MessagesRequest.Type, model: Model
     const bare = normalizeToolName(name);
     return (
       isT3Name(name) ||
-      profile.tools.includes(bare) ||
+      CLAUDE_BOT_TOOLS.includes(bare) ||
       bare === "ToolSearch" ||
       bare === "DeferredToolPlaceholder" ||
       (bare === "Skill" && profile.skillPlugin !== undefined)

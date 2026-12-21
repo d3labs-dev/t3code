@@ -12,7 +12,6 @@ import { formatModelSlugName } from "@t3tools/shared/model";
 import { mSource, msg } from "gt-i18n";
 import type { M, Msg } from "gt-i18n";
 
-import { BOT_CAPABILITIES, extraBotTools, hasBotCapability } from "./botForm.ts";
 import { type ApprovalTextPart, approvalTextParts } from "./state/threadRequests.ts";
 import { formatModelSelectionEffort, formatSelectedEffort } from "./state/threadExecution.ts";
 
@@ -106,16 +105,6 @@ export function botProposalCard(
       resolve(msg("Its SOUL will be written from its name and role.")),
     facts,
     replacesPrimary: design.isPrimary === true,
-    tools: {
-      label: resolve(msg("Tools")),
-      value:
-        [
-          ...BOT_CAPABILITIES.flatMap((capability) =>
-            hasBotCapability(design.tools, capability) ? [resolve(capability.label)] : [],
-          ),
-          ...extraBotTools(design.tools),
-        ].join(", ") || resolve(msg({ context: "no tools or servers" })`none`),
-    },
     soul: soul === undefined ? "" : soulRest(soul),
   };
 }
@@ -130,7 +119,6 @@ const BOT_DESIGN_FIELD_LABELS = {
   isPrimary: msg({ context: "a Bot setting that changed" })`primary`,
   modelSelection: msg({ context: "a Bot setting that changed" })`model`,
   runtimeMode: msg({ context: "a Bot setting that changed" })`access`,
-  tools: msg({ context: "a Bot setting that changed" })`tools`,
   skills: msg({ context: "a Bot setting that changed" })`skills`,
   systemPromptMode: msg({ context: "a Bot setting that changed" })`system prompt`,
   documents: msg({ context: "a Bot setting that changed" })`SOUL`,

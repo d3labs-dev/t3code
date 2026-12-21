@@ -151,7 +151,6 @@ function bot(threadId: ThreadId, overrides: Partial<BotRecord> = {}): BotRecord 
     isPrimary: true,
     modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
     runtimeMode: "full-access",
-    tools: [],
     skills: [],
     systemPromptMode: "preset",
     muted: false,

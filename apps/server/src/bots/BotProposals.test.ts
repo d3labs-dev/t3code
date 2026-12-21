@@ -249,12 +249,12 @@ it.effect("creates the Bot from the stored design, once, and tells the proposer 
     Effect.gen(function* () {
       const { requestId } = yield* bots.propose({
         proposer: lead,
-        design: design("Scout", { role: "Checks sources", tools: ["Read"] }),
+        design: design("Scout", { role: "Checks sources" }),
       });
       yield* create(bots, requestId);
 
       const scout = Option.getOrThrow(yield* bots.getBySlug("scout" as never));
-      expect(scout).toMatchObject({ role: "Checks sources", tools: ["Read"] });
+      expect(scout).toMatchObject({ role: "Checks sources" });
       expect(yield* proposals(orchestrator)).toEqual([
         {
           slug: "scout",
@@ -521,24 +521,6 @@ it.effect("a proposal takes the parts of the model it leaves out from its Bot", 
   ),
 );
 
-it.effect("Create checks the proposer's grants again, as they are at the click", () =>
-  withLead(({ bots, orchestrator, lead }) =>
-    Effect.gen(function* () {
-      const { requestId } = yield* bots.propose({
-        proposer: lead,
-        design: design("Scout", { tools: ["Read", "Bash"] }),
-      });
-      yield* bots.update({ botId: lead.id, tools: ["Read"] });
-      yield* create(bots, requestId);
-
-      expect((yield* proposals(orchestrator))[0]).toMatchObject({
-        status: "pending",
-        botDesign: { type: "failed", error: expect.stringContaining("Bash") },
-      });
-    }),
-  ),
-);
-
 it.effect("a late outcome neither rewrites the proposal nor undoes a created Bot", () =>
   withLead(({ bots, orchestrator, lead }) =>
     Effect.gen(function* () {
@@ -564,7 +546,6 @@ it.effect("a late outcome neither rewrites the proposal nor undoes a created Bot
           design: {
             ...design("Imposter"),
             runtimeMode: "full-access",
-            tools: [],
           },
           botDesign,
         });

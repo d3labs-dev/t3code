@@ -2946,6 +2946,19 @@ export function makeClaudeQueryOptions(input: {
     : claudeBotQueryOptions(input.botProfile, withCwd);
 }
 
+/** The built-in tools every Bot gets on Claude. */
+export const CLAUDE_BOT_TOOLS = [
+  "Read",
+  "Write",
+  "Edit",
+  "Glob",
+  "Grep",
+  "Bash",
+  "WebSearch",
+  "WebFetch",
+  "AskUserQuestion",
+];
+
 function claudeBotQueryOptions(
   profile: BotHarnessProfile,
   options: ClaudeAgentSdkQueryOptions,
@@ -2955,8 +2968,8 @@ function claudeBotQueryOptions(
   const mcpServers = options.mcpServers ?? {};
   // A sandbox that narrowed the tool list keeps it narrowed for a bot.
   const grantedTools = Array.isArray(policyTools)
-    ? profile.tools.filter((tool) => policyTools.includes(tool))
-    : profile.tools;
+    ? CLAUDE_BOT_TOOLS.filter((tool) => policyTools.includes(tool))
+    : CLAUDE_BOT_TOOLS;
   // Without ToolSearch, Claude Code sends every MCP schema on every request. It grants no capability.
   const deferMcpSchemas = Object.keys(mcpServers).length > 0;
   const { skillPlugin } = profile;
@@ -4389,7 +4402,6 @@ export function claudeEffectiveQueryPolicyKey(
         ? undefined
         : {
             systemPromptMode: botProfile.systemPromptMode,
-            tools: botProfile.tools,
             additionalDirectories: botProfile.additionalDirectories,
             authSettings: botProfile.authSettings,
           },

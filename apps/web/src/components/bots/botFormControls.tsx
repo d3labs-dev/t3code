@@ -1,12 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  BOT_CAPABILITIES,
-  hasBotCapability,
-  withBotCapability,
-} from "@t3tools/client-runtime/bot-form";
 import type { EnvironmentId, ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
-import { useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
@@ -20,9 +14,7 @@ import {
   type ScheduledTaskModelSource,
 } from "@t3tools/client-runtime/scheduled-task-model";
 import { useManagedPolicy } from "~/state/managedPolicy";
-import { SettingsGroup } from "../settings/SettingsGroup";
-import { SETTINGS_PICKER_TRIGGER_CLASSNAME, SettingsRow } from "../settings/settingsLayout";
-import { Switch } from "../ui/switch";
+import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../settings/settingsLayout";
 
 export function BotField(props: {
   readonly label: string;
@@ -145,34 +137,5 @@ export function BotModelPicker(props: {
         />
       ) : null}
     </div>
-  );
-}
-
-export function BotCapabilitySwitches(props: {
-  readonly tools: ReadonlyArray<string>;
-  readonly disabled: boolean;
-  readonly onChange: (tools: ReadonlyArray<string>) => void;
-}) {
-  const resolve = useMessages();
-  return (
-    <SettingsGroup>
-      {BOT_CAPABILITIES.map((capability) => (
-        <SettingsRow
-          key={capability.id}
-          title={resolve(capability.label)}
-          description={resolve(capability.description)}
-          control={
-            <Switch
-              aria-label={resolve(capability.label)}
-              checked={hasBotCapability(props.tools, capability)}
-              disabled={props.disabled}
-              onCheckedChange={(on) =>
-                props.onChange(withBotCapability(props.tools, capability, on))
-              }
-            />
-          }
-        />
-      ))}
-    </SettingsGroup>
   );
 }

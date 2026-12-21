@@ -34,7 +34,7 @@ export const callerBot = Effect.gen(function* () {
   return yield* botOnThread(scope.thread?.threadId);
 });
 
-/** Another adapter may ignore the Bot's tools, so only `bot_update`, which asks the user, moves one. */
+/** Only `bot_update`, which asks the user, moves a Bot to another provider. */
 export const refuseBotProviderChange = (held: ProviderInstanceId, next: ProviderInstanceId) =>
   held === next
     ? Effect.void

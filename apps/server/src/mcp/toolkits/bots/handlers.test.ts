@@ -447,7 +447,6 @@ it.effect("proposes a Bot as a card without asking, only from a Bot, and makes n
           .handle("bot_create", {
             name: "Scout",
             role: "Checks sources",
-            tools: ["Read", "WebSearch"],
             soul: "I cite primary sources.",
           })
           .pipe(lastResult, client.provide, asCaller(caller));
@@ -470,7 +469,6 @@ it.effect("proposes a Bot as a card without asking, only from a Bot, and makes n
             slug: "scout",
             role: "Checks sources",
             modelSelection: botModel,
-            tools: ["Read", "WebSearch"],
             documents: { soul: "I cite primary sources." },
           }),
         }),
@@ -499,31 +497,6 @@ it.effect("fills a model-only selection from the Bot", () =>
   ),
 );
 
-it.effect("refuses a Bot broader than the calling Bot, and caps omitted grants at its own", () =>
-  withBotTools(({ toolkit, bots, proposed }) =>
-    Effect.gen(function* () {
-      const lead = (yield* bots.create({
-        name: "Lead",
-        modelSelection: botModel,
-        tools: ["Read", "Grep"],
-      })).bot;
-      const propose = (input: Parameters<typeof toolkit.handle<"bot_create">>[1]) =>
-        toolkit.handle("bot_create", input).pipe(lastResult, asCaller(lead.threadId));
-
-      expect(yield* propose({ name: "Wide", tools: ["Read", "Bash"] })).toMatchObject({
-        code: "capability_denied",
-        message: expect.stringContaining("Bash"),
-      });
-      expect(proposed).toEqual([]);
-
-      yield* propose({ name: "Narrow" });
-      expect(proposed.map(({ design }) => design)).toEqual([
-        expect.objectContaining({ tools: ["Read", "Grep"] }),
-      ]);
-    }),
-  ),
-);
-
 it.effect(
   `refuses a proposal from a thread that made ${BotService.BOT_CREATIONS_PER_THREAD} Bots`,
   () =>
@@ -540,40 +513,6 @@ it.effect(
         expect(yield* propose(lead.threadId)).toMatchObject({ code: "invalid_request" });
         expect(proposed).toEqual([]);
         expect(yield* propose(other.threadId)).toMatchObject({ status: "proposed" });
-      }),
-    ),
-);
-
-it.effect(
-  "asks before a Bot widens its own tools, and changes nothing when the user declines",
-  () =>
-    withBotTools(({ toolkit, bots }) =>
-      Effect.gen(function* () {
-        const probe = (yield* bots.create({
-          name: "Probe",
-          modelSelection: botModel,
-          tools: ["Read", "Grep"],
-        })).bot;
-        const widen = { slug: "probe", tools: ["Read", "Grep", "Bash"] };
-
-        const declining = askingClient(() => Effect.succeed("decline"));
-        expect(
-          yield* toolkit
-            .handle("bot_update", widen)
-            .pipe(lastResult, declining.provide, asCaller(probe.threadId)),
-        ).toMatchObject({ code: "capability_denied" });
-        expect(declining.asked).toEqual([
-          [
-            'Change what the Bot "Probe" (@probe) can use?',
-            "Tools: Read, Grep → Read, Grep, Bash (adds Bash)",
-          ].join("\n"),
-        ]);
-        expect((yield* bots.get({ botId: probe.id })).bot.tools).toEqual(["Read", "Grep"]);
-
-        yield* toolkit
-          .handle("bot_update", widen)
-          .pipe(lastResult, approving().provide, asCaller(probe.threadId));
-        expect((yield* bots.get({ botId: probe.id })).bot.tools).toEqual(["Read", "Grep", "Bash"]);
       }),
     ),
 );
@@ -670,12 +609,11 @@ it.effect("narrows a Bot's grants, or edits anything else, without asking", () =
         name: "Probe",
         modelSelection: botModel,
         runtimeMode: "auto",
-        tools: ["Read", "Grep"],
       })).bot;
       const client = approving();
       for (const narrow of [
-        { tools: ["Read"], runtimeMode: "approval-required" },
-        { tools: ["Read"], role: "Watches CI", muted: true, now: "- Watch CI." },
+        { runtimeMode: "approval-required" },
+        { role: "Watches CI", muted: true, now: "- Watch CI." },
       ] as const) {
         expect(
           yield* toolkit
@@ -685,43 +623,9 @@ it.effect("narrows a Bot's grants, or edits anything else, without asking", () =
       }
       expect(client.asked).toEqual([]);
       expect((yield* bots.get({ botId: probe.id })).bot).toMatchObject({
-        tools: ["Read"],
         runtimeMode: "approval-required",
         role: "Watches CI",
         muted: true,
-      });
-    }),
-  ),
-);
-
-it.effect("shows one card for a change that both widens and narrows", () =>
-  withBotTools(({ toolkit, bots }) =>
-    Effect.gen(function* () {
-      const spook = (yield* bots.create({
-        name: "Spook",
-        modelSelection: botModel,
-        runtimeMode: "auto",
-        tools: ["Read", "Grep"],
-      })).bot;
-      const client = approving();
-      yield* toolkit
-        .handle("bot_update", {
-          slug: "spook",
-          tools: ["Read", "Bash"],
-          runtimeMode: "approval-required",
-        })
-        .pipe(lastResult, client.provide, asCaller(userThreadId));
-
-      expect(client.asked).toEqual([
-        [
-          'Change what the Bot "Spook" (@spook) can use?',
-          "Tools: Read, Grep → Read, Bash (adds Bash; removes Grep)",
-          "Runtime mode: auto → approval-required",
-        ].join("\n"),
-      ]);
-      expect((yield* bots.get({ botId: spook.id })).bot).toMatchObject({
-        tools: ["Read", "Bash"],
-        runtimeMode: "approval-required",
       });
     }),
   ),
@@ -789,7 +693,6 @@ it.effect("moves a Bot to another provider only once the user approves its card"
       const probe = (yield* bots.create({
         name: "Probe",
         modelSelection: botModel,
-        tools: ["Read"],
         documents: { soul: "I cite sources.", memory: "- Likes vp." },
       })).bot;
       const peer = (yield* bots.create({ name: "Peer", modelSelection: botModel })).bot;
@@ -807,7 +710,6 @@ it.effect("moves a Bot to another provider only once the user approves its card"
           [
             'Change what the Bot "Probe" (@probe) can use?',
             "Provider: claude-haiku-4-5 (claudeAgent) → gpt-5 (codex)",
-            "Tool limits: Not enforced by Codex",
           ].join("\n"),
         ]);
         expect(yield* bots.get({ botId: probe.id })).toEqual(before);
@@ -817,7 +719,7 @@ it.effect("moves a Bot to another provider only once the user approves its card"
       expect(yield* move(peer.threadId, client)).toMatchObject({ botId: probe.id });
       expect(client.asked).toHaveLength(1);
       const moved = yield* bots.get({ botId: probe.id });
-      expect(moved.bot).toMatchObject({ modelSelection: toCodex, tools: ["Read"] });
+      expect(moved.bot).toMatchObject({ modelSelection: toCodex });
       expect(moved.documents).toEqual({ ...before.documents, now: "- Moved." });
 
       const back = askingClient(() => Effect.succeed("decline"));

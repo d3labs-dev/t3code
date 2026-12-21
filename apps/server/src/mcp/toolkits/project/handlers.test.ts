@@ -1259,7 +1259,7 @@ const noticeServer = (input: {
         providerInstanceId: input.caller.modelSelection.instanceId,
       },
       client: undefined,
-      ...(input.bot ? { bot: { codingThreads: true } } : {}),
+      ...(input.bot ? { bot: true as const } : {}),
       issuedAt: 0,
       capabilities: new Set(["orchestration" as const]),
     }),
@@ -1456,7 +1456,7 @@ it.effect("a Bot's launch without a project starts a scratch thread, not one in 
           providerInstanceId: botThread.modelSelection.instanceId,
         },
         client: undefined,
-        bot: { codingThreads: true },
+        bot: true as const,
         issuedAt: 0,
         capabilities: new Set(["orchestration" as const]),
       }),
@@ -1546,7 +1546,7 @@ it.effect("a Bot's coding thread here is its delegated task; another agent's lau
         ),
       );
 
-    yield* launch({ codingThreads: true });
+    yield* launch(true);
     yield* launch(undefined);
     expect(launched.map((input) => input.delegatedFrom)).toEqual([
       { environmentId, threadId: botThread.id, title: botThread.title },

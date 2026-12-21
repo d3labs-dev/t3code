@@ -4011,7 +4011,6 @@ describe("AntigravityAdapter bot harness profile", () => {
           systemPromptMode: "custom",
           staticInstructions: "You are a persistent Bot in T3 Code.",
           dynamicContext: "",
-          tools: [],
           additionalDirectories: [TrimmedNonEmptyString.make(sharedDir)],
         };
 

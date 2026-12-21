@@ -220,12 +220,6 @@ function WaitingBotProposal(props: {
       }
       details={
         <>
-          <View className="flex-row gap-3">
-            <Text className="w-24 font-sans text-xs text-foreground-muted">{card.tools.label}</Text>
-            <Text className="flex-1 font-sans text-xs text-foreground" selectable>
-              {card.tools.value}
-            </Text>
-          </View>
           {card.soul !== "" ? (
             <SelectableMarkdownText
               markdown={card.soul}

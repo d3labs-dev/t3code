@@ -83,7 +83,6 @@ const BOT_PROFILE: BotHarnessProfile = {
   systemPromptMode: "custom",
   staticInstructions: "You are Scout.",
   dynamicContext: "Roster: scout, builder.",
-  tools: [],
   additionalDirectories: [],
 };
 const BOT_INSTRUCTIONS = "You are Scout.\n\nRoster: scout, builder.";

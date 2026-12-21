@@ -234,8 +234,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   ],
 })
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromBotsWithoutCodingThreads);
+  .annotate(Tool.OpenWorld, true);
 
 const ThreadImportTool = Tool.make("t3_thread_import", {
   ...shared,

@@ -4,7 +4,6 @@ import {
   type BotSettingsPatch,
   BOT_DOCUMENT_FIELDS,
   botSettingsForm,
-  extraBotTools,
 } from "@t3tools/client-runtime/bot-form";
 import { type ScopedBotEntry, botKey } from "@t3tools/client-runtime/state/bots";
 import {
@@ -24,7 +23,6 @@ import {
   CheckIcon,
   CopyIcon,
   FolderIcon,
-  PlusIcon,
   Trash2Icon,
 } from "lucide-react";
 import { type ComponentProps, useState } from "react";
@@ -41,25 +39,18 @@ import { StartTruncatedPath } from "../StartTruncatedPath";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
-import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { Toggle } from "../ui/toggle";
 import { Toggle as SegmentToggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup } from "../ui/wizard";
 import { BotAvatar } from "./BotAvatar";
 import { reportBotFailure, useOpenThreadInMode, useUpdateBot } from "./botActions";
-import {
-  BotCapabilitySwitches,
-  BotField,
-  BotModelPicker,
-  useBotModelChoice,
-} from "./botFormControls";
+import { BotModelPicker, useBotModelChoice } from "./botFormControls";
 import { BotIconRulesSection } from "./BotIconRulesSection";
 import { BotIdentityPicker } from "./BotIdentityPicker";
 import { BotSkillsField } from "./BotSkillsField";
@@ -69,7 +60,6 @@ const TABS = [
   { id: "profile", label: msg("Profile") },
   { id: "soul", label: msg("Soul & Memory") },
   { id: "skills", label: msg("Skills") },
-  { id: "apps", label: msg("Apps") },
 ] as const satisfies ReadonlyArray<{ id: BotSettingsTab; label: string }>;
 
 const SYSTEM_PROMPT_MODES: Record<BotSystemPromptMode, string> = {
@@ -238,7 +228,7 @@ function BotSettingsDialogBody(props: {
                 setDocumentDrafts((current) => ({ ...current, [id]: value }))
               }
             />
-          ) : tab === "skills" ? (
+          ) : (
             <BotSkillsField
               environmentId={environmentId}
               botId={bot.id}
@@ -247,8 +237,6 @@ function BotSettingsDialogBody(props: {
               disabled={!editable}
               onChange={(skills) => set({ skills })}
             />
-          ) : (
-            <AppsSection entry={props.entry} shown={shown} editable={editable} set={set} />
           )}
         </WizardPanel>
         <WizardFooter
@@ -695,99 +683,6 @@ function BotFolderPath({ path }: { readonly path: string }) {
         </TooltipTrigger>
         <TooltipPopup>{isCopied ? gt`Copied` : gt`Copy path`}</TooltipPopup>
       </Tooltip>
-    </div>
-  );
-}
-
-function ChipInput(props: {
-  readonly label: string;
-  readonly placeholder: string;
-  readonly disabled: boolean;
-  readonly onAdd: (value: string) => void;
-}) {
-  const [value, setValue] = useState("");
-  const add = () => {
-    const trimmed = value.trim();
-    if (trimmed === "") return;
-    props.onAdd(trimmed);
-    setValue("");
-  };
-  return (
-    <div className="flex max-w-sm items-center gap-1">
-      <Input
-        size="sm"
-        aria-label={props.label}
-        placeholder={props.placeholder}
-        disabled={props.disabled}
-        value={value}
-        onChange={(event) => setValue(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          add();
-        }}
-      />
-      <Button
-        size="icon-xs"
-        variant="ghost-muted"
-        aria-label={props.label}
-        disabled={props.disabled || value.trim() === ""}
-        onClick={add}
-      >
-        <PlusIcon aria-hidden />
-      </Button>
-    </div>
-  );
-}
-
-function AppsSection(props: {
-  readonly entry: ScopedBotEntry;
-  readonly shown: BotRecord;
-  readonly editable: boolean;
-  readonly set: (patch: BotSettingsPatch) => void;
-}) {
-  const gt = useGT();
-  const { shown, editable, set } = props;
-  const extraTools = extraBotTools([...new Set([...props.entry.bot.tools, ...shown.tools])]);
-  return (
-    <div className="flex flex-col gap-5">
-      <BotCapabilitySwitches
-        tools={shown.tools}
-        disabled={!editable}
-        onChange={(tools) => set({ tools })}
-      />
-      <BotField label={gt`Other tools`}>
-        <div className="flex flex-col gap-2">
-          {extraTools.length > 0 ? (
-            <div className="flex flex-wrap gap-1">
-              {extraTools.map((tool) => (
-                <Toggle
-                  key={tool}
-                  size="xs"
-                  variant="outline"
-                  disabled={!editable}
-                  pressed={shown.tools.includes(tool)}
-                  onPressedChange={(pressed) =>
-                    set({
-                      tools: pressed
-                        ? [...shown.tools.filter((name) => name !== tool), tool]
-                        : shown.tools.filter((name) => name !== tool),
-                    })
-                  }
-                >
-                  {tool}
-                </Toggle>
-              ))}
-            </div>
-          ) : null}
-          <ChipInput
-            label={gt`Add tool`}
-            placeholder={gt`Add a tool, like ${{ example: "NotebookEdit" }}`}
-            disabled={!editable}
-            onAdd={(tool) => set({ tools: [...shown.tools.filter((name) => name !== tool), tool] })}
-          />
-        </div>
-      </BotField>
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { resolveStorage } from "../../lib/storage";
 
 export type BotsSidebarMode = "threads" | "bots";
 
-export type BotSettingsTab = "profile" | "soul" | "skills" | "apps";
+export type BotSettingsTab = "profile" | "soul" | "skills";
 
 export interface BotSettingsTarget {
   readonly environmentId: EnvironmentId;

@@ -117,31 +117,9 @@ const approvalState = Effect.fn("mcp.approvalState")(
 );
 const encodeUpdate = Schema.encodeEffect(Schema.fromJsonString(BotUpdateInput));
 
-const listed = (names: ReadonlyArray<string>) => (names.length === 0 ? "none" : names.join(", "));
-
-type GrantChange = Pick<BotUpdateInput, "tools" | "runtimeMode" | "modelSelection">;
+type GrantChange = Pick<BotUpdateInput, "runtimeMode" | "modelSelection">;
 
 const modelLabel = (selection: ModelSelection) => `${selection.model} (${selection.instanceId})`;
-
-const namesChange = (
-  label: string,
-  held: ReadonlyArray<string>,
-  next: ReadonlyArray<string> | undefined,
-) => {
-  if (next === undefined) return undefined;
-  const added = next.filter((name) => !held.includes(name));
-  const removed = held.filter((name) => !next.includes(name));
-  if (added.length === 0 && removed.length === 0) return undefined;
-  const delta = [
-    ...(added.length === 0 ? [] : [`adds ${added.join(", ")}`]),
-    ...(removed.length === 0 ? [] : [`removes ${removed.join(", ")}`]),
-  ];
-  return {
-    widens: added.length > 0,
-    label,
-    value: `${listed(held)} → ${listed(next)} (${delta.join("; ")})`,
-  };
-};
 
 const agentModes = (
   selection: ModelSelection | undefined,
@@ -163,9 +141,6 @@ const agentModeChange = (
   const to = agentModes(next, descriptors);
   return from === to ? undefined : { widens: true, label: "Agent mode", value: `${from} → ${to}` };
 };
-
-// Only the Claude adapter passes a Bot's tool list to its agent.
-const enforcesBotTools = (provider: ServerProvider) => provider.driver === "claudeAgent";
 
 /** The picked provider, once it can run the picked model. */
 const checkModelSelection = Effect.fn("mcp.checkModelSelection")(function* (
@@ -203,7 +178,6 @@ const grantChanges = (bot: BotRecord, change: GrantChange, target: ServerProvide
     change.modelSelection !== undefined &&
     change.modelSelection.instanceId !== bot.modelSelection.instanceId;
   return [
-    namesChange("Tools", bot.tools, change.tools),
     change.runtimeMode === undefined || change.runtimeMode === bot.runtimeMode
       ? undefined
       : {
@@ -216,13 +190,6 @@ const grantChanges = (bot: BotRecord, change: GrantChange, target: ServerProvide
           widens: true,
           label: "Provider",
           value: `${modelLabel(bot.modelSelection)} → ${modelLabel(change.modelSelection)}`,
-        }
-      : undefined,
-    movesProvider && target !== undefined && !enforcesBotTools(target)
-      ? {
-          widens: true,
-          label: "Tool limits",
-          value: `Not enforced by ${target.displayName ?? target.instanceId}`,
         }
       : undefined,
     agentModeChange(bot.modelSelection, change.modelSelection, providerOptionDescriptors(target)),

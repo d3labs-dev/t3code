@@ -609,7 +609,7 @@ const makeLaptop = Effect.gen(function* () {
     server.callTool({ name, arguments: args }).pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, {
         ...scopeOf(caller),
-        bot: { codingThreads: true },
+        bot: true as const,
       }),
       Effect.provideService(McpSchema.McpServerClient, mcpClient),
     );

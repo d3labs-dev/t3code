@@ -96,7 +96,6 @@ it.effect(
           model: "claude-haiku-4-5",
         },
         runtimeMode: "full-access",
-        tools: [],
         skills: [],
         systemPromptMode: "custom",
         muted: false,

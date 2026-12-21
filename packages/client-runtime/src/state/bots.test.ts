@@ -66,7 +66,6 @@ const bot = (
   isPrimary: false,
   modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku" },
   runtimeMode: "full-access",
-  tools: [],
   skills: [],
   systemPromptMode: "custom",
   muted: false,

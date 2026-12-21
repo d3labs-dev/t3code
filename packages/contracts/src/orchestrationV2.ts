@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 import * as SchemaGetter from "effect/SchemaGetter";
 import * as SchemaTransformation from "effect/SchemaTransformation";
+import * as Struct from "effect/Struct";
 
 import { AgentFeedbackPreview, AgentFeedbackTrace } from "./agentFeedback.ts";
 import {
@@ -25,6 +26,7 @@ import {
   MessageId,
   EnvironmentId,
   NodeId,
+  ForwardCompatibleArray,
   ForwardCompatibleUnion,
   ForwardCompatibleUnionArray,
   hasUnknownUnionTag,
@@ -2382,7 +2384,7 @@ const OrchestrationV2CardRequestFields = {
 } as const;
 
 export const OrchestrationV2BotDesignField = Schema.Literals(
-  Object.keys(BotDesign.fields) as Array<keyof typeof BotDesign.fields>,
+  Struct.keys(Struct.omit(BotDesign.fields, ["tools"])),
 );
 export type OrchestrationV2BotDesignField = typeof OrchestrationV2BotDesignField.Type;
 
@@ -2393,7 +2395,7 @@ const OrchestrationV2BotDesignRequestFields = {
   proposerBotId: BotId,
   design: BotDesign,
   /** What differs from a withdrawn proposal for the same slug in this thread. */
-  changedFields: Schema.optional(Schema.Array(OrchestrationV2BotDesignField)),
+  changedFields: Schema.optional(ForwardCompatibleArray(OrchestrationV2BotDesignField)),
 } as const;
 
 // Cached previews need the same omission markers as live items to fetch the full body.

@@ -115,11 +115,7 @@ export const idleThreadProjection = (
 
 /** Threads `botOf` names belong to that Bot; no other thread does. */
 export const layerBots = (
-  botOf: (
-    threadId: ThreadId,
-  ) =>
-    | { readonly slug?: string; readonly threadId?: string; readonly tools?: ReadonlyArray<string> }
-    | undefined,
+  botOf: (threadId: ThreadId) => { readonly slug?: string; readonly threadId?: string } | undefined,
 ) =>
   Layer.mock(BotService.BotService)({
     getByThreadId: (threadId) =>

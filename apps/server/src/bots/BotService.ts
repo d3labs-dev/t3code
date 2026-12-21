@@ -2,7 +2,6 @@ import {
   BOT_DOCUMENTS,
   BOT_DEFAULT_COLOR,
   BOT_DEFAULT_ICON,
-  BOT_DEFAULT_TOOLS,
   BOT_ICON_STEPS_MAX,
   type BotAvatarReference,
   BotAvatarImageType,
@@ -546,28 +545,8 @@ export type BotProposal = Omit<BotCreateInput, "modelSelection"> & {
 
 const capabilityDenied = (message: string) => new BotError({ code: "capability_denied", message });
 
-/** Names the proposer holds itself; an omitted list takes `fallback` within them. */
-const withinGrants = (
-  kind: "Tools" | "MCP servers",
-  requested: ReadonlyArray<string> | undefined,
-  fallback: ReadonlyArray<string>,
-  granted: ReadonlyArray<string>,
-) => {
-  if (requested === undefined) {
-    return Effect.succeed(fallback.filter((name) => granted.includes(name)));
-  }
-  const outside = requested.filter((name) => !granted.includes(name));
-  return outside.length === 0
-    ? Effect.succeed(requested)
-    : Effect.fail(
-        capabilityDenied(
-          `${kind} ${outside.join(", ")} are outside the calling Bot's own grants (${granted.join(", ") || "none"}). Ask for no more than it has.`,
-        ),
-      );
-};
-
 /**
- * The Bot as `proposer` may hand it on: names and a mode it holds itself, on its own provider, with
+ * The Bot as `proposer` may hand it on: a mode it holds itself, on its own provider, with
  * omitted parts taking its own. A capped design caps to itself, so Create runs it again.
  */
 const capToProposer = Effect.fn("BotService.capToProposer")(function* (
@@ -596,7 +575,6 @@ const capToProposer = Effect.fn("BotService.capToProposer")(function* (
     ...input,
     modelSelection,
     runtimeMode,
-    tools: yield* withinGrants("Tools", input.tools, BOT_DEFAULT_TOOLS, proposer.tools),
   } satisfies BotCreateInput;
 });
 
@@ -984,7 +962,6 @@ const make = Effect.gen(function* () {
       isPrimary: input.isPrimary ?? existing.length === 0,
       modelSelection: input.modelSelection,
       runtimeMode,
-      tools: input.tools ?? [...BOT_DEFAULT_TOOLS],
       skills: input.skills ?? [],
       systemPromptMode: input.systemPromptMode ?? "custom",
       muted: false,

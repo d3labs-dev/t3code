@@ -2151,9 +2151,7 @@ it.effect("offers ask_user only to a Bot's thread, and refuses it elsewhere", ()
         ),
       ).pipe(
         Layer.provide(
-          McpToolAccessTestkit.layerBots((threadId) =>
-            threadId === botThreadId ? { tools: ["Read"] } : undefined,
-          ),
+          McpToolAccessTestkit.layerBots((threadId) => (threadId === botThreadId ? {} : undefined)),
         ),
         Layer.provide(layerLiveThreadShell),
         Layer.provide(makeLayerMcpSupport("t3-mcp-ask-user-test-")),
@@ -2219,112 +2217,4 @@ it.effect("offers ask_user only to a Bot's thread, and refuses it elsewhere", ()
       ]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
-);
-
-it.effect(
-  "offers T3's thread tools to a Bot only with Coding threads on, and to every other thread",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const threadOf = (token: string) => ThreadId.make(`thread-${token}`);
-        const toolsOfBot: Record<string, ReadonlyArray<string>> = {
-          [threadOf("coder")]: ["Read", "Bash", "CodingThreads"],
-          [threadOf("scout")]: ["Read", "Bash"],
-        };
-        const ThreadTools = Toolkit.make(
-          ProjectToolkit.tools.t3_thread_launch,
-          OrchestratorToolkit.tools.t3_thread_send,
-          ThreadToolkit.tools.t3_thread_organize,
-        );
-        const registryContext = yield* Layer.build(layerSessionRegistry);
-        const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
-        const tokens = new Map<string, string>();
-        for (const name of ["coder", "scout", "regular"]) {
-          const issued = yield* registry.issue({
-            threadId: threadOf(name),
-            providerInstanceId: ProviderInstanceId.make("claude"),
-            capabilities: new Set(["orchestration"]),
-          });
-          tokens.set(name, issued.config.authorizationHeader.slice("Bearer ".length));
-        }
-        const serverLayer = McpHttpServer.layerMcpTransport(
-          McpHttpServer.toolkitRegistration(
-            ThreadTools,
-            McpToolAccess.toLayer(ThreadTools, {
-              t3_thread_launch: McpToolAccess.reads(() => Effect.die("not called")),
-              t3_thread_send: McpToolAccess.reads(() => Effect.die("not called")),
-              t3_thread_organize: McpToolAccess.reads(() =>
-                Effect.succeed({ settlesWhenTurnEnds: true as const }),
-              ),
-            }),
-          ),
-        ).pipe(
-          Layer.provide(
-            McpToolAccessTestkit.layerBots((threadId) => {
-              const tools = toolsOfBot[threadId];
-              return tools === undefined ? undefined : { tools };
-            }),
-          ),
-          Layer.provide(layerLiveThreadShell),
-          Layer.provide(makeLayerMcpSupport("t3-mcp-thread-tools-test-")),
-          Layer.provide(Layer.succeedContext(registryContext)),
-        );
-        yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
-          Layer.build,
-        );
-        const httpClient = yield* HttpClient.HttpClient;
-        const rpc = (name: string, method: string, params: object) =>
-          Effect.gen(function* () {
-            const headers = {
-              accept: "application/json, text/event-stream",
-              authorization: `Bearer ${tokens.get(name)}`,
-            };
-            const initialize = yield* httpClient.post("/mcp", {
-              headers,
-              body: HttpBody.text(
-                `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
-                "application/json",
-              ),
-            });
-            const response = yield* httpClient.post("/mcp", {
-              headers: {
-                ...headers,
-                "mcp-session-id": initialize.headers["mcp-session-id"]!,
-                "mcp-protocol-version": "2025-06-18",
-              },
-              body: HttpBody.text(
-                JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
-                "application/json",
-              ),
-            });
-            return (yield* response.json) as {
-              readonly result?: {
-                readonly isError?: boolean;
-                readonly tools?: ReadonlyArray<{ readonly name: string }>;
-              };
-              readonly error?: unknown;
-            };
-          });
-        const listed = (name: string) =>
-          rpc(name, "tools/list", {}).pipe(
-            Effect.map((body) => body.result?.tools?.map((tool) => tool.name).toSorted()),
-          );
-        const organize = { name: "t3_thread_organize", arguments: { action: "settle" } };
-        const settled = { result: { structuredContent: { settlesWhenTurnEnds: true } } };
-        const allThreadTools = ["t3_thread_launch", "t3_thread_organize", "t3_thread_send"];
-
-        expect(yield* listed("scout")).toEqual([]);
-        for (const name of allThreadTools) {
-          expect(yield* rpc("scout", "tools/call", { name, arguments: {} })).toHaveProperty(
-            "error",
-          );
-        }
-
-        expect(yield* listed("coder")).toEqual(allThreadTools);
-        expect(yield* rpc("coder", "tools/call", organize)).toMatchObject(settled);
-
-        expect(yield* listed("regular")).toEqual(allThreadTools);
-        expect(yield* rpc("regular", "tools/call", organize)).toMatchObject(settled);
-      }),
-    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
