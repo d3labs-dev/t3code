@@ -28,15 +28,18 @@ import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 
-export interface McpSignInTarget {
-  readonly threadId: ThreadId;
-  readonly providerThreadId: ProviderThreadId;
-  readonly server: string;
-}
+export type McpSignInTarget =
+  | {
+      readonly threadId: ThreadId;
+      readonly providerThreadId: ProviderThreadId;
+      readonly server: string;
+    }
+  /** One of the environment's own servers, signed in from Settings → Tools; T3 keeps it. */
+  | { readonly gateway: true; readonly server: string };
 
 /**
- * Signs an agent's MCP server in from the notice that says it needs one. The
- * agent keeps the credential.
+ * Signs an agent's MCP server in from the notice that says it needs one, or one of the
+ * environment's servers from Settings → Tools.
  */
 export function McpSignInSheet(props: {
   readonly environmentId: EnvironmentId;
@@ -53,14 +56,32 @@ export function McpSignInSheet(props: {
     reportFailure: false,
     reportDefect: false,
   });
+  const startGateway = useAtomCommand(serverEnvironment.mcpGatewaySignInStart, {
+    label: "start MCP sign-in",
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const completeGateway = useAtomCommand(serverEnvironment.mcpGatewaySignInComplete, {
+    label: "finish MCP sign-in",
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const { environmentId, target } = props;
+  const gateway = "gateway" in target;
   return (
     <McpPasteBackSignInSheet
-      environmentId={props.environmentId}
-      server={props.target.server}
-      offerDismiss
-      start={() => start({ environmentId: props.environmentId, input: props.target })}
+      environmentId={environmentId}
+      server={target.server}
+      offerDismiss={!gateway}
+      start={() =>
+        gateway
+          ? startGateway({ environmentId, input: { server: target.server } })
+          : start({ environmentId, input: target })
+      }
       complete={(callbackUrl) =>
-        complete({ environmentId: props.environmentId, input: { ...props.target, callbackUrl } })
+        gateway
+          ? completeGateway({ environmentId, input: { server: target.server, callbackUrl } })
+          : complete({ environmentId, input: { ...target, callbackUrl } })
       }
       onClose={props.onClose}
     />
