@@ -8,6 +8,7 @@ import {
   type ModelSelection,
   type ProviderApprovalBotChange,
   type ProviderOptionDescriptor,
+  type ServerProvider,
   BotUpdateInput,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
@@ -19,7 +20,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as BotService from "../../../bots/BotService.ts";
-import { callerBot, refuseBotProviderChange } from "../../botCaller.ts";
+import { callerBot } from "../../botCaller.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import {
   isAgentModePick,
@@ -29,6 +30,7 @@ import {
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import { readCaller } from "../../threadAccess.ts";
 import { BotsToolkit } from "./tools.ts";
 
@@ -115,31 +117,9 @@ const approvalState = Effect.fn("mcp.approvalState")(
 );
 const encodeUpdate = Schema.encodeEffect(Schema.fromJsonString(BotUpdateInput));
 
-const listed = (names: ReadonlyArray<string>) => (names.length === 0 ? "none" : names.join(", "));
-
-type GrantChange = Pick<BotUpdateInput, "tools" | "runtimeMode" | "modelSelection">;
+type GrantChange = Pick<BotUpdateInput, "runtimeMode" | "modelSelection">;
 
 const modelLabel = (selection: ModelSelection) => `${selection.model} (${selection.instanceId})`;
-
-const namesChange = (
-  label: string,
-  held: ReadonlyArray<string>,
-  next: ReadonlyArray<string> | undefined,
-) => {
-  if (next === undefined) return undefined;
-  const added = next.filter((name) => !held.includes(name));
-  const removed = held.filter((name) => !next.includes(name));
-  if (added.length === 0 && removed.length === 0) return undefined;
-  const delta = [
-    ...(added.length === 0 ? [] : [`adds ${added.join(", ")}`]),
-    ...(removed.length === 0 ? [] : [`removes ${removed.join(", ")}`]),
-  ];
-  return {
-    widens: added.length > 0,
-    label,
-    value: `${listed(held)} → ${listed(next)} (${delta.join("; ")})`,
-  };
-};
 
 const agentModes = (
   selection: ModelSelection | undefined,
@@ -162,17 +142,42 @@ const agentModeChange = (
   return from === to ? undefined : { widens: true, label: "Agent mode", value: `${from} → ${to}` };
 };
 
-/**
- * Every grant the change moves. Another provider instance may not enforce the Bot's tools (only
- * the Claude adapter does), so a Bot may not move one there at all.
- */
-const grantChanges = (
-  bot: BotRecord,
-  change: GrantChange,
-  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
-) =>
-  [
-    namesChange("Tools", bot.tools, change.tools),
+/** The picked provider, once it can run the picked model. */
+const checkModelSelection = Effect.fn("mcp.checkModelSelection")(function* (
+  providers: ReadonlyArray<ServerProvider>,
+  { instanceId, model, options }: ModelSelection,
+) {
+  const provider = providers.find((candidate) => candidate.instanceId === instanceId);
+  if (provider === undefined) {
+    return yield* new OrchestratorMcpFailure({
+      code: "provider_unavailable",
+      message: `Provider instance ${instanceId} is not registered.`,
+    });
+  }
+  const constraints = OrchestratorMcpService.providerConstraints(provider, true);
+  if (constraints.length > 0) {
+    return yield* new OrchestratorMcpFailure({
+      code: "provider_unavailable",
+      message: `Provider ${instanceId} cannot run a Bot: ${constraints.join(" ")}`,
+    });
+  }
+  const catalogModel = OrchestratorMcpService.modelCatalogSwitchedByOptions(
+    provider,
+    model,
+    options,
+  );
+  if (catalogModel === undefined) {
+    yield* OrchestratorMcpService.requireAdvertisedModel(provider, model);
+  }
+  yield* OrchestratorMcpService.validateModelOptions(provider, model, options, catalogModel);
+});
+
+/** Every grant the change moves. `target` is the provider of the change's model. */
+const grantChanges = (bot: BotRecord, change: GrantChange, target: ServerProvider | undefined) => {
+  const movesProvider =
+    change.modelSelection !== undefined &&
+    change.modelSelection.instanceId !== bot.modelSelection.instanceId;
+  return [
     change.runtimeMode === undefined || change.runtimeMode === bot.runtimeMode
       ? undefined
       : {
@@ -180,16 +185,16 @@ const grantChanges = (
           label: "Runtime mode",
           value: `${bot.runtimeMode} → ${change.runtimeMode}`,
         },
-    change.modelSelection === undefined ||
-    change.modelSelection.instanceId === bot.modelSelection.instanceId
-      ? undefined
-      : {
+    movesProvider
+      ? {
           widens: true,
           label: "Provider",
           value: `${modelLabel(bot.modelSelection)} → ${modelLabel(change.modelSelection)}`,
-        },
-    agentModeChange(bot.modelSelection, change.modelSelection, descriptors),
+        }
+      : undefined,
+    agentModeChange(bot.modelSelection, change.modelSelection, providerOptionDescriptors(target)),
   ].filter((entry) => entry !== undefined);
+};
 
 const DIFF_LINE_TYPES = { " ": "kept", "+": "added", "-": "removed" } as const;
 
@@ -212,9 +217,9 @@ const botChangeToApprove = (
   bot: BotRecord,
   saved: BotDocuments,
   change: GrantChange & { readonly documents: typeof BotDocumentsPatch.Type },
-  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+  target: ServerProvider | undefined,
 ): ProviderApprovalBotChange | undefined => {
-  const grants = grantChanges(bot, change, descriptors);
+  const grants = grantChanges(bot, change, target);
   const soul = documentDiff(saved.soul, change.documents.soul);
   const team = documentDiff(saved.team, change.documents.team);
   if (!grants.some((grant) => grant.widens) && soul === undefined && team === undefined) {
@@ -416,31 +421,43 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
         yield* BotService.checkDocumentBudgets(saved, change.documents).pipe(
           Effect.mapError(toMcpFailure),
         );
-        if (change.modelSelection !== undefined && Option.isSome(yield* callerBot)) {
-          yield* refuseBotProviderChange(
-            held.modelSelection.instanceId,
-            change.modelSelection.instanceId,
-          );
-        }
+        const { modelSelection } = change;
         const providers =
-          change.modelSelection === undefined
+          modelSelection === undefined
             ? []
             : yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+        if (
+          modelSelection !== undefined &&
+          (modelSelection.instanceId !== held.modelSelection.instanceId ||
+            modelSelection.model !== held.modelSelection.model)
+        ) {
+          yield* checkModelSelection(providers, modelSelection);
+        }
         const botChange = botChangeToApprove(
           held,
           saved,
           change,
-          providerOptionDescriptors(
-            providers.find((provider) => provider.instanceId === change.modelSelection?.instanceId),
-          ),
+          providers.find((provider) => provider.instanceId === modelSelection?.instanceId),
         );
         if (botChange !== undefined) {
           const answer = yield* approval(yield* approvalState(encodeUpdate(change)), botChange);
           if (answer !== "accepted") return yield* approvalRefused(answer, BOT_UPDATE_REFUSAL);
         }
         const { scope } = yield* check;
-        const { bot } = yield* bots.update(change).pipe(Effect.mapError(toMcpFailure));
-        if (resetConversation !== true) return savedBot(scope, bot);
+        const { bot } = yield* bots
+          .update(change, { moveAfterTurn: true })
+          .pipe(Effect.mapError(toMcpFailure));
+        const waits =
+          modelSelection !== undefined &&
+          modelSelection.instanceId !== bot.modelSelection.instanceId;
+        if (resetConversation !== true) {
+          return {
+            ...savedBot(scope, bot),
+            ...(waits
+              ? { note: `${bot.name} moves to ${modelLabel(modelSelection)} when its turn ends.` }
+              : {}),
+          };
+        }
         const { detail, ...reset } = yield* bots
           .resetConversation({ botId: bot.id, callerThreadId: scope.thread?.threadId })
           .pipe(Effect.mapError(toMcpFailure));

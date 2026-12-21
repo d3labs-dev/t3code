@@ -15,7 +15,6 @@ export const primaryBot: BotRecord = {
     options: [{ id: "effort", value: "high" }],
   },
   runtimeMode: "full-access",
-  tools: [],
   skills: [],
   systemPromptMode: "custom",
   muted: false,

@@ -1724,7 +1724,6 @@ describe("Bots shelf", () => {
       isPrimary: false,
       modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
       runtimeMode: "full-access" as const,
-      tools: [],
       skills: [],
       systemPromptMode: "custom" as const,
       muted: false,

@@ -2,7 +2,6 @@ import { BOT_THEME_COLOR, DEFAULT_BOT_AVATAR_SHAPE } from "@t3tools/client-runti
 import { botGroupSuggestions, shuffleBotIdentity } from "@t3tools/client-runtime/bot-form";
 import {
   AuthOrchestrationOperateScope,
-  BOT_DEFAULT_TOOLS,
   BOT_DOCUMENTS,
   type BotCreateInput,
   type EnvironmentId,
@@ -31,12 +30,7 @@ import {
   useDefaultBotEnvironmentId,
   useOpenThreadInMode,
 } from "./botActions";
-import {
-  BotCapabilitySwitches,
-  BotField,
-  BotModelPicker,
-  useBotModelChoice,
-} from "./botFormControls";
+import { BotField, BotModelPicker, useBotModelChoice } from "./botFormControls";
 import { BotIdentityPicker } from "./BotIdentityPicker";
 import { useBotsUiStore } from "./botsUiStore";
 
@@ -47,7 +41,6 @@ interface NewBotDraft {
   readonly icon: string;
   readonly color: string;
   readonly model: ModelSelection | null;
-  readonly tools: ReadonlyArray<string>;
   readonly soul: string;
 }
 
@@ -58,7 +51,6 @@ const EMPTY_DRAFT: NewBotDraft = {
   icon: DEFAULT_BOT_AVATAR_SHAPE.id,
   color: BOT_THEME_COLOR,
   model: null,
-  tools: BOT_DEFAULT_TOOLS,
   soul: "",
 };
 
@@ -138,7 +130,6 @@ function NewBotForm(props: {
       groupName: groupName === "" ? null : groupName,
       icon: draft.icon,
       color: draft.color,
-      tools: draft.tools,
       ...(soul === "" ? {} : { documents: { soul: draft.soul } }),
     };
     submitting.current = true;
@@ -222,7 +213,7 @@ function NewBotForm(props: {
           <Collapsible>
             <CollapsibleTrigger className="group/more flex w-full items-center gap-2 rounded-xl border border-border/60 px-3 py-2.5 text-left outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none">
               <span className="shrink-0 text-sm font-medium text-foreground">
-                <T>Model, group & tools</T>
+                <T>Model & group</T>
               </span>
               <span className="ms-auto min-w-0 truncate text-xs text-muted-foreground">
                 {model.label}
@@ -290,13 +281,6 @@ function NewBotForm(props: {
                     modelOptionsByInstance={model.modelOptionsByInstance}
                     disabled={saving}
                     onChange={(selection) => update({ model: selection })}
-                  />
-                </BotField>
-                <BotField label={gt`Capabilities`}>
-                  <BotCapabilitySwitches
-                    tools={draft.tools}
-                    disabled={saving}
-                    onChange={(tools) => update({ tools })}
                   />
                 </BotField>
                 <BotField

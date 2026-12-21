@@ -7834,7 +7834,6 @@ describe("CodexAdapter file-change approval paths", () => {
     systemPromptMode: "custom",
     staticInstructions: "You are Scout.",
     dynamicContext: "Roster: scout, builder.",
-    tools: [],
     additionalDirectories: [],
   };
 

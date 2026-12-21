@@ -2,7 +2,6 @@ import {
   BOT_DOCUMENTS,
   BOT_DEFAULT_COLOR,
   BOT_DEFAULT_ICON,
-  BOT_DEFAULT_TOOLS,
   BOT_ICON_STEPS_MAX,
   type BotAvatarReference,
   BotAvatarImageType,
@@ -165,7 +164,14 @@ export class BotService extends Context.Service<
     }) => Effect.Effect<Orchestrator.OrchestratorV2DispatchResult, BotError>;
     /** Fails once the thread has made `BOT_CREATIONS_PER_THREAD` Bots. */
     readonly assertCanCreateFrom: (threadId: ThreadId) => Effect.Effect<void, BotError>;
-    readonly update: (input: BotUpdateInput) => Effect.Effect<BotDetailResult, BotError>;
+    /**
+     * A running turn refuses a move to another provider. With `moveAfterTurn` the move waits for
+     * that turn to end, and the result still shows the model the turn runs on.
+     */
+    readonly update: (
+      input: BotUpdateInput,
+      options?: { readonly moveAfterTurn: boolean },
+    ) => Effect.Effect<BotDetailResult, BotError>;
     readonly arrange: (input: BotArrangeInput) => Effect.Effect<void, BotError>;
     readonly listIconRules: (input: BotListInput) => Effect.Effect<BotIconRulesResult, BotError>;
     /**
@@ -539,28 +545,8 @@ export type BotProposal = Omit<BotCreateInput, "modelSelection"> & {
 
 const capabilityDenied = (message: string) => new BotError({ code: "capability_denied", message });
 
-/** Names the proposer holds itself; an omitted list takes `fallback` within them. */
-const withinGrants = (
-  kind: "Tools" | "MCP servers",
-  requested: ReadonlyArray<string> | undefined,
-  fallback: ReadonlyArray<string>,
-  granted: ReadonlyArray<string>,
-) => {
-  if (requested === undefined) {
-    return Effect.succeed(fallback.filter((name) => granted.includes(name)));
-  }
-  const outside = requested.filter((name) => !granted.includes(name));
-  return outside.length === 0
-    ? Effect.succeed(requested)
-    : Effect.fail(
-        capabilityDenied(
-          `${kind} ${outside.join(", ")} are outside the calling Bot's own grants (${granted.join(", ") || "none"}). Ask for no more than it has.`,
-        ),
-      );
-};
-
 /**
- * The Bot as `proposer` may hand it on: names and a mode it holds itself, on its own provider, with
+ * The Bot as `proposer` may hand it on: a mode it holds itself, on its own provider, with
  * omitted parts taking its own. A capped design caps to itself, so Create runs it again.
  */
 const capToProposer = Effect.fn("BotService.capToProposer")(function* (
@@ -589,7 +575,6 @@ const capToProposer = Effect.fn("BotService.capToProposer")(function* (
     ...input,
     modelSelection,
     runtimeMode,
-    tools: yield* withinGrants("Tools", input.tools, BOT_DEFAULT_TOOLS, proposer.tools),
   } satisfies BotCreateInput;
 });
 
@@ -977,7 +962,6 @@ const make = Effect.gen(function* () {
       isPrimary: input.isPrimary ?? existing.length === 0,
       modelSelection: input.modelSelection,
       runtimeMode,
-      tools: input.tools ?? [...BOT_DEFAULT_TOOLS],
       skills: input.skills ?? [],
       systemPromptMode: input.systemPromptMode ?? "custom",
       muted: false,
@@ -1134,7 +1118,33 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(dispatchFailed));
   });
 
-  const update: BotService["Service"]["update"] = Effect.fn("BotService.update")(function* (input) {
+  /** Moves Bots whose turn ended to the model that waited for it. Another turn keeps it waiting. */
+  const applyNextModels = Effect.fn("BotService.applyNextModels")(function* (threadId?: ThreadId) {
+    const waiting = yield* store.listNextModels();
+    for (const next of waiting) {
+      if (threadId !== undefined && next.threadId !== threadId) continue;
+      yield* threads
+        .dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make(`bot-next-model:${yield* randomUuidV4}`),
+          ...next,
+        })
+        .pipe(
+          Effect.catchTags({ OrchestratorProviderSelectionBusyError: () => Effect.void }),
+          Effect.catch((cause) =>
+            Effect.logWarning("Couldn't move a Bot to its next model.", {
+              threadId: next.threadId,
+              cause,
+            }),
+          ),
+        );
+    }
+  });
+
+  const update: BotService["Service"]["update"] = Effect.fn("BotService.update")(function* (
+    input,
+    options,
+  ) {
     const {
       botId,
       slug: requestedSlug,
@@ -1229,15 +1239,32 @@ const make = Effect.gen(function* () {
             },
           ]),
     ];
+    let movesAfterTurn = false;
     for (const command of threadCommands) {
-      yield* threads
-        .dispatch(command)
-        .pipe(Effect.mapError(failed("Couldn't update the Bot's thread.")));
+      yield* threads.dispatch(command).pipe(
+        Effect.catchIf(
+          (error) =>
+            options?.moveAfterTurn === true &&
+            error._tag === "OrchestratorProviderSelectionBusyError",
+          () =>
+            Effect.sync(() => {
+              movesAfterTurn = true;
+            }),
+        ),
+        Effect.mapError(failed("Couldn't update the Bot's thread.")),
+      );
     }
 
     yield* store
       .update(iconRules === undefined ? next : { ...next, iconRules })
       .pipe(Effect.mapError(failed("Couldn't save the Bot.")));
+    if (movesAfterTurn) {
+      yield* store.setNextModel(bot.id, next.modelSelection).pipe(
+        // The turn may have ended since it refused the move.
+        Effect.andThen(applyNextModels(bot.threadId)),
+        Effect.mapError(failed("Couldn't save the Bot's next model.")),
+      );
+    }
     if (next.icon !== bot.icon || iconRules !== undefined) {
       yield* Effect.gen(function* () {
         const keptRules = iconRules ?? (yield* store.getIconRules(bot.id));
@@ -2428,7 +2455,10 @@ const make = Effect.gen(function* () {
               nextWorkStreak(workStreaks.get(run.threadId), run, event.occurredAt),
             );
             yield* notifyChanged;
-            if (WAKING_RUN_STATUSES.has(run.status)) yield* reaskIfQuiet(run);
+            if (WAKING_RUN_STATUSES.has(run.status)) {
+              yield* applyNextModels(run.threadId);
+              yield* reaskIfQuiet(run);
+            }
           }
           if (WAKING_RUN_STATUSES.has(run.status)) yield* onRunEnded(run);
           return;
@@ -2453,6 +2483,10 @@ const make = Effect.gen(function* () {
           return;
         case "thread.model-selection-updated":
         case "thread.provider-switched":
+          // The waiting move just landed, or the user picked another model since.
+          yield* store.clearNextModel(event.threadId);
+          yield* notifyIfBotThread(event.threadId);
+          return;
         case "thread.runtime-mode-updated":
         case "thread.marked-unread":
           yield* notifyIfBotThread(event.threadId);
@@ -2511,6 +2545,11 @@ const make = Effect.gen(function* () {
           ),
         );
         yield* syncAllAwaitedTasks;
+        yield* applyNextModels().pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Couldn't read the Bots' next models.", { cause }),
+          ),
+        );
         yield* Stream.runForEach(Stream.fromQueue(events), handleEvent);
       }).pipe(Effect.catch((cause) => Effect.logError("Bot reactor stopped.", { cause }))),
     );

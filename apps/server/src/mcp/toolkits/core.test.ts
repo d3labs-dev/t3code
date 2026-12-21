@@ -1354,7 +1354,7 @@ it.effect("a Bot reads a long thread's latest message whole and pages only when 
     };
   });
   const forwarded: Array<unknown> = [];
-  const botScope = { ...scope, bot: { codingThreads: true } };
+  const botScope = { ...scope, bot: true as const };
   return Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     const read = (invocation: McpInvocationContext.McpInvocationScope, args: object) =>
@@ -1494,131 +1494,18 @@ it.effect("a Bot's thread changes provider only through bot_update", () =>
   ),
 );
 
-const forwardedCalls: Array<string> = [];
-
-/** Every toolkit with a tool that starts work; Bot "spook" holds two threads, one without Bash. */
-const layerBotStartingWork = (forward: PeerForwarding.PeerForwarding["Service"]["call"]) =>
-  Layer.mergeAll(
-    McpHttpServer.layerOrchestratorToolkit,
-    McpHttpServer.layerProjectRegistration,
-    McpHttpServer.layerThreadToolkit,
-  ).pipe(
-    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provide(
-      McpToolAccessTestkit.layerBots((id) =>
-        id === "plain-thread"
-          ? undefined
-          : { slug: "spook", tools: id === "bot-with-bash" ? ["Read", "Bash"] : ["Read"] },
-      ),
-    ),
-    Layer.provide(
-      layerCoreSupport({
-        prefix: "t3-mcp-bot-starts-",
-        seedThreads: ["bot-without-bash", "bot-with-bash", "plain-thread"].map((id) =>
-          McpToolAccessTestkit.liveThreadShell(ThreadId.make(id), {
-            activeRunId: RunId.make(`run:${id}`),
-          }),
-        ),
-        wrapScheduledTasks: () => ({
-          list: () =>
-            Effect.succeed({
-              tasks: [
-                {
-                  ...scheduledTask("task-here", "auto"),
-                  threadId: ThreadId.make("bot-without-bash"),
-                },
-                scheduledTask("task-elsewhere", "auto"),
-              ],
-            }),
+const layerBotDelegating = McpHttpServer.layerOrchestratorToolkit.pipe(
+  Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+  Layer.provide(
+    layerCoreSupport({
+      prefix: "t3-mcp-bot-delegates-",
+      seedThreads: ["bot-thread", "plain-thread"].map((id) =>
+        McpToolAccessTestkit.liveThreadShell(ThreadId.make(id), {
+          activeRunId: RunId.make(`run:${id}`),
         }),
-        wrapPeerForwarding: () => ({ call: forward }),
-      }),
-    ),
-  );
-
-it.effect(
-  "a Bot without Bash starts threads and tasks only in its own thread, never a link's",
-  () =>
-    Effect.gen(function* () {
-      const server = yield* McpServer.McpServer;
-      const ran = "ran";
-      const refusal = "The Bot @spook has no Bash, so it can't start threads or tasks.";
-      // Real services answer the calls that pass; any denial is told apart by its message.
-      const outcome = (caller: string, name: string, args: object) =>
-        server.callTool({ name, arguments: args as Record<string, unknown> }).pipe(
-          Effect.map((result) => {
-            const failure = declaredFailure(result);
-            return failure?.code === "capability_denied" ? failure.message : ran;
-          }),
-          Effect.catchCause(() => Effect.succeed(ran)),
-          Effect.provideService(McpInvocationContext.McpInvocationContext, {
-            ...scope,
-            thread: { ...scope.thread!, threadId: ThreadId.make(caller) },
-          }),
-          Effect.provideService(McpSchema.McpServerClient, client),
-        );
-      const schedule = { type: "once", runAt: "2027-01-01T00:00:00Z" };
-      // [tool, arguments, where its work runs, whether it can go to a linked environment]
-      const entryPoints = [
-        ["create_threads", { threads: [{ title: "Child", prompt: "Run ls" }] }, "elsewhere", false],
-        ["t3_thread_launch", { title: "Child", message: "Run ls" }, "elsewhere", true],
-        ["t3_thread_transfer", { action: "fork" }, "elsewhere", true],
-        [
-          "schedule_task",
-          { prompt: "Run ls", schedule, bindToCurrentThread: false },
-          "elsewhere",
-          true,
-        ],
-        ["schedule_task", { scheduledTaskId: "task-elsewhere", enabled: true }, "elsewhere", true],
-        ["run_scheduled_task_now", { taskId: "task-elsewhere" }, "elsewhere", true],
-        [
-          "schedule_task",
-          { scheduledTaskId: "task-here", bindToCurrentThread: false },
-          "elsewhere",
-          true,
-        ],
-        ["schedule_task", { prompt: "Reply", schedule }, "own thread", true],
-        ["schedule_task", { scheduledTaskId: "task-here", enabled: true }, "own thread", true],
-        ["run_scheduled_task_now", { taskId: "task-here" }, "own thread", true],
-        [
-          "t3_thread_transfer",
-          { action: "merge_back", targetThreadId: "plain-thread" },
-          "none",
-          true,
-        ],
-      ] as const;
-
-      for (const [name, args, runs, linkable] of entryPoints) {
-        const label = `${name} ${JSON.stringify(args)}`;
-        expect(yield* outcome("bot-without-bash", name, args), label).toBe(
-          runs === "elsewhere" ? refusal : ran,
-        );
-        for (const caller of ["bot-with-bash", "plain-thread"]) {
-          expect(yield* outcome(caller, name, args), `${caller} ${label}`).not.toBe(refusal);
-        }
-        if (!linkable) continue;
-        const linked = { ...args, environmentId: "linked-env" };
-        forwardedCalls.length = 0;
-        expect(yield* outcome("bot-without-bash", name, linked), `linked ${label}`).toBe(
-          runs === "none" ? ran : refusal,
-        );
-        expect(forwardedCalls, `linked ${label}`).toEqual(runs === "none" ? [name] : []);
-        for (const caller of ["bot-with-bash", "plain-thread"]) {
-          forwardedCalls.length = 0;
-          yield* outcome(caller, name, linked);
-          expect(forwardedCalls, `${caller} linked ${label}`).toEqual([name]);
-        }
-      }
-    }).pipe(
-      Effect.provide(
-        layerBotStartingWork((_scope, tool) =>
-          Effect.sync(() => {
-            forwardedCalls.push(tool.name);
-            return {} as never;
-          }),
-        ),
       ),
-    ),
+    }),
+  ),
 );
 
 it.effect("a Bot cannot delegate a task, while other threads still can", () =>
@@ -1635,10 +1522,9 @@ it.effect("a Bot cannot delegate a task, while other threads still can", () =>
         }),
         Effect.provideService(McpSchema.McpServerClient, client),
       );
-    expect(yield* delegate("bot-with-bash", { codingThreads: true })).toBe("capability_denied");
-    expect(yield* delegate("bot-without-bash", { codingThreads: false })).toBe("capability_denied");
+    expect(yield* delegate("bot-thread", true)).toBe("capability_denied");
     expect(yield* delegate("plain-thread", undefined)).not.toBe("capability_denied");
-  }).pipe(Effect.provide(layerBotStartingWork(() => Effect.die("unused")))),
+  }).pipe(Effect.provide(layerBotDelegating)),
 );
 
 it.effect("a Bot cannot start a workflow, because no thread can call t3_workflow", () =>

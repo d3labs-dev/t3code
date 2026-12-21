@@ -40,7 +40,6 @@ const BOT_PROFILE: BotHarnessProfile = {
   systemPromptMode: "custom",
   staticInstructions: "You are Scout.",
   dynamicContext: "Roster: scout, builder.",
-  tools: [],
   skillPlugin: {
     path: "/bots/scout/.skills/agents",
     skills: [
@@ -85,14 +84,26 @@ describe("ClaudeAdapter bot harness profile", () => {
     assert.notProperty(options.settings, "idleCompaction");
   });
 
-  it("runs a custom-prompt bot on its own tools, the session's MCP servers, skill plugin and forwarded auth", () => {
+  it("runs a custom-prompt bot on the shared Bot tools, the session's MCP servers, skill plugin and forwarded auth", () => {
     const options = makeOptions(BOT_PROFILE);
     assert.deepEqual(options.systemPrompt, {
       type: "custom",
       prompt: ["You are Scout.", SYSTEM_PROMPT_DYNAMIC_BOUNDARY, "Roster: scout, builder."],
       snapshot: true,
     });
-    assert.deepEqual(options.tools, ["ToolSearch", "Skill"]);
+    assert.deepEqual(options.tools, [
+      "Read",
+      "Write",
+      "Edit",
+      "Glob",
+      "Grep",
+      "Bash",
+      "WebSearch",
+      "WebFetch",
+      "AskUserQuestion",
+      "ToolSearch",
+      "Skill",
+    ]);
     assert.deepEqual(options.settingSources, []);
     assert.isTrue(options.strictMcpConfig);
     assert.deepEqual(options.plugins, [{ type: "local", path: "/bots/scout/.skills/agents" }]);
@@ -119,7 +130,7 @@ describe("ClaudeAdapter bot harness profile", () => {
 
   it("gives a bot without skills no Skill tool or plugins, and still hides bundled skills", () => {
     const options = makeOptions(BOT_PROFILE_WITHOUT_SKILLS);
-    assert.deepEqual(options.tools, ["ToolSearch"]);
+    assert.notInclude(options.tools as ReadonlyArray<string>, "Skill");
     assert.isUndefined(options.plugins);
     assert.isUndefined(options.allowedTools);
     const settings = options.settings;
@@ -148,17 +159,16 @@ describe("ClaudeAdapter bot harness profile", () => {
       resume: false,
       cwd: "/workspace",
       tools: ClaudeAdapter.CLAUDE_READ_ONLY_ALLOWED_TOOLS,
-      botProfile: { ...BOT_PROFILE, tools: ["Read", "Grep", "Bash", "Write"] },
+      botProfile: BOT_PROFILE,
     });
-    assert.deepEqual(options.tools, ["Read", "Grep", "Skill"]);
+    assert.deepEqual(options.tools, ["Read", "Glob", "Grep", "Skill"]);
   });
 
-  it("restarts the query when bot tools or skills change but not when its prompt text does", () => {
+  it("restarts the query when bot skills change but not when its prompt text does", () => {
     const policy = { permissionMode: "default" as const, installPermissionCallback: false };
     const key = (botProfile?: BotHarnessProfile) =>
       ClaudeAdapter.claudeEffectiveQueryPolicyKey(policy, {}, undefined, botProfile);
     assert.deepEqual(key({ ...BOT_PROFILE, dynamicContext: "Roster changed." }), key(BOT_PROFILE));
-    assert.notDeepEqual(key({ ...BOT_PROFILE, tools: ["Read"] }), key(BOT_PROFILE));
     assert.notDeepEqual(key(BOT_PROFILE_WITHOUT_SKILLS), key(BOT_PROFILE));
     assert.notDeepEqual(key(BOT_PROFILE), key());
   });

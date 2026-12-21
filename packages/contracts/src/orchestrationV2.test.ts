@@ -776,7 +776,7 @@ describe("bot design cards", () => {
       modelSelection: { instanceId: "claudeAgent", model: "claude-haiku-5-5" },
       role: "Watches CI",
       runtimeMode: "approval-required",
-      tools: ["Read", "Grep"],
+      tools: [],
       documents: { soul: "# Scout" },
     },
     changedFields: ["modelSelection", "role"],
@@ -801,10 +801,16 @@ describe("bot design cards", () => {
     expect(roundTrip(OrchestrationV2TurnItem, withoutChanges)).toEqual(withoutChanges);
   });
 
-  it("rejects a changed field that is not part of a Bot's design", () => {
-    expect(() =>
-      decodeOrchestrationV2TurnItemJson({ ...proposal, changedFields: ["password"] }),
-    ).toThrow();
+  it("still reads a card stored with a tool list, dropping changed fields it doesn't know", () => {
+    const stored = {
+      ...proposal,
+      design: { ...proposal.design, tools: ["Read", "CodingThreads"] },
+      changedFields: ["role", "tools"],
+    };
+    expect(encodeOrchestrationV2TurnItemJson(decodeOrchestrationV2TurnItemJson(stored))).toEqual({
+      ...proposal,
+      changedFields: ["role"],
+    });
   });
 
   it("carries how each proposal ended, and still reads requests stored before it existed", () => {

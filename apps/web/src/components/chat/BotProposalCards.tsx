@@ -205,10 +205,6 @@ function WaitingBotProposal(props: {
       }
       details={
         <>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs">
-            <dt className="text-muted-foreground">{card.tools.label}</dt>
-            <dd className="wrap-anywhere text-foreground">{card.tools.value}</dd>
-          </dl>
           {card.soul !== "" ? (
             <div className="min-w-0 text-sm">
               <ChatMarkdown

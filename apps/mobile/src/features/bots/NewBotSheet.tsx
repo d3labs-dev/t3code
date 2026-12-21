@@ -3,7 +3,6 @@ import { BOT_THEME_COLOR, DEFAULT_BOT_AVATAR_SHAPE } from "@t3tools/client-runti
 import { botGroupSuggestions, shuffleBotIdentity } from "@t3tools/client-runtime/bot-form";
 import {
   AuthOrchestrationOperateScope,
-  BOT_DEFAULT_TOOLS,
   BOT_DOCUMENTS,
   type BotCreateInput,
   DEFAULT_RUNTIME_MODE,
@@ -31,7 +30,6 @@ import { useEnvironments } from "../../state/environments";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { BotCapabilitiesSection } from "./BotCapabilitiesSection";
 import { BotAvatar } from "./BotAvatar";
 import {
   botSheetPicksFamily,
@@ -74,7 +72,6 @@ export function NewBotSheet(
   const [color, setColor] = useState<string>(BOT_THEME_COLOR);
   const formKey = useId();
   const [sheetPicks, setSheetPicks] = useAtom(botSheetPicksFamily(formKey));
-  const [tools, setTools] = useState<ReadonlyArray<string>>(BOT_DEFAULT_TOOLS);
   const [soul, setSoul] = useState("");
   const [showMore, setShowMore] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -129,7 +126,6 @@ export function NewBotSheet(
       groupName: trimmedGroup === "" ? null : trimmedGroup,
       icon,
       color,
-      tools,
       ...(trimmedSoul === "" ? {} : { documents: { soul } }),
     };
     submitting.current = true;
@@ -381,8 +377,6 @@ export function NewBotSheet(
                     </Pressable>
                   </ListSection>
                 </View>
-
-                <BotCapabilitiesSection tools={tools} disabled={saving} onChange={setTools} />
 
                 <View className="gap-2">
                   <Text textRole="footnote" className="px-1 font-t3-medium text-foreground-muted">

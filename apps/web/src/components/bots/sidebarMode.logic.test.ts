@@ -28,7 +28,6 @@ const bot = (slug: string, isPrimary = false): BotRecord => ({
   isPrimary,
   modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku" },
   runtimeMode: "full-access",
-  tools: [],
   skills: [],
   systemPromptMode: "custom",
   muted: false,

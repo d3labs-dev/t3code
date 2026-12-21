@@ -256,10 +256,7 @@ const CreateThreadsTool = Tool.make("create_threads", {
   .annotate(Tool.Title, "Create T3 threads")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
-  .annotate(
-    McpSchema.EnabledWhen,
-    McpInvocationContext.hiddenFromOutsideClientsOrBotsWithoutCodingThreads,
-  );
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ThreadListTool = Tool.make("t3_thread_list", {
   description:
@@ -320,8 +317,7 @@ const ThreadSendTool = Tool.make("t3_thread_send", {
   .annotate(Tool.Title, "Send to a T3 thread")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
-  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromBotsWithoutCodingThreads);
+  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD);
 
 const ThreadWaitTool = Tool.make("t3_thread_wait", {
   description:

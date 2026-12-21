@@ -1286,7 +1286,6 @@ describe("MuseAdapter", () => {
             systemPromptMode: "custom",
             staticInstructions: "You are Scout.",
             dynamicContext: "Roster: scout, builder.",
-            tools: [],
             additionalDirectories: [],
           }),
         pendingUpdate: () => Effect.succeedNone,

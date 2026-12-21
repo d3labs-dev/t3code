@@ -1,5 +1,7 @@
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SchemaGetter from "effect/SchemaGetter";
 import * as Struct from "effect/Struct";
 
 import {
@@ -43,21 +45,6 @@ export function slugifyBotName(name: string): BotSlug {
   return BotSlug.make(slug || BOT_FALLBACK_SLUG);
 }
 
-/** Not a Claude Code tool: T3's MCP server offers a Bot its thread tools only when it holds this. */
-export const BOT_CODING_THREADS_TOOL = "CodingThreads";
-
-export const BOT_DEFAULT_TOOLS = [
-  "Read",
-  "Write",
-  "Edit",
-  "Glob",
-  "Grep",
-  "Bash",
-  "WebSearch",
-  "WebFetch",
-  "AskUserQuestion",
-  BOT_CODING_THREADS_TOOL,
-] as const;
 export const BOT_DEFAULT_ICON = "squircle";
 export const BOT_DEFAULT_COLOR = "#6366f1";
 
@@ -137,15 +124,25 @@ const BotEditableFields = {
   isPrimary: Schema.Boolean,
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
-  tools: BotNames,
   skills: BotNames,
   systemPromptMode: BotSystemPromptMode,
+};
+
+/** Sent as `[]` and never read. Delete it once the installed apps no longer require the field. */
+const legacyTools = {
+  tools: Schema.optionalKey(Schema.Unknown).pipe(
+    Schema.decodeTo(Schema.optionalKey(Schema.Never), {
+      decode: SchemaGetter.omit(),
+      encode: SchemaGetter.transformOptional(() => Option.some([])),
+    }),
+  ),
 };
 
 export const BotRecord = Schema.Struct({
   id: BotId,
   slug: BotSlug,
   ...BotEditableFields,
+  ...legacyTools,
   muted: Schema.Boolean,
   threadId: ThreadId,
   folderPath: TrimmedNonEmptyString,
@@ -235,7 +232,6 @@ export const BotHarnessProfile = Schema.Struct({
   systemPromptMode: BotSystemPromptMode,
   staticInstructions: Schema.String,
   dynamicContext: Schema.String,
-  tools: BotNames,
   skillPlugin: Schema.optionalKey(BotSkillPlugin),
   additionalDirectories: BotNames,
   authSettings: Schema.optionalKey(
@@ -374,9 +370,9 @@ export type BotCreateInput = typeof BotCreateInput.Type;
  * design is stored in the proposing thread and an icon can be an upload.
  */
 export const BotDesign = Schema.Struct({
-  ...Struct.omit(BotCreateInput.fields, ["runtimeMode", "tools", "iconRules"]),
+  ...Struct.omit(BotCreateInput.fields, ["runtimeMode", "iconRules"]),
   runtimeMode: BotEditableFields.runtimeMode,
-  tools: BotEditableFields.tools,
+  ...legacyTools,
 });
 export type BotDesign = typeof BotDesign.Type;
 

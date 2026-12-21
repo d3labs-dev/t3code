@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { BotListResult, BotSlug, slugifyBotName } from "./bot.ts";
+import { BotDesign, BotListResult, BotSlug, slugifyBotName } from "./bot.ts";
 
 const decodeSlug = Schema.decodeUnknownSync(BotSlug);
 const decodeListResult = Schema.decodeUnknownSync(BotListResult);
+const encodeListResult = Schema.encodeSync(BotListResult);
+const decodeDesign = Schema.decodeUnknownSync(BotDesign);
+const encodeDesign = Schema.encodeSync(BotDesign);
 
 describe("slugifyBotName", () => {
   it.each([
@@ -70,7 +73,7 @@ describe("BotListResult", () => {
             isPrimary: true,
             modelSelection: { instanceId: "claudeAgent", model: "claude-haiku" },
             runtimeMode: "full-access",
-            tools: [],
+            tools: ["Read"],
             skills: [],
             systemPromptMode: "custom",
             muted: false,
@@ -89,5 +92,20 @@ describe("BotListResult", () => {
     expect(decoded.bots.map(({ status, since }) => ({ status, since }))).toEqual([
       { status: "working", since: 0 },
     ]);
+    // Apps installed before every Bot had the same tools drop a Bot that lacks this field.
+    expect(decoded.bots[0]?.bot).not.toHaveProperty("tools");
+    expect(encodeListResult(decoded).bots[0]?.bot).toMatchObject({ tools: [] });
+  });
+});
+
+describe("BotDesign", () => {
+  it("sends the tool list installed apps require, and reads none", () => {
+    const design = decodeDesign({
+      name: "Scout",
+      modelSelection: { instanceId: "claudeAgent", model: "claude-haiku" },
+      runtimeMode: "full-access",
+    });
+    expect(design).not.toHaveProperty("tools");
+    expect(encodeDesign(design)).toMatchObject({ tools: [] });
   });
 });

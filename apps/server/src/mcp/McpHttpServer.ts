@@ -23,7 +23,6 @@ import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effec
 import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
   AuthSessionId,
-  BOT_CODING_THREADS_TOOL,
   DeviceToolError,
   managedCapabilityDenial,
   OrchestratorMcpFailure,
@@ -485,14 +484,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const bot =
       limited.thread !== undefined && Option.isSome(bots)
         ? yield* bots.value.getByThreadId(limited.thread.threadId).pipe(
-            Effect.map(
-              Option.match({
-                onNone: () => undefined,
-                onSome: (record) => ({
-                  codingThreads: record.tools.includes(BOT_CODING_THREADS_TOOL),
-                }),
-              }),
-            ),
+            Effect.map((bot) => (Option.isSome(bot) ? (true as const) : undefined)),
             Effect.orElseSucceed(() => undefined),
           )
         : undefined;

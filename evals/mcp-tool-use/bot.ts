@@ -2,7 +2,7 @@
  * The Bot every `setup.bot` case talks to, built into T3's real Bot profile. Its documents are
  * authored for the eval; no user's Bot.
  */
-import { BOT_DEFAULT_TOOLS, BotRecord } from "@t3tools/contracts";
+import { BotRecord } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { buildBotHarnessProfile } from "../../apps/server/src/bots/BotHarnessProfile.ts";
@@ -25,7 +25,6 @@ const fixtureBot = (fields: {
     color: "#6366f1",
     modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-5-5" },
     runtimeMode: "full-access",
-    tools: BOT_DEFAULT_TOOLS,
     skills: [],
     systemPromptMode: "custom",
     muted: false,

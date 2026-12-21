@@ -61,9 +61,13 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessResolver";
-import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import {
+  CLAUDE_BOT_TOOLS,
+  makeClaudeQueryOptions,
+} from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
@@ -400,9 +404,19 @@ const makeHarness = Effect.gen(function* () {
         return { run: { id: runId } } as never;
       }),
     dispatch: (command) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         dispatched.push(command);
         const thread = "threadId" in command ? threads.get(command.threadId) : undefined;
+        if (
+          command.type === "thread.model-selection.set" &&
+          thread?.activeRunId != null &&
+          thread.modelSelection.instanceId !== command.modelSelection.instanceId
+        ) {
+          return yield* new Orchestrator.OrchestratorProviderSelectionBusyError({
+            commandId: command.commandId,
+            threadId: command.threadId,
+          });
+        }
         if (command.type === "thread.model-selection.set" && thread !== undefined) {
           thread.modelSelection = command.modelSelection;
         }
@@ -628,18 +642,6 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
       })).bot;
       assert.strictEqual(engineer.slug, "engineer");
       assert.isTrue(engineer.isPrimary);
-      assert.deepStrictEqual(engineer.tools, [
-        "Read",
-        "Write",
-        "Edit",
-        "Glob",
-        "Grep",
-        "Bash",
-        "WebSearch",
-        "WebFetch",
-        "AskUserQuestion",
-        "CodingThreads",
-      ]);
       assert.strictEqual(engineer.runtimeMode, "full-access");
       assert.strictEqual(engineer.systemPromptMode, "custom");
       assert.strictEqual(engineer.folderPath, path.join(harness.baseDir, "bots", engineer.id));
@@ -1406,7 +1408,7 @@ it.effect(
     ),
 );
 
-it.effect("builds a harness profile only for bot threads, with the bot's tools and auth", () =>
+it.effect("builds a harness profile only for bot threads, with the user's auth", () =>
   withBots((harness, bots) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1422,7 +1424,6 @@ it.effect("builds a harness profile only for bot threads, with the bot's tools a
         name: "Engineer",
         role: "Ships code",
         modelSelection,
-        tools: ["Read", "Bash"],
         documents: {
           soul: "I ship small PRs.",
           now: "- Waiting on review of PR 42.",
@@ -1440,7 +1441,6 @@ it.effect("builds a harness profile only for bot threads, with the bot's tools a
       const profile = Option.getOrThrow(yield* resolveBotHarnessProfile(engineer.threadId));
       assert.strictEqual(profile.botId, engineer.id);
       assert.strictEqual(profile.systemPromptMode, "custom");
-      assert.deepStrictEqual(profile.tools, ["Read", "Bash"]);
       assert.deepStrictEqual(profile.authSettings, {
         apiKeyHelper: "/usr/local/bin/anthropic-key",
         anthropicBaseUrl: "https://gateway.example.com",
@@ -1693,25 +1693,6 @@ it.effect(
     ),
 );
 
-it.effect("lets a default Bot ask structured questions in Claude", () =>
-  withBots((_harness, bots) =>
-    Effect.gen(function* () {
-      const engineer = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
-      const profile = Option.getOrThrow(yield* resolveBotHarnessProfile(engineer.threadId));
-
-      const options = makeClaudeQueryOptions({
-        modelSelection,
-        nativeThreadId: "bot-native-thread",
-        resume: false,
-        cwd: null,
-        settings: defaultClaudeSettings,
-        botProfile: profile,
-      });
-      assert.isTrue(Array.isArray(options.tools) && options.tools.includes("AskUserQuestion"));
-    }),
-  ),
-);
-
 it.effect(
   "links a Bot's own and shared skills, and tells its session once when their names change",
   () =>
@@ -1775,7 +1756,6 @@ it.effect("defers MCP schemas for a Bot whenever the session has MCP servers", (
       const engineer = (yield* bots.create({
         name: "Engineer",
         modelSelection,
-        tools: ["Read", "Bash"],
       })).bot;
       const claudeOptions = (threadId: ThreadId, withT3Mcp: boolean) =>
         resolveBotHarnessProfile(threadId).pipe(
@@ -1800,15 +1780,15 @@ it.effect("defers MCP schemas for a Bot whenever the session has MCP servers", (
         );
 
       const bot = yield* claudeOptions(engineer.threadId, true);
-      assert.deepStrictEqual(bot.tools, ["Read", "Bash", "ToolSearch"]);
+      assert.deepStrictEqual(bot.tools, [...CLAUDE_BOT_TOOLS, "ToolSearch"]);
       assert.strictEqual(
         typeof bot.settings === "object" ? bot.settings.env?.ENABLE_TOOL_SEARCH : undefined,
         "true",
       );
-      assert.deepStrictEqual((yield* claudeOptions(engineer.threadId, false)).tools, [
-        "Read",
-        "Bash",
-      ]);
+      assert.deepStrictEqual(
+        (yield* claudeOptions(engineer.threadId, false)).tools,
+        CLAUDE_BOT_TOOLS,
+      );
     }),
   ),
 );
@@ -3767,6 +3747,48 @@ it.effect(
           ),
           [],
         );
+      }),
+    ),
+);
+
+it.effect(
+  "moves a working Bot to its new provider once its turn ends, unless the user picks another model first",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const [mover, chooser] = yield* createBots(bots, ["Mover", "Chooser"]);
+        const codex = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" };
+        const modelOf = (bot: BotRecord) =>
+          bots.get({ botId: bot.id }).pipe(Effect.map((found) => found.bot.modelSelection));
+        yield* bots.start();
+        yield* harness.flushReactor(mover!);
+        const runId = RunId.make("run:moving");
+
+        for (const bot of [mover!, chooser!]) {
+          harness.threads.get(bot.threadId)!.activeRunId = runId;
+          const refused = yield* bots
+            .update({ botId: bot.id, modelSelection: codex })
+            .pipe(Effect.flip);
+          assert.strictEqual(refused.code, "operation_failed");
+          yield* bots.update({ botId: bot.id, modelSelection: codex }, { moveAfterTurn: true });
+          assert.deepStrictEqual(yield* modelOf(bot), modelSelection);
+        }
+
+        yield* Queue.offer(harness.events, {
+          id: EventId.make("event"),
+          threadId: chooser!.threadId,
+          occurredAt: at,
+          type: "thread.model-selection-updated",
+          payload: {} as never,
+        });
+        for (const bot of [mover!, chooser!]) {
+          harness.threads.get(bot.threadId)!.activeRunId = null;
+          yield* Queue.offer(harness.events, runUpdated(bot.threadId, runId, "completed"));
+        }
+        yield* harness.flushReactor(mover!);
+
+        assert.deepStrictEqual(yield* modelOf(mover!), codex);
+        assert.deepStrictEqual(yield* modelOf(chooser!), modelSelection);
       }),
     ),
 );
