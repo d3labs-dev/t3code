@@ -15,7 +15,11 @@ import { type ProviderInstanceEntry, providerInstanceEntriesFor } from "../../pr
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
-import { scheduledTaskDefaultModel } from "../settings/scheduledTasksSettings.logic";
+import {
+  scheduledTaskDefaultModel,
+  type ScheduledTaskModelSource,
+} from "@t3tools/client-runtime/scheduled-task-model";
+import { useManagedPolicy } from "~/state/managedPolicy";
 import { SettingsGroup } from "../settings/SettingsGroup";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME, SettingsRow } from "../settings/settingsLayout";
 import { Switch } from "../ui/switch";
@@ -52,14 +56,14 @@ function isReady(entry: ProviderInstanceEntry): boolean {
 
 /** Bots run best on Claude, so a new Bot starts there when this environment has it. */
 function defaultBotModel(
-  settings: Parameters<typeof scheduledTaskDefaultModel>[0],
+  source: ScheduledTaskModelSource,
   entries: ReadonlyArray<ProviderInstanceEntry>,
 ): ModelSelection | null {
   const claude = entries.find((entry) => entry.driverKind === "claudeAgent" && isReady(entry));
   const models = claude?.models.filter((model) => !model.isLegacy) ?? [];
   const model = models.find((candidate) => candidate.isDefault) ?? models[0];
   if (claude && model) return { instanceId: claude.instanceId, model: model.slug };
-  return scheduledTaskDefaultModel(settings, null, entries);
+  return scheduledTaskDefaultModel(source, null);
 }
 
 export function useBotModelChoice(
@@ -74,12 +78,13 @@ export function useBotModelChoice(
   const settings = useEnvironmentSettings(environmentId);
   const providers =
     useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const managedPolicy = useManagedPolicy(environmentId);
   const instanceEntries = providerInstanceEntriesFor(providers, settings, null);
   const selection =
     chosen !== null &&
     instanceEntries.some((entry) => entry.instanceId === chosen.instanceId && entry.enabled)
       ? chosen
-      : defaultBotModel(settings, instanceEntries);
+      : defaultBotModel({ settings, providers, managedPolicy }, instanceEntries);
   const modelOptionsByInstance = getCustomModelOptionsByInstance(
     settings,
     providers,

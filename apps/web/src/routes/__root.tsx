@@ -43,6 +43,7 @@ import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoo
 import { BackgroundStudioHost } from "../components/background/BackgroundStudioHost";
 import { BackgroundFolderSync } from "../components/background/BackgroundFolderSync";
 import { BackgroundThemeSync } from "../components/background/BackgroundThemeSync";
+import { DesktopHostRequestNotice } from "../components/cloud/HostRequests";
 import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApprovalCoordinator";
 import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
@@ -223,6 +224,7 @@ function RootRouteBranch() {
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />
       <ConnectDeviceApprovalCoordinator />
+      {isElectron ? <DesktopHostRequestNotice /> : null}
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
