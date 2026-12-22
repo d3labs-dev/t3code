@@ -6,6 +6,8 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
+  type OrchestratorMcpAskUserInput,
+  type OrchestratorMcpAskUserResult,
   type OrchestrationV2InternalCommand,
   ProjectId,
   ProviderInstanceId,
@@ -22,6 +24,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { McpSchema } from "effect/ai";
 
@@ -38,9 +42,11 @@ import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementSer
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
+import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as BotsHandlers from "./handlers.ts";
 import { BotsToolkit } from "./tools.ts";
 
@@ -152,6 +158,8 @@ const withBotTools = <A, E>(
     /** The cards `bot_create` posted. */
     readonly proposed: ReadonlyArray<BotDesignRecord>;
     readonly launched: ReadonlyArray<string>;
+    /** The cards T3 Code posted itself. */
+    readonly cards: ReadonlyArray<OrchestratorMcpAskUserInput>;
     /** The Bot folders on disk. */
     readonly folders: Effect.Effect<ReadonlyArray<string>>;
   }) => Effect.Effect<
@@ -161,11 +169,17 @@ const withBotTools = <A, E>(
     | BotStore.BotStore
     | BotFolders.BotFolders
     | ThreadManagement.ThreadManagementService
+    | OrchestratorMcpService.OrchestratorMcpService
     | ProviderRegistry.ProviderRegistry
     | ProjectionStore.ProjectionStoreV2
+    | FileSystem.FileSystem
+    | Path.Path
+    | Scope.Scope
   >,
+  cardAnswers: ReadonlyArray<OrchestratorMcpAskUserResult> = [],
 ) =>
   Effect.gen(function* () {
+    const cards: Array<OrchestratorMcpAskUserInput> = [];
     const fileSystem = yield* FileSystem.FileSystem;
     const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-tools-" });
     const sent: Array<ThreadManagement.ThreadManagementSendInput> = [];
@@ -218,6 +232,10 @@ const withBotTools = <A, E>(
                 }
                 return {} as never;
               }),
+          }),
+          Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({
+            askUser: (_scope, input) =>
+              Effect.sync(() => cardAnswers[cards.push(input) - 1] ?? { status: "dismissed" }),
           }),
           Layer.mock(ProviderRegistry.ProviderRegistry)({
             getProviders: Effect.succeed(providers),
@@ -276,6 +294,7 @@ const withBotTools = <A, E>(
         sent,
         proposed,
         launched,
+        cards,
         folders,
       });
     }).pipe(
@@ -731,6 +750,166 @@ it.effect("moves a Bot to another provider only once the user approves its card"
           "Provider: gpt-5 (codex) → claude-haiku-4-5 (claudeAgent)",
         ].join("\n"),
       ]);
+    }),
+  ),
+);
+
+it.effect("saves the exact skill the user approves, and nothing they decline or that changed", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { bot } = yield* bots.create({ name: "Scout", modelSelection: botModel });
+      const { bot: peer } = yield* bots.create({ name: "Peer", modelSelection: botModel });
+      const file = path.join(bot.folderPath, "skills", "weekly-notes", "SKILL.md");
+      const save =
+        (text: string, scope: "this_bot" | "every_bot" = "this_bot") =>
+        ({ provide }: ReturnType<typeof askingClient>) =>
+          toolkit
+            .handle("bot_skill", {
+              name: "weekly-notes",
+              description: "Use for the weekly notes.",
+              text,
+              scope,
+            })
+            .pipe(lastResult, provide, asCaller(bot.threadId));
+
+      const declining = askingClient(() => Effect.succeed("decline"));
+      expect(yield* save("List what shipped.")(declining)).toMatchObject({
+        code: "capability_denied",
+      });
+      expect(declining.asked).toEqual([
+        'Save a skill from the Bot "Scout" (@scout)?\nNew skill: weekly-notes\nUsed when: Use for the weekly notes.\nFor: Only Scout\n\nSKILL.md:\n\n@@\n+---\n+name: weekly-notes\n+description: Use for the weekly notes.\n+---\n+\n+List what shipped.',
+      ]);
+      expect(yield* fileSystem.exists(path.join(bot.folderPath, "skills"))).toBe(false);
+
+      expect(yield* save("List what shipped.")(approving())).toMatchObject({ path: file });
+      const linked = (folder: string) =>
+        fileSystem.readFileString(
+          path.join(folder, ".agents", "skills", "weekly-notes", "SKILL.md"),
+        );
+      expect(yield* linked(bot.folderPath)).toBe(
+        "---\nname: weekly-notes\ndescription: Use for the weekly notes.\n---\n\nList what shipped.\n",
+      );
+
+      const edited =
+        "---\nname: weekly-notes\ndescription: Use for the weekly notes.\ndisable-model-invocation: true\n---\n\nEdited by hand.\n";
+      const editing = askingClient(() =>
+        fileSystem.writeFileString(file, edited).pipe(Effect.orDie, Effect.as("accept" as const)),
+      );
+      expect(yield* save("List what is blocked.")(editing)).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining("changed while the approval waited"),
+      });
+      expect(yield* fileSystem.readFileString(file)).toBe(edited);
+
+      const changing = approving();
+      yield* save("List what is blocked.")(changing);
+      expect(changing.asked[0]).toContain("-Edited by hand.\n+List what is blocked.");
+      expect(yield* fileSystem.readFileString(file)).toBe(
+        edited.replace("Edited by hand.", "List what is blocked."),
+      );
+
+      yield* save("For all of us.", "every_bot")(approving());
+      expect(yield* linked(peer.folderPath)).toContain("For all of us.");
+      expect(yield* linked(bot.folderPath)).toContain("List what is blocked.");
+    }),
+  ),
+);
+
+it.effect("asks on T3 Code's own card when the provider would never show the approval", () =>
+  withBotTools(
+    ({ toolkit, bots, cards }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { bot } = yield* bots.create({ name: "Scout", modelSelection: botModel });
+        const client = approving();
+        const save = toolkit
+          .handle("bot_skill", {
+            name: "weekly-notes",
+            description: "Use for the weekly notes.",
+            text: "```sh\nls\n```",
+            scope: "this_bot",
+          })
+          .pipe(
+            lastResult,
+            client.provide,
+            Effect.provideService(McpClientInput.McpClientInput, {
+              request: Ref.makeUnsafe<McpSchema.InputRequired | undefined>(undefined),
+              sessions: { areApprovalRequestsShown: () => Effect.succeed(false) } as never,
+            }),
+            asCaller(bot.threadId),
+          );
+        const skills = (yield* Path.Path).join(bot.folderPath, "skills");
+        for (const message of ["declined", "Shorter please", "could not be confirmed"]) {
+          expect(yield* save).toMatchObject({
+            code: "capability_denied",
+            message: expect.stringContaining(message),
+          });
+          expect(yield* fileSystem.exists(skills)).toBe(false);
+        }
+        expect(yield* save).toMatchObject({ note: expect.stringContaining("Saved") });
+        expect(cards[0]?.body).toMatch(/^````diff\n[^]*\+```sh\n\+ls\n\+```\n````$/);
+        expect(client.asked).toEqual([]);
+      }),
+    [
+      { status: "answered", actionId: "decline", values: {} },
+      { status: "answered", reply: "Shorter please" },
+      { status: "pending" },
+      { status: "answered", actionId: "approve", values: {} },
+    ],
+  ),
+);
+
+it.effect("refuses to save a skill through a link or outside its folder, without asking", () =>
+  withBotTools(({ toolkit, bots }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { bot } = yield* bots.create({ name: "Scout", modelSelection: botModel });
+      const installed = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-installed-" });
+      yield* fileSystem.writeFileString(path.join(installed, "SKILL.md"), "Installed.");
+      const library = path.resolve(bot.folderPath, "..", "..", "bot-library", "skills");
+      yield* fileSystem.makeDirectory(path.join(library, "linked-file"), { recursive: true });
+      yield* fileSystem.symlink(installed, path.join(library, "linked-folder"));
+      yield* fileSystem.symlink(
+        path.join(installed, "SKILL.md"),
+        path.join(library, "linked-file", "SKILL.md"),
+      );
+      const client = approving();
+      const save = (name: string) =>
+        toolkit
+          .handle("bot_skill", {
+            name,
+            description: "Use for mine.",
+            text: "Mine alone.",
+            scope: "every_bot",
+          })
+          .pipe(lastResult, client.provide, asCaller(bot.threadId));
+
+      for (const [name, suggestion] of [
+        ["linked-folder", '"linked-folder-2"'],
+        ["linked-file", '"linked-file-2"'],
+        ["../../escape", '"escape"'],
+        ["Weekly Notes", '"weekly-notes"'],
+      ] as const) {
+        expect(yield* save(name)).toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining(suggestion),
+        });
+      }
+      expect(client.asked).toEqual([]);
+      expect(yield* fileSystem.readFileString(path.join(installed, "SKILL.md"))).toBe("Installed.");
+
+      const outsider = yield* toolkit
+        .handle("bot_skill", {
+          name: "mine",
+          description: "Use for mine.",
+          text: "Mine alone.",
+          scope: "this_bot",
+        })
+        .pipe(lastResult, client.provide, asCaller(userThreadId));
+      expect(outsider).toMatchObject({ code: "invalid_request" });
     }),
   ),
 );

@@ -201,6 +201,8 @@ export const BotSkillPlugin = Schema.Struct({
   skills: Schema.Array(ServerProviderSkill),
   /** Real folders the links lead into. Claude Code checks reads against the real path too. */
   readRoots: BotNames,
+  /** Changes with any skill's text, which Claude Code reads only when its process starts. */
+  textHash: Schema.Int,
 });
 export type BotSkillPlugin = typeof BotSkillPlugin.Type;
 
@@ -488,8 +490,8 @@ const BotDocumentDiffLine = Schema.Struct({
 const BotDocumentDiff = Schema.Array(Schema.Array(BotDocumentDiffLine));
 
 /**
- * A `bot_update` that T3 Code asks the user to approve. Clients draw it as the Bot's card; the
- * item's `prompt` says the same in text.
+ * A `bot_update` or `bot_skill` that T3 Code asks the user to approve. Clients draw it as the Bot's
+ * card; the item's `prompt` says the same in text.
  */
 export const ProviderApprovalBotChange = Schema.Struct({
   /** Enough of the Bot to draw it as the sidebar does. */
@@ -501,10 +503,15 @@ export const ProviderApprovalBotChange = Schema.Struct({
     icon: Schema.String,
     color: Schema.String,
   }),
-  /** Every grant the change moves, its value as "before → after". */
+  /**
+   * Every grant the change moves, its value as "before → after". For a `skill`: its name, when it
+   * is used and who it is for, so a client that predates skills still shows what it approves.
+   */
   grants: Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String })),
   soul: Schema.optional(BotDocumentDiff),
   /** The TEAM rules every Bot follows. */
   team: Schema.optional(BotDocumentDiff),
+  /** The SKILL.md `bot_skill` saves. */
+  skill: Schema.optional(BotDocumentDiff),
 });
 export type ProviderApprovalBotChange = typeof ProviderApprovalBotChange.Type;

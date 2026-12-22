@@ -30,11 +30,13 @@ import * as Struct from "effect/Struct";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import { MAX_WAKE_DEPTH } from "../../../bots/BotHandoff.ts";
+import * as BotFolders from "../../../bots/BotFolders.ts";
 import * as BotService from "../../../bots/BotService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolExposure from "../../McpToolExposure.ts";
+import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 
 const shared = {
   failure: OrchestratorMcpFailure,
@@ -169,7 +171,11 @@ const BotCreateTool = Tool.make("bot_create", {
 
 const BotUpdateTool = Tool.make("bot_update", {
   ...shared,
-  dependencies: [...shared.dependencies, ProviderRegistry.ProviderRegistry],
+  dependencies: [
+    ...shared.dependencies,
+    ProviderRegistry.ProviderRegistry,
+    OrchestratorMcpService.OrchestratorMcpService,
+  ],
   description:
     "Change the Bot `botId` or `slug` names, else the calling Bot. Omitted fields stay. `soul`, `now`, `memory` and the shared `team` replace those documents. `archived: true` hides it from the roster. `resetConversation: true` moves it to a fresh thread and deletes its old thread, that thread's subagents, side chats and delegated threads, and their Claude and Antigravity sessions, for good; its folder, scheduled tasks and open Bot tasks stay. Not from the Bot's own thread, and only while it is idle. A new `soul` or `team`, a broader `runtimeMode`, or another provider or agent mode in `modelSelection`, opens its own approval card.",
   parameters: Schema.Struct({
@@ -187,6 +193,29 @@ const BotUpdateTool = Tool.make("bot_update", {
 })
   .annotate(Tool.Title, "Update a Bot")
   .annotate(Tool.Destructive, true);
+
+const BotSkillTool = Tool.make("bot_skill", {
+  ...shared,
+  dependencies: [
+    ...shared.dependencies,
+    BotFolders.BotFolders,
+    OrchestratorMcpService.OrchestratorMcpService,
+  ],
+  description:
+    "Save a skill for this Bot or every Bot. Only when the user asks for a skill, and then instead of writing its file or following a skill-creation guide. `description` says when to use it, `text` is its Markdown without frontmatter. Creates `name` (lowercase-with-hyphens) or replaces it: read its SKILL.md first and send all of the new text. The user approves the exact text on a card. It loads from your next turn. This Bot's own skill wins over one for every Bot with the same name.",
+  parameters: Schema.Struct({
+    name: TrimmedNonEmptyString,
+    // Codex drops a skill whose description is longer, and small models probe a tool with "x".
+    description: TrimmedNonEmptyString.check(Schema.isMinLength(10), Schema.isMaxLength(1024)),
+    // Within what the approval card shows uncut.
+    text: TrimmedNonEmptyString.check(Schema.isMinLength(10), Schema.isMaxLength(50_000)),
+    scope: Schema.Literals(["this_bot", "every_bot"]),
+  }),
+  success: Schema.Struct({ path: Schema.String, note: Schema.String }),
+})
+  .annotate(Tool.Title, "Save a skill")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideBots);
 
 const BotSearchHistoryTool = Tool.make("bot_search_history", {
   ...shared,
@@ -224,5 +253,6 @@ export const BotsToolkit = Toolkit.make(
   BotMessageTool,
   BotCreateTool,
   BotUpdateTool,
+  BotSkillTool,
   BotSearchHistoryTool,
 );

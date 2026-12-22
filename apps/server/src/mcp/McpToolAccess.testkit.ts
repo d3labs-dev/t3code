@@ -15,6 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import * as BotFolders from "../bots/BotFolders.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 
@@ -117,10 +118,13 @@ export const idleThreadProjection = (
 export const layerBots = (
   botOf: (threadId: ThreadId) => { readonly slug?: string; readonly threadId?: string } | undefined,
 ) =>
-  Layer.mock(BotService.BotService)({
-    getByThreadId: (threadId) =>
-      Effect.succeed(Option.fromNullishOr(botOf(threadId) as BotRecord | undefined)),
-  });
+  Layer.merge(
+    Layer.mock(BotFolders.BotFolders)({ root: "/bots", folderFor: (botId) => `/bots/${botId}` }),
+    Layer.mock(BotService.BotService)({
+      getByThreadId: (threadId) =>
+        Effect.succeed(Option.fromNullishOr(botOf(threadId) as BotRecord | undefined)),
+    }),
+  );
 
 /** No thread belongs to a Bot. */
 export const layerNoBots = layerBots(() => undefined);

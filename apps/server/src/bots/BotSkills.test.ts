@@ -121,6 +121,26 @@ it.layer(NodeServices.layer)("materializeBotSkills", (it) => {
           yield* linkedGrilling(botB),
           yield* fileSystem.realPath(path.join(libraryRoot, "skills", "grilling")),
         );
+
+        const rewritten = path.join(libraryRoot, "skills", "grilling", "SKILL.md");
+        yield* fileSystem.writeFileString(
+          rewritten,
+          (yield* fileSystem.readFileString(rewritten)).replace("Body.", "New body."),
+        );
+        assert.notEqual(
+          (yield* materializeBotSkills({ folderPath: botB, libraryRoot }))?.textHash,
+          pluginB?.textHash,
+        );
+
+        const agentSkills = (folderPath: string) => path.join(folderPath, ".agents", "skills");
+        assert.equal(
+          yield* fileSystem.realPath(agentSkills(botB)),
+          yield* fileSystem.realPath(path.join(botB, ".linked-skills", "agents", "skills")),
+        );
+        yield* fileSystem.remove(agentSkills(botB));
+        yield* writeSkill(path.join(botB, ".agents"), "its-own");
+        yield* materializeBotSkills({ folderPath: botB, libraryRoot });
+        assert.deepEqual(yield* fileSystem.readDirectory(agentSkills(botB)), ["its-own"]);
       }),
   );
 });
