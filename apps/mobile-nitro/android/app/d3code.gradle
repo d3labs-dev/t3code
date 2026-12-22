@@ -1,0 +1,25 @@
+// Builds D3 Code, the fork's sideloaded app, when -Pd3codeReleasesUrl names the GitHub releases
+// API that lists its APKs. Without it this project stays upstream's.
+def releasesUrl = providers.gradleProperty("d3codeReleasesUrl").orNull
+if (releasesUrl == null) return
+
+if (!(releasesUrl ==~ /https?:\/\/\S+/)) {
+  throw new GradleException("d3codeReleasesUrl must be an http(s) URL.")
+}
+["nitroVersionCode", "nitroVersionName"].each {
+  if (!providers.gradleProperty(it).present) {
+    throw new GradleException("D3 Code compares versions to update itself, so it needs -P$it.")
+  }
+}
+
+android {
+  defaultConfig {
+    applicationId "com.t3tools.t3code.preview"
+    manifestPlaceholders["d3codeReleasesUrl"] = releasesUrl
+  }
+  // Build type sources, because only those override upstream's resources in src/main.
+  ["debug", "release"].each {
+    sourceSets[it].manifest.srcFile "src/d3code/AndroidManifest.xml"
+    sourceSets[it].res.srcDir "src/d3code/res"
+  }
+}

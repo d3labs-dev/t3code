@@ -28,6 +28,8 @@ import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { copyText, hitchRecorder, shareFile } from "../../ui/uikit.ts";
 import { WebView } from "../../ui/WebView.tsx";
+import { apkUpdatesEnabled } from "../updates/apkUpdates.ts";
+import { ApkUpdateRow } from "../updates/ApkUpdateRow.tsx";
 import { ActionRow, ConfirmRow, Note, SettingsPage, TextBlock, ToggleRow } from "./controls.tsx";
 import { formatStartupCrashReport, type StartupCrashRecord } from "./crashLog.logic.ts";
 import { clearStartupCrashRecords, loadStartupCrashRecords } from "./crashLog.ts";
@@ -55,8 +57,11 @@ export function AboutScreen() {
         <GroupedRow
           icon="info.circle"
           title={m(msg("Version"))}
-          detail={t3Platform().appVersion()}
+          {...(apkUpdatesEnabled
+            ? { subtitle: t3Platform().appVersion() }
+            : { detail: t3Platform().appVersion() })}
         />
+        <ApkUpdateRow />
         <GroupedRow
           icon="atom"
           title={m(msg("Renderer"))}

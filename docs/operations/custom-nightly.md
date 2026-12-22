@@ -95,6 +95,20 @@ T3CODE_ANDROID_KEYSTORE_PASSWORD="$(security find-generic-password -s 'T3 Code C
 
 Android refuses to install a lower version code than the installed one. Releases use minutes since the Unix epoch, so keep local version codes below that. Set `T3CODE_ANDROID_UPDATE_RELEASES_URL` to point a test build at another GitHub-style releases feed.
 
+### Build the Nitro app
+
+Releases still carry the React Native app. `apps/mobile-nitro` builds D3 Code too, as an update to that app with the same package id, once `-Pd3codeReleasesUrl` names a releases feed. Without that property it builds upstream's trial app, which has another package id and no updater. It needs Bun and Android NDK 29, and signs with the debug key unless `NITRO_ANDROID_KEYSTORE_PATH` is set.
+
+```bash
+vp run --filter @t3tools/mobile-nitro prepare:native
+cd apps/mobile-nitro/android
+NITRO_ANDROID_KEYSTORE_PATH=<release.p12> NITRO_ANDROID_KEY_ALIAS=t3code-custom \
+NITRO_ANDROID_KEYSTORE_PASSWORD=<password> NITRO_ANDROID_KEY_PASSWORD=<password> \
+  ./gradlew :app:assembleRelease -PnitroUIAbis=arm64-v8a \
+  -PnitroVersionName=<version-name> -PnitroVersionCode=<version-code> \
+  -Pd3codeReleasesUrl=https://api.github.com/repos/d3labs-dev/t3code/releases
+```
+
 ## Publish a build
 
 `scripts/custom-nightly-linux.sh` publishes from a Linux machine with Docker, `gh`, `git`, `jq`, the Android SDK in `~/Android/Sdk` or `ANDROID_HOME`, and the signing directory below. Every minute it checks `custom-nightly`. When the branch has moved since the last release, it builds the Linux x64 CLI archive inside the Ubuntu 24.04 image in `scripts/custom-nightly-linux.Dockerfile`, because `scripts/build-cli-archive.ts` bundles Ubuntu's libatomic and its package metadata. It smoke-tests the archive and publishes it with `SHA256SUMS` as a prerelease. The release starts as a draft and is published only once its files are attached, because servers take the newest published nightly. Then it installs the same build on this machine's T3 Code server, which restarts its background service. Last, it builds the Android APK in the same image, checks its package, version code and signing certificate, and attaches it with the `android-version-code` marker the Android app looks for. A cold Gradle cache makes that build take about 25 minutes, and a warm one about 5.
