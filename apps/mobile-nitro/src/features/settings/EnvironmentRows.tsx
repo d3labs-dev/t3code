@@ -41,6 +41,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { showAlert } from "../../ui/uikit.ts";
+import { stopServerPush } from "../notifications/serverPush.ts";
 import { Switch } from "./controls.tsx";
 import {
   connectionDiagnosis,
@@ -141,6 +142,7 @@ export async function removeEnvironment(environmentId: EnvironmentId): Promise<b
     );
   }
   if (choice !== removeIndex) return false;
+  await stopServerPush(environmentId);
   const result = await runAtomCommand(appAtomRegistry, environmentCatalog.remove, environmentId);
   return result._tag === "Success";
 }

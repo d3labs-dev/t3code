@@ -31,6 +31,7 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession } from "../../state/server.ts";
 import { downloadImage, svgImageLoaderFor } from "../../ui/RemoteImage.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
+import { serverPush } from "../notifications/serverPushNative.ts";
 import { type BotPicture, botFaceSvg } from "./botFace.ts";
 
 const PIXELS_PER_POINT = 3;
@@ -66,7 +67,9 @@ const botPhotoAtom = Atom.family(
         imageStore.load(environmentId, avatar, download, registered).then(
           (buffer) => {
             const bytes = new Uint8Array(buffer);
-            return `data:${imageMimeTypeFromBytes(bytes)};base64,${Base64.encode(bytes)}`;
+            const dataUrl = `data:${imageMimeTypeFromBytes(bytes)};base64,${Base64.encode(bytes)}`;
+            void serverPush?.saveBotAvatar(avatar, dataUrl).catch(() => undefined);
+            return dataUrl;
           },
           () => null,
         ),

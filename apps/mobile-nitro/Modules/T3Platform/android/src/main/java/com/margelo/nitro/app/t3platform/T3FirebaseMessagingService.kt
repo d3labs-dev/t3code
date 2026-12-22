@@ -15,6 +15,7 @@ class T3FirebaseMessagingService : FirebaseMessagingService() {
   override fun onNewToken(token: String) {
     super.onNewToken(token)
     HybridT3Platform.handlePushToken(token)
+    ServerPush.onNewToken(this, token)
   }
 
   override fun onMessageReceived(message: RemoteMessage) {
@@ -23,6 +24,7 @@ class T3FirebaseMessagingService : FirebaseMessagingService() {
       T3AgentNotifications.receive(this, message.data)
       return
     }
+    if (ServerPush.receive(this, message)) return
     val bodyJson = extractBodyJson(message.data)
     val deepLink = bodyJson?.optString("deepLink")?.takeIf { it.isNotEmpty() }
       ?: message.data["deepLink"]?.takeIf { it.isNotEmpty() }
