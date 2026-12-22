@@ -49,6 +49,7 @@
     "./load-balancing": "./src/load-balancing.ts",
     "./image-cache": "./src/imageCache.ts",
     "./project-favicon-cache": "./src/projectFaviconCache.ts",
+    "./apk-updates": "./src/apkUpdates.ts",
     "./bot-avatar": "./src/botAvatar.ts",
     "./bot-avatar-cache": "./src/botAvatarCache.ts",
     "./bot-background-runs": "./src/botBackgroundRuns.ts",
