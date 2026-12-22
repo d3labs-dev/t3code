@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AuthSettingsWriteScope,
   type EnvironmentId,
+  type ProjectId,
   type ProviderThreadId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -34,8 +35,8 @@ export type McpSignInTarget =
       readonly providerThreadId: ProviderThreadId;
       readonly server: string;
     }
-  /** One of the environment's own servers, signed in from Settings → Tools; T3 keeps it. */
-  | { readonly gateway: true; readonly server: string };
+  /** A server of the environment's or a project's, signed in from Settings → Tools; T3 keeps it. */
+  | { readonly gateway: true; readonly server: string; readonly projectId?: ProjectId };
 
 /**
  * Signs an agent's MCP server in from the notice that says it needs one, or one of the
@@ -68,6 +69,10 @@ export function McpSignInSheet(props: {
   });
   const { environmentId, target } = props;
   const gateway = "gateway" in target;
+  const gatewayInput = {
+    server: target.server,
+    ...(gateway && target.projectId !== undefined ? { projectId: target.projectId } : {}),
+  };
   return (
     <McpPasteBackSignInSheet
       environmentId={environmentId}
@@ -75,12 +80,12 @@ export function McpSignInSheet(props: {
       offerDismiss={!gateway}
       start={() =>
         gateway
-          ? startGateway({ environmentId, input: { server: target.server } })
+          ? startGateway({ environmentId, input: gatewayInput })
           : start({ environmentId, input: target })
       }
       complete={(callbackUrl) =>
         gateway
-          ? completeGateway({ environmentId, input: { server: target.server, callbackUrl } })
+          ? completeGateway({ environmentId, input: { ...gatewayInput, callbackUrl } })
           : complete({ environmentId, input: { ...target, callbackUrl } })
       }
       onClose={props.onClose}

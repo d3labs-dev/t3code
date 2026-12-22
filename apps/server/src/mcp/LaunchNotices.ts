@@ -182,6 +182,12 @@ const make = Effect.gen(function* () {
       text: `The thread you launched, ${notice.link ?? notice.threadId}, ended: ${status}. Read it with t3_thread_read threadId ${notice.threadId}${where}.`,
       notification: {
         source: { kind: "system", launchedThreadId: notice.threadId },
+        threads: [
+          {
+            threadId: notice.threadId,
+            ...(notice.environmentId === null ? {} : { environmentId: notice.environmentId }),
+          },
+        ],
         outcome:
           status === "completed" || status === "failed"
             ? status

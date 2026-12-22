@@ -24,12 +24,19 @@ import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
 
 import { formatCompactRelativeElapsed, relativeTimeElapsedMs } from "../relativeTime.ts";
+import {
+  BOT_SHELF_PREVIEW_COUNT,
+  type BotsIndex,
+  groupBotShelfThreads,
+  type ScopedBotEntry,
+} from "./bots.ts";
 import { resolveThreadProviderStack, type EnvironmentThreadShell } from "./models.ts";
 import { createInboxReturnTracker } from "./threadInbox.ts";
 import { canMarkThreadUnread } from "./threadSelection.ts";
 import { threadLimitRecoveryOwnsSnooze } from "./threadExecution.ts";
 import { threadHandoffClosesComposer } from "./peerLinks.ts";
 import {
+  createMemoizedSectionThreadSorters,
   createMemoizedSettledThreadSorter,
   deriveThreadListShelves,
   filterVisibleThreadListThreads,
@@ -57,12 +64,7 @@ import {
   threadWokeAt,
   type SnoozePreset,
 } from "./threadSettled.ts";
-import {
-  resolveSettledThreadTimestamp,
-  resolveThreadActivityTimestamp,
-  sortActiveThreadsByOrderKey,
-  sortPinnedThreadsByOrderKey,
-} from "./threadSort.ts";
+import { resolveSettledThreadTimestamp, resolveThreadActivityTimestamp } from "./threadSort.ts";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
@@ -95,7 +97,7 @@ export type ThreadListMenuGroup<A> =
 
 export const threadListInboxReturns = createInboxReturnTracker();
 
-function resolveThreadListProviderStack(
+export function resolveThreadListProviderStack(
   thread: Pick<EnvironmentThreadShell, "providerInstanceHistory" | "modelSelection" | "runtime">,
   providers: ReadonlyArray<ThreadListProvider> | undefined,
 ): ReadonlyArray<ThreadListProvider> {
@@ -405,7 +407,7 @@ export function threadListLayoutTime(input: {
 
 export { hasUnseenCompletion as threadHasUnseenCompletion };
 
-function resolveThreadListWokeAt(
+export function resolveThreadListWokeAt(
   thread: EnvironmentThreadShell,
   options: { readonly now: string },
 ): string | null {
@@ -422,6 +424,16 @@ function resolveThreadListWokeAt(
 
 export { resolveThreadListStatus, resolveThreadListRowStatus };
 
+/** The minute snooze menus resolve their times against. */
+export function threadListMinute(now: string) {
+  return `${now.slice(0, 16)}:00.000Z`;
+}
+
+// Shared by getThreadListOrderedSection and the layout so a shell update sorts each section once.
+let sortSectionsReusingLast:
+  | ReturnType<typeof createMemoizedSectionThreadSorters<EnvironmentThreadShell>>
+  | undefined;
+
 export function getThreadListOrderedSection(input: {
   readonly threads: readonly EnvironmentThreadShell[];
   readonly section: "pinned" | "active";
@@ -429,6 +441,8 @@ export function getThreadListOrderedSection(input: {
   readonly now: string;
   readonly delegatedUnderParent?: ReadonlySet<string>;
   readonly queuedThreadKeys?: ReadonlySet<string>;
+  /** Threads a Bot started sit in the Bots shelf, outside the active order. */
+  readonly supervisorByCodingThreadKey?: BotsIndex["supervisorByCodingThreadKey"];
 }): EnvironmentThreadShell[] {
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
   const visible = filterVisibleThreadListThreads(input.threads, {
@@ -439,15 +453,18 @@ export function getThreadListOrderedSection(input: {
     const settled =
       thread.settledOverride === "settled" &&
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true;
+    const section = resolveThreadListSection({ snoozed, settled, pinned: thread.pinnedAt != null });
     return (
-      resolveThreadListSection({ snoozed, settled, pinned: thread.pinnedAt != null }) ===
-      input.section
+      section === input.section &&
+      (section !== "active" ||
+        input.supervisorByCodingThreadKey?.has(`${thread.environmentId}:${thread.id}`) !== true)
     );
   });
+  sortSectionsReusingLast ??= createMemoizedSectionThreadSorters<EnvironmentThreadShell>();
   const ordered =
     input.section === "pinned"
-      ? sortPinnedThreadsByOrderKey(threads)
-      : sortActiveThreadsByOrderKey(threads, undefined, visible);
+      ? sortSectionsReusingLast.pinned(threads)
+      : sortSectionsReusingLast.active(threads, visible);
   const pending =
     input.pendingOrder?.section === input.section
       ? reconcilePendingThreadOrder(input.pendingOrder, ordered)
@@ -511,7 +528,7 @@ export function resolveProjectFolderDot(
 }
 
 /** Group active threads into boring-mode project folders and slice each folder's preview. */
-export function buildProjectFolderSections(input: {
+function buildProjectFolderSections(input: {
   readonly projectFolders: ThreadListProjectFolders;
   readonly activeThreads: ReadonlyArray<EnvironmentThreadShell>;
   readonly startIndex: number;
@@ -707,7 +724,7 @@ export function threadGroupHeadingsEqual(a: ThreadListGroupHeading, b: ThreadLis
  * theirs. A collapsed group still lists the selected thread. `loaded` is every loaded thread of
  * the shelf when `threads` shows part of it.
  */
-export function layoutThreadGroupSection(input: {
+function layoutThreadGroupSection(input: {
   readonly groupIcons: ReturnType<typeof threadGroupIcons>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly loaded?: ReadonlyArray<EnvironmentThreadShell>;
@@ -781,9 +798,12 @@ export interface ThreadListItem {
   /** Its group holds the selected thread. */
   readonly groupActive?: boolean;
   readonly thread: EnvironmentThreadShell;
-  readonly variant: ThreadListVariant;
+  /** "shelf" is a one-line row in the Bots shelf whose status takes the time slot. */
+  readonly variant: ThreadListVariant | "shelf";
   readonly snoozed: boolean;
   readonly pinned: boolean;
+  /** Listed under its Bot in the Bots shelf, which names the Bot already. */
+  readonly inBotsShelf?: boolean;
   readonly wokeAt: string | null;
   readonly isLast: boolean;
 }
@@ -796,6 +816,11 @@ export interface ThreadListLayout {
   readonly listedSettledThreads: ReadonlyArray<EnvironmentThreadShell>;
   readonly workingCount: number;
   readonly workingShelfHeaderIndex: number | null;
+  readonly botsCount: number;
+  readonly botsDot: ProjectFolderDot | null;
+  readonly botsShelfHeaderIndex: number | null;
+  /** Where each Bot's block starts in `items` while the Bots shelf is open. */
+  readonly botGroupStarts: ReadonlyArray<ThreadListBotGroupStart>;
   readonly snoozedCount: number;
   readonly snoozedShelfHeaderIndex: number | null;
   readonly settledCount: number;
@@ -806,6 +831,16 @@ export interface ThreadListLayout {
   readonly contentOnlyThreadKeys: ReadonlySet<string>;
   /** In list order. */
   readonly groupHeadings?: ReadonlyArray<ThreadListGroupHeadingPlacement>;
+}
+
+export interface ThreadListBotGroupStart {
+  readonly index: number;
+  /** Rows listed under the Bot; a collapsed block lists only the open thread. */
+  readonly rowCount: number;
+  readonly heading: ThreadListGroupHeading;
+  readonly botEntry: ScopedBotEntry;
+  readonly hiddenCount: number;
+  readonly canShowLess: boolean;
 }
 
 export interface ThreadListGroupListItem {
@@ -821,10 +856,10 @@ export interface ThreadListThreadRow {
   readonly item: ThreadListItem;
   readonly snoozeWakeLabelText: string | undefined;
   readonly timeLabel: string;
-  readonly snoozePresetMinute: string | undefined;
   readonly showTrailingDivider: boolean;
   /** Include queued state in item equality; outbox writes do not update thread shells. */
   readonly hasQueuedMessages: boolean;
+  readonly reorderSupported: boolean;
   readonly canMoveUp: boolean;
   readonly canMoveDown: boolean;
 }
@@ -845,6 +880,23 @@ export interface ThreadListWorkingShelfListItem {
   readonly count: number;
   readonly expanded: boolean;
   readonly disabled: boolean;
+}
+
+export interface ThreadListBotsShelfListItem {
+  readonly type: "list-bots-shelf";
+  readonly key: "list-bots-shelf";
+  readonly count: number;
+  readonly dot: ProjectFolderDot | null;
+  readonly expanded: boolean;
+  readonly disabled: boolean;
+}
+
+export interface ThreadListBotGroupMoreListItem {
+  readonly type: "list-bot-group-more";
+  readonly key: string;
+  readonly botKey: string;
+  readonly hiddenCount: number;
+  readonly canShowLess: boolean;
 }
 
 export interface ThreadListSnoozedShelfListItem {
@@ -883,15 +935,17 @@ export interface ThreadListProjectFolderMoreListItem {
 
 export type ThreadListRowItem<P extends ThreadListPendingTask = ThreadListPendingTask> =
   | ThreadListThreadRow
-  | ThreadListGroupListItem
+  | (ThreadListGroupListItem & { readonly botEntry?: ScopedBotEntry })
   | ThreadListPendingListItem<P>
   | ThreadListProjectFolderListItem
   | ThreadListProjectFolderMoreListItem
   | ThreadListWorkingShelfListItem
+  | ThreadListBotsShelfListItem
+  | ThreadListBotGroupMoreListItem
   | ThreadListSnoozedShelfListItem
   | ThreadListSettledShelfListItem;
 
-export function spliceProjectFolderListItems<Item>(
+function spliceProjectFolderListItems<Item>(
   threadItems: ReadonlyArray<Item>,
   activeEnd: number,
   folders: ReadonlyArray<ThreadListProjectFolder>,
@@ -922,7 +976,7 @@ export function spliceProjectFolderListItems<Item>(
   return out;
 }
 
-export function projectFolderListItemsAreEqual(
+function projectFolderListItemsAreEqual(
   previous: { readonly type: string },
   item: ThreadListProjectFolderListItem | ThreadListProjectFolderMoreListItem,
 ): boolean {
@@ -949,7 +1003,7 @@ export function projectFolderListItemsAreEqual(
  * Interleaves group headings with the thread rows of one or more adjacent sections, the rows
  * at `start` up to `end` of `rows`. Headings of other sections are left out.
  */
-export function withThreadGroupHeadings<Row>(
+function withThreadGroupHeadings<Row>(
   rows: ReadonlyArray<Row>,
   start: number,
   end: number,
@@ -988,18 +1042,20 @@ export function threadListRowsAreEqual<P extends ThreadListPendingTask>(
         previous.item.variant === item.item.variant &&
         previous.item.snoozed === item.item.snoozed &&
         previous.item.pinned === item.item.pinned &&
+        previous.item.inBotsShelf === item.item.inBotsShelf &&
         previous.item.wokeAt === item.item.wokeAt &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
         previous.timeLabel === item.timeLabel &&
-        previous.snoozePresetMinute === item.snoozePresetMinute &&
         previous.showTrailingDivider === item.showTrailingDivider &&
         previous.hasQueuedMessages === item.hasQueuedMessages &&
+        previous.reorderSupported === item.reorderSupported &&
         previous.canMoveUp === item.canMoveUp &&
         previous.canMoveDown === item.canMoveDown
       );
     case "list-group":
       return (
         previous.type === "list-group" &&
+        previous.botEntry === item.botEntry &&
         previous.sharedWakeLabelText === item.sharedWakeLabelText &&
         threadGroupHeadingsEqual(previous.heading, item.heading)
       );
@@ -1020,6 +1076,21 @@ export function threadListRowsAreEqual<P extends ThreadListPendingTask>(
         previous.count === item.count &&
         previous.expanded === item.expanded &&
         previous.disabled === item.disabled
+      );
+    case "list-bots-shelf":
+      return (
+        previous.type === "list-bots-shelf" &&
+        previous.count === item.count &&
+        previous.dot === item.dot &&
+        previous.expanded === item.expanded &&
+        previous.disabled === item.disabled
+      );
+    case "list-bot-group-more":
+      return (
+        previous.type === "list-bot-group-more" &&
+        previous.key === item.key &&
+        previous.hiddenCount === item.hiddenCount &&
+        previous.canShowLess === item.canShowLess
       );
     case "list-snoozed-shelf":
       return (
@@ -1073,11 +1144,15 @@ function threadTimeLabelTimestamp(
  * Resolves row time labels for one list build. Rows share few distinct elapsed times, so each
  * is translated once per resolver; make a new one per build so the clock and language stay current.
  */
-export function createThreadListTimeLabelResolver(resolve: M) {
+function createThreadListTimeLabelResolver(resolve: M) {
   const elapsedLabels = new Map<number, string>();
   return (item: ThreadListItem, showSnoozeWakeLabel: boolean): string => {
     if (showSnoozeWakeLabel || (item.variant !== "slim" && item.wokeAt !== null)) return "";
-    const timestamp = threadTimeLabelTimestamp(item.thread, item.variant, item.snoozed);
+    const timestamp = threadTimeLabelTimestamp(
+      item.thread,
+      item.variant === "shelf" ? "card" : item.variant,
+      item.snoozed,
+    );
     if (timestamp === null) return "";
     const elapsedMs = relativeTimeElapsedMs(timestamp);
     if (elapsedMs === null) return "";
@@ -1097,6 +1172,11 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
   readonly workingCount?: number;
   readonly workingShelfExpanded?: boolean;
   readonly workingShelfHeaderIndex?: number | null;
+  readonly botsCount?: number;
+  readonly botsDot?: ProjectFolderDot | null;
+  readonly botsShelfExpanded?: boolean;
+  readonly botsShelfHeaderIndex?: number | null;
+  readonly botGroupStarts?: ReadonlyArray<ThreadListBotGroupStart>;
   readonly snoozedCount?: number;
   readonly snoozedShelfExpanded?: boolean;
   readonly snoozedShelfHeaderIndex?: number | null;
@@ -1104,7 +1184,10 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
   readonly settledShelfExpanded?: boolean;
   readonly settledShelfHeaderIndex?: number | null;
   readonly snoozeLabelNow?: string;
-  readonly snoozeEnvironmentIds?: ReadonlySet<EnvironmentId>;
+  /** Rows report `reorderSupported` only when the app passes these. */
+  readonly pinReorderEnvironmentIds?: ReadonlySet<EnvironmentId>;
+  readonly activeReorderEnvironmentIds?: ReadonlySet<EnvironmentId>;
+  readonly workingShelfEnabled?: boolean;
   readonly queuedThreadKeys?: ReadonlySet<string>;
   readonly moveAvailability?: ReadonlyMap<string, ThreadMoveAvailability>;
   readonly shelfPreferencesLoading?: boolean;
@@ -1127,28 +1210,27 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
       !(item.thread.group && sharedWakeGroups.has(item.thread.group.id))
         ? snoozeWakeLabel(item.thread.snoozedUntil, { now: input.snoozeLabelNow }, resolve)
         : undefined;
-    // Put the clock on items so recycler equality limits ticks to rows displaying snooze preset times.
-    const snoozePresetMinute =
-      !item.snoozed &&
-      input.snoozeLabelNow !== undefined &&
-      (input.snoozeEnvironmentIds?.has(item.thread.environmentId) ?? true) &&
-      canSnooze(item.thread, { now: input.snoozeLabelNow })
-        ? input.snoozeLabelNow
-        : undefined;
     const move =
       item.variant === "card"
         ? input.moveAvailability?.get(`${item.thread.environmentId}:${item.thread.id}`)
         : undefined;
+    const reorderSupported =
+      !item.snoozed &&
+      !item.inBotsShelf &&
+      (item.pinned
+        ? input.pinReorderEnvironmentIds?.has(item.thread.environmentId) === true
+        : input.workingShelfEnabled !== true &&
+          input.activeReorderEnvironmentIds?.has(item.thread.environmentId) === true);
     return {
       type: "list-thread",
       key: `list-thread:${item.thread.environmentId}:${item.thread.id}`,
       item,
       snoozeWakeLabelText,
       timeLabel: timeLabel(item, snoozeWakeLabelText !== undefined),
-      snoozePresetMinute,
       showTrailingDivider: false,
       hasQueuedMessages:
         queuedThreadKeys?.has(`${item.thread.environmentId}:${item.thread.id}`) === true,
+      reorderSupported,
       canMoveUp: move?.canMoveUp === true,
       canMoveDown: move?.canMoveDown === true,
     };
@@ -1167,7 +1249,10 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
   const settledCount = input.settledCount ?? 0;
   const settledShelfHeaderIndex = input.settledShelfHeaderIndex ?? null;
   const snoozedEnd = settledShelfHeaderIndex ?? threadItems.length;
-  const workingEnd = snoozedShelfHeaderIndex ?? snoozedEnd;
+  const botsCount = input.botsCount ?? 0;
+  const botsShelfHeaderIndex = input.botsShelfHeaderIndex ?? null;
+  const botsEnd = snoozedShelfHeaderIndex ?? snoozedEnd;
+  const workingEnd = botsShelfHeaderIndex ?? botsEnd;
   const activeEnd = workingShelfHeaderIndex ?? workingEnd;
   const shelfDisabled = input.shelfPreferencesLoading === true;
   const toGroupItem = (heading: ThreadListGroupHeading): ThreadListGroupListItem => ({
@@ -1204,6 +1289,33 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
       disabled: shelfDisabled,
     });
     result.push(...section(workingShelfHeaderIndex, workingEnd, ["working"]));
+  }
+  if (botsShelfHeaderIndex !== null && botsCount > 0) {
+    result.push({
+      type: "list-bots-shelf",
+      key: "list-bots-shelf",
+      count: botsCount,
+      dot: input.botsShelfExpanded === true ? null : (input.botsDot ?? null),
+      expanded: input.botsShelfExpanded === true,
+      disabled: shelfDisabled,
+    });
+    if (input.botsShelfExpanded !== true) {
+      result.push(...threadItems.slice(botsShelfHeaderIndex, botsEnd));
+    }
+    for (const start of input.botGroupStarts ?? []) {
+      result.push({ ...toGroupItem(start.heading), botEntry: start.botEntry });
+      result.push(...threadItems.slice(start.index, start.index + start.rowCount));
+      if (start.hiddenCount > 0 || start.canShowLess) {
+        const botKey = start.heading.group.id;
+        result.push({
+          type: "list-bot-group-more",
+          key: `list-bot-group-more:${botKey}`,
+          botKey,
+          hiddenCount: start.hiddenCount,
+          canShowLess: start.canShowLess,
+        });
+      }
+    }
   }
   if (snoozedShelfHeaderIndex !== null && snoozedCount > 0) {
     result.push({
@@ -1243,6 +1355,7 @@ let sortSettledThreadsReusingLast:
   | undefined;
 
 const NO_CONTENT_ONLY_KEYS: ReadonlySet<string> = new Set();
+const NO_SUPERVISORS: BotsIndex["supervisorByCodingThreadKey"] = new Map();
 
 export function buildThreadListItems(input: {
   readonly pendingOrder?: PendingThreadOrder | null;
@@ -1265,6 +1378,11 @@ export function buildThreadListItems(input: {
   readonly projectFolders?: ThreadListProjectFolders | null;
   readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
   readonly inboxReturnAt?: (thread: EnvironmentThreadShell) => number | undefined;
+  /** Threads a Bot started leave the inbox for the Bots shelf. */
+  readonly supervisorByCodingThreadKey?: BotsIndex["supervisorByCodingThreadKey"];
+  readonly botsShelfExpanded?: boolean;
+  /** Bots, by `botKey`, whose blocks list every thread instead of the newest few. */
+  readonly expandedBotKeys?: ReadonlySet<string>;
   readonly snoozedShelfExpanded?: boolean;
   readonly settledShelfExpanded?: boolean;
   readonly selectedThreadKey?: string | null;
@@ -1294,6 +1412,7 @@ export function buildThreadListItems(input: {
   const projectFolders = input.projectFolders ?? null;
   const workingShelfEnabled = input.workingShelfEnabled === true && projectFolders === null;
   sortSettledThreadsReusingLast ??= createMemoizedSettledThreadSorter<EnvironmentThreadShell>();
+  sortSectionsReusingLast ??= createMemoizedSectionThreadSorters<EnvironmentThreadShell>();
   const partition = partitionThreadList({
     threads: input.threads,
     now,
@@ -1306,6 +1425,7 @@ export function buildThreadListItems(input: {
     isWorking: input.isWorking,
     inboxReturnAt: input.inboxReturnAt,
     sortSettled: sortSettledThreadsReusingLast,
+    sortSections: sortSectionsReusingLast,
   });
 
   if (foldSearchQuery(input.searchQuery).length > 0) {
@@ -1355,6 +1475,10 @@ export function buildThreadListItems(input: {
       listedSettledThreads: [],
       workingCount: 0,
       workingShelfHeaderIndex: null,
+      botsCount: 0,
+      botsDot: null,
+      botsShelfHeaderIndex: null,
+      botGroupStarts: [],
       snoozedCount: 0,
       snoozedShelfHeaderIndex: null,
       settledCount: 0,
@@ -1368,16 +1492,18 @@ export function buildThreadListItems(input: {
   const orderedPinned = adjacentGroupMembers(
     applyPendingThreadOrder(partition.pinnedThreads, "pinned", pending),
   );
+  const supervisors = input.supervisorByCodingThreadKey ?? NO_SUPERVISORS;
+  const isBotThread = (thread: EnvironmentThreadShell) =>
+    supervisors.has(`${thread.environmentId}:${thread.id}`);
+  const bots = [...partition.activeThreads, ...partition.workingThreads].filter(isBotThread);
+  const activeThreads = partition.activeThreads.filter((thread) => !isBotThread(thread));
   const orderedActive =
     projectFolders !== null || workingShelfEnabled
-      ? partition.activeThreads
-      : adjacentGroupMembers(
-          applyPendingThreadOrder(partition.activeThreads, "active", pending),
-          true,
-        );
+      ? activeThreads
+      : adjacentGroupMembers(applyPendingThreadOrder(activeThreads, "active", pending), true);
   const selectedThreadKey = input.selectedThreadKey ?? null;
   const shelves = deriveThreadListShelves({
-    workingThreads: partition.workingThreads,
+    workingThreads: partition.workingThreads.filter((thread) => !isBotThread(thread)),
     snoozedThreads: partition.snoozedThreads,
     settledThreads: partition.settledThreads,
     workingShelfExpanded: input.workingShelfExpanded === true,
@@ -1448,6 +1574,57 @@ export function buildThreadListItems(input: {
     { variant: "card", snoozed: false, pinned: false },
     input.workingShelfExpanded ? partition.workingThreads : null,
   );
+  const botsShelfHeaderIndex = bots.length > 0 ? items.length : null;
+  const botGroupStarts: ThreadListBotGroupStart[] = [];
+  const isSelected = (thread: EnvironmentThreadShell) =>
+    `${thread.environmentId}:${thread.id}` === selectedThreadKey;
+  for (const group of groupBotShelfThreads(bots, supervisors)) {
+    // A Bot's block is a group derived from its threads; its heading is upstream's.
+    const botGroup = { id: group.key, name: group.botEntry.bot.name };
+    const [placement] = layoutThreadGroupSection({
+      threads: group.threads.map((thread) => ({ ...thread, group: botGroup })),
+      groupIcons,
+      section: "active",
+      startIndex: items.length,
+      toggledGroupKeys: input.toggledGroupKeys,
+      selectedThreadKey,
+    }).headings;
+    if (placement === undefined) continue;
+    const { heading } = placement;
+    const collapsed = heading.collapsed;
+    const showAll = !collapsed && input.expandedBotKeys?.has(group.key) === true;
+    const previewCount = collapsed ? 0 : BOT_SHELF_PREVIEW_COUNT;
+    const tail = group.threads.slice(previewCount);
+    const hidden = tail.filter((thread) => !isSelected(thread));
+    const listsAll = showAll || hidden.length === 0;
+    const listed =
+      input.botsShelfExpanded !== true
+        ? group.threads.filter(isSelected)
+        : listsAll
+          ? group.threads
+          : [...group.threads.slice(0, previewCount), ...tail.filter(isSelected)];
+    if (input.botsShelfExpanded === true) {
+      botGroupStarts.push({
+        index: items.length,
+        rowCount: listed.length,
+        heading,
+        botEntry: group.botEntry,
+        hiddenCount: collapsed || listsAll ? 0 : hidden.length,
+        canShowLess: showAll && hidden.length > 0,
+      });
+    }
+    for (const thread of listed) {
+      items.push({
+        thread,
+        variant: "shelf",
+        snoozed: false,
+        pinned: false,
+        inBotsShelf: true,
+        wokeAt: resolveThreadListWokeAt(thread, { now }),
+        isLast: false,
+      });
+    }
+  }
   const snoozedShelfHeaderIndex = shelves.snoozedCount > 0 ? items.length : null;
   push(
     "snoozed",
@@ -1473,6 +1650,10 @@ export function buildThreadListItems(input: {
     listedSettledThreads: shelves.listedSettledThreads,
     workingCount: shelves.workingCount,
     workingShelfHeaderIndex,
+    botsCount: bots.length,
+    botsDot: resolveProjectFolderDot(bots),
+    botsShelfHeaderIndex,
+    botGroupStarts,
     snoozedCount: shelves.snoozedCount,
     snoozedShelfHeaderIndex,
     settledCount: shelves.settledCount,

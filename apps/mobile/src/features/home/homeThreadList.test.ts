@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { buildHomeProjectScopes } from "./homeThreadList";
 import { makeThreadShellFixture } from "../../test-fixtures";
-import { buildThreadListItems } from "../threads/threadList";
+import { buildThreadListItems } from "@t3tools/client-runtime/state/thread-list";
 
 import type { BotsIndex } from "@t3tools/client-runtime/state/bots";
 const NO_BOT_THREADS: BotsIndex["supervisorByCodingThreadKey"] = new Map();
