@@ -33,7 +33,7 @@ The bootstrap updater checks hourly and installs the app at:
 
 It keeps the existing T3 Code data under `~/.t3/userdata` and the existing desktop data directory. The custom application does not support passkeys because its local certificate has no Apple provisioning profile. Other T3 Connect sign-in methods use the public production configuration in `.env.example`.
 
-Once a build with `app-update.yml` is installed, the bootstrap updater becomes idle. D3 Code then downloads each later release in the background as soon as it finds one; restart from its update control to install.
+Once a build with `app-update.yml` is installed, the bootstrap updater becomes idle. D3 Code then offers each later release through its update control.
 
 Inspect or run the bootstrap updater manually:
 

@@ -1312,19 +1312,11 @@ export const make = Effect.gen(function* () {
     yield* downloadAvailableUpdate("background");
   });
 
-  // The custom nightly downloads each update as soon as a background check
-  // finds it, so installing only takes a restart.
-  const pollAndDownload = (poller: DesktopUpdatePollerError["poller"]) =>
-    pollForUpdates(poller).pipe(
-      Effect.andThen(downloadAvailableUpdate("background")),
-      Effect.asVoid,
-    );
-
   const forkPoller = (
     poller: DesktopUpdatePollerError["poller"],
     schedule: (poll: Effect.Effect<void>) => Effect.Effect<unknown>,
   ) =>
-    schedule(pollAndDownload(poller)).pipe(
+    schedule(pollForUpdates(poller)).pipe(
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) {
           return Effect.void;
