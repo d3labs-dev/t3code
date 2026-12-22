@@ -1,18 +1,24 @@
 import type { CustomBackgroundImageId } from "@t3tools/contracts";
 import type { PictureTone } from "@t3tools/shared/customBackgroundBrightness";
+import {
+  opaquePixels,
+  PICTURE_SAMPLE_EDGE,
+  seedFromPixels,
+  toneFromPixels,
+} from "@t3tools/shared/customBackgroundColors";
+import type { AddedPicture } from "@t3tools/shared/phoneBackground";
 import { CryptoDigestAlgorithm, digest } from "expo-crypto";
 import type { ImageRef } from "expo-image-manipulator";
 import { Directory, File, Paths } from "expo-file-system";
 
 import { beginForegroundHandoff } from "../../lib/foreground-handoff";
-import { type AddedPicture, sourceColorFromPixels, toneFromPixels } from "./phoneBackground.logic";
 import { decodePngPixels } from "./pngPixels";
 
 // Enough to cover a phone screen without keeping the camera original.
 const PICTURE_MAX_EDGE = 1920;
 const PICTURE_QUALITY = 0.85;
-// Material scores a downscaled wallpaper; this is the desktop's sample size.
-const COLOR_SAMPLE_EDGE = 112;
+// Material's own seed when a picture has no color that scores, such as a black-and-white one.
+const UNSCORED_SEED = 0xff4285f4;
 const PICTURE_DIRECTORY = "phone-background";
 
 /** Where a picture lives in the phone's own storage, named by its content hash. */
@@ -26,19 +32,23 @@ const fitWithin = (image: ImageRef, edge: number) =>
     ? { width: Math.min(edge, image.width) }
     : { height: Math.min(edge, image.height) };
 
-/** The picture's pixels at the desktop's color sample size, as RGBA. */
+/** The picture's opaque pixels, downscaled; null when it has none or cannot be decoded. */
 async function samplePixels(
   { ImageManipulator, SaveFormat }: ImageManipulatorModule,
   source: ImageRef,
-): Promise<Uint8Array | null> {
+): Promise<number[] | null> {
   const sample = await ImageManipulator.manipulate(source)
-    .resize(fitWithin(source, COLOR_SAMPLE_EDGE))
+    .resize(fitWithin(source, PICTURE_SAMPLE_EDGE))
     .renderAsync();
   const sampled = await sample.saveAsync({ format: SaveFormat.PNG, base64: true });
   sample.release();
   if (!sampled.base64) return null;
-  return decodePngPixels(Uint8Array.from(atob(sampled.base64), (char) => char.charCodeAt(0))).rgba;
+  const png = Uint8Array.from(atob(sampled.base64), (char) => char.charCodeAt(0));
+  const pixels = opaquePixels(decodePngPixels(png).rgba);
+  return pixels.length === 0 ? null : pixels;
 }
+
+const sourceColorOf = (pixels: number[]) => seedFromPixels(pixels) ?? UNSCORED_SEED;
 
 async function storePicture(uri: string): Promise<AddedPicture> {
   const manipulator = await import("expo-image-manipulator");
@@ -67,7 +77,7 @@ async function storePicture(uri: string): Promise<AddedPicture> {
     }
     return {
       imageId,
-      sourceColor: pixels ? sourceColorFromPixels(pixels) : null,
+      sourceColor: pixels ? sourceColorOf(pixels) : null,
     };
   } finally {
     source.release();
@@ -116,9 +126,7 @@ export async function measurePhonePicture(uri: string): Promise<PictureMeasure |
     const source = await manipulator.ImageManipulator.manipulate(uri).renderAsync();
     try {
       const pixels = await samplePixels(manipulator, source);
-      return pixels
-        ? { tone: toneFromPixels(pixels), sourceColor: sourceColorFromPixels(pixels) }
-        : null;
+      return pixels ? { tone: toneFromPixels(pixels), sourceColor: sourceColorOf(pixels) } : null;
     } finally {
       source.release();
     }

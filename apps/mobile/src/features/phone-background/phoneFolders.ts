@@ -1,3 +1,4 @@
+import type { PhonePicture } from "@t3tools/shared/phoneBackground";
 import { Atom } from "effect/reactivity";
 import { AppState } from "react-native";
 
@@ -15,13 +16,8 @@ export interface PhoneFolder {
   readonly photoCount: number;
 }
 
-export interface PhoneFolderPicture {
-  readonly id: string;
-  readonly uri: string;
-}
-
 export type PhoneFolderRead =
-  | { readonly status: "read"; readonly pictures: ReadonlyArray<PhoneFolderPicture> }
+  | { readonly status: "read"; readonly pictures: ReadonlyArray<PhonePicture> }
   | { readonly status: "unreadable" };
 
 const PAGE_SIZE = 500;
@@ -68,7 +64,7 @@ export async function listPhoneFolders(): Promise<ReadonlyArray<PhoneFolder>> {
 export async function readPhoneFolder(albumId: string): Promise<PhoneFolderRead> {
   try {
     const MediaLibrary = await import("expo-media-library/legacy");
-    const pictures: PhoneFolderPicture[] = [];
+    const pictures: PhonePicture[] = [];
     let after: string | undefined;
     for (;;) {
       const page = await MediaLibrary.getAssetsAsync({

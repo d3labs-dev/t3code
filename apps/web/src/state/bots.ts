@@ -1,19 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { BotAvatarOwner } from "@t3tools/client-runtime/bot-avatar";
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   type BotsIndex,
   type ScopedBotEntry,
   type ScopedCodingThreadSupervisor,
   createBotsEnvironmentAtoms,
-  indexBotsAcrossEnvironments,
 } from "@t3tools/client-runtime/state/bots";
-import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type {
   BotContextRecord,
   BotIconRules,
   BotId,
-  BotListResult,
   EnvironmentId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -21,60 +17,18 @@ import {
   botContextRecord,
   collectComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
-import * as Equal from "effect/Equal";
-import { AsyncResult, Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentQuery } from "./query";
 
-export const botsEnvironment = createBotsEnvironmentAtoms(connectionAtomRuntime);
-
-const EMPTY_BOTS_INDEX: BotsIndex = indexBotsAcrossEnvironments([]);
-
-// Every emission decodes fresh objects, so equal rosters must compare structurally to keep the index.
-// A roster outlives its connection, so Bot chats stay hidden while their environment reconnects.
-const botListResultsAtom = Atom.make((get) => {
-  const entries: Array<readonly [EnvironmentId, BotListResult]> = [];
-  for (const environmentId of enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))) {
-    const result = AsyncResult.getOrElse(
-      get(botsEnvironment.botsLive({ environmentId, input: { includeArchived: true } })),
-      () => null,
-    );
-    if (result !== null) entries.push([environmentId, result]);
-  }
-  return entries;
-}).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("web-bots:list-results"));
-
-export const botsIndexAtom = Atom.make((get): BotsIndex => {
-  const entries = get(botListResultsAtom);
-  return entries.length === 0 ? EMPTY_BOTS_INDEX : indexBotsAcrossEnvironments(entries);
-}).pipe(Atom.withLabel("web-bots:index"));
-
-const NULL_ATOM = Atom.make(null).pipe(Atom.withLabel("web-bots:null"));
-
-const botByThreadKeyAtom = Atom.family((threadKey: string) =>
-  Atom.make(
-    (get): ScopedBotEntry | null => get(botsIndexAtom).botByThreadKey.get(threadKey) ?? null,
-  ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel(`web-bots:by-thread:${threadKey}`)),
+export const botsEnvironment = createBotsEnvironmentAtoms(
+  connectionAtomRuntime,
+  environmentCatalog.catalogValueAtom,
 );
 
-// A thread missing from its environment's roster is a coding thread only once that roster has loaded.
-const isBotChatAtom = Atom.family((threadKey: string) =>
-  Atom.make((get): boolean | null => {
-    if (get(botsIndexAtom).botByThreadKey.has(threadKey)) return true;
-    const environmentId = parseScopedThreadKey(threadKey)?.environmentId;
-    return get(botListResultsAtom).some(([loadedId]) => loadedId === environmentId) ? false : null;
-  }).pipe(Atom.withLabel(`web-bots:is-bot-chat:${threadKey}`)),
-);
-
-const supervisorByThreadKeyAtom = Atom.family((threadKey: string) =>
-  Atom.make(
-    (get): ScopedCodingThreadSupervisor | null =>
-      get(botsIndexAtom).supervisorByCodingThreadKey.get(threadKey) ?? null,
-  ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel(`web-bots:supervisor:${threadKey}`)),
-);
+export const botsIndexAtom = botsEnvironment.indexAtom;
 
 export function useBotsIndex(): BotsIndex {
   return useAtomValue(botsIndexAtom);
@@ -100,31 +54,22 @@ export function mentionedBotContexts(
   });
 }
 
-/** The icon the Bot's rules show now in place of its own, or null when its own applies. */
 export function useResolvedBotIcon(owner: BotAvatarOwner | null): string | null {
-  return useAtomValue(
-    owner === null
-      ? NULL_ATOM
-      : botsEnvironment.resolvedBotIcon({
-          environmentId: owner.environmentId,
-          botId: owner.bot.id,
-        }),
-  );
+  return useAtomValue(botsEnvironment.resolvedBotIconAtom(owner));
 }
 
 export function useBotForThread(ref: ScopedThreadRef | null): ScopedBotEntry | null {
-  return useAtomValue(ref === null ? NULL_ATOM : botByThreadKeyAtom(scopedThreadKey(ref)));
+  return useAtomValue(botsEnvironment.botForThreadAtom(ref));
 }
 
-/** Null until the thread's environment has loaded its roster. */
 export function useIsBotChat(ref: ScopedThreadRef | null): boolean | null {
-  return useAtomValue(ref === null ? NULL_ATOM : isBotChatAtom(scopedThreadKey(ref)));
+  return useAtomValue(botsEnvironment.isBotChatAtom(ref));
 }
 
 export function useSupervisorForThread(
   ref: ScopedThreadRef | null,
 ): ScopedCodingThreadSupervisor | null {
-  return useAtomValue(ref === null ? NULL_ATOM : supervisorByThreadKeyAtom(scopedThreadKey(ref)));
+  return useAtomValue(botsEnvironment.supervisorForThreadAtom(ref));
 }
 
 export function useBotDetail(environmentId: EnvironmentId, botId: BotId) {

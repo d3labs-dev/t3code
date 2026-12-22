@@ -1,3 +1,4 @@
+import { botAccentColor } from "@t3tools/client-runtime/bot-avatar-paint";
 import {
   botChangeCard,
   botProposalCard,
@@ -32,7 +33,6 @@ import type { MarkdownLinkHandlers } from "./ThreadFeed";
 import { useServerConfigs } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { BotAvatar } from "../bots/BotAvatar";
-import { resolveBotAccentColor } from "../bots/botAvatarPaint";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { useRuntimeRequest } from "./RequestCard";
@@ -83,7 +83,7 @@ function BotInitial(props: {
     <View
       className={cn("items-center justify-center rounded-full", props.small ? "size-7" : "size-10")}
       style={{
-        backgroundColor: resolveBotAccentColor(
+        backgroundColor: botAccentColor(
           props.color ?? BOT_DEFAULT_COLOR,
           colors["--color-primary"],
         ),
