@@ -2,10 +2,13 @@ package com.margelo.nitro.app.t3uikit
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -92,6 +95,14 @@ private constructor(
     }
 
   override var leadingSubtitle: String? = null
+    set(value) {
+      if (field != value) {
+        field = value
+        dirty = true
+      }
+    }
+
+  override var leadingImage: String? = null
     set(value) {
       if (field != value) {
         field = value
@@ -285,6 +296,15 @@ private constructor(
     buttonMenu = T3Menu.show(anchor, listOf(T3MenuSection(items = items)), title = action.title, gravity = Gravity.END) { id ->
       onActionSelected?.callAndForget(id)
     }
+  }
+
+  private fun titleImage(context: Context, svg: String): Drawable? {
+    val size = (LEADING_IMAGE_DP * context.resources.displayMetrics.density).toInt()
+    val png = runCatching { SvgRasterizer.rasterizeToPng(svg, size) }.getOrNull() ?: return null
+    val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
+    bitmap.density = context.resources.displayMetrics.densityDpi
+    val gap = (LEADING_IMAGE_GAP_DP * context.resources.displayMetrics.density).toInt()
+    return InsetDrawable(BitmapDrawable(context.resources, bitmap), 0, 0, gap, 0)
   }
 
   private fun removeCustomTitleView(toolbar: Toolbar) {
@@ -551,6 +571,7 @@ private constructor(
       activeOwnerByToolbar.remove(toolbar)
       removeCustomTitleView(toolbar)
       toolbar.subtitle = null
+      toolbar.logo = null
       dismissSearch(toolbar)
       toolbar.menu.clear()
       toolbar.setOnMenuItemClickListener(null)
@@ -577,13 +598,14 @@ private constructor(
       append(palette.headerMuted).append('|').append(palette.subtleBg).append('|')
       append(statusTitle ?: "").append('|').append(statusProgress).append('|')
       append(leadingTitleBrand).append('|').append(leadingTitle ?: "").append('|')
-      append(leadingSubtitle ?: "").append('|')
+      append(leadingSubtitle ?: "").append('|').append(leadingImage ?: "").append('|')
       titleMenu.forEach { append(it.id).append(':').append(it.on).append(',') }
     }
     if (titleSig != lastTitleSignature) {
       lastTitleSignature = titleSig
       removeCustomTitleView(toolbar)
       toolbar.setOnClickListener(null)
+      toolbar.logo = leadingImage?.let { titleImage(toolbar.context, it) }
       val status = statusTitle
       when {
         !status.isNullOrEmpty() -> {
@@ -767,6 +789,8 @@ private constructor(
   companion object : HybridNavigationBarItemsSpec.Companion {
     private val activeOwnerByToolbar = WeakHashMap<Toolbar, HybridNavigationBarItems>()
     private const val CUSTOM_TITLE_TAG = "t3_custom_title"
+    private const val LEADING_IMAGE_DP = 32
+    private const val LEADING_IMAGE_GAP_DP = 10
     private const val ID_GROUP = 1001
     // One open search per toolbar, which several screens' items can share.
     private val searchByToolbar = WeakHashMap<Toolbar, ToolbarSearch>()

@@ -1,0 +1,59 @@
+import { useAtomValue } from "@effect/atom-react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  createBotsEnvironmentAtoms,
+  type ScopedBotEntry,
+  withoutBotsModeThreads,
+} from "@t3tools/client-runtime/state/bots";
+import { arrayElementsEqual } from "@t3tools/client-runtime/state/entities";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
+import { AsyncResult, Atom } from "effect/reactivity";
+
+import { connectionAtomRuntime } from "../connection/runtime.ts";
+import { environmentCatalog } from "./environments.ts";
+import { appAtomRegistry } from "./registry.ts";
+
+export const botsEnvironment = createBotsEnvironmentAtoms(
+  connectionAtomRuntime,
+  environmentCatalog.catalogValueAtom,
+);
+
+export const botChatsAtom = Atom.make((get) =>
+  get(botsEnvironment.indexAtom).bots.map(({ environmentId, bot }) => ({
+    environmentId,
+    threadId: bot.threadId,
+  })),
+).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("nitro:bot-chats"));
+
+export const withoutBotChats = (threads: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>) =>
+  Atom.make((get) => withoutBotsModeThreads(get(threads), get(botsEnvironment.indexAtom))).pipe(
+    Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
+    Atom.withLabel("nitro:threads-without-bot-chats"),
+  );
+
+export function isBotChat(ref: ScopedThreadRef): boolean {
+  return appAtomRegistry.get(botsEnvironment.indexAtom).botByThreadKey.has(scopedThreadKey(ref));
+}
+
+export function useBotForThread(ref: ScopedThreadRef | null): ScopedBotEntry | null {
+  return useAtomValue(botsEnvironment.botForThreadAtom(ref));
+}
+
+const ROSTER_WAIT_MS = 2_000;
+
+/** Runs `then` once the environment has said which chats are Bots', failed to, or took too long. */
+export function whenBotsKnown(environmentId: EnvironmentId, then: () => void): void {
+  const roster = botsEnvironment.botsLive({ environmentId, input: { includeArchived: true } });
+  const finish = () => {
+    clearTimeout(timer);
+    unsubscribe();
+    then();
+  };
+  const timer = setTimeout(finish, ROSTER_WAIT_MS);
+  const unsubscribe = appAtomRegistry.subscribe(roster, (result) => {
+    if (!AsyncResult.isInitial(result)) finish();
+  });
+  if (!AsyncResult.isInitial(appAtomRegistry.get(roster))) finish();
+}

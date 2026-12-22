@@ -68,7 +68,16 @@ import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/p
 import { hostedThreadLink } from "@t3tools/shared/threadLinks";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, plural, part } from "gt-i18n";
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useSecondClock } from "../../lib/useSecondClock.ts";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
@@ -90,6 +99,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { Shimmer } from "../../ui/Shimmer.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { alert, prompt } from "../../ui/uikit.ts";
+import { BotMessageCard, botPeerMessage } from "../bots/BotMessageCard.tsx";
 import { AgentRequestCard, isAgentRequestActivityGroup } from "./AgentRequestCards.tsx";
 import { VoiceMessage } from "./AttachmentStrip.tsx";
 import {
@@ -2012,8 +2022,37 @@ export const TimelineEntry = memo(function TimelineEntry(props: { readonly row: 
   );
 });
 
+function BotMessageEntry(props: {
+  readonly row: TimelineRow;
+  readonly message: ComponentProps<typeof BotMessageCard>["message"];
+}) {
+  const theme = useTheme();
+  const { threadRef, toggleRow } = useActions();
+  const { entry } = props.row;
+  const rowId = automationRowId(entry.type === "message" ? entry.message.id : entry.id);
+  return (
+    <BotMessageCard
+      threadRef={threadRef}
+      message={props.message}
+      senderThreadId={entry.type === "message" ? entry.message.senderThreadId : undefined}
+      expanded={props.row.expandedRowIds.includes(rowId)}
+      onToggle={() => toggleRow(rowId)}
+      meta={
+        <>
+          <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
+            {formatMessageTime(entry.createdAt)}
+          </Text>
+          <CopyButton text={props.message.body} />
+        </>
+      }
+    />
+  );
+}
+
 function TimelineEntryContent(props: { readonly row: TimelineRow }) {
   const { entry } = props.row;
+  const botMessage = botPeerMessage(entry);
+  if (botMessage !== null) return <BotMessageEntry row={props.row} message={botMessage} />;
   switch (entry.type) {
     case "message":
       if (entry.message.role !== "user") {

@@ -27,6 +27,7 @@ interface NativeProps extends SharedViewProps {
   leadingTitle?: string;
   leadingTitleBrand?: boolean;
   leadingSubtitle?: string;
+  leadingImage?: string;
   titleMenu?: NavigationFilter[];
   railCompose?: boolean;
   materialBackground?: boolean;
@@ -117,6 +118,9 @@ const NativeNavigationBar = registerView("NavigationBarItems", () => new Navigat
   leadingSubtitle: (view, value) => {
     view.leadingSubtitle = value;
   },
+  leadingImage: (view, value) => {
+    view.leadingImage = value;
+  },
   titleMenu: (view, value) => {
     const next = value ?? [];
     if (sameArray(lastTitleMenu.get(view), next, sameFilter)) return;
@@ -202,6 +206,8 @@ export function NavigationBar(props: {
   readonly title?: {
     readonly text: string;
     readonly subtitle?: string;
+    /** SVG source of a picture before the title. */
+    readonly image?: string;
     readonly brand?: boolean;
     readonly menu?: {
       readonly items: ReadonlyArray<NavigationFilter>;
@@ -431,6 +437,7 @@ export function NavigationBar(props: {
       {...(effectiveMenuTitle === undefined ? {} : { menuTitle: effectiveMenuTitle })}
       {...(title === undefined ? {} : { leadingTitle: title.text })}
       {...(title?.subtitle === undefined ? {} : { leadingSubtitle: title.subtitle })}
+      {...(title?.image === undefined ? {} : { leadingImage: title.image })}
       leadingTitleBrand={title?.brand ?? false}
       titleMenu={title?.menu === undefined ? [] : [...title.menu.items]}
       railCompose={props.railCompose ?? false}

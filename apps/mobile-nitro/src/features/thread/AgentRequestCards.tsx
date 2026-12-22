@@ -52,6 +52,7 @@ import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, confirmAlert, promptSecrets } from "../../ui/uikit.ts";
+import { BotProposalCard } from "../bots/BotCards.tsx";
 import { Switch } from "../settings/controls.tsx";
 import { HandoffRequestCard } from "./HandoffRequestCard.tsx";
 import { LinkRequestCard } from "./LinkRequestCard.tsx";
@@ -74,6 +75,7 @@ export const isAgentRequestActivityGroup = (entry: ActivityGroup) => {
   const type = entry.activities.length === 1 ? entry.activities[0]?.projectedItem.item.type : null;
   return (
     type === "secret_request" ||
+    type === "bot_design_request" ||
     type === "feedback_request" ||
     type === "handoff_request" ||
     type === "link_request"
@@ -88,6 +90,10 @@ export function AgentRequestCard(props: {
   const { projectedItem } = props;
   const { item, visibility } = projectedItem;
   const card = { environmentId: props.environmentId, visibility };
+  // Keyed, since the list reuses this cell for the next proposal.
+  if (item.type === "bot_design_request") {
+    return <BotProposalCard key={item.requestId} {...card} item={item} />;
+  }
   const content =
     item.type === "secret_request" ? (
       <SecretRequestCard {...card} item={item} />

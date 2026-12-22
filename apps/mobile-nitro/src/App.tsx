@@ -20,6 +20,8 @@ import pierrePullRequestFillIcon from "./ui/icons/pierre/pull-request-fill.svg";
 import pierrePullRequestIcon from "./ui/icons/pierre/pull-request.svg";
 import squircleDotFillIcon from "./ui/icons/pierre/squircle-dot-fill.svg";
 import squircleDotIcon from "./ui/icons/pierre/squircle-dot.svg";
+import robotIcon from "./ui/icons/tabler-robot.svg";
+import { BotsScreen } from "./features/bots/BotsScreen.tsx";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator.tsx";
 import { WelcomeCoordinator } from "./features/connection/WelcomeCoordinator.tsx";
 import { HomeScreen } from "./features/home/HomeScreen.tsx";
@@ -79,6 +81,25 @@ const TabStack = createSheetSplitNavigator<TabStackRoutes>();
 const visibleTabsKeyAtom = Atom.map(preferencesAtom, (prefs) =>
   visibleNavigationTabs(prefs.navigationTabOrder, prefs.hiddenNavigationTabs).join(","),
 ).pipe(Atom.keepAlive);
+
+function BotsTab() {
+  const m = useMessages();
+  return (
+    <TabStack.Navigator
+      tabName="Bots"
+      initialRouteName="BotList"
+      screenOptions={routePresentation}
+      placeholder={<SplitEmptyDetail kind="bots" />}
+    >
+      <TabStack.Screen
+        name="BotList"
+        component={BotsScreen}
+        options={{ title: m(NAVIGATION_TAB_LABELS.bots) }}
+      />
+      {detailScreens(m)}
+    </TabStack.Navigator>
+  );
+}
 
 function ChatsTab() {
   const m = useMessages();
@@ -156,6 +177,7 @@ function UsageTab() {
 }
 
 const ROUTE_FOR_TAB: Readonly<Record<NavigationTab, keyof TabRoutes>> = {
+  bots: "Bots",
   threads: "Chats",
   pullRequests: "PullRequests",
   issues: "IssuesTab",
@@ -287,6 +309,21 @@ function TabsScreen() {
       <Tabs.Navigator key={visibleTabsKey} initialRouteName={initialRouteName}>
         {visibleTabs.map((tab) => {
           switch (tab) {
+            case "bots":
+              return (
+                <Tabs.Screen
+                  key="Bots"
+                  name="Bots"
+                  component={BotsTab}
+                  options={{
+                    title: m(NAVIGATION_TAB_LABELS.bots),
+                    tabBarIcon: Platform.select({
+                      ios: { sfSymbol: "face.smiling" },
+                      android: robotIcon,
+                    }),
+                  }}
+                />
+              );
             case "threads":
               return (
                 <Tabs.Screen
