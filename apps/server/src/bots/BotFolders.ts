@@ -25,8 +25,18 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
-import { discoverBotSkills, materializeBotSkills } from "./BotSkills.ts";
+import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
+import {
+  type BotSkillDraft,
+  type BotSkillRefusedError,
+  discoverBotSkills,
+  draftBotSkill,
+  isBotSkillRefusedError,
+  materializeBotSkills,
+  saveBotSkill,
+} from "./BotSkills.ts";
 
+export type BotSkillScope = "this_bot" | "every_bot";
 export type BotAuthSettings = NonNullable<BotHarnessProfile["authSettings"]>;
 export interface BotAvatarImage {
   readonly bytes: Uint8Array;
@@ -40,6 +50,8 @@ export class BotFolderError extends Schema.TaggedError<BotFolderError>()("BotFol
     "write-avatar",
     "remove-avatar",
     "link-skills",
+    "draft-skill",
+    "save-skill",
   ]),
   path: Schema.String,
   cause: Schema.Defect(),
@@ -83,6 +95,18 @@ export class BotFolders extends Context.Service<
     readonly linkSkills: (
       folderPath: string,
     ) => Effect.Effect<BotSkillPlugin | undefined, BotFolderError>;
+    /** The SKILL.md that would save this skill, in the Bot's folder or in the library every Bot shares. */
+    readonly draftSkill: (input: {
+      readonly folderPath: string;
+      readonly scope: BotSkillScope;
+      readonly name: string;
+      readonly description: string;
+      readonly text: string;
+    }) => Effect.Effect<BotSkillDraft, BotSkillRefusedError | BotFolderError>;
+    /** Saves the draft and links it for every Bot that has it, so an open session sees it. */
+    readonly saveSkill: (
+      draft: BotSkillDraft,
+    ) => Effect.Effect<void, BotSkillRefusedError | BotFolderError>;
   }
 >()("t3/bots/BotFolders") {}
 
@@ -215,6 +239,37 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  const skillFailure = (operation: "draft-skill" | "save-skill", at: string) => (cause: unknown) =>
+    isBotSkillRefusedError(cause) ? cause : new BotFolderError({ operation, path: at, cause });
+
+  const draftSkill: BotFolders["Service"]["draftSkill"] = ({ folderPath, scope, ...skill }) => {
+    const skillRoot = scope === "every_bot" ? libraryRoot : folderPath;
+    return draftBotSkill({ ...skill, root: skillRoot }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(skillFailure("draft-skill", skillRoot)),
+    );
+  };
+
+  const saveSkill: BotFolders["Service"]["saveSkill"] = Effect.fn("BotFolders.saveSkill")(
+    function* (draft) {
+      yield* saveBotSkill(draft).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.mapError(skillFailure("save-skill", draft.filePath)),
+      );
+      const folders = isWithinRoot(path, draft.filePath, libraryRoot)
+        ? yield* fileSystem.readDirectory(root).pipe(
+            Effect.map((names) => names.map((name) => path.join(root, name))),
+            Effect.orElseSucceed(() => []),
+          )
+        : [path.resolve(draft.filePath, "../../..")];
+      yield* Effect.forEach(folders, (folder) => Effect.ignore(linkSkills(folder), { log: true }), {
+        discard: true,
+      });
+    },
+  );
+
   return BotFolders.of({
     root,
     folderFor,
@@ -226,6 +281,8 @@ const make = Effect.gen(function* () {
     readAuthSettings,
     listSkills,
     linkSkills,
+    draftSkill,
+    saveSkill,
   });
 });
 

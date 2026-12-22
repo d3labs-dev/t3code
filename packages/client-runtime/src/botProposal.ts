@@ -140,7 +140,7 @@ function changedLine(labels: ReadonlyArray<string>, resolve: M) {
 }
 
 /**
- * What the card for a `bot_update` approval says. A change to the TEAM alone is about every Bot,
+ * What the card for a `bot_update` or `bot_skill` approval says. A change to the TEAM alone is about every Bot,
  * so the TEAM is its subject.
  */
 export function botChangeCard(change: ProviderApprovalBotChange, resolve: M = mSource) {
@@ -154,18 +154,22 @@ export function botChangeCard(change: ProviderApprovalBotChange, resolve: M = mS
     role: teamOnly
       ? resolve(msg("Rules every Bot follows"))
       : change.bot.role.trim() || `@${change.bot.slug}`,
-    changes: changedLine(
-      [
-        ...(change.soul === undefined ? [] : ["SOUL"]),
-        ...(change.team === undefined ? [] : ["TEAM"]),
-        ...change.grants.map((grant) => grant.label),
-      ],
-      resolve,
-    ),
+    changes:
+      change.skill === undefined
+        ? changedLine(
+            [
+              ...(change.soul === undefined ? [] : ["SOUL"]),
+              ...(change.team === undefined ? [] : ["TEAM"]),
+              ...change.grants.map((grant) => grant.label),
+            ],
+            resolve,
+          )
+        : null,
     facts: change.grants.map((grant) => ({ label: grant.label, parts: shownParts(grant.value) })),
     documents: [
       ...(change.soul === undefined ? [] : [{ label: "SOUL", hunks: shownHunks(change.soul) }]),
       ...(change.team === undefined ? [] : [{ label: "TEAM", hunks: shownHunks(change.team) }]),
+      ...(change.skill === undefined ? [] : [{ label: "SKILL", hunks: shownHunks(change.skill) }]),
     ],
   };
 }

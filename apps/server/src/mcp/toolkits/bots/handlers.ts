@@ -19,7 +19,9 @@ import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as BotFolders from "../../../bots/BotFolders.ts";
 import * as BotService from "../../../bots/BotService.ts";
+import { BotSkillDraft, type BotSkillRefusedError } from "../../../bots/BotSkills.ts";
 import { callerBot } from "../../botCaller.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import {
@@ -47,6 +49,11 @@ const toMcpFailure = (error: BotError) =>
 
 const invalidRequest = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
+
+const toSkillFailure = (error: BotSkillRefusedError | BotFolders.BotFolderError) =>
+  error._tag === "BotSkillRefusedError"
+    ? invalidRequest(error.message)
+    : new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message });
 
 const documentsPatch = (documents: {
   readonly [Name in keyof BotDocuments]?: string | undefined;
@@ -96,6 +103,7 @@ const callingBot = Effect.fn("mcp.callingBot")(function* (tool: string) {
 // The approval step follows rohit3a/t3code@5012a601 (MIT, same notice as this repo's LICENSE),
 // apps/server/src/mcp/toolkits/bots/factory.ts and bots/BotFactoryPolicy.ts.
 const BOT_UPDATE_APPROVAL = "bot-update";
+const BOT_SKILL_APPROVAL = "bot-skill";
 
 const capabilityDenied = (message: string) =>
   new OrchestratorMcpFailure({ code: "capability_denied", message });
@@ -116,6 +124,7 @@ const approvalState = Effect.fn("mcp.approvalState")(
   ),
 );
 const encodeUpdate = Schema.encodeEffect(Schema.fromJsonString(BotUpdateInput));
+const encodeSkillDraft = Schema.encodeEffect(Schema.fromJsonString(BotSkillDraft));
 
 type GrantChange = Pick<BotUpdateInput, "runtimeMode" | "modelSelection">;
 
@@ -209,6 +218,15 @@ const documentDiff = (saved: string, next: string | undefined) =>
         }),
       );
 
+const cardBot = ({ id, name, slug, role, icon, color }: BotRecord) => ({
+  id,
+  name,
+  slug,
+  role,
+  icon,
+  color,
+});
+
 /**
  * What the user approves for a `bot_update`, if anything: a change that widens what the Bot can
  * use, or a new SOUL or TEAM, which shape who a Bot is and bind every Bot.
@@ -226,14 +244,7 @@ const botChangeToApprove = (
     return undefined;
   }
   return {
-    bot: {
-      id: bot.id,
-      name: bot.name,
-      slug: bot.slug,
-      role: bot.role,
-      icon: bot.icon,
-      color: bot.color,
-    },
+    bot: cardBot(bot),
     grants: grants.map(({ label, value }) => ({ label, value })),
     ...(soul === undefined ? {} : { soul }),
     ...(team === undefined ? {} : { team }),
@@ -248,12 +259,14 @@ const diffText = (hunks: NonNullable<ProviderApprovalBotChange["soul"]>) =>
     .join("\n");
 
 /** The change as text, for MCP clients that show T3 Code's request as they get it. */
-const botChangeText = ({ bot, grants, soul, team }: ProviderApprovalBotChange) =>
+const botChangeText = ({ bot, grants, soul, team, skill }: ProviderApprovalBotChange) =>
   [
     grants.length === 0
       ? undefined
       : [
-          `Change what the Bot "${bot.name}" (@${bot.slug}) can use?`,
+          skill === undefined
+            ? `Change what the Bot "${bot.name}" (@${bot.slug}) can use?`
+            : `Save a skill from the Bot "${bot.name}" (@${bot.slug})?`,
           ...grants.map(
             ({ label, value }) => `${label}:${value.includes("\n") ? "\n" : " "}${value}`,
           ),
@@ -264,20 +277,70 @@ const botChangeText = ({ bot, grants, soul, team }: ProviderApprovalBotChange) =
     team === undefined
       ? undefined
       : `Change the TEAM rules every Bot follows:\n\n${diffText(team)}`,
+    skill === undefined ? undefined : `SKILL.md:\n\n${diffText(skill)}`,
   ]
     .filter((part) => part !== undefined)
     .join("\n\n");
 
+/** Longer than any run of backticks in the text, so the text can't close its own code block. */
+const fenced = (text: string) => {
+  const fence = "`".repeat(
+    Math.max(3, ...Array.from(text.matchAll(/`+/g), ([run]) => run.length + 1)),
+  );
+  return `${fence}diff\n${text}\n${fence}`;
+};
+
+/**
+ * Asks on a card T3 Code posts itself, for a provider that never shows an approval: Antigravity
+ * cancels each one unseen. Agents can't answer a card; `t3_pending_request` reaches questions only.
+ */
+const askOnCard = Effect.fn("mcp.askOnCard")(function* (
+  topic: string,
+  botChange: ProviderApprovalBotChange,
+) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
+  const outcome = yield* orchestrator.askUser(scope, {
+    title: `Approve this change from ${botChange.bot.name}?`,
+    body: fenced(botChangeText(botChange)),
+    topic,
+    // A card takes an answer it can't read as its first button.
+    actions: [
+      { id: "decline", label: "Decline" },
+      { id: "approve", label: "Approve" },
+    ],
+  });
+  if (outcome.status === "pending") return "unconfirmed" as const;
+  if (outcome.status === "answered" && "reply" in outcome) {
+    return yield* capabilityDenied(`Not approved. The user replied: "${outcome.reply}"`);
+  }
+  return outcome.status === "answered" && "actionId" in outcome && outcome.actionId === "approve"
+    ? ("accepted" as const)
+    : ("declined" as const);
+});
+
+const providerShowsApprovals = Effect.gen(function* () {
+  const { thread } = yield* McpInvocationContext.McpInvocationContext;
+  const input = Option.getOrUndefined(yield* Effect.serviceOption(McpClientInput.McpClientInput));
+  return (
+    thread === undefined ||
+    input?.sessions === undefined ||
+    (yield* input.sessions.areApprovalRequestsShown(thread.providerInstanceId))
+  );
+});
+
 /** The user's answer to `botChange`: one this call brings back for the same `state`, else a new ask. */
 const approval = Effect.fn("mcp.approval")(function* (
+  key: string,
   state: string,
   botChange: ProviderApprovalBotChange,
 ) {
-  const reply = yield* McpClientInput.answered(BOT_UPDATE_APPROVAL);
+  if (!(yield* providerShowsApprovals)) return yield* askOnCard(key, botChange);
+  const reply = yield* McpClientInput.answered(key);
   return reply !== undefined && reply.state === state
     ? reply.answer
     : yield* McpClientInput.askApproval({
-        key: BOT_UPDATE_APPROVAL,
+        key,
         state,
         message: botChangeText(botChange),
         botChange,
@@ -302,6 +365,12 @@ const BOT_UPDATE_REFUSAL = {
   asking: "This Bot change",
   fallback: "Share the change so the user can make it from a client that shows approvals.",
   unchanged: "Nothing changed.",
+};
+
+const BOT_SKILL_REFUSAL = {
+  asking: "Saving a skill",
+  fallback: "Share its text so the user can save it from a client that shows approvals.",
+  unchanged: "Nothing was saved.",
 };
 
 const MESSAGE_DELIVERY_NOTE = {
@@ -440,7 +509,11 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
           providers.find((provider) => provider.instanceId === modelSelection?.instanceId),
         );
         if (botChange !== undefined) {
-          const answer = yield* approval(yield* approvalState(encodeUpdate(change)), botChange);
+          const answer = yield* approval(
+            BOT_UPDATE_APPROVAL,
+            yield* approvalState(encodeUpdate(change)),
+            botChange,
+          );
           if (answer !== "accepted") return yield* approvalRefused(answer, BOT_UPDATE_REFUSAL);
         }
         const { scope } = yield* check;
@@ -463,5 +536,37 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
           .pipe(Effect.mapError(toMcpFailure));
         return { ...savedBot(scope, detail.bot), reset };
       }),
+  ),
+  bot_skill: McpToolAccess.writesEnvironment(({ scope, ...skill }, check) =>
+    Effect.gen(function* () {
+      yield* check;
+      const { bot } = yield* callingBot("bot_skill");
+      const folders = yield* BotFolders.BotFolders;
+      const draft = yield* folders
+        .draftSkill({ ...skill, scope, folderPath: bot.folderPath })
+        .pipe(Effect.mapError(toSkillFailure));
+      const diff = documentDiff(draft.saved ?? "", draft.contents);
+      if (diff === undefined) {
+        return { path: draft.filePath, note: "The skill already says this. Nothing changed." };
+      }
+      // The draft holds the file's text too, so an answer never covers an edit made since.
+      const answer = yield* approval(
+        BOT_SKILL_APPROVAL,
+        yield* approvalState(encodeSkillDraft(draft)),
+        {
+          bot: cardBot(bot),
+          grants: [
+            { label: draft.saved === null ? "New skill" : "Changed skill", value: skill.name },
+            { label: "Used when", value: skill.description },
+            { label: "For", value: scope === "every_bot" ? "Every Bot" : `Only ${bot.name}` },
+          ],
+          skill: diff,
+        },
+      );
+      if (answer !== "accepted") return yield* approvalRefused(answer, BOT_SKILL_REFUSAL);
+      yield* check;
+      yield* folders.saveSkill(draft).pipe(Effect.mapError(toSkillFailure));
+      return { path: draft.filePath, note: "Saved. It loads from your next turn." };
+    }),
   ),
 });

@@ -50,6 +50,7 @@ const BOT_PROFILE: BotHarnessProfile = {
       },
     ],
     readRoots: ["/bots/scout/.skills/agents", "/store/skills"],
+    textHash: 0,
   },
   additionalDirectories: ["/workspace", "/bots/scout", "/bots/scout"],
   authSettings: {
