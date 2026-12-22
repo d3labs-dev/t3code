@@ -1,32 +1,19 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  type BotAttention,
-  botAttentionByKey,
-  runningCodingThreadKeys,
-} from "@t3tools/client-runtime/state/bots";
-import * as Equal from "effect/Equal";
-import { Atom } from "effect/reactivity";
+import { type BotAttention, createBotActivityAtoms } from "@t3tools/client-runtime/state/bots";
 
-import { botsIndexAtom } from "./bots";
+import { botsEnvironment } from "./bots";
 import { environmentThreadShells } from "./threads";
 
-const botAttentionAtom = Atom.make((get): Readonly<Record<string, BotAttention>> =>
-  botAttentionByKey(get(botsIndexAtom), (thread) =>
-    get(environmentThreadShells.quietThreadShellAtom(thread)),
-  ),
-).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile-bots:attention"));
-
-const runningCodingThreadKeysAtom = Atom.make((get) =>
-  runningCodingThreadKeys(get(botsIndexAtom), (thread) =>
-    get(environmentThreadShells.quietThreadShellAtom(thread)),
-  ),
-).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile-bots:running-coding-threads"));
+const botActivity = createBotActivityAtoms({
+  indexAtom: botsEnvironment.indexAtom,
+  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+});
 
 /** Keyed by `botKey`. */
 export function useBotAttention(): Readonly<Record<string, BotAttention>> {
-  return useAtomValue(botAttentionAtom);
+  return useAtomValue(botActivity.attentionAtom);
 }
 
 export function useRunningCodingThreadKeys(): ReadonlySet<string> {
-  return useAtomValue(runningCodingThreadKeysAtom);
+  return useAtomValue(botActivity.runningCodingThreadKeysAtom);
 }

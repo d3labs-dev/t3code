@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
+import { BOT_STATUS_LABEL, type ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
 import type { BotStatus, EditorId, ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { BellIcon, BellOffIcon, Settings2Icon, SettingsIcon, StarIcon } from "lucide-react";
@@ -17,7 +17,7 @@ import {
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "../chat/threadDetailsPanelStyles";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { BOT_STATUS_LABEL, BotAvatar } from "./BotAvatar";
+import { BotAvatar } from "./BotAvatar";
 import { useToggleBotMuted } from "./botActions";
 import { useBotsUiStore } from "./botsUiStore";
 import { BotWorkSection } from "./BotWorkList";

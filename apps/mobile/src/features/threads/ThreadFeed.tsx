@@ -80,10 +80,8 @@ import {
   botHandoffPreviewLine,
   parseBotHandoffMessage,
 } from "@t3tools/client-runtime/bot-handoff-message";
-import {
-  scopeThreadRef,
-  scopedThreadKey as scopedThreadRefKey,
-} from "@t3tools/client-runtime/environment";
+import { botMessagePeer } from "@t3tools/client-runtime/state/bots";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { HandoffEndpoints } from "@t3tools/client-runtime/handoff";
 import {
   IDLE_COMPACTING_LABELS,
@@ -2054,34 +2052,14 @@ function BotHandoffMessageRow(props: {
   const index = useBotsIndex();
   const openLinkedThread = useOpenLinkedThread();
   const linksThread = handoff.kind === "mention";
-  const peerBot =
-    handoff.kind === "mention"
-      ? null
-      : ((senderThreadId !== undefined
-          ? index.botByThreadKey.get(
-              scopedThreadRefKey(scopeThreadRef(environmentId, senderThreadId)),
-            )
-          : undefined) ??
-        index.bots.find(
-          (candidate) =>
-            candidate.environmentId === environmentId && candidate.bot.slug === handoff.botSlug,
-        ) ??
-        null);
-  const peerName =
-    handoff.kind === "mention"
-      ? null
-      : (peerBot?.bot.name ?? (handoff.kind === "to_bot" ? handoff.botSlug : handoff.botName));
+  const peer = botMessagePeer(index, environmentId, handoff, senderThreadId);
   const heading =
     handoff.kind === "from_bot"
-      ? gt`From ${{ name: peerName }}`
+      ? gt`From ${{ name: peer.name }}`
       : handoff.kind === "to_bot"
-        ? gt`To ${{ name: peerName }}`
+        ? gt`To ${{ name: peer.name }}`
         : gt`Mentioned in ${{ title: handoff.title }}`;
   const preview = botHandoffPreviewLine(handoff.body);
-  const targetThreadId =
-    handoff.kind === "mention"
-      ? handoff.threadId
-      : (peerBot?.bot.threadId ?? senderThreadId ?? null);
   const sent = handoff.kind === "to_bot";
 
   return (
@@ -2120,9 +2098,9 @@ function BotHandoffMessageRow(props: {
             />
           ) : (
             <BotAvatar
-              icon={peerBot?.bot.icon ?? DEFAULT_BOT_AVATAR_SHAPE.id}
-              color={peerBot?.bot.color ?? BOT_THEME_COLOR}
-              owner={peerBot}
+              icon={peer.botEntry?.bot.icon ?? DEFAULT_BOT_AVATAR_SHAPE.id}
+              color={peer.botEntry?.bot.color ?? BOT_THEME_COLOR}
+              owner={peer.botEntry}
               size="sm"
             />
           )}
@@ -2173,19 +2151,19 @@ function BotHandoffMessageRow(props: {
               : "mt-1 flex-row items-center justify-end gap-2 pr-0.5"
           }
         >
-          {targetThreadId !== null ? (
+          {peer.threadId !== null ? (
             <Pressable
               accessibilityRole="link"
               hitSlop={6}
               onPress={() =>
                 openLinkedThread({
                   environmentId: String(environmentId),
-                  threadId: String(targetThreadId),
+                  threadId: String(peer.threadId),
                 })
               }
             >
               <Text className="font-t3-medium text-xs text-foreground-secondary">
-                {linksThread ? gt`Open thread` : gt`Open ${{ name: peerName }}`}
+                {linksThread ? gt`Open thread` : gt`Open ${{ name: peer.name }}`}
               </Text>
             </Pressable>
           ) : null}

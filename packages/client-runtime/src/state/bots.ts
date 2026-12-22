@@ -3,6 +3,7 @@ import {
   type BotId,
   BotListResult,
   type BotRosterEntry,
+  type BotStatus,
   type BotTask,
   type BotTaskStatus,
   type EnvironmentId,
@@ -16,15 +17,17 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { mSource, msg } from "gt-i18n";
 import type { M, Msg } from "gt-i18n";
 
-import { botAvatarState, botIconAt } from "../botAvatar.ts";
-import { botHandoffPreviewLine } from "../botHandoffMessage.ts";
+import { type BotAvatarOwner, botAvatarState, botIconAt } from "../botAvatar.ts";
+import { type BotPeerMessage, botHandoffPreviewLine } from "../botHandoffMessage.ts";
 import { deadlineStore, fromServerClock, toServerClock } from "../clock.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
+import { parseScopedThreadKey, scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
+import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import {
   type EnvironmentThreadShell,
   type PendingSubagentRequest,
@@ -38,8 +41,11 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 
+const NO_BOT = Atom.make(null).pipe(Atom.withLabel("environment-data:bots:no-bot"));
+
 export function createBotsEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+  catalogValueAtom: Atom.Atom<EnvironmentCatalogState>,
 ) {
   const botDetail = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:bots:detail",
@@ -103,12 +109,69 @@ export function createBotsEnvironmentAtoms<R, E>(
         return icon === entry.bot.icon ? null : icon;
       }).pipe(Atom.withLabel(`environment-data:bots:resolved-icon:${target.botId}`)),
   );
+  // Every emission decodes fresh objects, so equal rosters must compare structurally to keep the index.
+  // A roster outlives its connection, so Bot chats stay hidden while their environment reconnects.
+  const rostersAtom = Atom.make((get) => {
+    const rosters: Array<readonly [EnvironmentId, BotListResult]> = [];
+    for (const environmentId of enabledEnvironmentIds(get(catalogValueAtom))) {
+      const roster = AsyncResult.getOrElse(get(rosterOf(environmentId)), () => null);
+      if (roster !== null) rosters.push([environmentId, roster]);
+    }
+    return rosters;
+  }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("environment-data:bots:rosters"));
+  // No Bots means none exist only once an environment has answered or its saved roster has loaded.
+  const rosterPendingAtom = Atom.make((get) => {
+    const environmentIds = [...enabledEnvironmentIds(get(catalogValueAtom))];
+    return (
+      environmentIds.length > 0 &&
+      environmentIds.every((environmentId) => AsyncResult.isInitial(get(rosterOf(environmentId))))
+    );
+  }).pipe(Atom.withLabel("environment-data:bots:roster-pending"));
+  const indexAtom = Atom.make((get) => {
+    const rosters = get(rostersAtom);
+    return rosters.length === 0 ? EMPTY_BOTS_INDEX : indexBotsAcrossEnvironments(rosters);
+  }).pipe(Atom.withLabel("environment-data:bots:index"));
+  const botByThreadKeyAtom = Atom.family((threadKey: string) =>
+    Atom.make((get) => get(indexAtom).botByThreadKey.get(threadKey) ?? null).pipe(
+      Atom.withEquality(Equal.equals),
+      Atom.withLabel(`environment-data:bots:by-thread:${threadKey}`),
+    ),
+  );
+  const supervisorByThreadKeyAtom = Atom.family((threadKey: string) =>
+    Atom.make((get) => get(indexAtom).supervisorByCodingThreadKey.get(threadKey) ?? null).pipe(
+      Atom.withEquality(Equal.equals),
+      Atom.withLabel(`environment-data:bots:supervisor:${threadKey}`),
+    ),
+  );
+  // A thread missing from its environment's roster is a coding thread only once that roster has loaded.
+  const isBotChatByThreadKeyAtom = Atom.family((threadKey: string) =>
+    Atom.make((get): boolean | null => {
+      if (get(indexAtom).botByThreadKey.has(threadKey)) return true;
+      const environmentId = parseScopedThreadKey(threadKey)?.environmentId;
+      return get(rostersAtom).some(([loadedId]) => loadedId === environmentId) ? false : null;
+    }).pipe(Atom.withLabel(`environment-data:bots:is-bot-chat:${threadKey}`)),
+  );
   return {
     botsLive,
     botDetail,
     botTasks,
     iconRulesOf,
-    resolvedBotIcon,
+    rosterPendingAtom,
+    indexAtom,
+    botForThreadAtom: (ref: ScopedThreadRef | null): Atom.Atom<ScopedBotEntry | null> =>
+      ref === null ? NO_BOT : botByThreadKeyAtom(scopedThreadKey(ref)),
+    supervisorForThreadAtom: (
+      ref: ScopedThreadRef | null,
+    ): Atom.Atom<ScopedCodingThreadSupervisor | null> =>
+      ref === null ? NO_BOT : supervisorByThreadKeyAtom(scopedThreadKey(ref)),
+    /** Null until the thread's environment has loaded its roster. */
+    isBotChatAtom: (ref: ScopedThreadRef | null): Atom.Atom<boolean | null> =>
+      ref === null ? NO_BOT : isBotChatByThreadKeyAtom(scopedThreadKey(ref)),
+    /** The icon the Bot's rules show now in place of its own, or null when its own applies. */
+    resolvedBotIconAtom: (owner: BotAvatarOwner | null): Atom.Atom<string | null> =>
+      owner === null
+        ? NO_BOT
+        : resolvedBotIcon({ environmentId: owner.environmentId, botId: owner.bot.id }),
     createBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:bots:create",
       tag: WS_METHODS.botsCreate,
@@ -148,6 +211,25 @@ export function createBotsEnvironmentAtoms<R, E>(
   };
 }
 
+/** What the Bots' threads show now. Apart from the roster, whose index the thread shells read. */
+export function createBotActivityAtoms(input: {
+  readonly indexAtom: Atom.Atom<BotsIndex>;
+  readonly threadShellAtom: (thread: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
+}) {
+  return {
+    /** Keyed by `botKey`. */
+    attentionAtom: Atom.make((get) =>
+      botAttentionByKey(get(input.indexAtom), (thread) => get(input.threadShellAtom(thread))),
+    ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("environment-data:bots:attention")),
+    runningCodingThreadKeysAtom: Atom.make((get) =>
+      runningCodingThreadKeys(get(input.indexAtom), (thread) => get(input.threadShellAtom(thread))),
+    ).pipe(
+      Atom.withEquality(Equal.equals),
+      Atom.withLabel("environment-data:bots:running-coding-threads"),
+    ),
+  };
+}
+
 export type ScopedBotEntry = Pick<BotRosterEntry, "bot" | "status" | "unread"> & {
   readonly environmentId: EnvironmentId;
 };
@@ -160,6 +242,13 @@ export type ScopedCodingThreadLink = {
 export type ScopedCodingThreadSupervisor = {
   readonly botEntry: ScopedBotEntry;
   readonly link: BotCodingThreadLink;
+};
+
+export const BOT_STATUS_LABEL: { readonly [Status in BotStatus]: string | Msg } = {
+  idle: msg({ context: "Bot status" })`Idle`,
+  working: msg({ context: "Bot status" })`Working`,
+  waiting: msg({ context: "Bot status" })`Waiting`,
+  error: msg({ context: "Bot status" })`Error`,
 };
 
 /** A `thread` task is the link through which a Bot watches a coding thread it messaged. */
@@ -423,6 +512,45 @@ export function indexBotsAcrossEnvironments(
   };
 }
 
+const EMPTY_BOTS_INDEX = indexBotsAcrossEnvironments([]);
+
+/** The Bot whose thread asks, or the Bot supervising the coding thread that asks. */
+export function askingBot(index: BotsIndex, thread: ScopedThreadRef): ScopedBotEntry | null {
+  const key = scopedThreadKey(thread);
+  return (
+    index.botByThreadKey.get(key) ?? index.supervisorByCodingThreadKey.get(key)?.botEntry ?? null
+  );
+}
+
+/** Who a peer card names and what it opens: the Bot at the other end, or the thread of a mention. */
+export function botMessagePeer(
+  index: BotsIndex,
+  environmentId: EnvironmentId,
+  message: BotPeerMessage,
+  senderThreadId: ThreadId | undefined,
+): {
+  readonly botEntry: ScopedBotEntry | null;
+  readonly name: string;
+  readonly threadId: ThreadId | null;
+} {
+  if (message.kind === "mention") {
+    return { botEntry: null, name: message.title, threadId: message.threadId };
+  }
+  const botEntry =
+    (senderThreadId !== undefined
+      ? index.botByThreadKey.get(scopedThreadKey({ environmentId, threadId: senderThreadId }))
+      : undefined) ??
+    index.bots.find(
+      (entry) => entry.environmentId === environmentId && entry.bot.slug === message.botSlug,
+    ) ??
+    null;
+  return {
+    botEntry,
+    name: botEntry?.bot.name ?? (message.kind === "to_bot" ? message.botSlug : message.botName),
+    threadId: botEntry?.bot.threadId ?? senderThreadId ?? null,
+  };
+}
+
 /**
  * Drops Bot threads and the backing project's threads, which belong to Bots mode. Coding threads
  * a Bot starts live in real projects and stay. Returns the same array when nothing is dropped.
@@ -602,6 +730,27 @@ export const attentionOf = (
   attention: Readonly<Record<string, BotAttention>>,
   entry: ScopedBotEntry,
 ): BotAttention => attention[botKey(entry.environmentId, entry.bot.id)] ?? NO_ATTENTION;
+
+/** The line under a Bot's name: what it waits on you for, else its status and role. */
+export function botSubtitle(
+  entry: ScopedBotEntry,
+  attention: BotAttention,
+  resolve: M = mSource,
+): string | null {
+  if (attention.kind === "waiting") return botWaitingLabel(attention.waitingFor, resolve);
+  const role = entry.bot.role.trim();
+  if (entry.status === "idle") return role || null;
+  const statusLabel = resolve(BOT_STATUS_LABEL[entry.status]);
+  return role ? `${statusLabel} · ${role}` : statusLabel;
+}
+
+/** Whether a Bot's name, role or group contains what the user typed. */
+export function matchesBotSearch({ bot }: ScopedBotEntry, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  return [bot.name, bot.role, bot.groupName ?? ""].some((text) =>
+    text.toLowerCase().includes(needle),
+  );
+}
 
 const waitingCount = (attention: BotAttention) =>
   attention.kind === "waiting" ? attention.count : 0;

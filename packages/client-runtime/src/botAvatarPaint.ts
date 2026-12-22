@@ -1,16 +1,6 @@
-import {
-  BOT_THEME_COLOR,
-  type BotVisualStyle,
-  isBotHexColor,
-} from "@t3tools/client-runtime/bot-avatar";
 import { BOT_DEFAULT_COLOR } from "@t3tools/contracts";
-import { msg, type Msg } from "gt-react-native";
 
-export const BOT_VISUAL_STYLES = [
-  { id: "flat", label: msg({ context: "Bot avatar finish" })`Flat` },
-  { id: "glass", label: msg({ context: "Bot avatar finish" })`Glass` },
-  { id: "minimal", label: msg({ context: "Bot avatar finish" })`Outline` },
-] as const satisfies ReadonlyArray<{ id: BotVisualStyle; label: string | Msg }>;
+import { BOT_THEME_COLOR, type BotVisualStyle, isBotHexColor } from "./botAvatar.ts";
 
 type Rgb = readonly [number, number, number];
 
@@ -73,6 +63,7 @@ function contrastRatio(lighter: number, darker: number): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+/** Ink or paper, whichever reads better on a solid body of this luminance. */
 function eyeColorOn(luminance: number | null): string {
   if (luminance === null) return EYE_INK;
   return contrastRatio(luminance, EYE_INK_LUMINANCE) >=
@@ -81,6 +72,7 @@ function eyeColorOn(luminance: number | null): string {
     : EYE_PAPER;
 }
 
+// Near-black and near-white bodies vanish into dark and light chrome without a hairline.
 const DARK_BODY_LUMINANCE = 0.05;
 const LIGHT_BODY_LUMINANCE = 0.65;
 
@@ -91,28 +83,22 @@ function flatEdge(luminance: number | null): string | null {
   return null;
 }
 
-export interface BotAvatarThemeColors {
-  readonly primary: string;
-  readonly primaryForeground: string;
-  readonly foreground: string;
-  readonly surface: string;
+/** The eyes that read best on a solid body, and the hairline it needs, if any. */
+export function flatBotBody(accent: string): {
+  readonly eyes: string;
+  readonly edge: string | null;
+} {
+  const luminance = relativeLuminance(accent);
+  return { eyes: eyeColorOn(luminance), edge: flatEdge(luminance) };
 }
 
-export function botAvatarThemeColors(
-  colors: Readonly<
-    Record<
-      "--color-primary" | "--color-primary-foreground" | "--color-foreground" | "--color-card",
-      string
-    >
-  >,
-): BotAvatarThemeColors {
-  return {
-    primary: colors["--color-primary"],
-    primaryForeground: colors["--color-primary-foreground"],
-    foreground: colors["--color-foreground"],
-    surface: colors["--color-card"],
-  };
-}
+/** The theme variables a Bot paints with, by the names both phone apps give them. */
+export type BotAvatarTheme = Readonly<
+  Record<
+    "--color-primary" | "--color-primary-foreground" | "--color-foreground" | "--color-card",
+    string
+  >
+>;
 
 export interface BotAvatarPaint {
   readonly fill: string;
@@ -124,7 +110,8 @@ export interface BotAvatarPaint {
   readonly discBorderWidth: number;
 }
 
-export function resolveBotAccentColor(color: string, themePrimary: string): string {
+/** The color a Bot paints with; unreadable stored colors fall back to the default. */
+export function botAccentColor(color: string, themePrimary: string): string {
   const trimmed = color.trim();
   if (trimmed.toLowerCase() === BOT_THEME_COLOR) return themePrimary;
   if (isBotHexColor(trimmed)) return trimmed.toLowerCase();
@@ -134,38 +121,37 @@ export function resolveBotAccentColor(color: string, themePrimary: string): stri
 export function botAvatarPaint(
   color: string,
   visualStyle: BotVisualStyle,
-  theme: BotAvatarThemeColors,
+  theme: BotAvatarTheme,
 ): BotAvatarPaint {
   const isThemeColor = color.trim().toLowerCase() === BOT_THEME_COLOR;
-  const accent = resolveBotAccentColor(color, theme.primary);
+  const accent = botAccentColor(color, theme["--color-primary"]);
   switch (visualStyle) {
     case "flat": {
-      const luminance = relativeLuminance(accent);
-      const edge = flatEdge(luminance);
+      const { eyes, edge } = flatBotBody(accent);
       return {
         fill: accent,
         stroke: edge ?? undefined,
         strokeWidth: edge === null ? 0 : 1,
-        eyes: isThemeColor ? theme.primaryForeground : eyeColorOn(luminance),
+        eyes: isThemeColor ? theme["--color-primary-foreground"] : eyes,
         discBackground: withAlpha(accent, 0.18),
         discBorderColor: undefined,
         discBorderWidth: 0,
       };
     }
     case "glass": {
-      const edge = mixHex(accent, theme.foreground, 0.65, 0.9);
+      const edge = mixHex(accent, theme["--color-foreground"], 0.65, 0.9);
       return {
-        fill: mixHex(accent, theme.surface, 0.52, 0.82),
+        fill: mixHex(accent, theme["--color-card"], 0.52, 0.82),
         stroke: edge,
         strokeWidth: 1,
-        eyes: theme.foreground,
-        discBackground: mixHex(accent, theme.surface, 0.3, 0.72),
+        eyes: theme["--color-foreground"],
+        discBackground: mixHex(accent, theme["--color-card"], 0.3, 0.72),
         discBorderColor: edge,
         discBorderWidth: 1,
       };
     }
     case "minimal": {
-      const line = mixHex(accent, theme.foreground, 0.65, 1);
+      const line = mixHex(accent, theme["--color-foreground"], 0.65, 1);
       return {
         fill: withAlpha(accent, 0.12),
         stroke: line,

@@ -7,7 +7,7 @@ import {
   type ScopedBotEntry,
   attentionOf,
   botKey,
-  botWaitingLabel,
+  botSubtitle,
   groupBotsForSidebar,
 } from "@t3tools/client-runtime/state/bots";
 import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
@@ -68,7 +68,7 @@ import {
 import { Button } from "../ui/button";
 import { SidebarContent, SidebarGroup } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { BOT_STATUS_LABEL, BotAvatar } from "./BotAvatar";
+import { BotAvatar } from "./BotAvatar";
 import { openThreadGroupDialog } from "../ThreadGroupDialog";
 import {
   useArrangeBots,
@@ -736,15 +736,7 @@ function BotEntry(props: { readonly entry: ScopedBotEntry; readonly featured: bo
   const openThread = useOpenThreadInMode();
   const routeRef = useThreadRouteRef();
   const active = isSameThread(routeRef, scopeThreadRef(environmentId, bot.threadId));
-  const role = bot.role.trim();
-  const subtitle =
-    attention.kind === "waiting"
-      ? botWaitingLabel(attention.waitingFor, resolve)
-      : status === "idle"
-        ? role || null
-        : role
-          ? `${resolve(BOT_STATUS_LABEL[status])} · ${role}`
-          : resolve(BOT_STATUS_LABEL[status]);
+  const subtitle = botSubtitle(entry, attention, resolve);
   return (
     <div className="group/bot-row relative min-w-0">
       <button

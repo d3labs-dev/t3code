@@ -51,6 +51,7 @@
     "./project-favicon-cache": "./src/projectFaviconCache.ts",
     "./apk-updates": "./src/apkUpdates.ts",
     "./bot-avatar": "./src/botAvatar.ts",
+    "./bot-avatar-paint": "./src/botAvatarPaint.ts",
     "./bot-avatar-cache": "./src/botAvatarCache.ts",
     "./bot-background-runs": "./src/botBackgroundRuns.ts",
     "./bot-form": "./src/botForm.ts",

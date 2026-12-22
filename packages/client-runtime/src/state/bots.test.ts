@@ -51,6 +51,7 @@ import {
 
 const local = EnvironmentId.make("local");
 const remote = EnvironmentId.make("remote");
+const noEnvironments = Atom.make({ isReady: false, entries: new Map() });
 
 const bot = (
   slug: string,
@@ -313,7 +314,7 @@ describe("botsLive", () => {
         }),
       ),
     );
-    const roster = createBotsEnvironmentAtoms(runtime).botsLive({
+    const roster = createBotsEnvironmentAtoms(runtime, noEnvironments).botsLive({
       environmentId: local,
       input: { includeArchived: true },
     });
@@ -659,7 +660,7 @@ describe("botTasks", () => {
             Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
         } as EnvironmentRegistry.EnvironmentRegistry["Service"]),
       );
-      const { botsLive, botTasks } = createBotsEnvironmentAtoms(runtime);
+      const { botsLive, botTasks } = createBotsEnvironmentAtoms(runtime, noEnvironments);
       const registry = AtomRegistry.make();
       yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
       const tasks = botTasks({ environmentId, input: { botId } });
