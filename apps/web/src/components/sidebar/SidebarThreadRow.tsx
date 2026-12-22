@@ -1640,7 +1640,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         />
       }
       side="top"
-      label={checkoutThread.branch}
+      label={<bdi dir="ltr">{checkoutThread.branch}</bdi>}
     >
       <GitBranchIcon aria-hidden className="size-3 shrink-0 text-icon-muted" />
     </SharedTooltipTrigger>
@@ -1986,7 +1986,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
           >
             {props.lastInGroup ? null : (
-              <span className="absolute inset-y-0 start-0 w-px bg-current" />
+              <span className="absolute inset-y-0 start-0 border-s border-current" />
             )}
             {/* Meets the middle of the title line at any interface font size. */}
             <span className="absolute start-0 top-0 h-[calc(--spacing(4.5)+1px)] w-full rounded-es border-s border-b border-current" />
@@ -2051,7 +2051,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ) : null}
               </span>
             )}
-            {outline ? projectFavicon : null}
+            {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
             {title}
             {outline ? (

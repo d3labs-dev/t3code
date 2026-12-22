@@ -20,6 +20,7 @@ import { useRememberThreadSearch } from "./useThreadSearchHistory";
 
 import { useBotsIndex } from "../../state/bots";
 import { useProjects } from "../../state/entities";
+import { readNewThreadProject } from "../../state/new-thread-project";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import {
   searchThreadShellsAtom,
@@ -267,7 +268,8 @@ export function HomeRouteScreen() {
         onSelectPendingTask={openPendingTask}
         onDeletePendingTask={confirmDeletePendingTask}
         onNewThreadOnBranch={handleNewThreadOnBranch}
-        onNewThreadInProject={(project) => {
+        onNewThreadInProject={(folderProject) => {
+          const project = readNewThreadProject(folderProject);
           selectThreadRoute({
             draft: {
               requestId: uuidv4(),

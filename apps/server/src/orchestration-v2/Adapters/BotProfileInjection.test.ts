@@ -438,6 +438,7 @@ const PROBES: Partial<Record<string, BotInstructionsProbe>> = {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                hasListeningServer: Effect.succeed(false),
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Effect.void,
@@ -650,7 +651,7 @@ describe("Bot profile injection", () => {
             Effect.scoped,
           );
         assert.strictEqual(yield* sent(true), BOT_INSTRUCTIONS, `${kind}, a Bot's thread`);
-        assert.strictEqual(yield* sent(false), undefined, `${kind}, another thread`);
+        assert.notInclude((yield* sent(false)) ?? "", BOT_INSTRUCTIONS, `${kind}, another thread`);
       }).pipe(Effect.provide(layerProbe)),
   );
 });
