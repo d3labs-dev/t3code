@@ -636,9 +636,6 @@ const WAITING_LABEL: { readonly [For in BotWaitingFor]: string } = {
   card: msg("Waiting on you: card"),
 };
 
-export const botWaitingLabel = (waitingFor: BotWaitingFor, resolve: M = mSource): string =>
-  resolve(WAITING_LABEL[waitingFor]);
-
 /** A subagent's questions go to the agent that started it, so only its cards roll up as input. */
 const SUBAGENT_WAITING_FOR: { readonly [Request in PendingSubagentRequest]: BotWaitingFor } = {
   approval: "approval",
@@ -737,7 +734,7 @@ export function botSubtitle(
   attention: BotAttention,
   resolve: M = mSource,
 ): string | null {
-  if (attention.kind === "waiting") return botWaitingLabel(attention.waitingFor, resolve);
+  if (attention.kind === "waiting") return resolve(WAITING_LABEL[attention.waitingFor]);
   const role = entry.bot.role.trim();
   if (entry.status === "idle") return role || null;
   const statusLabel = resolve(BOT_STATUS_LABEL[entry.status]);
