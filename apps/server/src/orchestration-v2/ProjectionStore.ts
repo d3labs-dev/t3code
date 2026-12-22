@@ -145,7 +145,10 @@ import {
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
-import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
+import {
+  SUBSTANTIVE_REPLY_MIN_LENGTH,
+  TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS,
+} from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
@@ -2732,14 +2735,36 @@ function isBackgroundWakeRunForShell(
   );
 }
 
+/** Whether a run's last words are NO_REPLY. A blank message says nothing either way. */
+function endsInNoReply(
+  run: OrchestrationV2ThreadProjection["runs"][number],
+  messages: OrchestrationV2ThreadProjection["messages"],
+): boolean {
+  const last = messages
+    .filter(
+      (message) =>
+        message.runId === run.id &&
+        message.role === "assistant" &&
+        !message.streaming &&
+        message.text.trim() !== "",
+    )
+    .toSorted(
+      (left, right) =>
+        DateTime.toEpochMillis(left.createdAt) - DateTime.toEpochMillis(right.createdAt),
+    )
+    .at(-1);
+  return last !== undefined && isBotNoReplyMessage(last.text);
+}
+
 /**
- * A scheduled task run that completed and said nothing: no text, attachment, steer, output,
- * sent message or rendered page.
+ * A scheduled task run that completed and said nothing: no text unless it ends in NO_REPLY, and
+ * no attachment, steer, output, sent message or rendered page.
  */
 function isQuietRunForShell(
   run: OrchestrationV2ThreadProjection["runs"][number],
   projection: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems">,
 ): boolean {
+  const declinedToReply = endsInNoReply(run, projection.messages);
   return (
     run.status === "completed" &&
     run.output === undefined &&
@@ -2750,7 +2775,8 @@ function isQuietRunForShell(
       (message) =>
         message.runId === run.id &&
         message.id !== run.userMessageId &&
-        (message.text.trim() !== "" || message.attachments.length > 0),
+        ((message.text.trim() !== "" && !(declinedToReply && message.role === "assistant")) ||
+          message.attachments.length > 0),
     ) &&
     !projection.turnItems.some(
       (item) =>
@@ -12572,6 +12598,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         )) <> ${BOT_NO_REPLY_TOKEN}
       )`;
     };
+    // Mirrors endsInNoReply.
+    const endsInNoReplyShellRun = (alias: string) => sql`coalesce((
+      SELECT NOT ${isShownReply("last")}
+      FROM orchestration_v2_projection_messages last
+      WHERE last.run_id = ${sql.literal(alias)}.run_id
+        AND last.role = 'assistant'
+        AND last.streaming = 0
+        AND ${trimmedMessageText("last")} <> ''
+      ORDER BY last.created_at DESC, last.message_id DESC
+      LIMIT 1
+    ), 0)`;
     const isAnsweredShellRun = (alias: string) => {
       const run = sql.literal(alias);
       return sql`(
@@ -12676,11 +12713,37 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       )`;
     };
 
+    // In a run that ends in NO_REPLY the Bot's chat shows only what selectRetainedTurnFoldAssistantIds
+    // keeps: an async note, or an answer someone followed up on. Any other reply was a working note.
+    const isAnswerBeforeNoReply = (alias: string) => {
+      const reply = sql.literal(alias);
+      return sql`EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_turn_items answer
+        WHERE answer.run_id = ${reply}.run_id
+          AND answer.type = 'assistant_message'
+          AND json_extract(answer.payload_json, '$.messageId') = ${reply}.message_id
+          AND (
+            json_extract(answer.payload_json, '$.delivery') = 'async'
+            OR (
+              length(${trimmedMessageText("answer")}) >= ${SUBSTANTIVE_REPLY_MIN_LENGTH}
+              AND 'user_message' = (
+                SELECT next.type FROM orchestration_v2_projection_turn_items next
+                WHERE next.run_id = answer.run_id
+                  AND next.ordinal > answer.ordinal
+                  AND next.type <> 'reasoning'
+                ORDER BY next.ordinal
+                LIMIT 1
+              )
+            )
+          )
+      )`;
+    };
+
     // Mirrors isQuietRunForShell up to the tool check, which quietRunFromToolsJson finishes.
     // NULL when the run is not a quiet candidate, else a JSON array of its possible tool replies.
     // A sent message or rendered page always sets inline_work_output, and the markers keep
     // ordinary tool bodies off this path.
-    const quietShellRunTools = (alias: string) => {
+    const quietShellRunTools = (alias: string, quiet: "blank" | "blank-or-no-reply") => {
       const run = sql.literal(alias);
       return sql`CASE
         WHEN NOT (
@@ -12697,7 +12760,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE said.run_id = ${run}.run_id
             AND said.message_id <> json_extract(${run}.payload_json, '$.userMessageId')
             AND (
-              ${trimmedMessageText("said")} <> ''
+              (
+                ${trimmedMessageText("said")} <> ''
+                ${quiet === "blank" ? sql`` : sql`AND NOT (said.role = 'assistant' AND ${endsInNoReplyShellRun(alias)})`}
+              )
               OR coalesce(json_array_length(said.payload_json, '$.attachments'), 0) > 0
             )
         ) THEN NULL
@@ -12812,7 +12878,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND stop_request.type = 'run_interrupt_request' AND stop_request.status <> 'cancelled'
               ) AS latest_run_stop_requested,
               ${isBackgroundWakeShellRun("presented")} AS latest_run_background_wake,
-              ${quietShellRunTools("presented")} AS latest_run_quiet_tools_json,
+              ${quietShellRunTools("presented", "blank-or-no-reply")} AS latest_run_quiet_tools_json,
               active.run_id AS active_run_id,
               active.status AS active_run_status,
               -- Mirrors ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES over every run, held ones too.
@@ -13223,7 +13289,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               r.requested_at AS latest_run_requested_at,
               json_extract(r.payload_json, '$.startedAt') AS latest_run_started_at,
               r.completed_at AS latest_run_completed_at,
-              ${quietShellRunTools("r")} AS latest_run_quiet_tools_json,
+              -- A quiet run settles its thread, and a Bot's NO_REPLY must not settle its chat.
+              ${quietShellRunTools("r", "blank")} AS latest_run_quiet_tools_json,
               (
                 SELECT message.updated_at
                 FROM orchestration_v2_projection_messages message
@@ -14314,6 +14381,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND run.status <> 'rolled_back'
           AND ${isShownReply("reply")}
           AND NOT ${isHelpShellRun("run")}
+          AND (NOT ${endsInNoReplyShellRun("run")} OR ${isAnswerBeforeNoReply("reply")})
         ORDER BY reply.created_at DESC, reply.message_id DESC
         LIMIT 1
       `;

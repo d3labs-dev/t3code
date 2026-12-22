@@ -136,6 +136,11 @@ function threadHistoryAutoLoadSignature(boundary: ThreadHistoryAutoLoadBoundary)
   return `${boundary.hasMoreHistory ? 1 : 0}:${boundary.leadingItemId ?? ""}:${gapsKey}`;
 }
 
+/** A Bot's chat can hide every turn of a page, which leaves nothing to scroll for the next one. */
+function drewNoRow(boundary: ThreadHistoryAutoLoadBoundary): boolean {
+  return boundary.leadingItemId === null && boundary.hasMoreHistory;
+}
+
 export function resolveThreadHistoryPrefetchDistance(
   viewportSize: number,
   speedPxPerSec = 0,
@@ -428,7 +433,10 @@ export function transitionThreadHistoryAutoLoad(
         effect: null,
       };
     }
-    return { state: { phase: "idle", lastScroll: nextScroll }, effect: null };
+    const idle: ThreadHistoryAutoLoadState = { phase: "idle", lastScroll: nextScroll };
+    return drewNoRow(boundary)
+      ? transitionThreadHistoryAutoLoad(idle, event)
+      : { state: idle, effect: null };
   }
 
   if (state.phase === "settling") {
@@ -520,6 +528,16 @@ export function transitionThreadHistoryAutoLoad(
   }
 
   if (event.type === "sync") {
+    if (drewNoRow(boundary) && !boundary.loading) {
+      return startRequesting({
+        target: { kind: "top" },
+        direction: "up",
+        consecutiveLoads: 1,
+        boundary,
+        viewport,
+        lastScroll: makeStillSample(viewport),
+      });
+    }
     if (state.lastScroll === null) {
       return { state: { phase: "idle", lastScroll: makeStillSample(viewport) }, effect: null };
     }

@@ -2253,4 +2253,29 @@ describe("threadHistoryAutoLoad", () => {
       expect(topRebound.state.continueDirection).toBe("up");
     }
   });
+
+  it("loads earlier pages by itself until one draws a row", () => {
+    const sync = (
+      state: ThreadHistoryAutoLoadState,
+      overrides: Partial<ThreadHistoryAutoLoadBoundary>,
+    ) =>
+      transitionThreadHistoryAutoLoad(state, {
+        type: "sync",
+        viewport: viewport({ scrollOffset: 0, contentSize: 800 }),
+        boundary: boundary({ leadingItemId: null, ...overrides }),
+      });
+    const loadTop = { type: "load", target: { kind: "top" } };
+
+    const opened = sync(INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE, {});
+    expect(opened.effect).toEqual(loadTop);
+    const loading = sync(opened.state, { loading: true });
+    expect(loading.effect).toBeNull();
+    const stillEmpty = sync(loading.state, {});
+    expect(stillEmpty.effect).toEqual(loadTop);
+    const drew = sync(sync(stillEmpty.state, { loading: true }).state, {
+      leadingItemId: "item-1",
+    });
+    expect(drew.effect).toBeNull();
+    expect(sync(loading.state, { hasMoreHistory: false }).effect).toBeNull();
+  });
 });
