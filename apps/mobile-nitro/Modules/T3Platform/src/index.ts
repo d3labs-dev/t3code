@@ -6,4 +6,5 @@ export {
   type NetworkPath,
   type PrefetchedHttpResponse,
 } from "./T3Platform.nitro";
+export { ApkUpdater } from "./ApkUpdater.nitro";
 export { T3WebSocket } from "./T3WebSocket.nitro";

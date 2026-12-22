@@ -1,0 +1,32 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+  <application>
+    <meta-data android:name="d3code.releasesUrl" android:value="${d3codeReleasesUrl}" />
+
+    <activity android:name="com.t3tools.nitrotrial.MainActivity">
+      <!-- The alias below is the launcher entry; a second one would show the app twice. -->
+      <intent-filter tools:node="remove">
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="t3code-preview" />
+      </intent-filter>
+    </activity>
+
+    <!-- The React Native app's launcher name. Launchers drop a home screen icon whose activity is gone after an update. -->
+    <activity-alias
+      android:name="com.t3tools.t3code.preview.MainActivity"
+      android:exported="true"
+      android:targetActivity="com.t3tools.nitrotrial.MainActivity">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+  </application>
+</manifest>

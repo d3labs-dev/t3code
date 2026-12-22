@@ -1,4 +1,15 @@
 {
+  "090e7070ddac5217": "Checking for updates…",
+  "f8e216c54534bd9a": "Install update",
+  "ff98238d55935e08": "Update check failed",
+  "bc180ba81f137d59": "Update available",
+  "5db7e8d4da665805": [
+    ["version"],
+    " is ready to download (",
+    ["size"],
+    "). Android's installer opens when the download finishes."
+  ],
+  "7c16da895b8f6c2a": "Update",
   "4b4347a583a51a97": "Needs you",
   "e583ceb50ad7d9b7": [
     [
