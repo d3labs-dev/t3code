@@ -1181,7 +1181,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     (row) => (row.kind === "turn-fold" && !row.expanded ? row.runId : undefined),
   );
   const historyAutoLoadSuppressed =
-    restoringThreadPosition ||
+    (restoringThreadPosition && rows.length > 0) ||
     settlingListIdentity !== null ||
     findActive ||
     citationPositioning ||
