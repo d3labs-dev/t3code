@@ -69,6 +69,7 @@
     "./link-request": "./src/linkRequest.ts",
     "./scheduled-task-destination": "./src/scheduledTaskDestination.ts",
     "./linked-thread": "./src/linkedThread.ts",
+    "./server-push": "./src/serverPush.ts",
     "./side-thread": "./src/sideThread.ts",
     "./thread-origin": "./src/threadOrigin.ts",
     "./unconfirmed-side-chat-fork": "./src/unconfirmedSideChatFork.ts",
