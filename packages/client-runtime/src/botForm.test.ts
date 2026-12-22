@@ -37,7 +37,6 @@ const bot = (
   isPrimary: false,
   modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku" },
   runtimeMode: "full-access",
-  skills: [],
   systemPromptMode: "custom",
   muted: false,
   threadId: ThreadId.make(`thread-${slug}`),

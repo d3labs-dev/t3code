@@ -32,7 +32,6 @@ export type SettingsPath =
   | "/settings/threads"
   | "/settings/browser"
   | "/settings/devices"
-  | "/settings/bots"
   | "/settings/scheduled-tasks"
   | "/settings/source-control"
   | "/settings/worktrees"
@@ -65,7 +64,6 @@ export interface SettingsSearchItem {
   readonly windowsOnly?: boolean;
   readonly releaseChannelOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
-  readonly botsOnly?: boolean;
   /** Shown when Tools is available on a connected environment. */
   readonly mcpGatewayOnly?: boolean;
   readonly cloudOnly?: boolean;
@@ -100,7 +98,6 @@ export interface SettingsSearchAvailability {
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
-  readonly hasBotsEnvironment?: boolean;
   readonly hasMcpGatewayEnvironment?: boolean;
 }
 
@@ -117,7 +114,6 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
-  "/settings/bots": msg("Bots"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
@@ -168,7 +164,6 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",
-      "/settings/bots",
       "/settings/scheduled-tasks",
     ],
   },
@@ -189,25 +184,15 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
 
 /**
  * Sidebar groups. Secrets shows only when some environment's server enables secret providers, and
- * Tools when an environment has MCP servers to manage or the Labs gateway on, and Bots only when
- * one runs Bots.
+ * Tools when an environment has MCP servers to manage or the Labs gateway on.
  */
-export function settingsNavGroups(available: {
-  readonly secretProviders: boolean;
-  readonly mcpGateway: boolean;
-  readonly bots: boolean;
-}) {
-  const hidden: SettingsPath[] = [];
-  if (!available.secretProviders) hidden.push("/settings/secrets");
-  if (!available.mcpGateway) hidden.push("/settings/tools");
-  if (!available.bots) hidden.push("/settings/bots");
-  const key = hidden.join(",");
-  let groups = NAV_GROUPS_BY_AVAILABILITY.get(key);
-  if (!groups) {
-    groups = navGroupsWithout(new Set(hidden));
-    NAV_GROUPS_BY_AVAILABILITY.set(key, groups);
-  }
-  return groups;
+export function settingsNavGroups(
+  hasSecretProvidersEnvironment: boolean,
+  hasMcpGatewayEnvironment: boolean,
+) {
+  return NAV_GROUPS_BY_AVAILABILITY[
+    `${hasSecretProvidersEnvironment ? 1 : 0}${hasMcpGatewayEnvironment ? 1 : 0}`
+  ]!;
 }
 
 const navGroupsWithout = (hidden: ReadonlySet<string>) =>
@@ -217,7 +202,12 @@ const navGroupsWithout = (hidden: ReadonlySet<string>) =>
   }));
 
 /** Built once per combination, so the sidebar gets a stable list. */
-const NAV_GROUPS_BY_AVAILABILITY = new Map<string, ReturnType<typeof navGroupsWithout>>();
+const NAV_GROUPS_BY_AVAILABILITY: Readonly<Record<string, ReturnType<typeof navGroupsWithout>>> = {
+  "11": navGroupsWithout(new Set()),
+  "10": navGroupsWithout(new Set(["/settings/tools"])),
+  "01": navGroupsWithout(new Set(["/settings/secrets"])),
+  "00": navGroupsWithout(new Set(["/settings/secrets", "/settings/tools"])),
+};
 
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {
   return `keybinding-${command}` as const;
@@ -318,20 +308,6 @@ const SETTINGS_SEARCH_ITEMS = [
         "disk storage automatic delete deleted archived threads old inactive merged settled unchanged worktrees retention days project inherit off custom",
       ),
     ],
-  },
-  {
-    id: "bots-skills-library",
-    title: msg("Skills library folder"),
-    to: "/settings/bots",
-    searchTerms: [msg("bots skills library folder agents claude path")],
-    botsOnly: true,
-  },
-  {
-    id: "bots-shared-skills",
-    title: msg("Skills for all Bots"),
-    to: "/settings/bots",
-    searchTerms: [msg("bots shared skills every bot common default")],
-    botsOnly: true,
   },
   {
     id: "storage-worktrees-location",
@@ -1833,7 +1809,6 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/threads": null,
   "/settings/browser": null,
   "/settings/devices": null,
-  "/settings/bots": "environment-defaults",
   "/settings/source-control": "environment-defaults",
   "/settings/worktrees": "project-defaults",
   "/settings/connections": "connections",
@@ -1984,8 +1959,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
-      (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true) &&
-      (!item.botsOnly || availability.hasBotsEnvironment === true),
+      (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true),
   );
 }
 

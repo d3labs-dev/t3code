@@ -74,7 +74,7 @@ describe("BotListResult", () => {
             modelSelection: { instanceId: "claudeAgent", model: "claude-haiku" },
             runtimeMode: "full-access",
             tools: ["Read"],
-            skills: [],
+            skills: ["grilling"],
             systemPromptMode: "custom",
             muted: false,
             threadId: "thread-1",
@@ -92,9 +92,10 @@ describe("BotListResult", () => {
     expect(decoded.bots.map(({ status, since }) => ({ status, since }))).toEqual([
       { status: "working", since: 0 },
     ]);
-    // Apps installed before every Bot had the same tools drop a Bot that lacks this field.
+    // Apps installed before every Bot had the same tools and skills drop a Bot without these fields.
     expect(decoded.bots[0]?.bot).not.toHaveProperty("tools");
-    expect(encodeListResult(decoded).bots[0]?.bot).toMatchObject({ tools: [] });
+    expect(decoded.bots[0]?.bot).not.toHaveProperty("skills");
+    expect(encodeListResult(decoded).bots[0]?.bot).toMatchObject({ tools: [], skills: [] });
   });
 });
 

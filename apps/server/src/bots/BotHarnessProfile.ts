@@ -246,7 +246,6 @@ const setupSections = ({ bot, documents, roster, peers, openTasks, threadTitles 
   now: documentSection(documents, "now"),
   memory: documentSection(documents, "memory"),
   roster: rosterSection(bot, roster),
-  skills: ["## Skills", "", bot.skills.length === 0 ? "(none)" : bot.skills.join(", ")].join("\n"),
   tasks: openTasksSection(bot, openTasks, peers, threadTitles),
 });
 
@@ -281,32 +280,22 @@ export const buildBotHarnessProfile = (
 const failed = (message: string) => (cause: unknown) =>
   new BotError({ code: "operation_failed", message, cause });
 
-/** The thread's Bot, holding every library skill it has: its own, then the shared ones. */
-const findBot = Effect.fn("BotHarnessProfile.findBot")(function* (threadId: ThreadId) {
-  const store = yield* BotStore.BotStore;
-  const folders = yield* BotFolders.BotFolders;
-  const found = yield* store.findByThreadId(threadId);
-  if (Option.isNone(found)) return found;
-  const sharedSkills = yield* folders.sharedSkills;
-  return Option.some<BotRecord>({
-    ...found.value,
-    skills: [...new Set([...found.value.skills, ...sharedSkills])],
-  });
-});
-
 /** None for any thread that is not a bot's. Reads only storage, so the provider layer can use it. */
 export const resolveBotHarnessProfile = Effect.fn("BotHarnessProfile.resolve")(function* (
   threadId: ThreadId,
 ) {
   const folders = yield* BotFolders.BotFolders;
-  const found = yield* findBot(threadId).pipe(Effect.mapError(failed("Couldn't read the Bot.")));
+  const store = yield* BotStore.BotStore;
+  const found = yield* store
+    .findByThreadId(threadId)
+    .pipe(Effect.mapError(failed("Couldn't read the Bot.")));
   if (Option.isNone(found)) return Option.none<BotHarnessProfile>();
   const bot = found.value;
   const [setup, skillPlugin] = yield* Effect.all(
     [
       readBotSetup(bot),
       folders
-        .linkSkills(bot.folderPath, bot.skills)
+        .linkSkills(bot.folderPath)
         .pipe(Effect.mapError(failed("Couldn't link the Bot's skills."))),
     ],
     { concurrency: "unbounded" },
@@ -381,7 +370,7 @@ const pendingBotUpdate = Effect.fn("BotHarnessProfile.pendingUpdate")(function* 
   nativeThreadId: string | null,
 ) {
   const store = yield* BotStore.BotStore;
-  const found = yield* findBot(threadId);
+  const found = yield* store.findByThreadId(threadId);
   if (nativeThreadId === null || Option.isNone(found))
     return Option.none<BotHarnessResolver.BotUpdate>();
   const bot = found.value;
@@ -486,5 +475,18 @@ export const layerBotHarnessResolver = Layer.effect(
         );
       }, failClosed),
     };
+  }),
+);
+
+/** Lets a composer offer a Bot's own skills instead of the machine's. */
+export const layerBotFolderSkills = Layer.effect(
+  BotHarnessResolver.BotFolderSkills,
+  Effect.gen(function* () {
+    const folders = yield* BotFolders.BotFolders;
+    const path = yield* Path.Path;
+    return (cwd: string) =>
+      path.dirname(cwd) === folders.root
+        ? Effect.asSome(folders.listSkills(cwd))
+        : Effect.succeedNone;
   }),
 );

@@ -32,7 +32,6 @@ const bot = (slug: string): BotRecord => ({
   isPrimary: false,
   modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku-4-5" },
   runtimeMode: "full-access",
-  skills: [],
   systemPromptMode: "custom",
   muted: false,
   threadId: ThreadId.make(`thread-${slug}`),
@@ -229,37 +228,41 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("keeps loading, updating and adding Bots beside tool lists saved by older servers", () =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-store-" });
-    const config = ServerConfig.layerTest(baseDir, baseDir);
-    const { stateDir } = yield* ServerConfig.ServerConfig.pipe(Effect.provide(config));
-    const withStore = <A, E>(body: (store: BotStore.BotStore["Service"]) => Effect.Effect<A, E>) =>
-      BotStore.BotStore.pipe(
-        Effect.flatMap(body),
-        Effect.provide(BotStore.layer.pipe(Layer.provide(config))),
+it.effect(
+  "keeps loading, updating and adding Bots beside tool and skill lists saved by older servers",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-store-" });
+      const config = ServerConfig.layerTest(baseDir, baseDir);
+      const { stateDir } = yield* ServerConfig.ServerConfig.pipe(Effect.provide(config));
+      const withStore = <A, E>(
+        body: (store: BotStore.BotStore["Service"]) => Effect.Effect<A, E>,
+      ) =>
+        BotStore.BotStore.pipe(
+          Effect.flatMap(body),
+          Effect.provide(BotStore.layer.pipe(Layer.provide(config))),
+        );
+      const reader = bot("reader");
+      yield* withStore((store) => store.insert(reader));
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE bots SET tools_json = '["Read","CodingThreads"]', skills_json = '["grilling"]'`;
+        yield* sql`PRAGMA user_version = 1`;
+      }).pipe(
+        Effect.provide(NodeSqliteClient.layer({ filename: path.join(stateDir, "bots.sqlite") })),
       );
-    const reader = bot("reader");
-    yield* withStore((store) => store.insert(reader));
-    yield* Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE bots SET tools_json = '["Read","CodingThreads"]'`;
-      yield* sql`PRAGMA user_version = 1`;
-    }).pipe(
-      Effect.provide(NodeSqliteClient.layer({ filename: path.join(stateDir, "bots.sqlite") })),
-    );
 
-    const engineer = bot("engineer");
-    yield* withStore((store) =>
-      Effect.all([store.update({ ...reader, role: "Reads" }), store.insert(engineer)]),
-    );
-    assert.deepStrictEqual(yield* withStore((store) => store.list({ includeArchived: true })), [
-      { ...reader, role: "Reads" },
-      engineer,
-    ]);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      const engineer = bot("engineer");
+      yield* withStore((store) =>
+        Effect.all([store.update({ ...reader, role: "Reads" }), store.insert(engineer)]),
+      );
+      assert.deepStrictEqual(yield* withStore((store) => store.list({ includeArchived: true })), [
+        { ...reader, role: "Reads" },
+        engineer,
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("never shows a Bot news again when an older turn records after a newer one", () =>

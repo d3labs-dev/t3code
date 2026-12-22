@@ -3,6 +3,7 @@ import {
   type ClaudeSettings,
   type ModelCapabilities,
   type ServerProvider,
+  type ServerProviderSkill,
   type ServerProviderModel,
   type ServerProviderSlashCommand,
   type ServerProviderResetCredits,
@@ -735,6 +736,8 @@ export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnaps
   machineSnapshot: ServerProvider,
   cwd: string,
   environment?: NodeJS.ProcessEnv,
+  /** Set when `cwd` is a Bot's folder: its sessions load these and none of the machine's. */
+  botSkills?: ReadonlyArray<ServerProviderSkill>,
 ): Effect.fn.Return<
   ProviderWorkspaceSnapshot,
   never,
@@ -752,12 +755,15 @@ export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnaps
     probeResult && Result.isSuccess(probeResult) ? probeResult.success : undefined;
   return {
     ...machineSnapshot,
-    skills,
+    skills: botSkills ?? skills,
     // With no answer from the workspace (a failed probe or a deleted worktree), the machine
     // probe's commands are the best known list.
     slashCommands: dedupeSlashCommands([
       COMPACT_SLASH_COMMAND,
-      ...(capabilities?.slashCommands ?? machineSnapshot.slashCommands),
+      ...(capabilities?.slashCommands ?? machineSnapshot.slashCommands).filter(
+        (command) =>
+          botSkills === undefined || !skills.some((skill) => skill.name === command.name),
+      ),
     ]),
     slashCommandsPending: cwdExists && !capabilities,
   };

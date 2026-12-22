@@ -66,7 +66,6 @@ const bot = (
   isPrimary: false,
   modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku" },
   runtimeMode: "full-access",
-  skills: [],
   systemPromptMode: "custom",
   muted: false,
   threadId: ThreadId.make(`thread-${slug}`),
@@ -314,9 +313,7 @@ describe("botsLive", () => {
         }),
       ),
     );
-    const roster = createBotsEnvironmentAtoms(runtime, {
-      serverConfigValueAtom: () => Atom.make(null),
-    }).botsLive({
+    const roster = createBotsEnvironmentAtoms(runtime).botsLive({
       environmentId: local,
       input: { includeArchived: true },
     });
@@ -662,9 +659,7 @@ describe("botTasks", () => {
             Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
         } as EnvironmentRegistry.EnvironmentRegistry["Service"]),
       );
-      const { botsLive, botTasks } = createBotsEnvironmentAtoms(runtime, {
-        serverConfigValueAtom: () => Atom.make(null),
-      });
+      const { botsLive, botTasks } = createBotsEnvironmentAtoms(runtime);
       const registry = AtomRegistry.make();
       yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
       const tasks = botTasks({ environmentId, input: { botId } });

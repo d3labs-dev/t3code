@@ -96,7 +96,6 @@ it.effect(
           model: "claude-haiku-4-5",
         },
         runtimeMode: "full-access",
-        skills: [],
         systemPromptMode: "custom",
         muted: false,
         threadId: ThreadId.make("thread-spook"),
@@ -138,7 +137,7 @@ it.effect(
         Effect.provide(
           Layer.mergeAll(
             BotStore.layer,
-            BotFolders.layer.pipe(Layer.provide(settingsLayer)),
+            BotFolders.layer,
             settingsLayer,
             Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
           ).pipe(Layer.provide(config)),

@@ -53,13 +53,11 @@ import { reportBotFailure, useOpenThreadInMode, useUpdateBot } from "./botAction
 import { BotModelPicker, useBotModelChoice } from "./botFormControls";
 import { BotIconRulesSection } from "./BotIconRulesSection";
 import { BotIdentityPicker } from "./BotIdentityPicker";
-import { BotSkillsField } from "./BotSkillsField";
 import { type BotSettingsTab, useBotsUiStore } from "./botsUiStore";
 
 const TABS = [
   { id: "profile", label: msg("Profile") },
   { id: "soul", label: msg("Soul & Memory") },
-  { id: "skills", label: msg("Skills") },
 ] as const satisfies ReadonlyArray<{ id: BotSettingsTab; label: string }>;
 
 const SYSTEM_PROMPT_MODES: Record<BotSystemPromptMode, string> = {
@@ -216,7 +214,7 @@ function BotSettingsDialogBody(props: {
               editable={editable}
               set={set}
             />
-          ) : tab === "soul" ? (
+          ) : (
             <SoulSection
               folderPath={bot.folderPath}
               saved={savedDocuments}
@@ -227,15 +225,6 @@ function BotSettingsDialogBody(props: {
               onChange={(id, value) =>
                 setDocumentDrafts((current) => ({ ...current, [id]: value }))
               }
-            />
-          ) : (
-            <BotSkillsField
-              environmentId={environmentId}
-              botId={bot.id}
-              botName={shown.name}
-              selected={shown.skills}
-              disabled={!editable}
-              onChange={(skills) => set({ skills })}
             />
           )}
         </WizardPanel>

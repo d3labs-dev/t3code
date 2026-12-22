@@ -29,7 +29,6 @@ import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { cn } from "../../lib/cn";
 import { botsEnvironment, useBotDetail, useBotIconRules, useBotsIndex } from "../../state/bots";
-import { useServerConfigs } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BotAvatar } from "./BotAvatar";
 import {
@@ -135,8 +134,6 @@ function BotSettingsSheetBody(props: {
   const editable = canUpdate && !busy;
 
   const model = useBotModelChoice(environmentId, shown.modelSelection);
-  const sharedSkills = useServerConfigs().get(environmentId)?.settings.botSharedSkills ?? [];
-  const skillsOn = [...new Set([...sharedSkills, ...shown.skills])];
 
   const groupSuggestions = botGroupSuggestions(index, environmentId);
 
@@ -404,40 +401,6 @@ function BotSettingsSheetBody(props: {
                   <Text className="min-w-0 flex-1 text-sm text-foreground" numberOfLines={1}>
                     {model.label ?? shown.modelSelection.model}
                   </Text>
-                  <SymbolView
-                    name="chevron.right"
-                    size={12}
-                    tintColorClassName="accent-foreground-muted"
-                  />
-                </Pressable>
-              </ListSection>
-
-              <ListSection title={gt`Skills`}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    navigation.navigate("BotSkills", {
-                      formKey,
-                      environmentId: String(environmentId),
-                      botId: String(bot.id),
-                      botName: shown.name.trim() || bot.name,
-                      skills: shown.skills,
-                      editable,
-                    });
-                  }}
-                  className="flex-row items-center justify-between gap-2 px-4 py-3 active:opacity-75"
-                >
-                  <View className="min-w-0 flex-1 gap-1">
-                    <Text className="text-sm text-foreground">
-                      {gt`${{ count: skillsOn.length }} on`}
-                    </Text>
-                    {skillsOn.length > 0 ? (
-                      <Text className="text-xs text-foreground-muted" numberOfLines={2}>
-                        {skillsOn.join(" · ")}
-                      </Text>
-                    ) : null}
-                  </View>
                   <SymbolView
                     name="chevron.right"
                     size={12}

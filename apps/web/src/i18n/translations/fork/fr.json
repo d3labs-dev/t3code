@@ -85,7 +85,6 @@
   "3981f40670d29493": "principal",
   "e3da0ad8959ecd91": "modèle",
   "02eb6ef5d2f85497": "accès",
-  "1ce2e387f5772ca1": "compétences",
   "0d918ee2a738131c": "prompt système",
   "4e6d5d6cc559db54": "SOUL",
   "374085e9f23e4b35": ["Modifié : ", ["fields"]],
@@ -251,43 +250,6 @@
       "v": "v"
     }
   ],
-  "f94b108e02cc9706": [["on"], " on · ", ["total"], " in library"],
-  "104e6fc8494769de": [
-    "From ",
-    ["folder"],
-    " on this environment. ",
-    ["name"],
-    " can use only the skills on."
-  ],
-  "9419d9e98aa47209": "local",
-  "e59856a251390a12": "Loading skills…",
-  "7471fda5dad07d13": ["No skills in ", ["folder"], " on this environment."],
-  "9c609f3243355926": ["No skills match “", ["query"], "”."],
-  "56b74515b80d312a": "Search skills",
-  "26e56746321a6c45": [
-    "Search ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " skill"],
-        "other": [["count"], " skills"]
-      }
-    ],
-    " by name, description or pack"
-  ],
-  "5ea1b8fbe375c8c0": ["Uniquement ", ["name"]],
-  "1247dc5fd01e9ba9": "Not in library",
-  "330fba37a5e6c56b": ["Library · ", ["count"]],
-  "6ecbb736f54a0dab": [["on"], " of ", ["total"], " on"],
-  "77b272969ad5d1f1": "Turn all on",
-  "013e218976cd7ff6": "Turn all off",
-  "679d3abddf07b649": "Ce bot uniquement",
-  "75374c447a11e244": "Remplace le skill partagé",
-  "14f2513b7b73f816": "Tous les bots ont ce skill. Modifiez-le dans Paramètres, sous Bots.",
-  "346336d4d231c921": "Tous les bots",
-  "59a3c984e3c75a5a": ["Runs only when someone types /", ["name"], " in the Bot's thread."],
-  "d3a66f4e89590a90": "user-only",
   "187834d342d41e2d": [
     "Supervisé par",
     " ",
@@ -348,27 +310,9 @@
   "fbd955353d0ea64f": "Développer la carte",
   "060ef5a8655c939a": "Réduire la carte",
   "e8e8dce93d7db16e": ["Se connecter pour ", ["title"]],
-  "154dae7d9eb3622c": "Dossier dont le dossier skills/ fournit les skills des bots, comme ~/.agents ou ~/.claude. Laissez vide pour utiliser ~/.agents.",
-  "a782991cdd9b71a7": "Utilisez un dossier absolu ou commençant par ~/, comme ~/.claude.",
-  "a17822849aa8251a": "Réinitialiser le dossier de la bibliothèque de skills",
-  "253f24b0b5bc36cc": "Dossier de la bibliothèque de skills",
-  "1d222d849456d1a1": "Tous les bots de cet environnement ont les skills activés ici. Les paramètres de chaque bot en ajoutent d’autres pour ce bot.",
-  "aac385fa2f2fe82a": "Désactiver les skills de tous les bots",
-  "b34243ed4871411f": "Connectez un environnement pour modifier les paramètres de ses bots.",
-  "bae41429fc844251": [
-    "Mettez à jour T3 Code sur ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " pour modifier les paramètres de ses bots."
-  ],
   "32111e0efc4c768e": "Se reconnecter",
   "aee8c0b45e829761": "Événements récents transmis par son serveur MCP.",
   "c41ff4def434be64": "Arrière-plan personnalisé",
-  "9ee69f50e0f95e40": "bots skills bibliothèque dossier agents claude chemin",
-  "9a18d7e3ff10b1cb": "Skills pour tous les bots",
-  "f477934469524bf5": "bots skills partagés tous les bots communs par défaut",
   "920eed47f4a3d6ba": "image fond d’écran tramage photo shader filtre rotation diaporama personnaliser basculer afficher masquer",
   "7dfd5382ceb6ade8": "Thème aux couleurs de l’image",
   "36249e1c24765287": "thème depuis image couleurs material you couleur dynamique fond d’écran palette accent teinte arrière-plan",

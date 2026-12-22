@@ -11,7 +11,7 @@ import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReact
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
 import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQuestionReactor.ts";
 import * as BotFolders from "./bots/BotFolders.ts";
-import { layerBotHarnessResolver } from "./bots/BotHarnessProfile.ts";
+import { layerBotFolderSkills, layerBotHarnessResolver } from "./bots/BotHarnessProfile.ts";
 import { retireBotFeatures } from "./bots/BotFeatureRetirement.ts";
 import * as Scheduler from "./scheduling/Scheduler.ts";
 import * as BotService from "./bots/BotService.ts";
@@ -675,11 +675,8 @@ const layerCloudManagedEndpointRuntime = Layer.mergeAll(
 );
 
 // One store and folder cache for the Claude adapter's profile reads and BotService: layers memoize by reference.
-const layerBotStorage = Layer.mergeAll(
-  BotStore.layer,
-  BotFolders.layer.pipe(Layer.provide(layerServerSettings)),
-);
-const layerBotHarness = layerBotHarnessResolver.pipe(
+const layerBotStorage = Layer.mergeAll(BotStore.layer, BotFolders.layer);
+const layerBotHarness = Layer.merge(layerBotHarnessResolver, layerBotFolderSkills).pipe(
   Layer.provide(layerBotStorage),
   Layer.provide(ProjectionStoreV2.layer),
 );

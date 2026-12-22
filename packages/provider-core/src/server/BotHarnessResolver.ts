@@ -1,4 +1,9 @@
-import { ThreadId, type BotHarnessProfile, type ProviderDriverKind } from "@t3tools/contracts";
+import {
+  ThreadId,
+  type BotHarnessProfile,
+  type ProviderDriverKind,
+  type ServerProviderSkill,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -47,6 +52,11 @@ export class BotHarnessResolver extends Context.Reference<{
 }>("t3/orchestration-v2/BotHarnessResolver", {
   defaultValue: () => ({ resolve: none, pendingUpdate: none }),
 }) {}
+
+/** The skills a Bot's folder gives its sessions, or none for a folder that is not a Bot's. */
+export class BotFolderSkills extends Context.Reference<
+  (cwd: string) => Effect.Effect<Option.Option<ReadonlyArray<ServerProviderSkill>>>
+>("t3/orchestration-v2/BotFolderSkills", { defaultValue: () => none }) {}
 
 /** A Bot thread's profile as instruction text, empty for any other thread. */
 export const readBotInstructions = (

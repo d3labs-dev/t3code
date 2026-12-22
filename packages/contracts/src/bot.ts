@@ -124,25 +124,26 @@ const BotEditableFields = {
   isPrimary: Schema.Boolean,
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
-  skills: BotNames,
   systemPromptMode: BotSystemPromptMode,
 };
 
-/** Sent as `[]` and never read. Delete it once the installed apps no longer require the field. */
-const legacyTools = {
-  tools: Schema.optionalKey(Schema.Unknown).pipe(
-    Schema.decodeTo(Schema.optionalKey(Schema.Never), {
-      decode: SchemaGetter.omit(),
-      encode: SchemaGetter.transformOptional(() => Option.some([])),
-    }),
-  ),
-};
+const legacyEmptyList = Schema.optionalKey(Schema.Unknown).pipe(
+  Schema.decodeTo(Schema.optionalKey(Schema.Never), {
+    decode: SchemaGetter.omit(),
+    encode: SchemaGetter.transformOptional(() => Option.some([])),
+  }),
+);
+
+/** Sent as `[]` and never read. Delete both once the installed apps no longer require the fields. */
+const legacyTools = { tools: legacyEmptyList };
+const legacySkills = { skills: legacyEmptyList };
 
 export const BotRecord = Schema.Struct({
   id: BotId,
   slug: BotSlug,
   ...BotEditableFields,
   ...legacyTools,
+  ...legacySkills,
   muted: Schema.Boolean,
   threadId: ThreadId,
   folderPath: TrimmedNonEmptyString,
@@ -194,7 +195,7 @@ export const BotTask = Schema.Union([
 export type BotTask = typeof BotTask.Type;
 
 export const BotSkillPlugin = Schema.Struct({
-  /** A Claude Code plugin folder that links only the Bot's chosen skills. */
+  /** A Claude Code plugin folder that links only the Bot's skills. */
   path: TrimmedNonEmptyString,
   /** Named as Claude Code names them, `<plugin>:<skill>`. */
   skills: Schema.Array(ServerProviderSkill),
@@ -202,28 +203,6 @@ export const BotSkillPlugin = Schema.Struct({
   readRoots: BotNames,
 });
 export type BotSkillPlugin = typeof BotSkillPlugin.Type;
-
-export const BotLibrarySkill = Schema.Struct({
-  ...Struct.pick(ServerProviderSkill.fields, ["name", "description", "userInvocationOnly"]),
-  /** Where the skills installer got it: the repo, then the plugin inside it. Absent if added by hand. */
-  pack: Schema.optionalKey(TrimmedNonEmptyString),
-});
-export type BotLibrarySkill = typeof BotLibrarySkill.Type;
-
-export const BotSkillLibraryInput = Schema.Struct({
-  /** Absent lists the library alone, for the server settings that pick from it. */
-  botId: Schema.optionalKey(BotId),
-});
-export type BotSkillLibraryInput = typeof BotSkillLibraryInput.Type;
-
-export const BotSkillLibraryResult = Schema.Struct({
-  /** The `skills/` folder of the library the server settings name, resolved on its host. */
-  libraryPath: TrimmedNonEmptyString,
-  skills: ForwardCompatibleArray(BotLibrarySkill),
-  /** In the Bot's own `skills/` folder: always on for it, and over a library skill of the same name. */
-  botSkills: ForwardCompatibleArray(BotLibrarySkill),
-});
-export type BotSkillLibraryResult = typeof BotSkillLibraryResult.Type;
 
 export const BotHarnessProfile = Schema.Struct({
   botId: BotId,

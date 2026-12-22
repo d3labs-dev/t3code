@@ -73,7 +73,6 @@ import { ThreadPullRequestsSheet } from "./features/threads/ThreadPullRequestsSh
 import { ThreadGroupEditSheet } from "./features/threads/ThreadGroupEditSheet";
 import { ThreadAgentsSheet } from "./features/threads/ThreadAgentsSheet";
 import { BotModelSheet } from "./features/bots/BotModelSheet";
-import { BotSharedSkillsSheet, BotSkillsSheet } from "./features/bots/BotSkillsSheet";
 import { BotSettingsSheet } from "./features/bots/BotSettingsSheet";
 import { NewBotSheet } from "./features/bots/NewBotSheet";
 import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
@@ -164,7 +163,6 @@ import { SettingsAboutRouteScreen } from "./features/settings/SettingsAboutRoute
 import { SettingsNotificationsRouteScreen } from "./features/settings/SettingsNotificationsRouteScreen";
 import { SettingsRouteScreen } from "./features/settings/SettingsRouteScreen";
 import { SettingsLabsRouteScreen } from "./features/settings/ThreadSettingsSections";
-import { SettingsBotsRouteScreen } from "./features/settings/SettingsBotsRouteScreen";
 import { SettingsEnvironmentFilterProvider } from "./features/settings/settings-environment-filter";
 import { openSettings, settingsOpenIn } from "./features/settings/settings-navigation";
 import { DEFAULT_SETTINGS_PAGE } from "./features/layout/workspace/workspace-tab-navigation";
@@ -198,7 +196,6 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsEnvironmentAgentBehavior: msg("Threads"),
   SettingsWorktrees: msg("Worktrees"),
   SettingsLabs: msg("Labs"),
-  SettingsBots: msg("Bots"),
   SettingsProviderAccounts: msg("Providers"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsNotifications: msg("Notifications"),
@@ -312,11 +309,6 @@ const SETTINGS_SCREENS = {
   SettingsLabs: createNativeStackScreen({
     screen: SettingsLabsRouteScreen,
     linking: "settings/labs",
-    options: settingsPage(),
-  }),
-  SettingsBots: createNativeStackScreen({
-    screen: SettingsBotsRouteScreen,
-    linking: "settings/bots",
     options: settingsPage(),
   }),
   SettingsProviderAccounts: createNativeStackScreen({
@@ -873,14 +865,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
     BotModel: createNativeStackScreen({
       screen: BotModelSheet,
       options: THREAD_SETTINGS_ROUTE,
-    }),
-    BotSkills: createNativeStackScreen({
-      screen: BotSkillsSheet,
-      options: sheetRoute({ detent: 0.9, android: "card" }),
-    }),
-    BotSharedSkills: createNativeStackScreen({
-      screen: BotSharedSkillsSheet,
-      options: sheetRoute({ detent: 0.9, android: "card" }),
     }),
     LinkedThread: createNativeStackScreen({
       screen: LinkedThreadSheet,

@@ -29,14 +29,6 @@ export function useHasSecretProvidersEnvironment() {
   );
 }
 
-/** Any environment whose server runs Bots; gates the Bots page, nav and search. */
-export function useHasBotsEnvironment() {
-  const { environments } = useEnvironments();
-  return environments.some(
-    (environment) => environment.serverConfig?.environment.capabilities.botSkillsLibrary === true,
-  );
-}
-
 /** Keep Tools reachable after removal so the user can turn an agent's server back on. */
 export function useHasMcpGatewayEnvironment() {
   const { environments } = useEnvironments();
@@ -81,7 +73,6 @@ export function useAvailableSettingsSearchItems() {
         environment.serverConfig.managedPolicy?.limits?.providers?.allowedDrivers === undefined,
     ) === true;
   const hasSecretProvidersEnvironment = useHasSecretProvidersEnvironment();
-  const hasBotsEnvironment = useHasBotsEnvironment();
   const hasMcpGatewayEnvironment = useHasMcpGatewayEnvironment();
   const hasThreadAutoSettlement =
     getThreadAutoSettlementSearchAvailability(environments).eligibleEnvironmentIds.length > 0;
@@ -118,7 +109,6 @@ export function useAvailableSettingsSearchItems() {
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
     hasSecretProvidersEnvironment,
-    hasBotsEnvironment,
     hasMcpGatewayEnvironment,
   });
 }

@@ -192,7 +192,6 @@ const withBotTools = <A, E>(
             Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
             Layer.provide(Layer.succeed(HostProcess.HomeDirectory, baseDir)),
             Layer.provide(NodeCrypto.layer),
-            Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
           ),
           Layer.mock(ThreadManagement.ThreadManagementService)({
             getThreadShell: (threadId) =>

@@ -4074,10 +4074,6 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "bot.id": input.botId ?? "all" }).pipe(
               Effect.andThen(bots.listTasks(input)),
             ),
-          [WS_METHODS.botsListSkillLibrary]: (input) =>
-            Effect.annotateCurrentSpan(
-              input.botId === undefined ? {} : { "bot.id": input.botId },
-            ).pipe(Effect.andThen(bots.listSkillLibrary(input))),
           [WS_METHODS.botsIconRules]: (input) => bots.listIconRules(input),
           [WS_METHODS.serverSearchAcpRegistry]: (input) =>
             acpRegistryCatalog

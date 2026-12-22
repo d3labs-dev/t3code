@@ -78,7 +78,11 @@ import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as BotFolders from "./BotFolders.ts";
-import { layerBotHarnessResolver, resolveBotHarnessProfile } from "./BotHarnessProfile.ts";
+import {
+  layerBotFolderSkills,
+  layerBotHarnessResolver,
+  resolveBotHarnessProfile,
+} from "./BotHarnessProfile.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
@@ -466,8 +470,6 @@ const makeHarness = Effect.gen(function* () {
   });
 
   const schedulerPasses = new Map<string, Effect.Effect<void>>();
-  // One layer value, so Bot folders read the settings a test changes.
-  const settingsLayer = ServerSettings.ServerSettingsService.layerTest();
   const layer = BotService.layer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(
@@ -486,7 +488,6 @@ const makeHarness = Effect.gen(function* () {
           Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
           Layer.provide(Layer.succeed(HostProcess.HomeDirectory, home)),
           Layer.provide(NodeCrypto.layer),
-          Layer.provide(settingsLayer),
         ),
         projectsLayer,
         launchLayer,
@@ -528,7 +529,7 @@ const makeHarness = Effect.gen(function* () {
             ),
         }),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-        settingsLayer,
+        ServerSettings.ServerSettingsService.layerTest(),
         ServerConfig.layerTest(baseDir, baseDir),
       ),
     ),
@@ -612,7 +613,7 @@ const withBots = <A, E>(
     | BotStore.BotStore
     | BotFolders.BotFolders
     | ProjectionStore.ProjectionStoreV2
-    | ServerSettings.ServerSettingsService
+    | ServerConfig.ServerConfig
   >,
 ) =>
   Effect.gen(function* () {
@@ -1693,61 +1694,46 @@ it.effect(
     ),
 );
 
-it.effect(
-  "links a Bot's own and shared skills, and tells its session once when their names change",
-  () =>
-    withBots((harness, bots) =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const resolver = yield* BotHarnessResolver.BotHarnessResolver;
-        const settings = yield* ServerSettings.ServerSettingsService;
-        const skillFolder = path.join(harness.home, ".agents", "skills", "grilling");
-        yield* fileSystem.makeDirectory(skillFolder, { recursive: true });
-        const describeSkill = (description: string) =>
-          fileSystem.writeFileString(
-            path.join(skillFolder, "SKILL.md"),
-            `---\nname: grilling\ndescription: ${description}\n---\n`,
-          );
-        yield* describeSkill("Grill a plan.");
-        const bot = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
-        const thread = { threadId: bot.threadId, cwd: bot.folderPath };
-        const turn = (skills: ReadonlyArray<string>, shared: ReadonlyArray<string> = []) =>
-          Effect.gen(function* () {
-            yield* bots.update({ botId: bot.id, skills });
-            yield* settings.updateSettings({ botSharedSkills: shared });
-            const profile = Option.getOrThrow(yield* resolver.resolve(thread));
-            const update = Option.getOrThrow(
-              yield* resolver.pendingUpdate({ ...thread, nativeThreadId: "session" }),
-            );
-            yield* update.record("session");
-            return [update.text, profile.skillPlugin?.skills.map((skill) => skill.name)];
-          });
-        const notice = (skills: string) =>
-          `<bot-update>\nYour Bot setup changed. Any section below replaces the one in your instructions.\n\n## Skills\n\n${skills}\n</bot-update>`;
-
-        const first = yield* turn([]);
-        const added = yield* turn(["grilling"]);
-        yield* describeSkill("Grill a plan until it holds.");
-        const relinked = yield* turn(["grilling"]);
-        const removed = yield* turn([]);
-        const shared = yield* turn([], ["grilling"]);
-        const sharedAndOwn = yield* turn(["grilling"], ["grilling"]);
-        const unshared = yield* turn(["grilling"]);
-        assert.deepStrictEqual(
-          [first, added, relinked, removed, shared, sharedAndOwn, unshared],
-          [
-            ["", undefined],
-            [notice("grilling"), ["agents:grilling"]],
-            ["", ["agents:grilling"]],
-            [notice("(none)"), undefined],
-            [notice("grilling"), ["agents:grilling"]],
-            ["", ["agents:grilling"]],
-            ["", ["agents:grilling"]],
-          ],
+it.effect("gives a Bot the server's library skills without telling its session about them", () =>
+  withBots((_harness, bots) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const resolver = yield* BotHarnessResolver.BotHarnessResolver;
+      const { baseDir } = yield* ServerConfig.ServerConfig;
+      const bot = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
+      const thread = { threadId: bot.threadId, cwd: bot.folderPath };
+      const turn = Effect.gen(function* () {
+        const profile = Option.getOrThrow(yield* resolver.resolve(thread));
+        const update = Option.getOrThrow(
+          yield* resolver.pendingUpdate({ ...thread, nativeThreadId: "session" }),
         );
-      }).pipe(Effect.provide(layerBotHarnessResolver)),
-    ),
+        yield* update.record("session");
+        return [update.text, profile.skillPlugin?.skills.map((skill) => skill.name)];
+      });
+
+      const before = yield* turn;
+      const skillFolder = path.join(baseDir, "bot-library", "skills", "grilling");
+      yield* fileSystem.makeDirectory(skillFolder, { recursive: true });
+      yield* fileSystem.writeFileString(
+        path.join(skillFolder, "SKILL.md"),
+        "---\nname: grilling\ndescription: Grill a plan.\n---\n",
+      );
+      assert.deepStrictEqual(
+        [before, yield* turn],
+        [
+          ["", undefined],
+          ["", ["agents:grilling"]],
+        ],
+      );
+
+      const skillsIn = yield* BotHarnessResolver.BotFolderSkills;
+      const names = (cwd: string) =>
+        skillsIn(cwd).pipe(Effect.map(Option.map((skills) => skills.map((skill) => skill.name))));
+      assert.deepStrictEqual(yield* names(bot.folderPath), Option.some(["grilling"]));
+      assert.deepStrictEqual(yield* names(baseDir), Option.none());
+    }).pipe(Effect.provide(Layer.merge(layerBotHarnessResolver, layerBotFolderSkills))),
+  ),
 );
 
 it.effect("defers MCP schemas for a Bot whenever the session has MCP servers", () =>

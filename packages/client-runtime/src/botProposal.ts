@@ -119,7 +119,6 @@ const BOT_DESIGN_FIELD_LABELS = {
   isPrimary: msg({ context: "a Bot setting that changed" })`primary`,
   modelSelection: msg({ context: "a Bot setting that changed" })`model`,
   runtimeMode: msg({ context: "a Bot setting that changed" })`access`,
-  skills: msg({ context: "a Bot setting that changed" })`skills`,
   systemPromptMode: msg({ context: "a Bot setting that changed" })`system prompt`,
   documents: msg({ context: "a Bot setting that changed" })`SOUL`,
 } satisfies Record<OrchestrationV2BotDesignField, string | Msg>;
