@@ -7,6 +7,12 @@ import {
   type CustomBackgroundTransition,
   type PhoneBackground,
 } from "@t3tools/contracts";
+import {
+  type AddedPicture,
+  type PhoneBackgroundChange,
+  showingPlaylist,
+  storedImageIds,
+} from "@t3tools/shared/phoneBackground";
 import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
 import { type ComponentProps, useState } from "react";
@@ -27,28 +33,14 @@ import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
 import {
+  useEditPhoneBackground,
   usePhoneBackground,
   usePhoneBackgroundEnabled,
   usePhoneBackgroundQuickAdjust,
   usePhonePlaylist,
   usePhonePlaylistSize,
-  useUpdateActivePlaylist,
-  useUpdatePhoneBackground,
 } from "./phoneBackground";
-import {
-  type AddedPicture,
-  activePhonePlaylist,
-  phoneBackgroundShowingPlaylist,
-  phoneBackgroundWithFolder,
-  phoneBackgroundWithNewPlaylist,
-  phoneBackgroundWithoutFolder,
-  phoneBackgroundWithoutPicture,
-  phoneBackgroundWithoutPlaylist,
-  phoneBackgroundWithPictures,
-  phoneBackgroundWithPlaylistName,
-  phonePictureInUse,
-} from "./phoneBackground.logic";
-import { deletePhonePicture, phonePictureFile, pickPhonePictures } from "./phonePictures";
+import { phonePictureFile, pickPhonePictures } from "./phonePictures";
 import { PhoneBackgroundLookSliders, PhoneBackgroundStepButtons } from "./PhoneBackgroundControls";
 import { PhoneFolderChooser, PhoneLinkedFolders } from "./PhoneBackgroundFolders";
 
@@ -141,29 +133,6 @@ function pictureCountLabel(count: number): string {
   return `${count} ${count === 1 ? "picture" : "pictures"}`;
 }
 
-/** Saves a change to the phone's backgrounds, applied to the latest stored value. */
-function useSavePhoneBackground() {
-  const savePreferences = useAtomCommand(saveMobilePreferences);
-  return (change: (current: PhoneBackground | null) => PhoneBackground | null) =>
-    void savePreferences({
-      transform: (current) => ({ phoneBackground: change(current.phoneBackground ?? null) }),
-    });
-}
-
-/** Deletes the stored files of pictures no playlist shows anymore. */
-function deleteUnusedPictures(
-  next: PhoneBackground | null,
-  imageIds: ReadonlyArray<CustomBackgroundImageId>,
-): void {
-  for (const imageId of imageIds) {
-    if (!phonePictureInUse(next, imageId)) deletePhonePicture(imageId);
-  }
-}
-
-function pickedImageIds(playlist: CustomBackgroundRecord): ReadonlyArray<CustomBackgroundImageId> {
-  return playlist.source.kind === "image" ? playlist.source.imageIds : [];
-}
-
 /** Opens the photo picker and hands over what was picked; nothing when cancelled. */
 function usePickPictures(onPicked: (pictures: ReadonlyArray<AddedPicture>) => void) {
   const [busy, setBusy] = useState(false);
@@ -193,7 +162,7 @@ function GeneralSection(props: { readonly background: PhoneBackground }) {
       <SettingsSwitchRow
         icon="photo"
         label="Show behind home and threads"
-        subtitle={activePhonePlaylist(props.background).name}
+        subtitle={showingPlaylist(props.background).name}
         value={enabled}
         onValueChange={(phoneBackgroundEnabled) => void savePreferences({ phoneBackgroundEnabled })}
       />
@@ -236,20 +205,23 @@ function PlaylistRow(props: {
 
 /** Every playlist on the phone; tapping one shows it. */
 function PlaylistsSection(props: { readonly background: PhoneBackground | null }) {
-  const save = useSavePhoneBackground();
-  const createdAt = () => new Date().toISOString();
+  const editBackground = useEditPhoneBackground();
+  const addPlaylist = (
+    playlist: Pick<
+      Extract<PhoneBackgroundChange, { kind: "add-playlist" }>,
+      "name" | "pictures" | "albumIds"
+    >,
+  ) =>
+    editBackground({
+      kind: "add-playlist",
+      id: randomUUID(),
+      createdAt: new Date().toISOString(),
+      ...playlist,
+    });
   const photos = usePickPictures((pictures) =>
-    save((current) =>
-      phoneBackgroundWithNewPlaylist(current, {
-        id: randomUUID(),
-        name: "Photos",
-        pictures,
-        albumIds: [],
-        createdAt: createdAt(),
-      }),
-    ),
+    addPlaylist({ name: "Photos", pictures, albumIds: [] }),
   );
-  const activeId = props.background ? activePhonePlaylist(props.background).id : null;
+  const activeId = props.background ? showingPlaylist(props.background).id : null;
   return (
     <SettingsSection title="Playlists">
       {props.background?.playlists.map((playlist, index) => (
@@ -258,11 +230,7 @@ function PlaylistsSection(props: { readonly background: PhoneBackground | null }
           playlist={playlist}
           selected={playlist.id === activeId}
           separated={index > 0}
-          onPress={() =>
-            save((current) =>
-              current ? phoneBackgroundShowingPlaylist(current, playlist.id) : current,
-            )
-          }
+          onPress={() => editBackground({ kind: "show-playlist", playlistId: playlist.id })}
         />
       ))}
       <PhoneFolderChooser
@@ -270,15 +238,7 @@ function PlaylistsSection(props: { readonly background: PhoneBackground | null }
         label="New playlist from a folder"
         exclude={[]}
         onChoose={(folder) =>
-          save((current) =>
-            phoneBackgroundWithNewPlaylist(current, {
-              id: randomUUID(),
-              name: folder.title,
-              pictures: [],
-              albumIds: [folder.id],
-              createdAt: createdAt(),
-            }),
-          )
+          addPlaylist({ name: folder.title, pictures: [], albumIds: [folder.id] })
         }
       />
       <SettingsActionRow
@@ -313,12 +273,10 @@ function renamePlaylist(name: string, onRename: (name: string) => void): void {
 
 /** The showing playlist's own pictures and folders. */
 function ActivePlaylistSection(props: { readonly background: PhoneBackground }) {
-  const save = useSavePhoneBackground();
-  const playlist = activePhonePlaylist(props.background);
-  const imageIds = pickedImageIds(playlist);
-  const photos = usePickPictures((pictures) =>
-    save((current) => (current ? phoneBackgroundWithPictures(current, pictures) : current)),
-  );
+  const editBackground = useEditPhoneBackground();
+  const playlist = showingPlaylist(props.background);
+  const imageIds = storedImageIds(playlist);
+  const photos = usePickPictures((pictures) => editBackground({ kind: "add-pictures", pictures }));
 
   const confirmRemove = (imageId: CustomBackgroundImageId) =>
     Alert.alert("Remove this picture?", "It is removed from this playlist.", [
@@ -326,10 +284,7 @@ function ActivePlaylistSection(props: { readonly background: PhoneBackground }) 
       {
         style: "destructive",
         text: "Remove",
-        onPress: () => {
-          save((current) => (current ? phoneBackgroundWithoutPicture(current, imageId) : current));
-          deleteUnusedPictures(phoneBackgroundWithoutPicture(props.background, imageId), [imageId]);
-        },
+        onPress: () => editBackground({ kind: "remove-picture", imageId }),
       },
     ]);
   const confirmDelete = () =>
@@ -341,15 +296,7 @@ function ActivePlaylistSection(props: { readonly background: PhoneBackground }) 
         {
           style: "destructive",
           text: "Delete",
-          onPress: () => {
-            save((current) =>
-              current ? phoneBackgroundWithoutPlaylist(current, playlist.id) : current,
-            );
-            deleteUnusedPictures(
-              phoneBackgroundWithoutPlaylist(props.background, playlist.id),
-              imageIds,
-            );
-          },
+          onPress: () => editBackground({ kind: "delete-playlist", playlistId: playlist.id }),
         },
       ],
     );
@@ -381,26 +328,20 @@ function ActivePlaylistSection(props: { readonly background: PhoneBackground }) 
       />
       <PhoneLinkedFolders
         playlist={playlist}
-        onUnlink={(albumId) =>
-          save((current) => (current ? phoneBackgroundWithoutFolder(current, albumId) : current))
-        }
+        onUnlink={(albumId) => editBackground({ kind: "unlink-folder", albumId })}
       />
       <PhoneFolderChooser
         icon="folder.badge.plus"
         label="Sync a folder"
         exclude={playlist.folders.map((folder) => folder.path)}
-        onChoose={(folder) =>
-          save((current) => (current ? phoneBackgroundWithFolder(current, folder.id) : current))
-        }
+        onChoose={(folder) => editBackground({ kind: "link-folder", albumId: folder.id })}
       />
       <SettingsActionRow
         icon="square.and.pencil"
         label="Rename playlist"
         onPress={() =>
           renamePlaylist(playlist.name, (name) =>
-            save((current) =>
-              current ? phoneBackgroundWithPlaylistName(current, playlist.id, name) : current,
-            ),
+            editBackground({ kind: "rename-playlist", playlistId: playlist.id, name }),
           )
         }
       />
@@ -415,14 +356,8 @@ function ActivePlaylistSection(props: { readonly background: PhoneBackground }) 
 }
 
 function RotationSection(props: { readonly source: CustomBackgroundImageSource }) {
-  const update = useUpdateActivePlaylist();
+  const editBackground = useEditPhoneBackground();
   const pictureCount = usePhonePlaylist()?.pictures.size ?? 0;
-  const setSource = (change: Partial<CustomBackgroundImageSource>) =>
-    update((playlist) =>
-      playlist.source.kind === "image"
-        ? { ...playlist, source: { ...playlist.source, ...change } }
-        : playlist,
-    );
   return (
     <SettingsSection title="Rotation">
       {pictureCount < 2 ? (
@@ -443,21 +378,25 @@ function RotationSection(props: { readonly source: CustomBackgroundImageSource }
         label="Change every"
         value={props.source.rotationMinutes}
         options={ROTATION_OPTIONS}
-        onChange={(rotationMinutes) => setSource({ rotationMinutes })}
+        onChange={(rotationMinutes) =>
+          editBackground({ kind: "set-rotation", rotation: { rotationMinutes } })
+        }
       />
       <ChoiceRow
         icon="line.3.horizontal"
         label="Order"
         value={props.source.order}
         options={ORDER_OPTIONS}
-        onChange={(order) => setSource({ order })}
+        onChange={(order) => editBackground({ kind: "set-rotation", rotation: { order } })}
       />
       <ChoiceRow
         icon="arrow.left.arrow.right"
         label="Transition"
         value={props.source.transition}
         options={TRANSITION_OPTIONS}
-        onChange={(transition) => setSource({ transition })}
+        onChange={(transition) =>
+          editBackground({ kind: "set-rotation", rotation: { transition } })
+        }
       />
     </SettingsSection>
   );
@@ -472,14 +411,16 @@ function LookSection(props: { readonly record: CustomBackgroundRecord }) {
 }
 
 function ThemeSection(props: { readonly background: PhoneBackground }) {
-  const update = useUpdatePhoneBackground();
+  const editBackground = useEditPhoneBackground();
   return (
     <SettingsSection title="Theme">
       <SettingsSwitchRow
         icon="paintbrush"
         label="Colors from pictures"
         value={props.background.dynamicTheme}
-        onValueChange={(dynamicTheme) => update((background) => ({ ...background, dynamicTheme }))}
+        onValueChange={(dynamicTheme) =>
+          editBackground({ kind: "set-dynamic-theme", dynamicTheme })
+        }
       />
     </SettingsSection>
   );
@@ -489,7 +430,7 @@ function ThemeSection(props: { readonly background: PhoneBackground }) {
 export function PhoneBackgroundRouteScreen() {
   const insets = useSafeAreaInsets();
   const background = usePhoneBackground();
-  const playlist = background === null ? null : activePhonePlaylist(background);
+  const playlist = background === null ? null : showingPlaylist(background);
   return (
     <SettingsScreen title="Background">
       <ScreenScrollView

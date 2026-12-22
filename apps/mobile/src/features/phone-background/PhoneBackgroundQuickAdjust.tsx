@@ -1,3 +1,4 @@
+import { showingPlaylist } from "@t3tools/shared/phoneBackground";
 import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import {
@@ -22,7 +23,6 @@ import {
   usePhoneBackgroundQuickAdjust,
   usePhoneBackgroundQuickAdjustPosition,
 } from "./phoneBackground";
-import { activePhonePlaylist } from "./phoneBackground.logic";
 import {
   PhoneBackgroundLookSliders,
   PhoneBackgroundStepButtons,
@@ -90,7 +90,7 @@ export function PhoneBackgroundQuickAdjust() {
                 void savePreferences({ phoneBackgroundEnabled })
               }
             />
-            <PhoneBackgroundLookSliders record={activePhonePlaylist(background)} />
+            <PhoneBackgroundLookSliders record={showingPlaylist(background)} />
           </ScrollView>
         </View>
       </Modal>
