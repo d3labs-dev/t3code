@@ -20,8 +20,6 @@ import {
   type BotDoneResult,
   type BotGetInput,
   BotId,
-  type BotSkillLibraryInput,
-  type BotSkillLibraryResult,
   type BotListInput,
   type BotListResult,
   type BotArrangeInput,
@@ -204,9 +202,6 @@ export class BotService extends Context.Service<
     /** Plain talk: opens and closes nothing. */
     readonly sendMessage: (input: BotMessageInput) => Effect.Effect<BotMessageResult, BotError>;
     readonly listTasks: (input: BotListTasksInput) => Effect.Effect<BotListTasksResult, BotError>;
-    readonly listSkillLibrary: (
-      input: BotSkillLibraryInput,
-    ) => Effect.Effect<BotSkillLibraryResult, BotError>;
     /** Searches the Bot's own thread and, unless excluded, the coding threads it supervises. */
     readonly searchHistory: (input: {
       readonly botId: BotId;
@@ -962,7 +957,6 @@ const make = Effect.gen(function* () {
       isPrimary: input.isPrimary ?? existing.length === 0,
       modelSelection: input.modelSelection,
       runtimeMode,
-      skills: input.skills ?? [],
       systemPromptMode: input.systemPromptMode ?? "custom",
       muted: false,
       threadId: launched.threadId,
@@ -2555,15 +2549,6 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const listSkillLibrary = Effect.fn("BotService.listSkillLibrary")(function* (
-    input: BotSkillLibraryInput,
-  ) {
-    const bot = input.botId === undefined ? undefined : yield* requireBot(input.botId);
-    return yield* folders
-      .listSkillLibrary(bot?.folderPath)
-      .pipe(Effect.mapError(failed("Couldn't list the skills library.")));
-  });
-
   return BotService.of({
     list,
     subscribeList,
@@ -2584,7 +2569,6 @@ const make = Effect.gen(function* () {
     done,
     sendMessage,
     listTasks,
-    listSkillLibrary,
     searchHistory,
     start,
     superviseLinkedRun,

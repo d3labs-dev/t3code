@@ -408,16 +408,6 @@ it.each(["chatgpt", "openai"])(
 // Fork-only tests stay below so upstream syncs merge cleanly.
 const decodeCustomBackgroundRecord = Schema.decodeUnknownSync(CustomBackgroundRecord);
 
-describe("ServerSettings shared Bot skills", () => {
-  it("shares no skills in settings saved before the setting existed, and rejects a blank name", () => {
-    expect(decodeServerSettings({}).botSharedSkills).toEqual([]);
-    expect(decodeServerSettings({ botSharedSkills: [" grilling "] }).botSharedSkills).toEqual([
-      "grilling",
-    ]);
-    expect(() => decodeServerSettingsPatch({ botSharedSkills: [" "] })).toThrow();
-  });
-});
-
 describe("ClientSettings custom backgrounds", () => {
   const record = {
     id: "bg-1",

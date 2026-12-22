@@ -6,10 +6,8 @@ import { useMessages } from "gt-react";
 import { createContext, type ReactNode, useContext } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";
-import { useBotsIndex } from "../../state/bots";
 import { type EnvironmentPresentation, useEnvironments } from "../../state/environments";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
-import { botsSettingsEnvironmentId } from "./BotsSettings.logic";
 import { getProjectFileQueryAtom, optimisticFileAtom } from "../files/projectFilesQueryState";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
 import {
@@ -65,11 +63,7 @@ function useMemberProjectFiles(scope: ReturnType<typeof resolveSettingsScope>) {
   );
 }
 
-function useResolvedSettingsScope(
-  rawSearch: SettingsScopeSearch,
-  singleEnvironment: boolean,
-  preferEnvironmentWithBots: boolean,
-) {
+function useResolvedSettingsScope(rawSearch: SettingsScopeSearch, singleEnvironment: boolean) {
   const groups = useSettingsProjectGroups();
   const catalogEntries = useAtomValue(environmentCatalog.catalogValueAtom).entries;
   const { environments: orderedEnvironments } = useEnvironments();
@@ -85,15 +79,13 @@ function useResolvedSettingsScope(
       ? catalogOrderedEnvironments
       : orderedEnvironments;
   const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
-  const { bots } = useBotsIndex();
   const m = useMessages();
   const search = singleEnvironment
     ? selectSingleEnvironmentScope(
         rawSearch,
         resolveSettingsScope(rawSearch, groups, availableEnvironments, m),
         availableEnvironments,
-        (preferEnvironmentWithBots ? botsSettingsEnvironmentId(bots, localEnvironmentId) : null) ??
-          localEnvironmentId,
+        localEnvironmentId,
       )
     : rawSearch;
   const scope = resolveSettingsScope(search, groups, availableEnvironments, m);
@@ -131,19 +123,16 @@ export function SettingsScopeProvider({
   onChange,
   children,
   singleEnvironment = false,
-  preferEnvironmentWithBots = false,
   deviceOnly = false,
 }: {
   singleEnvironment?: boolean;
-  /** With `singleEnvironment`, opens on an environment that runs Bots instead of this device's own. */
-  preferEnvironmentWithBots?: boolean;
   /** The page hides the scope picker, so its client settings save for this device. */
   deviceOnly?: boolean;
   search: SettingsScopeSearch;
   onChange: (next: SettingsScopeSearch) => void;
   children: ReactNode;
 }) {
-  const resolved = useResolvedSettingsScope(search, singleEnvironment, preferEnvironmentWithBots);
+  const resolved = useResolvedSettingsScope(search, singleEnvironment);
   const value = { ...resolved, singleEnvironment, deviceOnly, selectScope: onChange };
   return <SettingsScopeContext value={value}>{children}</SettingsScopeContext>;
 }

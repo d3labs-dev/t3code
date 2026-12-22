@@ -30,9 +30,9 @@ export function useSetBotVisualStyle(): (style: BotVisualStyle) => void {
   return (botVisualStyle) => void savePreferences({ botVisualStyle });
 }
 
-type BotSheetPicks = Partial<Pick<BotRecord, "modelSelection" | "runtimeMode" | "skills">>;
+type BotSheetPicks = Partial<Pick<BotRecord, "modelSelection" | "runtimeMode">>;
 
-/** A Bot form's unsaved picks from its model and skills sheets, which are routes of their own. */
+/** A Bot form's unsaved picks from its model sheet, which is a route of its own. */
 export const botSheetPicksFamily = Atom.family((_formKey: string) => Atom.make<BotSheetPicks>({}));
 
 export function reportBotCommandFailure(

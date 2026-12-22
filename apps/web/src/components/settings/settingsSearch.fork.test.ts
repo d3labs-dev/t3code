@@ -7,7 +7,7 @@ import {
 } from "./settingsSearch";
 
 describe("searchSettings", () => {
-  it("shows the Secrets and Bots pages in nav and search only when an environment supports them", () => {
+  it("shows the Secrets page in nav and search only when an environment supports it", () => {
     const availability = {
       hasCloudPublicConfig: false,
       hasEnvironment: true,
@@ -17,21 +17,14 @@ describe("searchSettings", () => {
       hasThreadAutoSettlement: false,
     };
     for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups({
-        secretProviders: enabled,
-        mcpGateway: false,
-        bots: enabled,
-      }).flatMap((group) => group.paths);
+      const navPaths = settingsNavGroups(enabled, false).flatMap((group) => group.paths);
       const items = filterAvailableSettingsSearchItems({
         ...availability,
         hasSecretProvidersEnvironment: enabled,
-        hasBotsEnvironment: enabled,
       });
       const found = (query: string) => searchSettings(query, items).map((item) => item.to);
       expect(navPaths.includes("/settings/secrets")).toBe(enabled);
       expect(found("1password").includes("/settings/secrets")).toBe(enabled);
-      expect(navPaths.includes("/settings/bots")).toBe(enabled);
-      expect(found("skills library").includes("/settings/bots")).toBe(enabled);
     }
   });
 

@@ -17,7 +17,6 @@ import {
   ModelSelection,
   RunId,
   ThreadId,
-  TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -44,8 +43,6 @@ export class BotStoreError extends Schema.TaggedError<BotStoreError>()("BotStore
   }
 }
 
-const BotNamesJson = Schema.fromJsonString(Schema.Array(TrimmedNonEmptyString));
-
 const BotSetupDigestsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number));
 export type BotSetupDigests = typeof BotSetupDigestsJson.Type;
 const decodeSetupDigests = Schema.decodeEffect(BotSetupDigestsJson);
@@ -64,11 +61,10 @@ const encodeIconRules = Schema.encodeEffect(BotIconRulesJson);
 export type StoredBot = BotRecord & { readonly iconRules?: BotIconRules };
 
 const BotDbRow = Schema.Struct({
-  ...Struct.omit(BotRecord.fields, ["tools"]),
+  ...Struct.omit(BotRecord.fields, ["tools", "skills"]),
   isPrimary: Schema.BooleanFromBit,
   muted: Schema.BooleanFromBit,
   modelSelection: Schema.fromJsonString(ModelSelection),
-  skills: BotNamesJson,
 });
 
 const ModelSelectionJson = Schema.fromJsonString(ModelSelection);
@@ -144,7 +140,6 @@ const BOT_COLUMNS = `
   is_primary AS "isPrimary",
   model_selection_json AS "modelSelection",
   runtime_mode AS "runtimeMode",
-  skills_json AS "skills",
   system_prompt_mode AS "systemPromptMode",
   muted,
   thread_id AS "threadId",
@@ -967,7 +962,6 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     is_primary: encoded.isPrimary,
     model_selection_json: encoded.modelSelection,
     runtime_mode: encoded.runtimeMode,
-    skills_json: encoded.skills,
     system_prompt_mode: encoded.systemPromptMode,
     muted: encoded.muted,
     thread_id: encoded.threadId,
@@ -994,7 +988,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     yield* sql.withTransaction(
       clearOtherPrimaries(bot).pipe(
         Effect.andThen(
-          sql`INSERT INTO bots ${sql.insert({ bot_id: encoded.id, ...botColumns(encoded), ...rules, tools_json: "[]" })}`,
+          sql`INSERT INTO bots ${sql.insert({ bot_id: encoded.id, ...botColumns(encoded), ...rules, tools_json: "[]", skills_json: "[]" })}`,
         ),
         Effect.andThen(
           sql`INSERT INTO bot_documents ${sql.insert({ bot_id: bot.id, ...documents })}`,

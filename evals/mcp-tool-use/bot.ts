@@ -25,7 +25,6 @@ const fixtureBot = (fields: {
     color: "#6366f1",
     modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-5-5" },
     runtimeMode: "full-access",
-    skills: [],
     systemPromptMode: "custom",
     muted: false,
     threadId: `thread-${fields.id}`,

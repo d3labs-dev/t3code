@@ -140,7 +140,6 @@ const withBot = <A, E>(
             Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
             Layer.provide(Layer.succeed(HostProcess.HomeDirectory, baseDir)),
             Layer.provide(NodeCrypto.layer),
-            Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
           ),
           ServerSettings.ServerSettingsService.layerTest(),
           ServerConfig.layerTest(baseDir, baseDir),

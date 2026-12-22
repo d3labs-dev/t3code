@@ -1718,7 +1718,6 @@ describe("sidebar Bots shelf", () => {
       isPrimary: false,
       modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
       runtimeMode: "full-access" as const,
-      skills: [],
       systemPromptMode: "custom" as const,
       muted: false,
       threadId: ThreadId.make("manet-chat"),

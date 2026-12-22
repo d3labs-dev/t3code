@@ -252,3 +252,44 @@ it.effect("keeps the launch --settings endpoint when Claude Code cannot report i
     assert.equal(rejected.settingsBaseUrl, "http://127.0.0.1:1");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect("offers a Bot's composer its own skills and none of the machine's", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-bot-" });
+    const machineSkill = path.join(workspace, ".claude", "skills", "machine-only");
+    yield* fileSystem.makeDirectory(machineSkill, { recursive: true });
+    yield* fileSystem.writeFileString(path.join(machineSkill, "SKILL.md"), "Body.\n");
+    const binaryPath = yield* writeFakeClaudeCli(
+      workspace,
+      "claude-bot-folder",
+      makeFakeClaudeCliSource({
+        initialize: {
+          commands: ["review", "machine-only"].map((name) => ({
+            name,
+            description: name,
+            argumentHint: "",
+          })),
+        },
+      }),
+    );
+    const botSkill = {
+      name: "house-style",
+      path: "/bot/skills/house-style/SKILL.md",
+      enabled: true,
+    };
+    const snapshot = yield* probeClaudeWorkspaceSnapshot(
+      yield* decodeClaudeSettings({ binaryPath }),
+      makeMachineSnapshot(),
+      workspace,
+      { PATH: hostPath, HOME: workspace },
+      [botSkill],
+    );
+    assert.deepEqual(snapshot.skills, [botSkill]);
+    assert.deepEqual(
+      snapshot.slashCommands.map((command) => command.name),
+      ["compact", "review"],
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

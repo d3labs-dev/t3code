@@ -11,7 +11,6 @@ import {
   type OrchestrationV2ThreadShell,
   type ProjectId,
   type ScopedThreadRef,
-  type ServerConfig,
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -41,11 +40,6 @@ import {
 
 export function createBotsEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
-  input: {
-    readonly serverConfigValueAtom: (
-      environmentId: EnvironmentId,
-    ) => Atom.Atom<ServerConfig | null>;
-  },
 ) {
   const botDetail = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:bots:detail",
@@ -62,14 +56,6 @@ export function createBotsEnvironmentAtoms<R, E>(
     tag: WS_METHODS.botsListTasks,
     refreshTrigger: ({ environmentId }) =>
       botsLive({ environmentId, input: { includeArchived: true } }),
-  });
-  const skillsLibraryFolder = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) => get(input.serverConfigValueAtom(environmentId))?.settings.botSkillsLibrary),
-  );
-  const botSkillLibrary = createEnvironmentRpcQueryAtomFamily(runtime, {
-    label: "environment-data:bots:skill-library",
-    tag: WS_METHODS.botsListSkillLibrary,
-    refreshTrigger: ({ environmentId }) => skillsLibraryFolder(environmentId),
   });
   const rosterOf = (environmentId: EnvironmentId) =>
     botsLive({ environmentId, input: { includeArchived: true } });
@@ -121,7 +107,6 @@ export function createBotsEnvironmentAtoms<R, E>(
     botsLive,
     botDetail,
     botTasks,
-    botSkillLibrary,
     iconRulesOf,
     resolvedBotIcon,
     createBot: createEnvironmentRpcCommand(runtime, {

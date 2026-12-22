@@ -85,7 +85,6 @@
   "3981f40670d29493": "główny",
   "e3da0ad8959ecd91": "model",
   "02eb6ef5d2f85497": "dostęp",
-  "1ce2e387f5772ca1": "umiejętności",
   "0d918ee2a738131c": "prompt systemowy",
   "4e6d5d6cc559db54": "SOUL",
   "374085e9f23e4b35": ["Zmieniono: ", ["fields"]],
@@ -253,43 +252,6 @@
       "v": "v"
     }
   ],
-  "f94b108e02cc9706": [["on"], " on · ", ["total"], " in library"],
-  "104e6fc8494769de": [
-    "From ",
-    ["folder"],
-    " on this environment. ",
-    ["name"],
-    " can use only the skills on."
-  ],
-  "9419d9e98aa47209": "local",
-  "e59856a251390a12": "Loading skills…",
-  "7471fda5dad07d13": ["No skills in ", ["folder"], " on this environment."],
-  "9c609f3243355926": ["No skills match “", ["query"], "”."],
-  "56b74515b80d312a": "Search skills",
-  "26e56746321a6c45": [
-    "Search ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " skill"],
-        "other": [["count"], " skills"]
-      }
-    ],
-    " by name, description or pack"
-  ],
-  "5ea1b8fbe375c8c0": ["Tylko ", ["name"]],
-  "1247dc5fd01e9ba9": "Not in library",
-  "330fba37a5e6c56b": ["Library · ", ["count"]],
-  "6ecbb736f54a0dab": [["on"], " of ", ["total"], " on"],
-  "77b272969ad5d1f1": "Turn all on",
-  "013e218976cd7ff6": "Turn all off",
-  "679d3abddf07b649": "Tylko ten bot",
-  "75374c447a11e244": "Zastępuje współdzielony skill",
-  "14f2513b7b73f816": "Każdy bot ma ten skill. Zmienisz to w Ustawieniach, w sekcji Boty.",
-  "346336d4d231c921": "Wszystkie boty",
-  "59a3c984e3c75a5a": ["Runs only when someone types /", ["name"], " in the Bot's thread."],
-  "d3a66f4e89590a90": "user-only",
   "187834d342d41e2d": [
     "Nadzorowany przez",
     " ",
@@ -350,27 +312,9 @@
   "fbd955353d0ea64f": "Rozwiń kartę",
   "060ef5a8655c939a": "Zwiń kartę",
   "e8e8dce93d7db16e": ["Zaloguj się dla ", ["title"]],
-  "154dae7d9eb3622c": "Folder, z którego folderu skills/ boty wybierają skille, np. ~/.agents lub ~/.claude. Pozostaw puste, aby użyć ~/.agents.",
-  "a782991cdd9b71a7": "Użyj folderu bezwzględnego lub zaczynającego się od ~/, np. ~/.claude.",
-  "a17822849aa8251a": "Przywróć domyślny folder biblioteki skilli",
-  "253f24b0b5bc36cc": "Folder biblioteki skilli",
-  "1d222d849456d1a1": "Każdy bot w tym środowisku ma włączone tutaj skille. Ustawienia danego bota dodają kolejne tylko dla niego.",
-  "aac385fa2f2fe82a": "Wyłącz skille dla wszystkich botów",
-  "b34243ed4871411f": "Połącz środowisko, aby zmienić ustawienia jego botów.",
-  "bae41429fc844251": [
-    "Zaktualizuj T3 Code na ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", aby zmienić ustawienia jego botów."
-  ],
   "32111e0efc4c768e": "Zaloguj się ponownie",
   "aee8c0b45e829761": "Ostatnie zdarzenia dostarczone przez jego serwer MCP.",
   "c41ff4def434be64": "Własne tło",
-  "9ee69f50e0f95e40": "boty skille biblioteka folder agents claude ścieżka",
-  "9a18d7e3ff10b1cb": "Skille dla wszystkich botów",
-  "f477934469524bf5": "boty wspólne skille każdy bot domyślne",
   "920eed47f4a3d6ba": "obraz tapeta dithering zdjęcie shader filtr obrót pokaz slajdów dostosuj przełącz pokaż ukryj",
   "7dfd5382ceb6ade8": "Motyw z kolorów obrazu",
   "36249e1c24765287": "motyw z obrazu kolory material you dynamiczny kolor tapeta paleta akcent odcień tło",

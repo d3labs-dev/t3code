@@ -3,13 +3,12 @@ import {
   type BotAvatarReference,
   type BotHarnessProfile,
   type BotId,
-  type BotSkillLibraryResult,
   type BotRecord,
   type BotSkillPlugin,
+  type ServerProviderSkill,
   botAvatarFileName,
   botAvatarReference,
   botAvatarReferenceFromFileName,
-  type ServerSettingsError,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -25,11 +24,8 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-
 import * as ServerConfig from "../config.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import { listBotSkillLibrary, materializeBotSkills } from "./BotSkills.ts";
+import { discoverBotSkills, materializeBotSkills } from "./BotSkills.ts";
 
 export type BotAuthSettings = NonNullable<BotHarnessProfile["authSettings"]>;
 export interface BotAvatarImage {
@@ -44,7 +40,6 @@ export class BotFolderError extends Schema.TaggedError<BotFolderError>()("BotFol
     "write-avatar",
     "remove-avatar",
     "link-skills",
-    "list-skills",
   ]),
   path: Schema.String,
   cause: Schema.Defect(),
@@ -82,16 +77,11 @@ export class BotFolders extends Context.Service<
       keep: ReadonlySet<string>,
     ) => Effect.Effect<void, BotFolderError>;
     readonly readAuthSettings: Effect.Effect<BotAuthSettings | undefined>;
-    /** The library the server settings name, and the skills in the Bot's own folder when given one. */
-    readonly listSkillLibrary: (
-      folderPath: string | undefined,
-    ) => Effect.Effect<BotSkillLibraryResult, BotFolderError>;
-    /** The library skills the server settings give every Bot. */
-    readonly sharedSkills: Effect.Effect<BotRecord["skills"], ServerSettingsError>;
-    /** Links the named library skills and the Bot's own into its folder; none when it has none. */
+    /** The skills `linkSkills` would link, read without touching the links a turn may be using. */
+    readonly listSkills: (folderPath: string) => Effect.Effect<ReadonlyArray<ServerProviderSkill>>;
+    /** Links every skill in `<baseDir>/bot-library` and the Bot's own into its folder. */
     readonly linkSkills: (
       folderPath: string,
-      names: ReadonlyArray<string>,
     ) => Effect.Effect<BotSkillPlugin | undefined, BotFolderError>;
   }
 >()("t3/bots/BotFolders") {}
@@ -110,9 +100,9 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
   const homeDirectory = yield* HostProcess.HomeDirectory;
-  const serverSettings = yield* ServerSettings.ServerSettingsService;
 
   const root = path.resolve(config.baseDir, "bots");
+  const libraryRoot = path.resolve(config.baseDir, "bot-library");
   const folderFor = (botId: BotId) => path.join(root, botId);
   const claudeSettingsPath = path.join(homeDirectory, ".claude", "settings.json");
 
@@ -210,41 +200,14 @@ const make = Effect.gen(function* () {
     return authSettings;
   }).pipe(Effect.withSpan("BotFolders.readAuthSettings"));
 
-  const skillStoreRoot = serverSettings.getSettings.pipe(
-    Effect.map(({ botSkillsLibrary }) =>
-      path.resolve(expandHomePath(botSkillsLibrary || "~/.agents", homeDirectory)),
-    ),
-  );
+  const listSkills: BotFolders["Service"]["listSkills"] = (folderPath) =>
+    discoverBotSkills({ folderPath, libraryRoot }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
 
-  const listSkillLibrary: BotFolders["Service"]["listSkillLibrary"] = Effect.fn(
-    "BotFolders.listSkillLibrary",
-  )(
-    function* (folderPath) {
-      const storeRoot = yield* skillStoreRoot;
-      return yield* Effect.all(
-        {
-          libraryPath: Effect.succeed(TrimmedNonEmptyString.make(path.join(storeRoot, "skills"))),
-          skills: listBotSkillLibrary(storeRoot),
-          botSkills:
-            folderPath === undefined ? Effect.succeed([]) : listBotSkillLibrary(folderPath),
-        },
-        { concurrency: "unbounded" },
-      );
-    },
-    Effect.provideService(FileSystem.FileSystem, fileSystem),
-    Effect.provideService(Path.Path, path),
-    (effect, folderPath) =>
-      Effect.mapError(
-        effect,
-        (cause) =>
-          new BotFolderError({ operation: "list-skills", path: folderPath ?? root, cause }),
-      ),
-  );
-
-  const linkSkills: BotFolders["Service"]["linkSkills"] = (folderPath, names) =>
-    Effect.flatMap(skillStoreRoot, (storeRoot) =>
-      materializeBotSkills({ folderPath, names, storeRoot }),
-    ).pipe(
+  const linkSkills: BotFolders["Service"]["linkSkills"] = (folderPath) =>
+    materializeBotSkills({ folderPath, libraryRoot }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
       Effect.mapError(
@@ -261,8 +224,7 @@ const make = Effect.gen(function* () {
     writeAvatar,
     removeAvatarsExcept,
     readAuthSettings,
-    listSkillLibrary,
-    sharedSkills: Effect.map(serverSettings.getSettings, ({ botSharedSkills }) => botSharedSkills),
+    listSkills,
     linkSkills,
   });
 });

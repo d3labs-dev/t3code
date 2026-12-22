@@ -84,7 +84,6 @@
   "3981f40670d29493": "principal",
   "e3da0ad8959ecd91": "modelo",
   "02eb6ef5d2f85497": "acesso",
-  "1ce2e387f5772ca1": "habilidades",
   "0d918ee2a738131c": "prompt do sistema",
   "4e6d5d6cc559db54": "SOUL",
   "374085e9f23e4b35": ["Alterado: ", ["fields"]],
@@ -250,43 +249,6 @@
       "v": "v"
     }
   ],
-  "f94b108e02cc9706": [["on"], " on · ", ["total"], " in library"],
-  "104e6fc8494769de": [
-    "From ",
-    ["folder"],
-    " on this environment. ",
-    ["name"],
-    " can use only the skills on."
-  ],
-  "9419d9e98aa47209": "local",
-  "e59856a251390a12": "Loading skills…",
-  "7471fda5dad07d13": ["No skills in ", ["folder"], " on this environment."],
-  "9c609f3243355926": ["No skills match “", ["query"], "”."],
-  "56b74515b80d312a": "Search skills",
-  "26e56746321a6c45": [
-    "Search ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " skill"],
-        "other": [["count"], " skills"]
-      }
-    ],
-    " by name, description or pack"
-  ],
-  "5ea1b8fbe375c8c0": ["Somente ", ["name"]],
-  "1247dc5fd01e9ba9": "Not in library",
-  "330fba37a5e6c56b": ["Library · ", ["count"]],
-  "6ecbb736f54a0dab": [["on"], " of ", ["total"], " on"],
-  "77b272969ad5d1f1": "Turn all on",
-  "013e218976cd7ff6": "Turn all off",
-  "679d3abddf07b649": "Somente este bot",
-  "75374c447a11e244": "Substitui o skill compartilhado",
-  "14f2513b7b73f816": "Todos os bots têm este skill. Altere isso em Configurações, em Bots.",
-  "346336d4d231c921": "Todos os bots",
-  "59a3c984e3c75a5a": ["Runs only when someone types /", ["name"], " in the Bot's thread."],
-  "d3a66f4e89590a90": "user-only",
   "187834d342d41e2d": [
     "Supervisionado por",
     " ",
@@ -347,27 +309,9 @@
   "fbd955353d0ea64f": "Expandir o cartão",
   "060ef5a8655c939a": "Recolher o cartão",
   "e8e8dce93d7db16e": ["Entrar para ", ["title"]],
-  "154dae7d9eb3622c": "Pasta cuja pasta skills/ fornece os skills dos bots, como ~/.agents ou ~/.claude. Deixe vazio para usar ~/.agents.",
-  "a782991cdd9b71a7": "Use uma pasta absoluta ou que comece com ~/, como ~/.claude.",
-  "a17822849aa8251a": "Redefinir a pasta da biblioteca de skills",
-  "253f24b0b5bc36cc": "Pasta da biblioteca de skills",
-  "1d222d849456d1a1": "Todos os bots deste ambiente têm os skills ativados aqui. As configurações de cada bot adicionam outros para esse bot.",
-  "aac385fa2f2fe82a": "Desativar os skills de todos os bots",
-  "b34243ed4871411f": "Conecte um ambiente para alterar as configurações dos bots dele.",
-  "bae41429fc844251": [
-    "Atualize o T3 Code em ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " para alterar as configurações dos bots dele."
-  ],
   "32111e0efc4c768e": "Entrar novamente",
   "aee8c0b45e829761": "Eventos recentes entregues pelo servidor MCP dele.",
   "c41ff4def434be64": "Plano de fundo personalizado",
-  "9ee69f50e0f95e40": "bots skills biblioteca pasta agents claude caminho",
-  "9a18d7e3ff10b1cb": "Skills para todos os bots",
-  "f477934469524bf5": "bots skills compartilhados todos os bots comuns padrão",
   "920eed47f4a3d6ba": "imagem papel de parede pontilhado foto shader filtro rotação apresentação personalizar alternar mostrar ocultar",
   "7dfd5382ceb6ade8": "Tema com cores da imagem",
   "36249e1c24765287": "tema a partir da imagem cores material you cor dinâmica papel de parede paleta destaque tonalidade plano de fundo",

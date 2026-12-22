@@ -150,7 +150,6 @@ const RPC_AGGREGATES = {
   [WS_METHODS.botsArrange]: "bots",
   [WS_METHODS.botsListTasks]: "bots",
   [WS_METHODS.botsIconRules]: "bots",
-  [WS_METHODS.botsListSkillLibrary]: "bots",
   [WS_METHODS.secretsAnswerRequest]: "secrets",
   [WS_METHODS.secretsStorePasted]: "secrets",
   [WS_METHODS.agentFeedbackAnswerRequest]: "agentFeedback",

@@ -506,8 +506,6 @@ import {
   BotIconRulesResult,
   BotListTasksInput,
   BotListTasksResult,
-  BotSkillLibraryInput,
-  BotSkillLibraryResult,
   BotListInput,
   BotListResult,
   BotUpdateInput,
@@ -764,7 +762,6 @@ export const WS_METHODS = {
   botsDelete: "bots.delete",
   botsArrange: "bots.arrange",
   botsListTasks: "bots.listTasks",
-  botsListSkillLibrary: "bots.listSkillLibrary",
   botsIconRules: "bots.iconRules",
 
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
@@ -2856,12 +2853,6 @@ const WsBotsListTasksRpc = Rpc.make(WS_METHODS.botsListTasks, {
   error: BotRpcError,
 });
 
-const WsBotsListSkillLibraryRpc = Rpc.make(WS_METHODS.botsListSkillLibrary, {
-  payload: BotSkillLibraryInput,
-  success: BotSkillLibraryResult,
-  error: BotRpcError,
-});
-
 const WsBotsIconRulesRpc = Rpc.make(WS_METHODS.botsIconRules, {
   payload: BotListInput,
   success: BotIconRulesResult,
@@ -3010,7 +3001,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsDeleteRpc,
   WsBotsArrangeRpc,
   WsBotsListTasksRpc,
-  WsBotsListSkillLibraryRpc,
   WsBotsIconRulesRpc,
   WsServerReportClientActivityRpc,
   WsCloudGetRelayClientStatusRpc,
