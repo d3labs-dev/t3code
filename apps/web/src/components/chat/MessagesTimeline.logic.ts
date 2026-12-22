@@ -862,6 +862,11 @@ function deriveTerminalAssistantMessageIds(timelineEntries: ReadonlyArray<Timeli
   return new Set(lastAssistantMessageIdByResponseKey.values());
 }
 
+/** Pass unfiltered entries: a turn that ends in NO_REPLY has no reply, and its last note is work. */
+function deriveTurnTerminalMessageIds(timelineEntries: ReadonlyArray<TimelineEntry>) {
+  return deriveTerminalAssistantMessageIds(withoutSupersededBlankReplies(timelineEntries));
+}
+
 interface TurnFold {
   runId: RunId;
   anchorEntryId: string;
@@ -1893,6 +1898,28 @@ function entryStaysFromBackgroundRun(entry: TimelineEntry): boolean {
   );
 }
 
+function entryReachesUser(entry: TimelineEntry): boolean {
+  switch (entry.kind) {
+    case "html-render":
+    case "mcp-app":
+    case "home-widget":
+    case "proposed-plan":
+      return true;
+    case "sent-message":
+      return entry.toBotSlug === null;
+    case "message":
+      return (
+        entry.projectedItem?.item.type === "assistant_message" &&
+        entry.projectedItem.item.delivery === "async"
+      );
+    default:
+      return (
+        entryStaysFromBackgroundRun(entry) ||
+        (entry.kind === "work" && entry.entry.itemType === "user_input_request")
+      );
+  }
+}
+
 /** A Bot's chat shows neither its NO_REPLY answers nor the wakes its reply answers. */
 export function withoutBotQuietMessages(
   entries: ReadonlyArray<TimelineEntry>,
@@ -1910,10 +1937,12 @@ export function withoutBotQuietMessages(
 function withoutBotBackgroundRuns(
   entries: ReadonlyArray<TimelineEntry>,
   activeRunId: RunId | null,
+  botThread: boolean,
 ): ReadonlyArray<TimelineEntry> {
   const backgroundRunIds = botBackgroundRuns(
     entries.flatMap((entry) => (entry.kind === "message" ? [entry.message] : [])),
     (runId) => runId === activeRunId,
+    botThread ? new Set(entries.filter(entryReachesUser).map(timelineEntryOwnerRunId)) : undefined,
   );
   if (backgroundRunIds.size === 0) return entries;
   return entries.filter((entry) => {
@@ -1952,6 +1981,7 @@ function timelineRowEntries(
     input.isWorking
       ? deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null)
       : null,
+    input.botThread === true,
   );
   const entries =
     input.botThread === true ? withoutBotQuietMessages(foregroundEntries) : foregroundEntries;
@@ -2038,7 +2068,7 @@ function deriveTimelineTurnFolds(
   });
   return deriveTurnFolds({
     timelineEntries,
-    terminalAssistantMessageIds: deriveTerminalAssistantMessageIds(timelineEntries),
+    terminalAssistantMessageIds: deriveTurnTerminalMessageIds(input.timelineEntries),
     latestRun: input.latestRun ?? null,
     unfoldedRunIds: activeVisualResponseRunIds,
     runlessWorkActive: input.isWorking && input.runlessWorkActive === true,
@@ -2118,7 +2148,7 @@ export function deriveMessagesTimelineRows(
       })
     : new Map<MessageId, number>();
   const nextRows: MessagesTimelineRow[] = [];
-  const terminalAssistantMessageIds = deriveTerminalAssistantMessageIds(timelineEntries);
+  const terminalAssistantMessageIds = deriveTurnTerminalMessageIds(input.timelineEntries);
   const failedRunIds = failedTimelineRunIds(timelineEntries, input.latestRun ?? null);
   const liveSubagentEntryIds = liveSubagentCardEntryIds(timelineEntries);
   const retainedAssistantReplyIds = retainedAssistantReplyEntryIds(timelineEntries);

@@ -1719,6 +1719,14 @@ function isTerminalFeedMessage(entry: ThreadFeedEntry): boolean {
   return entry.type === "message" && !isAsyncFeedMessage(entry.message);
 }
 
+function endsInNoReply(group: FeedRunGroup | undefined): boolean {
+  const last = group?.entries.findLast(
+    (entry) =>
+      entry.type === "message" && isTerminalFeedMessage(entry) && entry.message.text.trim() !== "",
+  );
+  return last?.type === "message" && isBotNoReplyAnswer(last.message);
+}
+
 function deriveThreadFeedRunFolds(
   feed: ReadonlyArray<ThreadFeedEntry>,
   latestRun: ThreadFeedLatestRun | null,
@@ -1726,6 +1734,8 @@ function deriveThreadFeedRunFolds(
   resolve: M,
   retainedAnswerIds: ReadonlySet<string>,
   foldAgents: boolean,
+  /** A Bot chat's groups before its NO_REPLY answers left, which show the turns with no reply. */
+  botGroups: ReadonlyMap<RunId, FeedRunGroup> | null,
 ): ReadonlyMap<string, ThreadFeedRunFold> {
   const { groupsByRunId, runlessKey, wakeEntryIds } = groupFeedEntriesByRun(
     feed,
@@ -1750,7 +1760,9 @@ function deriveThreadFeedRunFolds(
     ) {
       continue;
     }
-    const terminalEntryIndex = group.entries.findLastIndex(isTerminalFeedMessage);
+    const terminalEntryIndex = endsInNoReply(botGroups?.get(runId))
+      ? -1
+      : group.entries.findLastIndex(isTerminalFeedMessage);
     const terminalEntry =
       terminalEntryIndex >= 0 ? (group.entries[terminalEntryIndex] ?? null) : null;
     const effectiveTerminalEntryIndex =
@@ -2573,6 +2585,7 @@ export function deriveThreadFeedPresentation(
         resolve,
         new Set([...finalAnswerIds(sourceFeed), ...foldRetainedAssistantIds]),
         display.hasSubagents === true,
+        botThread ? groupsByRunId : null,
       );
   const collapsedEntryIds = new Set<string>();
   for (const fold of foldsByAnchorId.values()) {
@@ -3369,6 +3382,7 @@ function liveToolActivitySummary(
 interface ThreadFeedBuild {
   readonly rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
   readonly locale: string | undefined;
+  readonly botThread: boolean;
   readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt> | undefined;
   readonly nodes: ReadonlyArray<OrchestrationV2ExecutionNode> | undefined;
   readonly foldedAnswerRunIdByMessageId: ReadonlyMap<string, RunId | null>;
@@ -3442,6 +3456,24 @@ function toolItemRendersCard(
   );
 }
 
+function turnItemReachesUser(item: OrchestrationV2TurnItem): boolean {
+  switch (item.type) {
+    case "dynamic_tool":
+      return toolItemRendersCard(item) || messageSentByToolItem(item)?.toBotSlug === null;
+    case "assistant_message":
+      return item.delivery === "async";
+    case "error":
+      return item.status !== "completed";
+    case "fork":
+    case "thread_created":
+    case "handoff_request":
+    case "proposed_plan":
+      return true;
+    default:
+      return BACKGROUND_RUN_KEPT_ITEM_TYPES.has(item.type);
+  }
+}
+
 export function buildThreadFeed(
   visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
   options?: {
@@ -3452,11 +3484,14 @@ export function buildThreadFeed(
     readonly resolve?: M;
     /** Keys the caches; text comes from `resolve`. */
     readonly locale?: string;
+    /** In a Bot's chat, quiet scheduled checks leave once they end. */
+    readonly botThread?: boolean;
   },
 ): ReadonlyArray<ThreadFeedEntry> {
   const anchoredMessages = options?.anchoredMessages ?? [];
   const resolve = options?.resolve ?? mSource;
   const locale = options?.locale;
+  const botThread = options?.botThread === true;
   const cache = options?.cache;
   const previous = cache?.feedBuild ?? null;
   if (
@@ -3464,6 +3499,7 @@ export function buildThreadFeed(
     previous.rows === visibleTurnItems &&
     anchoredMessages.length === 0 &&
     previous.locale === locale &&
+    previous.botThread === botThread &&
     previous.attempts === options?.attempts &&
     previous.nodes === options?.nodes &&
     previous.restarts.length > 0
@@ -3556,6 +3592,7 @@ export function buildThreadFeed(
               streaming: false,
               createdBy: item.createdBy,
               creationSource: item.creationSource,
+              scheduledTaskId: item.scheduledTaskId,
             },
           ]
         : item.type === "assistant_message"
@@ -3571,6 +3608,11 @@ export function buildThreadFeed(
           : [],
     ),
     (runId) => liveRunIds.has(runId),
+    botThread
+      ? new Set(
+          visibleTurnItems.flatMap(({ item }) => (turnItemReachesUser(item) ? [item.runId] : [])),
+        )
+      : undefined,
   );
 
   let restartIndex = -1;
@@ -3841,6 +3883,7 @@ export function buildThreadFeed(
         : {
             rows: visibleTurnItems,
             locale,
+            botThread,
             attempts: options?.attempts,
             nodes: options?.nodes,
             foldedAnswerRunIdByMessageId,

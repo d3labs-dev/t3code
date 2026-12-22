@@ -2509,6 +2509,90 @@ describe("buildThreadFeed", () => {
       "home-widget",
     ]);
   });
+  it("hides a Bot's silent checks and the note before a NO_REPLY, but no answer or card", () => {
+    const note = `Checked every host. ${"All of them are healthy. ".repeat(20)}`;
+    const answer = `The lobby is ready. ${"It uses the new palette. ".repeat(6)}`;
+    let second = 0;
+    const item = (id: string, run: string, fields: object) => {
+      second += 1;
+      const at = `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;
+      return {
+        ...fields,
+        ...base(id, at, second),
+        messageId: MessageId.make(id),
+        runId: RunId.make(run),
+      } as OrchestrationV2TurnItem;
+    };
+    const say = (id: string, run: string, text: string) =>
+      item(id, run, { ...assistantMessage(), text });
+    const work = (run: string) => item(`${run}-work`, run, command());
+    const check = (run: string, ...shown: ReadonlyArray<OrchestrationV2TurnItem>) => [
+      item(`${run}-prompt`, run, {
+        ...userMessage(),
+        createdBy: "agent",
+        scheduledTaskId: "task-1",
+      }),
+      say(`${run}-note`, run, note),
+      work(run),
+      ...shown,
+      say(`${run}-end`, run, "NO_REPLY"),
+    ];
+    const send = (id: string, run: string, tool: string, fields: object) =>
+      item(id, run, { type: "dynamic_tool", toolName: `mcp__t3-code__${tool}`, ...fields });
+    const items = [
+      ...check(
+        "silent",
+        send("peer", "silent", "bot_message", { input: { to: "navani", message: "Up." } }),
+      ),
+      ...check(
+        "texted",
+        send("text", "texted", "send_to_user", { output: { sentMessage: "Hi." } }),
+      ),
+      ...check("carded", item("card", "carded", { type: "card_request" })),
+      ...check("asked", item("question", "asked", { type: "user_input_request", questions: [] })),
+      ...check("failed", {
+        ...item("error", "failed", { type: "error", failure: { message: "Stopped." } }),
+        status: "failed",
+      } as OrchestrationV2TurnItem),
+      item("ask", "chat", userMessage()),
+      say("answer", "chat", answer),
+      item("follow-up", "chat", { ...userMessage(), inputIntent: "steer" }),
+      say("follow-up-note", "chat", note),
+      work("chat"),
+      say("chat-end", "chat", "NO_REPLY"),
+    ].map((entry, position) => projected(entry, position));
+    const shown = (botThread: boolean) =>
+      deriveThreadFeedPresentation(
+        buildThreadFeed(items, { botThread }),
+        null,
+        new Set(),
+        new Set(),
+        null,
+        false,
+        undefined,
+        { toolCallVisibility: "showAll", revealedMessageId: null, botThread },
+      ).flatMap((row) =>
+        row.type === "run-fold"
+          ? []
+          : row.type === "activity-group"
+            ? row.activities.map((activity) => String(activity.projectedItem.item.id))
+            : [row.type === "sent-message" ? String(row.itemId) : String(row.id)],
+      );
+
+    expect(shown(true)).toEqual([
+      "texted-prompt",
+      "text",
+      "carded-prompt",
+      "card",
+      "asked-prompt",
+      "failed-prompt",
+      "error",
+      "ask",
+      "answer",
+      "follow-up",
+    ]);
+    expect(shown(false)).toContain("silent-prompt");
+  });
 });
 
 describe("retained v2 feed presentation", () => {

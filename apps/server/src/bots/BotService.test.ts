@@ -1341,7 +1341,89 @@ it.effect("shows a Bot unread only for a reply its chat still shows", () =>
       assert.isFalse(yield* unread, "a rolled-back reply after the visit");
       yield* reply(4, "completed", "The lobby design is ready.", "bot-help:task-9");
       assert.isFalse(yield* unread, "a reply on a help task after the visit");
-      yield* reply(5, "completed", "Disk use is back down.");
+      const answer = `The lobby is ready for review. ${"It uses the new palette. ".repeat(6)}`;
+      const answered = (ordinal: number, followUp: "user_message" | "command_execution") =>
+        Effect.gen(function* () {
+          const runId = RunId.make(`run:${ordinal}`);
+          const itemAt = minute(ordinal * 10 + 1);
+          yield* reply(ordinal, "completed", answer);
+          const base = {
+            threadId: bot.threadId,
+            runId,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            status: "completed",
+            title: null,
+            startedAt: itemAt,
+            completedAt: itemAt,
+            updatedAt: itemAt,
+          } as const;
+          const message = { threadId: bot.threadId, runId, nodeId: null, attachments: [] };
+          const events = [
+            {
+              type: "turn-item.updated",
+              payload: {
+                ...base,
+                id: TurnItemId.make(`item:${ordinal}:answer`),
+                ordinal: 1,
+                type: "assistant_message",
+                messageId: MessageId.make(`message:${ordinal}:reply`),
+                text: answer,
+                streaming: false,
+              },
+            },
+            {
+              type: "turn-item.updated",
+              payload: {
+                ...base,
+                id: TurnItemId.make(`item:${ordinal}:follow-up`),
+                ordinal: 2,
+                ...(followUp === "user_message"
+                  ? {
+                      type: followUp,
+                      messageId: MessageId.make(`message:${ordinal}:follow-up`),
+                      createdBy: "user",
+                      creationSource: "web",
+                      inputIntent: "steer",
+                      text: "Thanks!",
+                      attachments: [],
+                    }
+                  : { type: followUp, input: "date", output: "" }),
+              },
+            },
+            {
+              type: "message.updated",
+              payload: {
+                ...message,
+                id: MessageId.make(`message:${ordinal}:end`),
+                role: "assistant",
+                text: "NO_REPLY",
+                streaming: false,
+                createdBy: "agent",
+                creationSource: "provider",
+                createdAt: itemAt,
+                updatedAt: itemAt,
+              },
+            },
+          ] as const;
+          yield* Effect.forEach(events, (event, index) =>
+            replies.apply({
+              ...event,
+              id: EventId.make(`event:${ordinal}:answered:${index}`),
+              threadId: bot.threadId,
+              occurredAt: itemAt,
+            } as OrchestrationV2DomainEvent),
+          );
+        });
+      yield* answered(5, "command_execution");
+      assert.isFalse(yield* unread, "a working note before NO_REPLY after the visit");
+      yield* answered(6, "user_message");
+      assert.isTrue(yield* unread, "an answer someone followed up on before NO_REPLY");
+      thread.shell = { lastVisitedAt: minute(70) };
+      yield* reply(7, "completed", "Disk use is back down.");
       assert.isTrue(yield* unread, "a shown reply after the visit");
     }),
   ),

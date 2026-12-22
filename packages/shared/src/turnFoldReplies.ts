@@ -1,4 +1,5 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { isBotNoReplyMessage } from "./botPrompts.ts";
 import { looksLikeInterimNarration } from "./orchestrationV2Timeline.ts";
 
 type AssistantMessagePhase = Extract<
@@ -55,6 +56,8 @@ const MAX_HOUSEKEEPING_TOOLS = 4;
 // A long answer stays visible across one real tool call before the sign-off, e.g. a notes edit.
 const MAX_WORK_AFTER_LONG_ANSWER = 1;
 const MIN_ANSWER_LENGTH = 180;
+/** ProjectionStore's unread SQL uses the same bar for an answer a steer followed. */
+export const SUBSTANTIVE_REPLY_MIN_LENGTH = 120;
 // Trimmed replies longer than this fail isThinReply (<=260) and isShortInterimNarration (<320)
 // and exceed the max 1.5x thin-reply ratio (260 * 1.5 = 390). Server paging bounds longer
 // replies to exactly this length, so it doubles as the long-answer bar both sides agree on.
@@ -182,7 +185,7 @@ function replyBefore(
 /** A reply long enough to be an answer rather than narration between tool calls. */
 export function isSubstantiveReply(reply: { readonly text: string }): boolean {
   const text = reply.text.trim();
-  return text.length >= 120 && !isShortInterimNarration(text);
+  return text.length >= SUBSTANTIVE_REPLY_MIN_LENGTH && !isShortInterimNarration(text);
 }
 
 /**
@@ -236,7 +239,9 @@ export function selectRetainedTurnFoldAssistantIds(
   const terminal = entries[terminalIndex];
   if (terminal?.kind !== "assistant") return retained;
   const terminalText = terminal.text.trim();
-  if (!isThinReply(terminalText)) return retained;
+  // NO_REPLY declines to answer, so what came before it was a note, not the answer it signs off.
+  if (!isThinReply(terminalText) || (terminalText !== "" && isBotNoReplyMessage(terminalText)))
+    return retained;
   let housekeepingTools = 0;
   let workItems = 0;
   const reply = replyBefore(entries, terminalIndex, (skipped) => {

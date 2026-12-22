@@ -2484,6 +2484,91 @@ describe("v2 run and attempt history", () => {
       "home-widget",
     ]);
   });
+  it("hides a Bot's silent checks and the note before a NO_REPLY, but no answer or card", () => {
+    const source = makeStreamingTimelineFixture().visibleTurnItems[0]!;
+    const note = `Checked every host. ${"All of them are healthy. ".repeat(20)}`;
+    const answer = `The lobby is ready. ${"It uses the new palette. ".repeat(6)}`;
+    let second = 0;
+    const item = (id: string, run: string, fields: object) => {
+      second += 1;
+      const at = DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, 0, second));
+      const ids = {
+        id: TurnItemId.make(id),
+        messageId: MessageId.make(id),
+        runId: RunId.make(run),
+      };
+      const overrides = { ...ids, startedAt: at, updatedAt: at, ...fields };
+      return {
+        ...source,
+        position: second,
+        item: { ...source.item, ...overrides } as OrchestrationV2TurnItem,
+      };
+    };
+    const say = (id: string, run: string, text: string) =>
+      item(id, run, { type: "assistant_message", text });
+    const work = (run: string) =>
+      item(`${run}-work`, run, { type: "command_execution", input: "uptime", output: "" });
+    const check = (run: string, ...shown: ReadonlyArray<ReturnType<typeof item>>) => [
+      item(`${run}-prompt`, run, { createdBy: "agent", scheduledTaskId: "task-1" }),
+      say(`${run}-note`, run, note),
+      work(run),
+      ...shown,
+      say(`${run}-end`, run, "NO_REPLY"),
+    ];
+    const send = (id: string, run: string, tool: string, fields: object) =>
+      item(id, run, { type: "dynamic_tool", toolName: `mcp__t3-code__${tool}`, ...fields });
+    const visibleTurnItems = [
+      ...check(
+        "silent",
+        send("peer", "silent", "bot_message", { input: { to: "navani", message: "Up." } }),
+      ),
+      ...check(
+        "texted",
+        send("text", "texted", "send_to_user", { output: { sentMessage: "Hi." } }),
+      ),
+      ...check("carded", item("card", "carded", { type: "card_request" })),
+      ...check("asked", item("question", "asked", { type: "user_input_request", questions: [] })),
+      ...check(
+        "failed",
+        item("error", "failed", {
+          type: "error",
+          status: "failed",
+          failure: { message: "Stopped." },
+        }),
+      ),
+      item("ask", "chat", {}),
+      say("answer", "chat", answer),
+      item("follow-up", "chat", { inputIntent: "steer" }),
+      say("follow-up-note", "chat", note),
+      work("chat"),
+      say("chat-end", "chat", "NO_REPLY"),
+    ];
+    const shown = (botThread: boolean) =>
+      deriveMessagesTimelineRows({
+        timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+          visibleTurnItems,
+          optimisticMessages: [],
+        }),
+        isWorking: false,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+        botThread,
+      }).flatMap((row) => (row.kind === "turn-fold" ? [] : [row.id]));
+
+    expect(shown(true)).toEqual([
+      "texted-prompt",
+      "text",
+      "carded-prompt",
+      "card",
+      "asked-prompt",
+      "failed-prompt",
+      "error",
+      "ask",
+      "answer",
+      "follow-up",
+    ]);
+    expect(shown(false)).toContain("silent-prompt");
+  });
 });
 
 it.each([
