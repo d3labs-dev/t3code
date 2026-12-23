@@ -381,6 +381,8 @@ function claudePromptCacheTtlMs(
 // Below that, Claude compacts 33,000 tokens short of the window: Claude Code 2.1.305's
 // getContextUsage reports a 150,000 window as a 117,000 threshold, for every catalog model.
 const CLAUDE_AUTO_COMPACT_RESERVE_TOKENS = 33_000;
+const CLAUDE_BOT_AUTO_COMPACT_WINDOW =
+  BotHarnessResolver.BOT_COMPACT_TOKENS + CLAUDE_AUTO_COMPACT_RESERVE_TOKENS;
 
 // A /compact of a large session takes minutes; one still running after this is stuck.
 const CLAUDE_BACKGROUND_COMPACTION_TIMEOUT = "20 minutes";
@@ -7175,6 +7177,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     cwd: string | null,
     modelSelection: ModelSelection,
     launchArgSettings: ClaudeSdkSettings | undefined,
+    isBot: boolean,
   ) {
     const launchEnvString = (name: string) => {
       const value = launchArgSettings?.env?.[name];
@@ -7204,8 +7207,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       (entry) => typeof entry?.autoCompactEnabled === "boolean",
     );
     if (explicitEnabled?.autoCompactEnabled === false) return "";
+    const forThread = (window: string) =>
+      isBot && (window === "" || Number(window) > CLAUDE_BOT_AUTO_COMPACT_WINDOW)
+        ? String(CLAUDE_BOT_AUTO_COMPACT_WINDOW)
+        : window;
     if (adapterOptions.settings.autoCompactWindow !== "")
-      return adapterOptions.settings.autoCompactWindow;
+      return forThread(adapterOptions.settings.autoCompactWindow);
     const validWindow = (value: unknown) => {
       const selected = Option.getOrUndefined(decodeClaudeCompactWindow(value));
       return typeof selected === "number" && selected >= 100_000 && selected <= 1_000_000
@@ -7216,7 +7223,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     const envValue = readEnv("CLAUDE_CODE_AUTO_COMPACT_WINDOW");
     const envWindow =
       envValue === undefined ? undefined : validWindow(parseClaudeEnvTokenCount(envValue));
-    if (envWindow !== undefined) return envWindow;
+    if (envWindow !== undefined) return forThread(envWindow);
     const model = compileClaudeModelSelection(modelSelection).apiModelId.replace(/\[1m\]$/i, "");
     const windowFrom = (settings: unknown) => {
       if (typeof settings !== "object" || settings === null) return undefined;
@@ -7233,9 +7240,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     };
     for (const entry of compactSources) {
       const value = windowFrom(entry);
-      if (value !== undefined) return value;
+      if (value !== undefined) return forThread(value);
     }
-    return "";
+    return forThread("");
   });
 
   const userInvocableSkills = Effect.fnUntraced(function* (
@@ -16559,7 +16566,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
             attachmentsDir,
-            settings: adapterOptions.settings,
+            settings:
+              botProfile === undefined
+                ? adapterOptions.settings
+                : {
+                    ...adapterOptions.settings,
+                    autoCompactWindow: yield* resolveAutoCompactWindow(
+                      turnInput.runtimePolicy.cwd,
+                      turnInput.modelSelection,
+                      launchArgSettings,
+                      true,
+                    ),
+                  },
             promptSuggestions,
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
@@ -17095,6 +17113,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               querySession.settingsCwd,
               turnInput.modelSelection,
               querySession.launchArgSettings,
+              botProfile !== undefined,
             );
             const context: ActiveClaudeTurnContext = {
               input:

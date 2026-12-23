@@ -32,6 +32,9 @@ export interface BotUpdate {
   readonly record: (nativeThreadId: string) => Effect.Effect<void>;
 }
 
+/** Where a Bot's chat compacts, on whichever turn reaches it. A lower limit already set wins. */
+export const BOT_COMPACT_TOKENS = 200_000;
+
 /** For a provider whose session has no system prompt of its own to carry the profile. */
 export const botProfileInstructions = (profile: BotHarnessProfile): string =>
   [profile.staticInstructions, profile.dynamicContext]

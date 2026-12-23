@@ -382,6 +382,7 @@ interface OpenAgyOptions {
   readonly runtime?:
     | FakeAcpRuntimeOptions
     | ((index: number, input: AntigravityAdapterRuntimeInput) => FakeAcpRuntimeOptions);
+  readonly environment?: NodeJS.ProcessEnv;
 }
 
 const openAgyHarness = Effect.fn("openAgyHarness")(function* (options: OpenAgyOptions = {}) {
@@ -424,6 +425,7 @@ const openAgyHarness = Effect.fn("openAgyHarness")(function* (options: OpenAgyOp
     ...(options.profileDirectory ? { profileDirectory: options.profileDirectory } : {}),
     ...(options.supportsNativeGoals ? { supportsNativeGoals: options.supportsNativeGoals } : {}),
     ...(options.onSessionEvent ? { onSessionEvent: options.onSessionEvent } : {}),
+    ...(options.environment ? { environment: options.environment } : {}),
     ...(options.enableContinuation === false
       ? {}
       : {
@@ -4154,5 +4156,48 @@ describe("AntigravityAdapter bot harness profile", () => {
           "non-bot threads must not inherit a bot's _shared/ client file root",
         );
       }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect.each([
+    { configured: undefined, limit: "200000" },
+    { configured: "800K", limit: "200000" },
+    { configured: "80%", limit: "200000" },
+    { configured: "150K", limit: "150000" },
+  ])("starts a Bot's agent with its own compaction limit over $configured", (row) =>
+    Effect.gen(function* () {
+      const botThreadId = ThreadId.make("thread-antigravity-bot");
+      const agentLimit = (threadId: ThreadId) =>
+        openAgyHarness({
+          threadId,
+          enableContinuation: false,
+          ...(row.configured === undefined
+            ? {}
+            : { environment: { AGY_CLI_AUTO_COMPACT_OVERRIDE: row.configured } }),
+        }).pipe(
+          Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+            resolve: (thread) =>
+              Effect.succeed(
+                thread.threadId === botThreadId
+                  ? Option.some({
+                      botId: BotId.make("bot-neon"),
+                      slug: BotSlug.make("neon"),
+                      name: "Neon",
+                      systemPromptMode: "custom" as const,
+                      staticInstructions: "",
+                      dynamicContext: "",
+                      additionalDirectories: [],
+                    })
+                  : Option.none(),
+              ),
+            pendingUpdate: () => Effect.succeedNone,
+          }),
+          Effect.map(
+            (agy) =>
+              agy.controller().attachedInput().processEnvironment?.AGY_CLI_AUTO_COMPACT_OVERRIDE,
+          ),
+        );
+      assert.equal(yield* agentLimit(botThreadId), row.limit);
+      assert.isUndefined(yield* agentLimit(ThreadId.make("thread-antigravity-plain")));
+    }).pipe(Effect.provide(layerSession)),
   );
 });

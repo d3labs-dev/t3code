@@ -8031,4 +8031,57 @@ describe("CodexAdapter file-change approval paths", () => {
       Effect.provide(layerAdapterTest),
     ),
   );
+
+  it.effect.each([
+    { name: "no limit set", config: {}, limit: 200_000 },
+    { name: "higher", config: { model_auto_compact_token_limit: 240_000 }, limit: 200_000 },
+    { name: "lower", config: { model_auto_compact_token_limit: 150_000 }, limit: 150_000 },
+  ])("starts and resumes a Bot's thread with its own compaction limit ($name)", (row) =>
+    Effect.gen(function* () {
+      const open = (scenario: string) =>
+        openCodexHarness({
+          scenario,
+          backgroundCompaction: Effect.succeed(true),
+          client: {
+            onRequest: (method, _params, _controller, defaultHandle) =>
+              method === "config/read"
+                ? Effect.succeed({ config: row.config, origins: {} })
+                : defaultHandle(),
+          },
+        });
+      const sentConfigs = (harness: Effect.Success<ReturnType<typeof open>>) =>
+        harness.controller
+          .requests()
+          .filter((r) => r.method === "thread/start" || r.method === "thread/resume")
+          .map((r) => (r.params as { readonly config: Record<string, unknown> }).config);
+
+      const bot = yield* open("bot-compact-limit");
+      yield* bot.thread.resume();
+      assert.deepEqual(
+        sentConfigs(bot).map((config) => [
+          config.model_auto_compact_token_limit,
+          config["features.async_compaction"],
+        ]),
+        [
+          [row.limit, true],
+          [row.limit, true],
+        ],
+      );
+
+      const [ordinaryStart] = sentConfigs(yield* open("ordinary-compact-limit"));
+      assert.notProperty(ordinaryStart, "model_auto_compact_token_limit");
+    }).pipe(
+      Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+        resolve: ({ threadId }) =>
+          Effect.succeed(
+            threadId === ThreadId.make("thread-bot-compact-limit")
+              ? Option.some(CODEX_BOT_PROFILE)
+              : Option.none(),
+          ),
+        pendingUpdate: () => Effect.succeedNone,
+      }),
+      Effect.scoped,
+      Effect.provide(layerAdapterTest),
+    ),
+  );
 });
