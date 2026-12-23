@@ -28,6 +28,11 @@ export const botChatsAtom = Atom.make((get) =>
   })),
 ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("nitro:bot-chats"));
 
+/** The Bot that started each coding thread, by scoped thread key. */
+export const supervisorByThreadKeyAtom = Atom.make(
+  (get) => get(botsEnvironment.indexAtom).supervisorByCodingThreadKey,
+).pipe(Atom.withLabel("nitro:supervisor-by-thread-key"));
+
 export const withoutBotChats = (threads: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>) =>
   Atom.make((get) => withoutBotsModeThreads(get(threads), get(botsEnvironment.indexAtom))).pipe(
     Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
