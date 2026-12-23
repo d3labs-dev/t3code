@@ -112,6 +112,11 @@ const creation = {
   },
 };
 
+const reviewDrafts = JSON.stringify({
+  version: 1,
+  drafts: { pr: { summary: "Looks good", comment: "", comments: [] } },
+});
+
 const OLD_FILES: Readonly<Record<string, string>> = {
   [`phone-background/${"a".repeat(64)}.webp`]: "picture",
   "t3-composer-attachments/my notes.txt": "notes",
@@ -133,6 +138,7 @@ const OLD_FILES: Readonly<Record<string, string>> = {
       },
     },
   }),
+  "pull-request-drafts/drafts.json": reviewDrafts,
   "thread-outbox/2.json": message("second", "2026-12-02T00:00:00.000Z", {
     attachments: [attachment("file-2", "log.txt")],
   }),
@@ -219,6 +225,7 @@ describe("copyOldApp", () => {
       botVisualStyle: "glass",
       phoneBackground: { playlists: [playlist], activePlaylistId: "playlist" },
     });
+    expect(app.files.get("pull-request-drafts.json")).toBe(reviewDrafts);
     expect(app.json("composer-drafts.json").drafts).toMatchObject({
       "env:thread": {
         text: `first\n\nsecond\n\nSee ${chip} and `,
