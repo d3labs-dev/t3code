@@ -186,7 +186,6 @@ const UNLISTED_GROUPS = `
 `;
 
 const RECENT_TASK_LIMIT = 50;
-const CODING_THREAD_LINK_LIMIT = 200;
 const INBOX_LIMIT = 20;
 const OPEN_TASK_LIMIT = 30;
 
@@ -937,7 +936,6 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
         ...(request.includeArchived ? [] : [sql`bots.archived_at IS NULL`]),
       ])}
       ORDER BY task.created_at DESC, task.rowid DESC
-      LIMIT ${CODING_THREAD_LINK_LIMIT}
     `,
   });
 
