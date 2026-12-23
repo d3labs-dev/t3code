@@ -1,4 +1,4 @@
-import type { CustomBackgroundSource } from "@t3tools/contracts";
+import type { CustomBackgroundSource } from "@t3tools/contracts/customBackground";
 import { useEffect } from "react";
 import { create } from "zustand";
 

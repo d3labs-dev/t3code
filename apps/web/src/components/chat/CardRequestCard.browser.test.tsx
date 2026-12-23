@@ -1,6 +1,7 @@
 import { createMemoryHistory } from "@tanstack/react-router";
+import { CARD_QUESTION_ID } from "@t3tools/contracts/cardQuestions";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { CARD_QUESTION_ID, WS_METHODS } from "@t3tools/contracts";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
@@ -175,7 +176,7 @@ it("docks a waiting approval as one card the user answers, with nothing to fold 
   );
 });
 
-it("opens a file link in the card's body in the side panel", async () => {
+it("opens a file link in the card's body where the chat's own file links open", async () => {
   await page.viewport(1280, 800);
   const thread = threadWithCard("card-file-link", {
     title: "Merge it?",
@@ -184,7 +185,7 @@ it("opens a file link in the card's body in the side panel", async () => {
     actions: [{ id: "merge", label: "Merge", primary: true }],
   });
   using _environment = installFakeEnvironment([thread]);
-  // A file link checks that its file exists before the panel opens it.
+  // A file link checks that its file exists before it opens.
   using _metadata = answerRpc(
     WS_METHODS.filesystemGetMetadata,
     (input: { readonly paths: ReadonlyArray<string> }) =>
@@ -194,7 +195,7 @@ it("opens a file link in the card's body in the side panel", async () => {
 
   await userEvent.click(page.getByRole("link", { name: "notes.md" }));
 
-  await expect.element(page.getByRole("button", { name: "notes.md", exact: true })).toBeVisible();
+  await expect.element(page.getByRole("dialog", { name: "notes.md" })).toBeVisible();
 });
 
 it("shows an answered secret request as upstream's one line: its label and outcome", async () => {

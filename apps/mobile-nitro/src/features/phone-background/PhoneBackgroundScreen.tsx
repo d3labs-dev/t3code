@@ -5,7 +5,7 @@ import {
   type CustomBackgroundImageId,
   type CustomBackgroundImageSource,
   type PhoneBackground,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/customBackground";
 import {
   type AddedPicture,
   type PhoneBackgroundChange,

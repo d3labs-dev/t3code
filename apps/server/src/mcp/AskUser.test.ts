@@ -2,14 +2,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
-  CARD_QUESTION_ID,
   CommandId,
   EventId,
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -17,9 +14,11 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
-  type ChatImageAttachment,
-  type OrchestratorMcpAskUserInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { CARD_QUESTION_ID } from "@t3tools/contracts/cardQuestions";
+import type { ChatImageAttachment } from "@t3tools/contracts/chatAttachment";
+import type { OrchestratorMcpAskUserInput } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

@@ -11,7 +11,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { ApkUpdater } from "app-t3platform";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
 

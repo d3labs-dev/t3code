@@ -1,4 +1,4 @@
-import type { CustomBackgroundImageId } from "@t3tools/contracts";
+import type { CustomBackgroundImageId } from "@t3tools/contracts/customBackground";
 import { FolderPlusIcon, ImageIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 

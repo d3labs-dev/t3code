@@ -1,4 +1,4 @@
-import { BOT_DEFAULT_ICON } from "@t3tools/contracts";
+import { BOT_DEFAULT_ICON } from "@t3tools/contracts/bot";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

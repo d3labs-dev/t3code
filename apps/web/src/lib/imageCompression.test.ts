@@ -10,7 +10,7 @@ import {
   reencodeImage,
 } from "./imageCompression";
 
-import type { SnapShotSource } from "@t3tools/contracts";
+import type { SnapShotSource } from "@t3tools/contracts/chatAttachment";
 import { hydrateImagesFromPersisted } from "../composerDraftStore";
 import { readImageColorSpace } from "./imageCanvas";
 import { resizeSnapShotSource } from "./snapShotSource";

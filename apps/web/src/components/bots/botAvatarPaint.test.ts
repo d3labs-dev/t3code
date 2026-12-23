@@ -1,5 +1,5 @@
 import { BOT_AVATAR_COLORS } from "@t3tools/client-runtime/bot-avatar";
-import { BOT_DEFAULT_COLOR } from "@t3tools/contracts";
+import { BOT_DEFAULT_COLOR } from "@t3tools/contracts/bot";
 import { describe, expect, it } from "vite-plus/test";
 
 import { botAvatarPaint, resolveBotAccentColor } from "./botAvatarPaint";

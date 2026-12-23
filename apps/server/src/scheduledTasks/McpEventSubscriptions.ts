@@ -1,8 +1,8 @@
+import type { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
 import type {
   ScheduledTask,
-  ScheduledTaskId,
   ScheduledTaskMcpEventSubscription,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/scheduledTask";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

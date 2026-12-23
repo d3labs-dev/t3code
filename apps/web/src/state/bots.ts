@@ -6,13 +6,10 @@ import {
   type ScopedCodingThreadSupervisor,
   createBotsEnvironmentAtoms,
 } from "@t3tools/client-runtime/state/bots";
-import type {
-  BotContextRecord,
-  BotIconRules,
-  BotId,
-  EnvironmentId,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BotIconRules, BotId } from "@t3tools/contracts/bot";
+import type { BotContextRecord } from "@t3tools/contracts/composerContext";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   botContextRecord,
   collectComposerContextReferences,

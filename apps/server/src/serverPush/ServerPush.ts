@@ -4,22 +4,23 @@
  * It follows the relay publisher's thread-state rules (AgentAwarenessRelay)
  * and the relay's Android delivery rules (serverPushPayloads).
  */
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type BotRecord, isBotAvatarReference } from "@t3tools/contracts/bot";
 import {
-  type BotRecord,
   headlinePendingRequest,
-  isBotAvatarReference,
   type OrchestrationV2ThreadShell,
-  type Project,
-  type ServerPushDeviceRegistration,
-  ServerPushDeviceRegistration as ServerPushDeviceRegistrationSchema,
-  type ThreadId,
-  WS_METHODS,
-} from "@t3tools/contracts";
-import { isBotNoReplyMessage } from "@t3tools/shared/botPrompts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { Project } from "@t3tools/contracts/project";
 import type {
   RelayAgentActivityAggregateState,
   RelayAgentActivityState,
 } from "@t3tools/contracts/relay";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import {
+  type ServerPushDeviceRegistration,
+  ServerPushDeviceRegistration as ServerPushDeviceRegistrationSchema,
+} from "@t3tools/contracts/serverPush";
+import { isBotNoReplyMessage } from "@t3tools/shared/botPrompts";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

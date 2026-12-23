@@ -1,10 +1,10 @@
 import {
   mcpServerVariableRecord,
   type McpHttpTransport,
-  type ProjectId,
   type ResolvedMcpServer,
-  type ScheduledTaskMcpEventArguments,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentTools";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScheduledTaskMcpEventArguments } from "@t3tools/contracts/scheduledTask";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

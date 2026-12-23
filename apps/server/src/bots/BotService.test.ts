@@ -2,6 +2,19 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  EnvironmentId,
+  EventId,
+  GuestMessageId,
+  MessageId,
+  NodeId,
+  ProjectId,
+  ProviderSessionId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   BotAvatarReference,
   type BotId,
   type BotListResult,
@@ -9,13 +22,9 @@ import {
   BotSlug,
   BotTaskId,
   type BotTaskStatus,
-  ClaudeSettings,
-  EnvironmentId,
-  EventId,
-  GuestMessageId,
-  MessageId,
-  type ModelSelection,
-  NodeId,
+} from "@t3tools/contracts/bot";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
   type OrchestrationV2Actor,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
@@ -24,19 +33,15 @@ import {
   type OrchestrationV2ServerCommand,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2TurnItem,
+  RUN_STOPPED_BY_USER_REASON,
+} from "@t3tools/contracts/orchestrationV2";
+import {
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadWaitResult,
-  type OrchestrationV2TurnItem,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSessionId,
-  RUN_STOPPED_BY_USER_REASON,
-  RunId,
-  RuntimeRequestId,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ClaudeSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   botContextRecord,

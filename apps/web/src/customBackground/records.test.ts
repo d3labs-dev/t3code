@@ -1,6 +1,9 @@
 import { resolveDraftHeroState } from "../components/ChatView.logic";
 import { describe, expect, it } from "vite-plus/test";
-import { type CustomBackgroundRecord, defaultCustomBackgroundFilter } from "@t3tools/contracts";
+import {
+  type CustomBackgroundRecord,
+  defaultCustomBackgroundFilter,
+} from "@t3tools/contracts/customBackground";
 
 import {
   appendBackgroundImage,

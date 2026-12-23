@@ -1,9 +1,7 @@
-import {
-  ThreadId,
-  type BotHarnessProfile,
-  type ProviderDriverKind,
-  type ServerProviderSkill,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { BotHarnessProfile } from "@t3tools/contracts/bot";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

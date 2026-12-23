@@ -5,13 +5,13 @@ import {
   type BotId,
   type BotRecord,
   type BotSlug,
-  type ModelSelection,
   type ProviderApprovalBotChange,
-  type ProviderOptionDescriptor,
-  type ServerProvider,
   BotUpdateInput,
-  OrchestratorMcpFailure,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/bot";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { structuredPatch } from "diff";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";

@@ -7,19 +7,20 @@ import {
 } from "@t3tools/client-runtime/bot-avatar";
 import { botAvatarPaint } from "@t3tools/client-runtime/bot-avatar-paint";
 import { assetUrlStateFromResult } from "@t3tools/client-runtime/state/assets";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   BOT_DEFAULT_ICON,
   type BotAvatarReference,
   type BotId,
   type BotRecord,
   type BotStatus,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/bot";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Base64 from "effect/encoding/Base64";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { Image } from "nitro-ui-renderer";
 
 import { imageStore } from "../../connection/cache.ts";

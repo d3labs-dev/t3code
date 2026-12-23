@@ -1,17 +1,17 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BotRecord } from "@t3tools/contracts/bot";
 import {
   type BotContextRecord,
-  type BotRecord,
   COMPOSER_CONTEXT_LABEL_MAX_CHARS,
   ComposerContextId,
   type ComposerContextKind,
   type ComposerContextRecord,
   type ElementContextDetails,
-  type EnvironmentId,
   type KnownComposerContextRecord,
-  type ScopedThreadRef,
   type EnvironmentContextRecord,
   type ThreadContextRecord,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/composerContext";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
@@ -153,6 +153,9 @@ export function threadLinkContextReferences(
     record.contextId,
 ): { readonly text: string; readonly records: ReadonlyArray<ThreadContextRecord> } {
   const records = new Map<ComposerContextId, ThreadContextRecord>();
+  const copiedById = copied.length
+    ? new Map(copied.map((record) => [record.contextId, record]))
+    : null;
   const rewritten = replaceThreadLinks(text, (link, label) => {
     if (link.environmentId === null) return undefined;
     const candidates = threadLinkCandidates(link, link.environmentId);
@@ -171,13 +174,23 @@ export function threadLinkContextReferences(
         return known === undefined ? [] : [threadContextRecord(ref, known)];
       })[0] ??
       threadContextRecord(candidates[0]!, (label && threadLinkLabelText(label).trim()) || "Thread");
-    // Threads on two machines can share an id, as an imported provider session does.
-    const owner = `${found.environmentId}/${found.threadId}`;
+    // A URL can precede a copied chip with the same thread ID on another machine.
+    // Reserve the copied ID even before its link appears.
     let chipId = found.contextId;
     for (let attempt = 0; ; attempt += 1) {
-      const taken = records.get(chipId);
-      if (taken === undefined || `${taken.environmentId}/${taken.threadId}` === owner) break;
-      chipId = toKindScopedComposerContextId("thread", `${owner}/${attempt}`);
+      const taken = records.get(chipId) ?? copiedById?.get(chipId);
+      if (
+        taken === undefined ||
+        (taken.kind === "thread" &&
+          "threadId" in taken &&
+          taken.environmentId === found.environmentId &&
+          taken.threadId === found.threadId)
+      )
+        break;
+      chipId = toKindScopedComposerContextId(
+        "thread",
+        `${found.environmentId}/${found.threadId}/${attempt}`,
+      );
     }
     const record = chipId === found.contextId ? found : { ...found, contextId: chipId };
     const contextId = accept(record);
@@ -644,10 +657,10 @@ export function threadContextsOutsideEnvironment(input: {
 }
 
 export function remapComposerContextAttachments(
-  context: import("@t3tools/contracts").OrchestrationMessageContext | undefined,
+  context: import("@t3tools/contracts/composerContext").OrchestrationMessageContext | undefined,
   before: ReadonlyArray<{ readonly id?: string | undefined }>,
   after: ReadonlyArray<{ readonly id: string }>,
-): import("@t3tools/contracts").OrchestrationMessageContext | undefined {
+): import("@t3tools/contracts/composerContext").OrchestrationMessageContext | undefined {
   if (context === undefined) return undefined;
   const ids = new Map(
     before.flatMap((attachment, index) => {

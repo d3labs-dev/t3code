@@ -1,8 +1,8 @@
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import {
   headlinePendingRequest,
   type OrchestrationV2RunStatus,
-  type RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import {
   backgroundWorkHoldsCompletion,
   monitorHoldsWakeCompletion,

@@ -1,5 +1,8 @@
 import { ImageDithering } from "@paper-design/shaders-react";
-import type { CustomBackgroundFilter, CustomBackgroundTransition } from "@t3tools/contracts";
+import type {
+  CustomBackgroundFilter,
+  CustomBackgroundTransition,
+} from "@t3tools/contracts/customBackground";
 import { memo, useEffect, useState } from "react";
 
 import { BACKGROUND_WEBGL_CONTEXT_ATTRIBUTES } from "~/customBackground/webgl";

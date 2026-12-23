@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   BOT_DOCUMENTS,
   BOT_ICON_STEP_MAX_AFTER_MINUTES,
@@ -9,10 +10,9 @@ import {
   type BotIconStep,
   type BotRecord,
   type BotUpdateInput,
-  type EnvironmentId,
-  type ModelSelection,
   botDocumentFits,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/bot";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Equal from "effect/Equal";
 import * as Record from "effect/Record";
 import { msg, type Msg } from "gt-i18n";

@@ -3,18 +3,20 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   MessageId,
   NodeId,
-  ProviderInstanceId,
-  ProviderReplayEntry,
   ProviderSessionId,
   ProviderThreadId,
   RunAttemptId,
   RunId,
   ThreadId,
-  type ModelSelection,
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
+  ProviderReplayEntry,
   type OrchestrationV2AppThread,
   type OrchestrationV2ProviderThread,
   type ProviderReplayTranscript,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

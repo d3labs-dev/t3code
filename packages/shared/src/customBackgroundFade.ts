@@ -1,4 +1,4 @@
-import type { CustomBackgroundRecord } from "@t3tools/contracts";
+import type { CustomBackgroundRecord } from "@t3tools/contracts/customBackground";
 
 /**
  * The theme-colored overlay a background draws over its picture. Desktop and

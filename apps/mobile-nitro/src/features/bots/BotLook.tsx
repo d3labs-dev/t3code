@@ -7,7 +7,8 @@ import {
   findBotAvatarShape,
   isBotImageIcon,
 } from "@t3tools/client-runtime/bot-avatar";
-import type { BotId, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BotId } from "@t3tools/contracts/bot";
 import { useAtomValue } from "@effect/atom-react";
 import { msg, type Msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";

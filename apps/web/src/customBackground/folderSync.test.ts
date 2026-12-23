@@ -1,9 +1,9 @@
 import {
   type CustomBackgroundRecord,
-  DEFAULT_CLIENT_SETTINGS,
-  type DesktopBackgroundFolderImage,
   defaultCustomBackgroundFilter,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/customBackground";
+import type { DesktopBackgroundFolderImage } from "@t3tools/contracts/ipc";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({

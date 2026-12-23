@@ -1,11 +1,11 @@
 import { mSource, msg, plural, part as gtPart, select } from "gt-i18n";
 import { userRequestStatus } from "./cardRequest.ts";
 import type { M } from "gt-i18n";
+import type { AgentFeedbackPreview } from "@t3tools/contracts/agentFeedback";
 import type {
-  AgentFeedbackPreview,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 export type FeedbackRequestItem = Extract<
   OrchestrationV2TurnItem,

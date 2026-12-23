@@ -1,5 +1,5 @@
 import { DEFAULT_BOT_VISUAL_STYLE } from "@t3tools/client-runtime/bot-avatar";
-import { PhoneBackground } from "@t3tools/contracts";
+import { PhoneBackground } from "@t3tools/contracts/customBackground";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

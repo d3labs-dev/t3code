@@ -2,22 +2,25 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
-  BotTaskId,
   EnvironmentId,
   MessageId,
   NodeId,
-  type OrchestratorMcpAskUserInput,
-  type OrchestratorMcpAskUserResult,
-  type OrchestrationV2InternalCommand,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   ThreadId,
-  type ModelSelection,
-  type OrchestrationV2ThreadShell,
-  ProviderDriverKind,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { BotTaskId } from "@t3tools/contracts/bot";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type {
+  OrchestrationV2InternalCommand,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestratorMcpAskUserInput,
+  OrchestratorMcpAskUserResult,
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -27,7 +30,7 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { McpSchema } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
 
 import * as BotFolders from "../../../bots/BotFolders.ts";
 import * as BotService from "../../../bots/BotService.ts";

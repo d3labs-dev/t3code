@@ -1,4 +1,5 @@
-import { type BotSkillPlugin, type ServerProviderSkill, slugifyBotName } from "@t3tools/contracts";
+import { type BotSkillPlugin, slugifyBotName } from "@t3tools/contracts/bot";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

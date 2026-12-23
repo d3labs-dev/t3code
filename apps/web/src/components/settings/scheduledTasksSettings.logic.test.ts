@@ -1,10 +1,10 @@
 import {
   EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
   ScheduledTaskId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { FormScheduledTask } from "@t3tools/client-runtime/scheduled-task-mcp-event";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 

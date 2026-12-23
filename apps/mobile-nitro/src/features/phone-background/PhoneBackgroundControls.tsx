@@ -3,7 +3,7 @@ import {
   type CustomBackgroundRecord,
   MAX_CUSTOM_BACKGROUND_FADE,
   type PhoneBackground,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/customBackground";
 import { showingPlaylist } from "@t3tools/shared/phoneBackground";
 import { msg } from "gt-i18n";
 import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";

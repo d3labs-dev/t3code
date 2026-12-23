@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { ProjectIconColor } from "@t3tools/contracts";
+import { ProjectIconColor } from "@t3tools/contracts/project";
 import { seedPalette } from "@t3tools/shared/customBackgroundColors";
 import {
   DEFAULT_MOBILE_THEME_ID,

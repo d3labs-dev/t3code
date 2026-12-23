@@ -1,8 +1,8 @@
 import {
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  type OrchestrationV2TurnItemStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
+import type { OrchestrationV2TurnItemStatus } from "@t3tools/contracts/orchestrationV2";
 import * as Predicate from "effect/Predicate";
 
 import {

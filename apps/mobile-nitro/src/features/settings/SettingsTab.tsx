@@ -24,6 +24,7 @@ import {
   LicenseDetailScreen,
   LicensesScreen,
 } from "./AboutScreens.tsx";
+import { AccessScreen } from "./AccessScreen.tsx";
 import { AddEnvironmentScreen } from "./AddEnvironmentScreen.tsx";
 import { PhoneBackgroundScreen } from "../phone-background/PhoneBackgroundScreen.tsx";
 import { AppearanceScreen } from "./AppearanceScreen.tsx";
@@ -37,8 +38,12 @@ import { NavigationTabsScreen } from "./NavigationTabsScreen.tsx";
 import { serverPush } from "../notifications/serverPushNative.ts";
 import { ServerPushScreen } from "../notifications/ServerPushScreen.tsx";
 import { NotificationsScreen } from "./NotificationsScreen.tsx";
+import { PairingLinkScreen } from "./PairingLinkScreen.tsx";
 import { ChatScreen, GeneralScreen, KeyboardScreen, LanguageScreen } from "./PreferencePages.tsx";
 import { ProjectScreen, ProjectsScreen } from "./ProjectsScreen.tsx";
+import { ClaudeAccountScreen } from "./ClaudeAccounts.tsx";
+import { ProviderSecretScreen, ProviderVariableScreen } from "./ProviderSecretScreens.tsx";
+import { ProviderScreen } from "./ProviderScreen.tsx";
 import { ProvidersScreen } from "./ProvidersScreen.tsx";
 import { ScheduledTaskBranchScreen, ScheduledTaskThreadScreen } from "./ScheduledTaskPickers.tsx";
 import { ScheduledTaskScreen, ScheduledTasksScreen } from "./ScheduledTasksScreen.tsx";
@@ -72,6 +77,7 @@ function standardSettings<P extends object>(Component: ComponentType<P>): Compon
 }
 
 const StandardEnvironmentScreen = standardSettings(EnvironmentScreen);
+const StandardAccessScreen = standardSettings(AccessScreen);
 const StandardNotificationsScreen = standardSettings(
   serverPush === null ? NotificationsScreen : ServerPushScreen,
 );
@@ -86,7 +92,6 @@ const StandardVoiceScreen = standardSettings(VoiceScreen);
 const StandardVoiceAdvancedScreen = standardSettings(VoiceAdvancedScreen);
 const StandardVoiceModelsScreen = standardSettings(VoiceModelsScreen);
 const StandardCloudVoiceScreen = standardSettings(CloudVoiceScreen);
-const StandardProvidersScreen = standardSettings(ProvidersScreen);
 const StandardSourceControlProviderScreen = standardSettings(SourceControlProviderScreen);
 const StandardIssueTrackerScreen = standardSettings(IssueTrackerScreen);
 const StandardScheduledTasksScreen = standardSettings(ScheduledTasksScreen);
@@ -125,6 +130,16 @@ export function SettingsTab() {
         name="Environment"
         component={StandardEnvironmentScreen}
         options={{ title: m(msg("Environment")) }}
+      />
+      <SettingsStack.Screen
+        name="Access"
+        component={StandardAccessScreen}
+        options={{ title: m(msg("Sharing & access")) }}
+      />
+      <SettingsStack.Screen
+        name="PairingLink"
+        component={PairingLinkScreen}
+        options={{ title: m(msg("New pairing link")) }}
       />
       <SettingsStack.Screen
         name="AddEnvironment"
@@ -210,9 +225,33 @@ export function SettingsTab() {
       />
       <SettingsStack.Screen
         name="Providers"
-        component={StandardProvidersScreen}
+        component={ProvidersScreen}
         getId={() => "Providers"}
         options={{ title: m(msg("Providers")) }}
+      />
+      <SettingsStack.Screen
+        name="Provider"
+        component={ProviderScreen}
+        options={{
+          title: m(msg({ context: "settings page of one coding agent provider" })`Provider`),
+        }}
+      />
+      <SettingsStack.Screen
+        name="ProviderSecret"
+        component={ProviderSecretScreen}
+        options={{
+          title: m(msg({ context: "settings page of one coding agent provider" })`Provider`),
+        }}
+      />
+      <SettingsStack.Screen
+        name="ProviderVariable"
+        component={ProviderVariableScreen}
+        options={{ title: m(msg("Environment variable")) }}
+      />
+      <SettingsStack.Screen
+        name="ClaudeAccount"
+        component={ClaudeAccountScreen}
+        options={{ title: m(msg`Add ${{ provider: "Claude" }} account`) }}
       />
       <SettingsStack.Screen
         name="ServerSettings"

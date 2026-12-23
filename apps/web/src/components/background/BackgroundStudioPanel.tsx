@@ -14,7 +14,7 @@ import {
   MAX_CUSTOM_BACKGROUND_FADE,
   MIN_CUSTOM_BACKGROUND_FADE,
   defaultCustomBackgroundFilter,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/customBackground";
 import { ADAPT_MAX_REDUCTION, adaptToBrightness } from "@t3tools/shared/customBackgroundBrightness";
 import {
   BanIcon,

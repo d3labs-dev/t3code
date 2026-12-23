@@ -3,18 +3,22 @@ import { ConnectionCatalogDocument } from "@t3tools/client-runtime/platform";
 import { decodeReviewDrafts } from "@t3tools/client-runtime/pull-request-review-drafts";
 import {
   CommandId,
-  type ComposerContextRecord,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
   EnvironmentId,
   MessageId,
-  ModelSelection,
-  OrchestrationMessageContext,
-  PastedTextAttachmentSource,
   ProjectId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { PastedTextAttachmentSource } from "@t3tools/contracts/chatAttachment";
+import {
+  type ComposerContextRecord,
+  OrchestrationMessageContext,
+} from "@t3tools/contracts/composerContext";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
+  DEFAULT_PROVIDER_INTERACTION_MODE,
   ProviderInteractionMode,
   RuntimeMode,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPolicy";
 import { COLORLESS_SEED } from "@t3tools/shared/customBackgroundColors";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { videoMimeType } from "@t3tools/shared/video";

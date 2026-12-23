@@ -1,3 +1,4 @@
+import { type EnvironmentId, IsoDateTime, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   BOT_TASK_DEFAULT_STALE_AFTER_MINUTES,
   type BotArrangeInput,
@@ -12,12 +13,8 @@ import {
   BotTask,
   BotTaskId,
   type BotTaskStatus,
-  type EnvironmentId,
-  IsoDateTime,
-  ModelSelection,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/bot";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

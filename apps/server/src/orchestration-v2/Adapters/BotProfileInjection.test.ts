@@ -2,18 +2,11 @@ import { SYSTEM_PROMPT_DYNAMIC_BOUNDARY } from "@anthropic-ai/claude-agent-sdk";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  BotId,
-  BotSlug,
-  ClaudeSettings,
-  CodexSettings,
-  EnvironmentId,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ThreadId,
-  type BotHarnessProfile,
-  type RuntimeMode,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BotId, BotSlug, type BotHarnessProfile } from "@t3tools/contracts/bot";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings";
 import { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import { makeAcpRegistryAdapter } from "@t3tools/provider-acp-registry/testing";
@@ -353,7 +346,7 @@ const openCodeV2BotInstructions = Effect.gen(function* () {
       promptAccepted,
       event("session.execution.succeeded", { sessionID: SESSION }),
     ],
-    { onInstructions: (input) => instructions.push(input) },
+    { external: true, onInstructions: (input) => instructions.push(input) },
   );
   const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
   yield* runtime.startTurn(turnInput(thread));

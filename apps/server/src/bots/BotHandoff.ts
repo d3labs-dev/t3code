@@ -1,4 +1,4 @@
-import type { BotId, BotTask } from "@t3tools/contracts";
+import type { BotId, BotTask } from "@t3tools/contracts/bot";
 import * as Result from "effect/Result";
 
 export const MAX_HANDOFF_DEPTH = 3;

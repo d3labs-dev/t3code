@@ -1,4 +1,4 @@
-import { isCompactionCommandMessage } from "@t3tools/contracts";
+import { isCompactionCommandMessage } from "@t3tools/contracts/orchestrationV2";
 
 export const BOT_NO_REPLY_TOKEN = "NO_REPLY";
 export const BOT_NO_REPLY_LEADING_MARKS = "`*_\"'";

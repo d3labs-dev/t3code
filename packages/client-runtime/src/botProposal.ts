@@ -1,13 +1,12 @@
+import type { BotDesign, ProviderApprovalBotChange } from "@t3tools/contracts/bot";
 import type {
-  BotDesign,
   OrchestrationV2BotDesignField,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItem,
-  ProviderApprovalBotChange,
-  RuntimeMode,
-  ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { mSource, msg } from "gt-i18n";
 import type { M, Msg } from "gt-i18n";

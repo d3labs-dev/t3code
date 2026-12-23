@@ -11,7 +11,7 @@ import {
   DEFAULT_BOT_AVATAR_SHAPE,
   resolveBotAvatarGlyph,
 } from "@t3tools/client-runtime/bot-avatar";
-import type { BotAvatarReference, BotStatus } from "@t3tools/contracts";
+import type { BotAvatarReference, BotStatus } from "@t3tools/contracts/bot";
 import { type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/utils";

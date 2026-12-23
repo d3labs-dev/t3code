@@ -14,7 +14,7 @@ import {
   type BotIconRules,
   type BotRecord,
   type BotSystemPromptMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/bot";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import {

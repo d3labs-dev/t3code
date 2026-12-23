@@ -6,8 +6,8 @@ import {
   type BotSettingsPatch,
 } from "@t3tools/client-runtime/bot-form";
 import { botKey, type ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
-import { botDocumentChars } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { botDocumentChars } from "@t3tools/contracts/bot";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { useState } from "react";

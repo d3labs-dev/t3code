@@ -13,7 +13,7 @@ import {
   DEFAULT_CUSTOM_BACKGROUND_BRIGHTNESS_ADAPT,
   DEFAULT_CUSTOM_BACKGROUND_ROTATION_MINUTES,
   defaultCustomBackgroundFilter,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/customBackground";
 
 export type CustomBackgroundLibrary = ReadonlyArray<CustomBackgroundRecord>;
 export type CustomBackgroundRouteKind = "draft" | "conversation" | "other";

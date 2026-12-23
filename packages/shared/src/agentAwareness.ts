@@ -1,14 +1,14 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   isListedThreadLineage,
-  type EnvironmentId,
   isProviderNativeSubagentThread,
   headlinePendingRequest,
   isQuestionKind,
   isUserRequestKind,
+  type OrchestrationV2PendingRequestSummary,
   type OrchestrationV2ThreadShell,
-  type Project,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { Project } from "@t3tools/contracts/project";
 import * as DateTime from "effect/DateTime";
 
 import {
@@ -38,6 +38,20 @@ export interface SubagentRequestAwareness {
 }
 
 /**
+ * A user's own card still asks after the run that posted it ends. So does a background agent
+ * that waits for an approval.
+ */
+export function requestOutlivesRun(
+  thread: Pick<OrchestrationV2ThreadShell, "runningSubagentCount">,
+  request: Pick<OrchestrationV2PendingRequestSummary, "kind">,
+): boolean {
+  return (
+    isUserRequestKind(request.kind) ||
+    (request.kind !== "user_input" && (thread.runningSubagentCount ?? 0) > 0)
+  );
+}
+
+/**
  * What a T3 subagent or side chat waits on the user for, keyed so each wait alerts once. The
  * coordinator answers child questions, but not user-only cards. A wait only the user can end
  * has no card and outlives the run, so it skips the live-run gate; it is all a side chat sends.
@@ -50,6 +64,7 @@ export function subagentUserWait(
     | "lineage"
     | "pendingBackgroundTasks"
     | "pendingRequests"
+    | "runningSubagentCount"
   >,
 ): { readonly id: string; readonly waitsForInput: boolean } | null {
   const subagent =
@@ -62,8 +77,7 @@ export function subagentUserWait(
     subagent &&
     request !== undefined &&
     // The activity run stays set when a follow-up is queued behind a blocked run.
-    // A link card still asks the user after the run that posted it ends.
-    (thread.activityRunStatus != null || isUserRequestKind(request.kind))
+    (thread.activityRunStatus != null || requestOutlivesRun(thread, request))
   ) {
     return { id: request.id, waitsForInput: isUserRequestKind(request.kind) };
   }
@@ -132,12 +146,15 @@ export function projectThreadAwarenessV2(
   input: ProjectThreadAwarenessV2Input,
 ): AgentAwarenessState | null {
   const { environmentId, project, thread } = input;
-  if (!isListedThreadLineage(thread.lineage)) return null;
+  const sideChat = thread.lineage.sideChat === true;
+  if (!sideChat && !isListedThreadLineage(thread.lineage)) return null;
   const subagentRequest = input.pendingSubagentRequest ?? null;
   const phase = resolveThreadAwarenessPhaseV2(thread, subagentRequest);
   if (phase === null) {
     return null;
   }
+  // A side chat only announces its result; its waits reach the user through its parent.
+  if (sideChat && phase !== "completed" && phase !== "failed") return null;
   // A stopped run, or a scheduled check that said nothing, has no result to announce.
   if (
     phase === "completed" &&

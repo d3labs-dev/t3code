@@ -1,4 +1,4 @@
-import type { CustomBackgroundRecord } from "@t3tools/contracts";
+import type { CustomBackgroundRecord } from "@t3tools/contracts/customBackground";
 
 import type { ThemeAppearance } from "./themePalettes.js";
 

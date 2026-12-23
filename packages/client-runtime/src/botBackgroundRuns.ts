@@ -1,4 +1,4 @@
-import type { MessageId, RunId } from "@t3tools/contracts";
+import type { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import { isBotHelpMessage, isBotNoReplyMessage, isBotWorkWake } from "@t3tools/shared/botPrompts";
 
 import { parseBotHandoffMessage } from "./botHandoffMessage.ts";

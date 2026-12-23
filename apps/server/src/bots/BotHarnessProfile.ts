@@ -1,3 +1,4 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   BOT_DOCUMENTS,
   botDocumentChars,
@@ -8,8 +9,7 @@ import {
   type BotRecord,
   type BotSkillPlugin,
   type BotSystemPromptMode,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/bot";
 import { BOT_NO_REPLY_TOKEN } from "@t3tools/shared/botPrompts";
 import * as Effect from "effect/Effect";
 import * as Hash from "effect/Hash";

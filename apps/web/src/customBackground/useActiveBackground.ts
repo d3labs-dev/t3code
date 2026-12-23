@@ -1,4 +1,4 @@
-import type { CustomBackgroundRecord } from "@t3tools/contracts";
+import type { CustomBackgroundRecord } from "@t3tools/contracts/customBackground";
 import { useClientSettings } from "~/hooks/useSettings";
 
 /** The library entry currently selected in the studio, whether or not it is shown. */

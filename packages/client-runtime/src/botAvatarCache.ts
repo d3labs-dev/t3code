@@ -1,4 +1,5 @@
-import { BotAvatarReference, EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { BotAvatarReference } from "@t3tools/contracts/bot";
 import * as Schema from "effect/Schema";
 
 import { createImageCache, type ImageCacheStorage } from "./imageCache.ts";

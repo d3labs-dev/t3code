@@ -1,10 +1,7 @@
 import { assert } from "@effect/vitest";
-import {
-  ProviderInstanceId,
-  ProviderSessionId,
-  ThreadId,
-  type ModelSelection,
-} from "@t3tools/contracts";
+import { ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

@@ -4,7 +4,7 @@ import {
   botHandoffPreviewLine,
 } from "@t3tools/client-runtime/bot-handoff-message";
 import { botMessagePeer } from "@t3tools/client-runtime/state/bots";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 import { ArrowUpRightIcon, AtSignIcon, ChevronDownIcon } from "lucide-react";

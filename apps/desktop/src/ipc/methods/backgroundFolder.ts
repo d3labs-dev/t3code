@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Content ids must match the renderer's SHA-256 hex of the picture bytes.
-import { DesktopBackgroundFolderImage } from "@t3tools/contracts";
+import { DesktopBackgroundFolderImage } from "@t3tools/contracts/ipc";
 import * as NodeCrypto from "node:crypto";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

@@ -3,11 +3,10 @@ import {
   type AssetCreateUrlResult,
   type AssetImageDimensions,
   AssetResource,
-  BotAvatarReference,
-  BotId,
-  EnvironmentId,
-  type ProjectCloneSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/assets";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { BotAvatarReference, BotId } from "@t3tools/contracts/bot";
+import type { ProjectCloneSnapshot } from "@t3tools/contracts/projectClone";
 import { mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
 import {
@@ -20,7 +19,9 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { BotAvatarCache, BotAvatarTarget } from "../botAvatarCache.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
@@ -151,6 +152,21 @@ export function retainShownAssetUrl(
       : { key, state };
   }
   return refused ? null : kept;
+}
+
+export interface OpenAssetUrl {
+  readonly url: string | null;
+  readonly isLoaded: boolean;
+}
+
+/**
+ * The URL an open file uses. One minted again, as after a reconnect, replaces it only while the
+ * file has not loaded, so what is on screen does not load a second time.
+ */
+export function retainLoadedAssetUrl(open: OpenAssetUrl, latest: string | null): OpenAssetUrl {
+  return latest === null || latest === open.url || open.isLoaded
+    ? open
+    : { url: latest, isLoaded: false };
 }
 
 type AssetUrlTarget = {
