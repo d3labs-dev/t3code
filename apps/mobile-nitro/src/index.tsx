@@ -67,6 +67,9 @@ type AppLoad = { App: ComponentType; stopPrewarming: () => void } | { error: unk
 const appLoad = import("./platform/intlPolyfills.ts")
   .then(() => import("./i18n/messages.ts"))
   .then(({ ensureGTInitialized }) => ensureGTInitialized())
+  // Fork-only, and first: nothing may read or create this app's own data before the copy.
+  .then(() => import("./features/oldApp/copyOnce.ts"))
+  .then(({ copyOldAppOnce }) => copyOldAppOnce())
   .then(() =>
     Promise.all([
       import("@t3tools/client-runtime/connection"),

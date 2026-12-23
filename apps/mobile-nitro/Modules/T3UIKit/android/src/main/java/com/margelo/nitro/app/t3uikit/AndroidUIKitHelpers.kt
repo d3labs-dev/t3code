@@ -44,7 +44,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 internal object AttachmentImporter {
-  private const val ATTACHMENTS_REL_DIR = "composer-attachments"
+  const val ATTACHMENTS_REL_DIR = "composer-attachments"
   private const val THUMB_EDGE_PX = 256
 
   fun importUris(
@@ -79,8 +79,7 @@ internal object AttachmentImporter {
     treatImagesOnlyAsImage: Boolean,
   ): PickedAttachment? {
     val mime = resolveMimeType(context, uri, displayName)
-    val cacheRoot = File(context.cacheDir, "t3code").apply { mkdirs() }
-    val outDir = File(cacheRoot, ATTACHMENTS_REL_DIR).apply { mkdirs() }
+    val outDir = t3codeFile(context, ATTACHMENTS_REL_DIR).apply { mkdirs() }
 
     val isImage = mime.startsWith("image/")
     val isVideo = mime.startsWith("video/")
@@ -457,8 +456,7 @@ internal object SvgRasterizer {
 internal object CacheFilePreviewer {
   fun show(activity: FragmentActivity, paths: Array<String>, names: Array<String>, startIndex: Int) {
     if (paths.isEmpty()) return
-    val base = File(activity.cacheDir, "t3code")
-    val files = paths.map { rel -> File(base, rel.trimStart('/')) }
+    val files = paths.map { rel -> t3codeFile(activity, rel.trimStart('/')) }
     var currentIndex = startIndex.coerceIn(0, files.lastIndex)
     val initialFile = files[currentIndex]
     val initialExt = initialFile.extension.lowercase(Locale.ROOT)

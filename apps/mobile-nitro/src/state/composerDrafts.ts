@@ -60,7 +60,7 @@ export interface ComposerDraft {
 
 const EMPTY_DRAFT: ComposerDraft = { text: "", records: [] };
 
-const QUEUED_EDIT_MARKER = "~queued-edit~";
+export const QUEUED_EDIT_MARKER = "~queued-edit~";
 
 /** A queued message is edited in a draft of its own, so the thread's unsent draft survives it. */
 export function queuedEditDraftKey(threadKey: string, runId: string): string {
@@ -72,7 +72,7 @@ export function isEmptyComposerDraft(draft: ComposerDraft | undefined): boolean 
   return draft === undefined || draft.text.trim() === "";
 }
 
-const DraftsDocument = Schema.Struct({
+export const DraftsDocument = Schema.Struct({
   version: Schema.Literal(1),
   drafts: Schema.Record(
     Schema.String,
