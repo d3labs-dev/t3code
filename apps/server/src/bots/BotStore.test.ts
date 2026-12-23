@@ -6,6 +6,7 @@ import {
   BotSlug,
   BotTaskId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -495,6 +496,36 @@ it.effect("lists and moves a group that only a Bot names, until its last Bot lea
         at,
       );
       assert.deepStrictEqual(yield* store.listGroups(), ["Creative", "Engineering"]);
+    }),
+  ),
+);
+
+it.effect("still lists a Bot's oldest coding thread after it opens hundreds more", () =>
+  withFreshStore((store) =>
+    Effect.gen(function* () {
+      const launcher = bot("launcher");
+      yield* store.insert(launcher);
+      const opened = Array.from({ length: 202 }, (_, index) =>
+        ThreadId.make(`coding-${String(index)}`),
+      );
+      yield* Effect.forEach(opened, (threadId, index) =>
+        store.openThreadTask({
+          kind: "thread",
+          id: BotTaskId.make(`task-${threadId}`),
+          requesterBotId: launcher.id,
+          targetThreadId: threadId,
+          parentTaskId: null,
+          watchedEnvironmentId: null,
+          brief: "Fix the login redirect.",
+          status: "open",
+          result: null,
+          watchedRunId: RunId.make(`run-${threadId}`),
+          createdAt: DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(at), { minutes: index })),
+          closedAt: null,
+        }),
+      );
+      const links = yield* store.listCodingThreadLinks({ includeArchived: false });
+      assert.strictEqual(links.at(-1)?.threadId, opened[0]);
     }),
   ),
 );
