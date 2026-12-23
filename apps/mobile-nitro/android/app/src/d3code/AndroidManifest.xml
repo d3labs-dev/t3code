@@ -3,6 +3,7 @@
 
   <application>
     <meta-data android:name="d3code.releasesUrl" android:value="${d3codeReleasesUrl}" />
+    <meta-data android:name="d3code.expoProjectId" android:value="${d3codeExpoProjectId}" />
 
     <activity android:name="com.t3tools.nitrotrial.MainActivity">
       <!-- The alias below is the launcher entry; a second one would show the app twice. -->
@@ -28,5 +29,9 @@
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity-alias>
+
+    <receiver
+      android:name="com.margelo.nitro.app.t3platform.AlertReadReceiver"
+      android:exported="false" />
   </application>
 </manifest>

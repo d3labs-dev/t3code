@@ -172,7 +172,7 @@ object T3AgentNotifications {
       ).apply()
       return !onScreen && current && (
         Build.VERSION.SDK_INT < 26 ||
-          manager(context).getNotificationChannel(ALERT_CHANNEL)?.importance !=
+          manager(context).getNotificationChannel(alertChannel(context, data))?.importance !=
           NotificationManager.IMPORTANCE_NONE
         )
     }
@@ -191,7 +191,7 @@ object T3AgentNotifications {
     val tag = threadGroup?.let { "$ALERT_THREAD_TAG$it" } ?: ALERT_TAG
     val id = if (threadGroup != null) 0 else alertId.hashCode()
     val group = threadGroup ?: ALERT_TAG
-    val notification = base(context, ALERT_CHANNEL)
+    val notification = base(context, alertChannel(context, data))
       .setContentTitle(title)
       .setContentText(body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -200,6 +200,7 @@ object T3AgentNotifications {
       .setContentIntent(
         contentIntent(context, scheme, data["alert_path"], (threadGroup ?: alertId).hashCode()),
       )
+      .also { ServerPushAlerts.decorate(context, it, scheme, data) }
       .build()
     manager(context).notify(tag, id, notification)
     postGroupSummary(context, scheme, group, data)
@@ -237,7 +238,7 @@ object T3AgentNotifications {
     children.forEach {
       style.addLine(it.notification.extras.getCharSequence(Notification.EXTRA_TEXT))
     }
-    val summary = base(context, ALERT_CHANNEL)
+    val summary = base(context, alertChannel(context, data))
       .setContentTitle(data["alert_title"].orEmpty().take(120))
       .setContentText(data["alert_body"].orEmpty().take(608))
       .setStyle(style)
@@ -363,7 +364,17 @@ object T3AgentNotifications {
 
   private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
+  private fun alertChannel(context: Context, data: Map<String, String>) =
+    if (ServerPush.isEnabled(context)) ServerPushAlerts.channel(data) else ALERT_CHANNEL
+
+  fun dismissAlert(context: Context, group: String) =
+    manager(context).cancel("$ALERT_THREAD_TAG$group", 0)
+
   private fun channels(context: Context) {
+    if (ServerPush.isEnabled(context)) {
+      manager(context).createNotificationChannels(ServerPushAlerts.channels(ACTIVITY_CHANNEL))
+      return
+    }
     if (Build.VERSION.SDK_INT >= 26) {
       manager(context).createNotificationChannels(
         listOf(

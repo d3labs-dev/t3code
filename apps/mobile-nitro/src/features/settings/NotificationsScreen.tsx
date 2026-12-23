@@ -32,7 +32,7 @@ import {
 import { ActionRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
 
-async function alertOpenSettings(title: string, message: string): Promise<void> {
+export async function alertOpenSettings(title: string, message: string): Promise<void> {
   const buttons = [
     { title: mNow(msg("Cancel")), style: "cancel" as const },
     { title: mNow(msg("Open Settings")) },
@@ -40,7 +40,7 @@ async function alertOpenSettings(title: string, message: string): Promise<void> 
   if ((await showAlert(title, message, buttons)) === 1) t3Platform().openAppSettings();
 }
 
-function isAndroidLiveUpdateSettingsSupported(): boolean {
+export function isAndroidLiveUpdateSettingsSupported(): boolean {
   if (Platform.OS !== "android") return false;
   try {
     const version = t3Platform().getAppBuild().systemVersion;

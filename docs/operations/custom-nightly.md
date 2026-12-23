@@ -106,8 +106,11 @@ NITRO_ANDROID_KEYSTORE_PATH=<release.p12> NITRO_ANDROID_KEY_ALIAS=t3code-custom 
 NITRO_ANDROID_KEYSTORE_PASSWORD=<password> NITRO_ANDROID_KEY_PASSWORD=<password> \
   ./gradlew :app:assembleRelease -PnitroUIAbis=arm64-v8a \
   -PnitroVersionName=<version-name> -PnitroVersionCode=<version-code> \
-  -Pd3codeReleasesUrl=https://api.github.com/repos/d3labs-dev/t3code/releases
+  -Pd3codeReleasesUrl=https://api.github.com/repos/d3labs-dev/t3code/releases \
+  -Pd3codeExpoProjectId=<id> -Pd3codeGoogleServicesFile=<google-services.json>
 ```
+
+The last line turns on [agent notifications](#agent-notifications) with the same Expo project and Firebase app as the React Native app. Leave out both properties to build without them.
 
 The first time this build runs over the React Native app, it copies that app's servers, settings, drafts, queued messages and phone backgrounds (`src/features/oldApp`). It never changes the old files, so the old app can be installed again with everything it had. Once no phone still has the old app's data to copy, delete that folder, its two lines in `src/index.tsx`, and `OldAppData` in `Modules/T3Platform`.
 

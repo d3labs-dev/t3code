@@ -26,6 +26,7 @@ import {
   agentActivityText,
   publishAgentActivityWidget,
 } from "../../widgets/agentActivityWidget.ts";
+import { serverPush } from "./serverPushNative.ts";
 
 export interface PushRegistrationState {
   readonly status: "unknown" | "pending" | "registered" | "failed";
@@ -147,7 +148,7 @@ async function registerOnce(overrideLiveActivities?: boolean): Promise<boolean> 
   const isAndroid = build.apsEnvironment === "";
   const deviceId = loadOrCreateDeviceId();
 
-  if (isAndroid) {
+  if (isAndroid && serverPush === null) {
     try {
       t3Platform().configureAndroidAgentNotifications(
         deviceId,
@@ -522,7 +523,7 @@ export function setPushRegistrationSession(next: PushRegistrationSession | null)
   if (next === null) {
     stopForegroundListener?.();
     stopForegroundListener = null;
-    if (Platform.OS === "android") {
+    if (Platform.OS === "android" && serverPush === null) {
       try {
         t3Platform().clearAndroidAgentNotifications();
       } catch {}
