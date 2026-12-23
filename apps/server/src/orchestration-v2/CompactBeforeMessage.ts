@@ -1,4 +1,5 @@
 import { compactBeforeSendTokens } from "@t3tools/client-runtime/state/context-window";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -28,6 +29,10 @@ export function serverMayCompactBefore(command: MessageDispatch): boolean {
     command.manualContinuationOfRunId === undefined
   );
 }
+
+/** The compaction added for a message names it, so a failed one can let that message run. */
+export const compactionMessageIdFor = (messageId: MessageId) =>
+  MessageId.make(`compact-before:${messageId}`);
 
 /** The apps' "When you return" rule, read from the store for a message into an idle thread. */
 export const compactsBeforeMessage = Effect.fn("CompactBeforeMessage.compactsBeforeMessage")(

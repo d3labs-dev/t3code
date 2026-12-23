@@ -13,6 +13,7 @@ import {
   RunId,
   ScheduledTaskId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import {
   IDLE_COMPACTION_TEXT,
@@ -823,6 +824,16 @@ describe("IdleCompactionService", () => {
   // The conditions themselves are covered where the apps share them, in contextWindow.test.ts.
   it.effect.each([
     { label: "compacts first, then runs the message once", compacts: true },
+    {
+      label: "runs the message once when the compaction fails",
+      compacts: true,
+      failure: "provider_error",
+    },
+    {
+      label: "runs the message once when the compaction hits a usage limit",
+      compacts: true,
+      failure: "usage_limit",
+    },
     { label: "sends as is with a warm cache", idleMinutes: 10 },
     { label: "sends as is with few tokens", usedTokens: 199_999 },
     { label: "sends as is with the setting off", mode: "off" },
@@ -835,6 +846,7 @@ describe("IdleCompactionService", () => {
         mode: "onReturn",
         createdBy: "agent",
         compacts: false,
+        failure: null,
         ...scenario,
       } as const;
       yield* TestClock.setTime(NOW_MS + test.idleMinutes * MINUTE_MS);
@@ -908,15 +920,55 @@ describe("IdleCompactionService", () => {
           (run) => run.status === "starting",
         )!;
         const now = yield* DateTime.now;
+        const compactionStatus = test.failure === null ? "completed" : "failed";
         yield* sink.write({
           events: [
+            ...(test.failure === null
+              ? []
+              : [
+                  {
+                    id: EventId.make("compaction-error"),
+                    type: "turn-item.updated" as const,
+                    threadId,
+                    runId: compaction.id,
+                    occurredAt: now,
+                    payload: {
+                      id: TurnItemId.make("compaction-error"),
+                      threadId,
+                      runId: compaction.id,
+                      nodeId: compaction.rootNodeId,
+                      providerThreadId,
+                      providerTurnId: null,
+                      nativeItemRef: null,
+                      parentItemId: null,
+                      ordinal: 100,
+                      status: "failed" as const,
+                      title: null,
+                      startedAt: now,
+                      completedAt: now,
+                      updatedAt: now,
+                      type: "error" as const,
+                      failure: {
+                        class: test.failure,
+                        message: "The provider failed",
+                        code: null,
+                        retryable: null,
+                      },
+                    },
+                  },
+                ]),
             {
-              id: EventId.make("compaction-completed"),
+              id: EventId.make("compaction-ended"),
               type: "run.updated",
               threadId,
               runId: compaction.id,
               occurredAt: now,
-              payload: { ...compaction, status: "completed", startedAt: now, completedAt: now },
+              payload: {
+                ...compaction,
+                status: compactionStatus,
+                startedAt: now,
+                completedAt: now,
+              },
             },
           ],
         });
@@ -930,7 +982,7 @@ describe("IdleCompactionService", () => {
           Stream.runHead,
         );
         expect(yield* sentRuns).toEqual([
-          { text: IDLE_COMPACTION_TEXT, status: "completed" },
+          { text: IDLE_COMPACTION_TEXT, status: compactionStatus },
           { text: message.text, status: "starting" },
         ]);
       }).pipe(Effect.provide(runtimeLayer));

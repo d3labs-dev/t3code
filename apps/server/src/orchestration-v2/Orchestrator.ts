@@ -202,7 +202,11 @@ import {
   unattendedSteerAllowed,
 } from "./CommandPolicy.ts";
 import { CommandReceiptStoreV2, type CommandReceiptV2 } from "./CommandReceiptStore.ts";
-import { compactsBeforeMessage, serverMayCompactBefore } from "./CompactBeforeMessage.ts";
+import {
+  compactionMessageIdFor,
+  compactsBeforeMessage,
+  serverMayCompactBefore,
+} from "./CompactBeforeMessage.ts";
 import { idleCompactionWindow } from "./IdleCompaction.ts";
 import {
   ContextHandoffServiceV2,
@@ -3195,8 +3199,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         modelSelection,
         providerInstanceId: modelSelection.instanceId,
       };
+      const failedRun = latestExecutedRun(projection.runs);
+      // Nobody watches a message an agent sent, so its own failed compaction never holds it.
+      const compactedForQueuedRun =
+        failedRun?.userMessageId === compactionMessageIdFor(queuedRun.userMessageId);
       // A limited provider would fail and consume every waiting message.
       if (
+        !compactedForQueuedRun &&
         usageLimitHoldsQueue(
           projection,
           queuedRun.providerInstanceId,
@@ -3210,7 +3219,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return;
       }
       // Failed worktree creation would run queued work in the project checkout; wait for the user.
-      const failedRun = latestExecutedRun(projection.runs);
       const endedRunId = options?.latestRunEnded === true ? failedRun?.id : options?.endedRunId;
       const failedRunId =
         options?.latestRunEnded === true && failedRun?.status === "failed"
@@ -3233,6 +3241,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuedRun.providerInstanceId,
       );
       const providerFailed =
+        !compactedForQueuedRun &&
         failureClass !== undefined &&
         failureClass !== "validation_error" &&
         failedRun?.providerInstanceId === queuedRun.providerInstanceId;
@@ -9780,7 +9789,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         {
           type: "message.dispatch",
           commandId: command.commandId,
-          messageId: MessageId.make(`compact-before:${command.messageId}`),
+          messageId: compactionMessageIdFor(command.messageId),
           threadId: command.threadId,
           ...(command.modelSelection === undefined
             ? {}
