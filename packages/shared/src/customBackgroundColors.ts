@@ -1,10 +1,12 @@
 import {
   type DynamicColor,
+  DynamicScheme,
   Hct,
   MaterialDynamicColors as Material,
   QuantizerCelebi,
   SchemeTonalSpot,
   Score,
+  TonalPalette,
   hexFromArgb,
 } from "@material/material-color-utilities";
 
@@ -39,24 +41,51 @@ export function opaquePixels(rgba: ArrayLike<number>): number[] {
  */
 const UNSCORED = 0;
 
+/** The seed of a picture without color, such as a black-and-white one. */
+export const COLORLESS_SEED = 0xff808080;
+
+/** The chroma Score wants before it calls something a color; HCT gives pure grays about 2. */
+const COLORLESS_CHROMA = 5;
+
 /**
  * The ARGB seed Material builds a scheme from, seen through the same quantize
- * and score pass Android runs on a wallpaper. Null when nothing scores.
+ * and score pass Android runs on a wallpaper. Null without pixels to score.
  */
 export function seedFromPixels(pixels: number[]): number | null {
+  if (pixels.length === 0) return null;
   const [seed] = Score.score(QuantizerCelebi.quantize(pixels, QUANTIZE_BUCKETS), {
     fallbackColorARGB: UNSCORED,
   });
-  return seed === undefined || seed === UNSCORED ? null : seed;
+  return seed === undefined || seed === UNSCORED ? COLORLESS_SEED : seed;
+}
+
+/**
+ * Android's wallpaper scheme for a seed. Tonal spot gives every seed's hue the
+ * same chroma, and a gray's hue is an arbitrary blue, so a colorless seed keeps
+ * the scheme's tones in plain grays.
+ */
+export function seedScheme(sourceColor: number, appearance: ThemeAppearance): DynamicScheme {
+  const source = Hct.fromInt(sourceColor);
+  const scheme = new SchemeTonalSpot(source, appearance === "dark", 0);
+  if (source.chroma >= COLORLESS_CHROMA) return scheme;
+  const gray = TonalPalette.fromHueAndChroma(source.hue, 0);
+  return new DynamicScheme({
+    ...scheme,
+    primaryPalette: gray,
+    secondaryPalette: gray,
+    tertiaryPalette: gray,
+    neutralPalette: gray,
+    neutralVariantPalette: gray,
+  });
 }
 
 export function toneFromPixels(pixels: ReadonlyArray<number>): PictureTone | null {
   return summarizePictureTone(pixels.map((pixel) => Hct.fromInt(pixel)));
 }
 
-/** Android's wallpaper scheme for a seed, in the roles both phone apps theme from. */
+/** A seed's scheme in the roles both phone apps theme from. */
 export function seedPalette(sourceColor: number, appearance: ThemeAppearance) {
-  const scheme = new SchemeTonalSpot(Hct.fromInt(sourceColor), appearance === "dark", 0);
+  const scheme = seedScheme(sourceColor, appearance);
   const color = (role: DynamicColor) => hexFromArgb(role.getArgb(scheme)).toUpperCase();
   return {
     primary: color(Material.primary),

@@ -37,7 +37,7 @@ async function samplePixels(blob: Blob): Promise<number[] | null> {
 /**
  * The ARGB seed Material builds a scheme from, seen through the same quantize
  * and score pass Android runs on a wallpaper. Returns null when the picture
- * cannot be decoded or scores nothing, which leaves the selected theme alone.
+ * cannot be decoded, which leaves the selected theme alone.
  */
 export async function sourceColorFromImage(blob: Blob): Promise<number | null> {
   const pixels = await samplePixels(blob);
