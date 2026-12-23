@@ -46,21 +46,19 @@ export const respondingRequestsAtom = Atom.make<Readonly<Record<string, true>>>(
   Atom.keepAlive,
 );
 
+function returnToComposer(ref: ThreadRef, answers: ReadonlyArray<string>) {
+  void waitForComposerDraftsLoaded().then(() => {
+    const text = readComposerDraft(`${ref.environmentId}:${ref.threadId}`).text;
+    queueComposerDraft(ref, appendUnsentAnswers(text, answers), "append");
+  });
+}
+
 // Another device, an interrupt or the turn ending can resolve a request; its drafts go with it.
 // Stop, expiry or dismissal sent nothing, so typed answers move to the thread's composer first.
 onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unansweredRequestIds }) => {
   const drafts = appAtomRegistry.get(userInputDraftsAtom);
   const unsentAnswers = unsentCustomAnswers(drafts, environmentId, threadId, unansweredRequestIds);
-  if (unsentAnswers.length > 0) {
-    void waitForComposerDraftsLoaded().then(() => {
-      const text = readComposerDraft(`${environmentId}:${threadId}`).text;
-      queueComposerDraft(
-        { environmentId, threadId },
-        appendUnsentAnswers(text, unsentAnswers),
-        "append",
-      );
-    });
-  }
+  if (unsentAnswers.length > 0) returnToComposer({ environmentId, threadId }, unsentAnswers);
   const pruned = pruneResolvedUserInputDrafts(drafts, environmentId, threadId, pendingRequestIds);
   if (pruned !== drafts) appAtomRegistry.set(userInputDraftsAtom, pruned);
 });
@@ -105,12 +103,7 @@ export function selectUserInputOption(
     return next;
   });
   // The typed text is the user's own words: keep it in the thread's composer, not nowhere.
-  if (displaced) {
-    void waitForComposerDraftsLoaded().then(() => {
-      const text = readComposerDraft(`${ref.environmentId}:${ref.threadId}`).text;
-      queueComposerDraft(ref, appendUnsentAnswers(text, [displaced]), "append");
-    });
-  }
+  if (displaced) returnToComposer(ref, [displaced]);
 }
 
 export function setUserInputCustomAnswer(
@@ -122,6 +115,21 @@ export function setUserInputCustomAnswer(
   updateDraft(ref, request, question, (draft) =>
     setPendingUserInputCustomAnswer(question, draft, text),
   );
+}
+
+/** Text that reaches an answer off screen. Once its request closed, it goes to the thread's composer. */
+export function keepUserInputCustomAnswer(
+  ref: ThreadRef,
+  request: ThreadPendingUserInput,
+  question: ThreadUserInputQuestion,
+  text: string,
+) {
+  const pending = appAtomRegistry.get(environmentThreadDetails.pendingRequestsAtom(ref));
+  if (pending?.userInputs.some((input) => input.requestId === request.requestId) !== false) {
+    setUserInputCustomAnswer(ref, request, question, text);
+    return;
+  }
+  returnToComposer(ref, [text]);
 }
 
 async function whileResponding<A>(requestId: RuntimeRequestId, run: () => Promise<A>) {
