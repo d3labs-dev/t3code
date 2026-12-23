@@ -143,7 +143,7 @@ build_android() {
   local version="$1" version_code="$2" output_dir="$3"
   local apk="$output_dir/T3-Code-$version-android-arm64.apk"
   mkdir -p "$output_dir"
-  vp install --filter=@t3tools/mobile... --filter=@t3tools/scripts...
+  vp install --filter=@t3tools/mobile-nitro...
 
   T3CODE_ANDROID_KEYSTORE="$android_signing_dir/release.p12"
   T3CODE_ANDROID_KEYSTORE_PASSWORD="$(< "$android_signing_dir/keystore-password")"
@@ -187,7 +187,7 @@ run_in_container() {
     --build-arg "VITE_PLUS_VERSION=$(sed -nE 's/^  vite-plus: ([0-9][^ ]*)$/\1/p' "$repo_root/pnpm-workspace.yaml")" \
     --build-arg "PNPM_VERSION=$(jq -r '.packageManager | sub("^pnpm@"; "")' "$repo_root/package.json")" \
     --file "$repo_root/scripts/custom-nightly-linux.Dockerfile" "$repo_root/scripts"
-  # The APK build peaks near 10 GiB; the cap keeps it from pushing the T3 server and agents into OOM.
+  # The APK build peaks near 7 GiB; the cap keeps it from pushing the T3 server and agents into OOM.
   docker run --rm \
     --memory 12g \
     --user "$(id -u):$(id -g)" \
