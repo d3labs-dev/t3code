@@ -39,7 +39,7 @@ function isTerminalPhase(phase: AgentActivityPhase): boolean {
   return phase === "completed" || phase === "failed";
 }
 
-function isAttentionPhase(phase: AgentActivityPhase): boolean {
+export function isAttentionPhase(phase: AgentActivityPhase): boolean {
   return phase === "waiting_for_approval" || phase === "waiting_for_input";
 }
 
@@ -663,9 +663,9 @@ interface DeviceDelivery {
 
 /**
  * Decides one device's push for an update, as the relay's FcmDeliveries does.
- * `changedState` is the thread state that caused the update; a tombstone or a
- * registration replay passes null and never alerts. Returns null when the
- * phone has nothing to show and nothing to clear.
+ * A null `changedState` (a tombstone or a registration replay) never alerts.
+ * The phone removes the alert of `endedWait`, the wait this update ended.
+ * Returns null when the phone has nothing to show and nothing to clear.
  */
 export function deliveryForDevice(input: {
   readonly deviceId: string;
@@ -674,10 +674,18 @@ export function deliveryForDevice(input: {
   readonly previousAggregate: RelayAgentActivityAggregateState | null;
   readonly aggregate: RelayAgentActivityAggregateState | null;
   readonly changedState: RelayAgentActivityState | null;
+  readonly endedWait?: RelayAgentActivityState | null;
   readonly nowMs: number;
   readonly threadAlerts?: ThreadAlerts;
 }): DeviceDelivery | null {
   const { preferences, previousAggregate, aggregate, changedState, nowMs, threadAlerts } = input;
+  const { endedWait = null } = input;
+  const clear =
+    endedWait !== null &&
+    preferences.notificationsEnabled &&
+    alertAllowedForPhase(preferences, endedWait.phase)
+      ? { alert_clear: JSON.stringify(alertIdentity(endedWait)) }
+      : null;
   let alert: AndroidAlert | null = null;
   if (changedState !== null && preferences.notificationsEnabled) {
     if (preferences.liveActivitiesEnabled && previousAggregate !== null && aggregate !== null) {
@@ -700,7 +708,7 @@ export function deliveryForDevice(input: {
   }
   const displayedAggregate =
     preferences.notificationsEnabled && preferences.liveActivitiesEnabled ? aggregate : null;
-  if (displayedAggregate === null && alert === null && previousAggregate === null) return null;
+  if ((displayedAggregate ?? alert ?? previousAggregate ?? clear) === null) return null;
   return {
     data: {
       t3_kind: "agent_activity",
@@ -708,6 +716,7 @@ export function deliveryForDevice(input: {
       ...androidRecipientData(input.userId, input.deviceId, null),
       updated_at: String(nowMs),
       ...androidActivityData(displayedAggregate),
+      ...clear,
       ...alert,
     },
     baseline: preferences.liveActivitiesEnabled ? aggregate : null,

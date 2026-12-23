@@ -368,6 +368,7 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
     layer,
     requests,
     urls,
+    threads,
     bots,
     saveBots,
     messages,
@@ -1111,6 +1112,155 @@ describe("ServerPush", { concurrent: false }, () => {
           expect(harness.requests).toHaveLength(2);
           expect(alertBodies(harness.requests)).toEqual([]);
         }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
+
+  const cardA = RuntimeRequestId.make("card-a");
+  const chat = ThreadId.make("bot-thread");
+  const chatGroup = JSON.stringify([environmentId, chat]);
+  const asking = (at: DateTime.Utc, ...ids: ReadonlyArray<RuntimeRequestId>) =>
+    threadShell(chat, at, {
+      pendingRequests: ids.map((id) => ({ id, kind: "card", createdAt: at, blocking: false })),
+    });
+  /** What each push does to the chat's alert on the phone, in order. */
+  const alertChanges = (requests: ReadonlyArray<ReadonlyArray<ExpoMessage>>) =>
+    requests
+      .flat()
+      .flatMap(({ data }) => [
+        ...(data.alert_clear === undefined ? [] : [`clear ${data.alert_clear}`]),
+        ...(data.alert_id === undefined ? [] : [data.alert_body]),
+      ]);
+
+  it.effect.each<{
+    readonly how: string;
+    readonly preferences?: Partial<ServerPushDeviceRegistration["preferences"]>;
+    readonly turnEnds?: true;
+    readonly reply?: string;
+    readonly changes: ReadonlyArray<string>;
+  }>([
+    { how: "is answered", changes: ["Input: Chief of Staff", `clear ${chatGroup}`] },
+    {
+      how: "is answered with the ongoing card off",
+      preferences: { liveActivitiesEnabled: false },
+      changes: ["Input: Chief of Staff", `clear ${chatGroup}`],
+    },
+    {
+      how: "is answered and the turn ends without a reply",
+      turnEnds: true,
+      changes: ["Input: Chief of Staff", `clear ${chatGroup}`],
+    },
+    {
+      how: "is answered and the turn ends with NO_REPLY",
+      turnEnds: true,
+      reply: "NO_REPLY",
+      changes: ["Input: Chief of Staff", `clear ${chatGroup}`],
+    },
+    {
+      how: "is answered and the turn ends with a reply",
+      turnEnds: true,
+      reply: "Shipped it.",
+      changes: ["Input: Chief of Staff", `clear ${chatGroup}`, "Shipped it."],
+    },
+    {
+      how: "is answered but never alerted",
+      preferences: { notifyOnInput: false },
+      changes: [],
+    },
+  ])("clears a card's alert once the card $how", ({ preferences, turnEnds, reply, changes }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const baseDir = yield* tempBaseDir;
+        const harness = yield* makeHarness(baseDir);
+        const now = yield* DateTime.now;
+        const later = DateTime.add(now, { seconds: 1 });
+        const runId = RunId.make("run-1");
+        harness.bots.set(chat, bot(chat));
+        if (reply !== undefined) {
+          harness.messages.set(chat, [assistantReply(chat, runId, reply, later)]);
+        }
+
+        yield* Effect.gen(function* () {
+          const serverPush = yield* ServerPush.ServerPush;
+          yield* serverPush.registerDevice({
+            ...phone,
+            preferences: { ...phone.preferences, ...preferences },
+          });
+          yield* serverPush.drain;
+
+          yield* harness.publish(asking(now, cardA));
+          yield* harness.publish(
+            threadShell(chat, later, {
+              latestRunId: runId,
+              ...(turnEnds ? completed(later) : {}),
+            }),
+          );
+          if (turnEnds && reply !== "Shipped it.") {
+            yield* TestClock.adjust("5 seconds");
+            yield* Queue.take(harness.threadReads);
+            yield* serverPush.drain;
+          }
+          expect(alertChanges(harness.requests)).toEqual(changes);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
+
+  it.effect("keeps a chat's alert until its last open card is answered", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const baseDir = yield* tempBaseDir;
+        const harness = yield* makeHarness(baseDir);
+        const now = yield* DateTime.now;
+        const later = DateTime.add(now, { seconds: 1 });
+        const cardB = RuntimeRequestId.make("card-b");
+        const cardC = RuntimeRequestId.make("card-c");
+
+        yield* Effect.gen(function* () {
+          const serverPush = yield* ServerPush.ServerPush;
+          yield* serverPush.registerDevice(phone);
+          yield* serverPush.drain;
+
+          // The alert speaks for the newest open card, so answering an older one changes nothing.
+          yield* harness.publish(asking(now, cardA, cardB, cardC));
+          yield* harness.publish(asking(later, cardB, cardC));
+          expect(alertChanges(harness.requests)).toEqual(["Input: T3 Code"]);
+
+          yield* harness.publish(asking(later, cardB));
+          yield* harness.publish(threadShell(chat, later));
+          expect(alertChanges(harness.requests)).toEqual([
+            "Input: T3 Code",
+            "Input: T3 Code",
+            `clear ${chatGroup}`,
+          ]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
+
+  it.effect("clears the alert of a card that was already open when the server restarted", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const baseDir = yield* tempBaseDir;
+        const now = yield* DateTime.now;
+        const firstRun = yield* makeHarness(baseDir);
+        yield* ServerPush.ServerPush.pipe(
+          Effect.flatMap((serverPush) =>
+            serverPush.registerDevice(phone).pipe(Effect.andThen(serverPush.drain)),
+          ),
+          Effect.provide(firstRun.layer),
+        );
+
+        const secondRun = yield* makeHarness(baseDir);
+        secondRun.threads.set(chat, asking(now, cardA));
+        yield* Effect.gen(function* () {
+          yield* Queue.take(secondRun.threadReads);
+          yield* secondRun.publish(threadShell(chat, now));
+          expect(alertChanges(secondRun.requests)).toEqual([
+            "Input: T3 Code",
+            `clear ${chatGroup}`,
+          ]);
+        }).pipe(Effect.provide(secondRun.layer));
       }),
     ),
   );

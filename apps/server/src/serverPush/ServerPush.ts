@@ -61,6 +61,7 @@ import {
   deliveryForDevice,
   failureDetail,
   fitPushData,
+  isAttentionPhase,
   makeAggregateState,
   replySummary,
   requestDetail,
@@ -218,6 +219,7 @@ export const make = Effect.gen(function* () {
 
   const deliver = Effect.fn("ServerPush.deliver")(function* (input: {
     readonly changedState: RelayAgentActivityState | null;
+    readonly endedWait: RelayAgentActivityState | null;
     readonly deviceIds: ReadonlyArray<string>;
   }) {
     const nowMs = yield* Clock.currentTimeMillis;
@@ -237,6 +239,7 @@ export const make = Effect.gen(function* () {
         previousAggregate: device.baseline,
         aggregate,
         changedState: input.changedState,
+        endedWait: input.endedWait,
         nowMs,
         threadAlerts,
       });
@@ -544,7 +547,13 @@ export const make = Effect.gen(function* () {
     const botFinished = bot !== null && announced?.phase === "completed";
     const repeated = botFinished && alertedRuns.get(threadId) === latestRunId;
     if (botFinished) alertedRuns.set(threadId, latestRunId);
-    yield* deliver({ changedState: repeated ? null : announced, deviceIds: [...devices.keys()] });
+    const waited = previous !== undefined && isAttentionPhase(previous.phase);
+    const waits = state !== null && isAttentionPhase(state.phase);
+    yield* deliver({
+      changedState: repeated ? null : announced,
+      endedWait: waited && !waits ? previous : null,
+      deviceIds: [...devices.keys()],
+    });
   });
 
   const runJob = Effect.fn("ServerPush.runJob")(function* (job: ServerPushJob) {
@@ -568,7 +577,7 @@ export const make = Effect.gen(function* () {
           confirmDeadlines.clear();
           yield* catchUp;
         }
-        return yield* deliver({ changedState: null, deviceIds: [deviceId] });
+        return yield* deliver({ changedState: null, endedWait: null, deviceIds: [deviceId] });
       }
       case "unregister":
         if (devices.delete(job.deviceId)) yield* persistDevices;

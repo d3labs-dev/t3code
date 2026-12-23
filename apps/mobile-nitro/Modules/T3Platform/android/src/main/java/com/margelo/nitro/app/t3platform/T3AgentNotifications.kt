@@ -138,6 +138,7 @@ object T3AgentNotifications {
     if (registered && fresh && NotificationManagerCompat.from(context).areNotificationsEnabled()) {
       channels(context)
       val scheme = prefs.getString("scheme", "t3nitro") ?: "t3nitro"
+      ServerPushAlerts.clearAnswered(context, prefs, data)
       val alerted = showAlert(context, prefs, scheme, data)
       updateActivity(context, prefs, data, updatedAt, alerted)
     }
@@ -206,7 +207,7 @@ object T3AgentNotifications {
     postGroupSummary(context, scheme, group, data)
   }
 
-  private fun advanceThreadAlert(prefs: SharedPreferences, data: Map<String, String>): Boolean {
+  internal fun advanceThreadAlert(prefs: SharedPreferences, data: Map<String, String>): Boolean {
     val group = data["alert_group"]?.takeIf { it.isNotBlank() }
     val at = data["updated_at"]?.toLongOrNull()
     if (group == null || at == null) return true
