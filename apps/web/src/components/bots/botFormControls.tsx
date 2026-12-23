@@ -1,5 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import type { ReactNode } from "react";
 

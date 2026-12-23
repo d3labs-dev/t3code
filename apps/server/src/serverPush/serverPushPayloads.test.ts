@@ -1,4 +1,5 @@
-import { BotId, RuntimeRequestId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { RuntimeRequestId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { BotId } from "@t3tools/contracts/bot";
 import type {
   RelayAgentActivityState,
   RelayAgentAwarenessPreferences,

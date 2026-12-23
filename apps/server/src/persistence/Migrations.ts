@@ -513,6 +513,13 @@ const migrationEntries = [
     () => import("./Migrations/178_ProviderAutoUpdateReleases.ts"),
   ],
   [179, "ScheduledTaskCreatedFrom", () => import("./Migrations/179_ScheduledTaskCreatedFrom.ts")],
+  [180, "ContextHandoffWindowIndex", () => import("./Migrations/180_ContextHandoffWindowIndex.ts")],
+  [
+    181,
+    "ScopedMessageSearchThreadTriggers",
+    () => import("./Migrations/181_ScopedMessageSearchThreadTriggers.ts"),
+  ],
+  [182, "RefreshEscapeSearchText", () => import("./Migrations/182_RefreshEscapeSearchText.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -521,7 +528,7 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Fork-only: ids above 120 are upstream's + 1, like the entries above.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 131, 134, 135, 140, 150, 154,
-  162, 164, 166, 169,
+  162, 164, 166, 169, 182,
 ]);
 
 // The newest migration that can outlast the fixed 30-minute deadline of older service launchers on

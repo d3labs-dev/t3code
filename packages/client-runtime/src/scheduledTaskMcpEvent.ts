@@ -1,4 +1,4 @@
-import type { ScheduledTask } from "@t3tools/contracts";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 

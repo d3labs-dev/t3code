@@ -1,4 +1,4 @@
-import type { CustomBackgroundImageId } from "@t3tools/contracts";
+import type { CustomBackgroundImageId } from "@t3tools/contracts/customBackground";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { useTheme } from "~/hooks/useTheme";

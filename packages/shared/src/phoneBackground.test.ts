@@ -1,4 +1,4 @@
-import { PhoneBackground } from "@t3tools/contracts";
+import { PhoneBackground } from "@t3tools/contracts/customBackground";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

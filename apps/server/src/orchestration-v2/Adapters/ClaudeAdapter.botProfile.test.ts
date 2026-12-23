@@ -1,14 +1,10 @@
 import { SYSTEM_PROMPT_DYNAMIC_BOUNDARY } from "@anthropic-ai/claude-agent-sdk";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  BotId,
-  BotSlug,
-  ClaudeSettings,
-  ProviderInstanceId,
-  ThreadId,
-  type BotHarnessProfile,
-  type ModelSelection,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BotId, BotSlug, type BotHarnessProfile } from "@t3tools/contracts/bot";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ClaudeSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

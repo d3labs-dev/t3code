@@ -1,3 +1,4 @@
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type BotCodingThreadLink,
   type BotId,
@@ -6,19 +7,19 @@ import {
   type BotStatus,
   type BotTask,
   type BotTaskStatus,
-  type EnvironmentId,
+} from "@t3tools/contracts/bot";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import {
   headlinePendingRequest,
   type OrchestrationV2PendingRequestSummary,
   type OrchestrationV2ThreadShell,
-  type ProjectId,
-  type ScopedThreadRef,
-  type ThreadId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { mSource, msg } from "gt-i18n";
 import type { M, Msg } from "gt-i18n";
 

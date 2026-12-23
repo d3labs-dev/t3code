@@ -1,4 +1,6 @@
-import { BotId, type BotRecord, BotSlug, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BotId, type BotRecord, BotSlug } from "@t3tools/contracts/bot";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 export const primaryBot: BotRecord = {
   id: BotId.make("kelsier"),

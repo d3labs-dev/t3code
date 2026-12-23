@@ -1,10 +1,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Keys need a deterministic digest, not random bytes.
 import * as NodeCrypto from "node:crypto";
-import {
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  ScheduledTask,
-  ScheduledTaskError,
-} from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
+import { ScheduledTask, ScheduledTaskError } from "@t3tools/contracts/scheduledTask";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

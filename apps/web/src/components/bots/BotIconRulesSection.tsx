@@ -8,7 +8,7 @@ import {
   parseIconStepAfter,
   withIconSteps,
 } from "@t3tools/client-runtime/bot-form";
-import { BOT_ICON_STEPS_MAX, type BotIconRules, type BotIconStep } from "@t3tools/contracts";
+import { BOT_ICON_STEPS_MAX, type BotIconRules, type BotIconStep } from "@t3tools/contracts/bot";
 import { T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";

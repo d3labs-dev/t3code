@@ -2,10 +2,10 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   ProjectId,
   EnvironmentId,
-  ProviderInstanceId,
   ScheduledTaskId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { cannotInheritWebhookSettings } from "@t3tools/client-runtime/scheduled-task-webhook";
 
 import {

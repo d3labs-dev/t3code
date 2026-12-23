@@ -1,13 +1,10 @@
-import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  type BotHarnessProfile,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ModelSelection,
-  ThreadId,
-  type ProviderSetupError,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { BotHarnessProfile } from "@t3tools/contracts/bot";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderSetupError } from "@t3tools/contracts/providerSetup";
+import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { AgentScopeThreadId } from "@t3tools/shared/AgentScope";
 import type { SelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as Context from "effect/Context";

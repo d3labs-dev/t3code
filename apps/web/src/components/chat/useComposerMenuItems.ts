@@ -11,16 +11,11 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { mentionableBotItems } from "@t3tools/client-runtime/state/bots";
 import { useState } from "react";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  PullRequestListInput,
-  ServerProvider,
-  ThreadId,
-  ThreadPullRequestLink,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { PullRequestListInput } from "@t3tools/contracts/pullRequest";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import {
   composerPullRequestsFromLinks,
   filterComposerPullRequestMatches,

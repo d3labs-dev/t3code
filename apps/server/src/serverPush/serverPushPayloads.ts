@@ -3,14 +3,13 @@
  * apps/mobile-nitro/Modules/T3Platform reads these keys; keep them in step
  * with the relay's.
  */
+import type { BotAvatarReference, BotRecord } from "@t3tools/contracts/bot";
 import type {
-  BotAvatarReference,
-  BotRecord,
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2PendingRequestSummary,
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import type {
   RelayAgentActivityAggregateRow,
   RelayAgentActivityAggregateState,

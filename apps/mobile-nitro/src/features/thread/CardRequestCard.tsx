@@ -1,5 +1,5 @@
 import { cardOutcome, type CardRequestItem } from "@t3tools/client-runtime/card-request";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { MessageMarkdown } from "./MessageMarkdown.tsx";

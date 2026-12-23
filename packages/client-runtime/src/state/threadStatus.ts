@@ -1,4 +1,4 @@
-import { isQuestionKind } from "@t3tools/contracts";
+import { isQuestionKind } from "@t3tools/contracts/orchestrationV2";
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
 import { hasUnseenRunFailure } from "./threadSettled.ts";
 

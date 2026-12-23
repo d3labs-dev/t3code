@@ -1,5 +1,6 @@
 import "~/index.css";
-import { BotId, BotTaskId, EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BotId, BotTaskId } from "@t3tools/contracts/bot";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

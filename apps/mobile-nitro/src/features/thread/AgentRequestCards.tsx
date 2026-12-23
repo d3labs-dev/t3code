@@ -31,14 +31,12 @@ import {
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
-import {
-  type AgentFeedbackPreview,
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  type OrchestrationV2ProjectedTurnItem,
-  type SecretProviderId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import type { AgentFeedbackPreview } from "@t3tools/contracts/agentFeedback";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
+import type { SecretProviderId } from "@t3tools/contracts/secretReference";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { msg } from "gt-i18n";
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Text, View, type ViewProps } from "nitro-ui-renderer";

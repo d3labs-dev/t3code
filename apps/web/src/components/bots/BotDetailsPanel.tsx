@@ -1,6 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { BOT_STATUS_LABEL, type ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
-import type { BotStatus, EditorId, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import type { BotStatus } from "@t3tools/contracts/bot";
+import type { EditorId } from "@t3tools/contracts/editor";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { T, useGT, useMessages } from "gt-react";
 import { BellIcon, BellOffIcon, Settings2Icon, SettingsIcon, StarIcon } from "lucide-react";
 

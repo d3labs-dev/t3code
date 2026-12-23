@@ -2,13 +2,13 @@ import {
   CommandId,
   EnvironmentId,
   MessageId,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestratorMcpFailure,
   ProjectId,
-  ProviderRequestKind,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2RuntimeRequest } from "@t3tools/contracts/orchestrationV2";
+import type { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderRequestKind } from "@t3tools/contracts/providerPolicy";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";

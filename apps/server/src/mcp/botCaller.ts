@@ -1,10 +1,7 @@
-import {
-  OrchestratorMcpFailure,
-  type BotRecord,
-  type ProjectId,
-  type ProviderInstanceId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { BotRecord } from "@t3tools/contracts/bot";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

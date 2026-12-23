@@ -1,13 +1,8 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { indexBotsAcrossEnvironments } from "@t3tools/client-runtime/state/bots";
-import {
-  BotId,
-  type BotRecord,
-  BotSlug,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BotId, type BotRecord, BotSlug } from "@t3tools/contracts/bot";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import { switchSidebarMode } from "./sidebarMode.logic";

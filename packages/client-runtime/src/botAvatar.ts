@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   BOT_DEFAULT_ICON,
   type BotAvatarReference,
@@ -7,9 +8,8 @@ import {
   type BotRecord,
   type BotRosterEntry,
   type BotStatus,
-  type EnvironmentId,
   isBotAvatarReference,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/bot";
 import { msg } from "gt-i18n";
 
 export type BotVisualStyle = "flat" | "glass" | "minimal";

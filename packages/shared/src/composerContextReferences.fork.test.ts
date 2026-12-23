@@ -1,4 +1,5 @@
-import { BotId, BotSlug, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BotId, BotSlug } from "@t3tools/contracts/bot";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

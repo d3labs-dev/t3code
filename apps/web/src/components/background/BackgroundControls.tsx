@@ -5,7 +5,7 @@ import {
   type CustomBackgroundControlSpec,
   type NumberControlSpec,
   customBackgroundFilterControls,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/customBackground";
 import * as Schema from "effect/Schema";
 import { type CSSProperties, type ReactNode, useId } from "react";
 

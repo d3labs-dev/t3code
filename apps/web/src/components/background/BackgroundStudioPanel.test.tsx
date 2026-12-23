@@ -1,11 +1,13 @@
 // oxlint-disable t3code/require-disposable-render -- a react-test-renderer unit test that drives child props, not a browser test
 import {
+  type CustomBackgroundRecord,
+  defaultCustomBackgroundFilter,
+} from "@t3tools/contracts/customBackground";
+import {
   DEFAULT_CLIENT_SETTINGS,
   type ClientSettings,
   type ClientSettingsPatch,
-  type CustomBackgroundRecord,
-  defaultCustomBackgroundFilter,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { act } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";

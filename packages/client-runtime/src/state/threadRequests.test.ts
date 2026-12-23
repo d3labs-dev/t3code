@@ -5,15 +5,17 @@ import {
   EventId,
   MessageId,
   ThreadId,
-  type ScopedThreadRef,
   NodeId,
   ProviderSessionId,
   RuntimeRequestId,
   TurnItemId,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { togglePendingUserInputOptionSelection } from "./pendingUserInput.ts";
@@ -210,7 +212,7 @@ describe("announcing resolved thread requests", () => {
     announce([{ id: first, status: "cancelled" }, pending(second)]);
     announce([
       { id: first, status: "cancelled" },
-      { id: second, status: "resolved" },
+      { id: second, status: "resolved", answers: { color: "Red" } },
     ]);
 
     expect(recorder.events).toEqual([
@@ -218,6 +220,30 @@ describe("announcing resolved thread requests", () => {
       { environmentId, threadId, pendingRequestIds: [second], unansweredRequestIds: [first] },
       { environmentId, threadId, pendingRequestIds: [], unansweredRequestIds: [first] },
     ]);
+  });
+
+  it("counts a question that settles without answers as unanswered", () => {
+    using recorder = record();
+    const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+    const card = RuntimeRequestId.make("answered-card");
+
+    announce([
+      { id: first, status: "pending" },
+      { id: second, status: "pending" },
+      { id: card, status: "pending" },
+    ]);
+    announce([
+      { id: first, status: "resolved" },
+      { id: second, status: "resolved", answers: { color: "Red" } },
+      { id: card, status: "resolved", card: { actionId: "send", values: { color: "Teal" } } },
+    ]);
+
+    expect(recorder.events.at(-1)).toEqual({
+      environmentId,
+      threadId,
+      pendingRequestIds: [],
+      unansweredRequestIds: [first],
+    });
   });
 });
 

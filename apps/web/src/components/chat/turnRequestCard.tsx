@@ -1,6 +1,6 @@
 import type { BotProposalRow } from "@t3tools/client-runtime/bot-proposal";
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { BotProposalCards } from "./BotProposalCards";
 import { CardRequestCard } from "./CardRequestCard";

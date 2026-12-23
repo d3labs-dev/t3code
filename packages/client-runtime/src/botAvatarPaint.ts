@@ -1,4 +1,4 @@
-import { BOT_DEFAULT_COLOR } from "@t3tools/contracts";
+import { BOT_DEFAULT_COLOR } from "@t3tools/contracts/bot";
 
 import { BOT_THEME_COLOR, type BotVisualStyle, isBotHexColor } from "./botAvatar.ts";
 

@@ -6,7 +6,8 @@ import {
 } from "@t3tools/client-runtime/bot-handoff-message";
 import { botMessagePeer } from "@t3tools/client-runtime/state/bots";
 import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
-import type { ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-i18n";
 import type { ReactNode } from "react";

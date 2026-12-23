@@ -7,7 +7,7 @@ import {
   DEFAULT_CUSTOM_BACKGROUND_BRIGHTNESS_ADAPT,
   DEFAULT_CUSTOM_BACKGROUND_ROTATION_MINUTES,
   type PhoneBackground,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/customBackground";
 
 import {
   ADAPT_MAX_REDUCTION,

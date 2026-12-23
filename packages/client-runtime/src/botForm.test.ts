@@ -1,13 +1,12 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   BotId,
   BOT_DOCUMENTS,
   type BotDocuments,
   type BotRecord,
   BotSlug,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/bot";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import { BOT_THEME_COLOR } from "./botAvatar.ts";

@@ -1,5 +1,5 @@
 import { sha256 } from "@noble/hashes/sha2";
-import type { CustomBackgroundImageId } from "@t3tools/contracts";
+import type { CustomBackgroundImageId } from "@t3tools/contracts/customBackground";
 import type { PictureTone } from "@t3tools/shared/customBackgroundBrightness";
 import { COLORLESS_SEED } from "@t3tools/shared/customBackgroundColors";
 import { useSyncExternalStore } from "react";

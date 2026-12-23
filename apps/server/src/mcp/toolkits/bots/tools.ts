@@ -1,4 +1,12 @@
 import {
+  IsoDateTime,
+  MessageId,
+  RunId,
+  ScheduledTaskId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts/baseSchemas";
+import {
   BotCreateInput,
   BotDocumentsPatch,
   BotDoneInput,
@@ -12,22 +20,17 @@ import {
   BotTask,
   BotTaskInput,
   BotUpdateInput,
-  clampedPositiveInt,
-  IsoDateTime,
-  MessageId,
-  OrchestrationThreadSearchSource,
-  OrchestratorMcpFailure,
-  ProviderInstanceId,
-  ProviderOptionSelections,
-  RunId,
-  ScheduledTaskId,
-  ThreadId,
-  TrimmedNonEmptyString,
   BotTaskStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/bot";
+import { ProviderOptionSelections } from "@t3tools/contracts/model";
+import { clampedPositiveInt, OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { OrchestrationThreadSearchSource } from "@t3tools/contracts/threadSearch";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import { MAX_WAKE_DEPTH } from "../../../bots/BotHandoff.ts";
 import * as BotFolders from "../../../bots/BotFolders.ts";

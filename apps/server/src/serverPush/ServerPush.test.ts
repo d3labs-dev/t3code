@@ -1,26 +1,25 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  BotId,
-  BotSlug,
-  type BotRecord,
-  BotTaskId,
   EnvironmentId,
   MessageId,
-  type OrchestrationV2AwaitedBotTask,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2TurnItem,
-  type Project,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
-  ServerPushDeviceRegistration,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { BotId, BotSlug, type BotRecord, BotTaskId } from "@t3tools/contracts/bot";
+import type {
+  OrchestrationV2AwaitedBotTask,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import type { Project } from "@t3tools/contracts/project";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ServerPushDeviceRegistration } from "@t3tools/contracts/serverPush";
 import { describe, expect, it } from "@effect/vitest";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";

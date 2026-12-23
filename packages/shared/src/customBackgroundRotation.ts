@@ -2,7 +2,7 @@ import type {
   CustomBackgroundImageId,
   CustomBackgroundImageSource,
   CustomBackgroundSource,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/customBackground";
 
 /**
  * Which picture a rotating background shows is a pure function of the wall

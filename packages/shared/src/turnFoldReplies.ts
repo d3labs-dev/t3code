@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { isBotNoReplyMessage } from "./botPrompts.ts";
 import { looksLikeInterimNarration } from "./orchestrationV2Timeline.ts";
 

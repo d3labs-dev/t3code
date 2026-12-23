@@ -14,13 +14,12 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { ApprovalTextPart } from "@t3tools/client-runtime/state/thread-requests";
-import {
-  BOT_DEFAULT_COLOR,
-  type EnvironmentId,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2RuntimeRequest,
-  type ProviderApprovalBotChange,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { BOT_DEFAULT_COLOR, type ProviderApprovalBotChange } from "@t3tools/contracts/bot";
+import type {
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2RuntimeRequest,
+} from "@t3tools/contracts/orchestrationV2";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { ScrollView, ScrollViewContent, Text, View, type ViewProps } from "nitro-ui-renderer";

@@ -1,4 +1,5 @@
-import { BotId, BotSlug, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BotId, BotSlug } from "@t3tools/contracts/bot";
 import {
   botContextRecord,
   formatComposerContextReference,

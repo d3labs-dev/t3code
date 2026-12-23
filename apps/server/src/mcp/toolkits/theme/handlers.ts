@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { CUSTOM_BACKGROUND_THEME_GUIDE } from "@t3tools/shared/customBackgroundThemeCss";
 import {
   DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,

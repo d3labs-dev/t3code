@@ -1,4 +1,4 @@
-import type { CustomBackgroundImageId } from "@t3tools/contracts";
+import type { CustomBackgroundImageId } from "@t3tools/contracts/customBackground";
 import type { PictureTone } from "@t3tools/shared/customBackgroundBrightness";
 import {
   opaquePixels,

@@ -12,14 +12,13 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ProviderApprovalBotChange, BOT_DEFAULT_COLOR } from "@t3tools/contracts/bot";
 import type {
-  EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2RuntimeRequest,
-  ProviderApprovalBotChange,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { T, useGT, useMessages } from "gt-react";
-import { BOT_DEFAULT_COLOR } from "@t3tools/contracts";
 import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 

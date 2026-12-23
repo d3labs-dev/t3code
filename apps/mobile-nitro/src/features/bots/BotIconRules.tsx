@@ -7,13 +7,13 @@ import {
   parseIconStepAfter,
   withIconSteps,
 } from "@t3tools/client-runtime/bot-form";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   BOT_ICON_STEPS_MAX,
   type BotIconRules,
   type BotIconStep,
   type BotId,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/bot";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { View } from "nitro-ui-renderer";

@@ -1,12 +1,9 @@
 import { BOT_THEME_COLOR, DEFAULT_BOT_AVATAR_SHAPE } from "@t3tools/client-runtime/bot-avatar";
 import { botGroupSuggestions, shuffleBotIdentity } from "@t3tools/client-runtime/bot-form";
-import {
-  AuthOrchestrationOperateScope,
-  BOT_DOCUMENTS,
-  type BotCreateInput,
-  type EnvironmentId,
-  type ModelSelection,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { BOT_DOCUMENTS, type BotCreateInput } from "@t3tools/contracts/bot";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { T, useGT } from "gt-react";
 import { ChevronRightIcon, ShuffleIcon } from "lucide-react";
 import { useRef, useState } from "react";

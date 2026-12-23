@@ -1,3 +1,4 @@
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import {
   type BotAvatarImageType,
   type BotAvatarReference,
@@ -5,12 +6,11 @@ import {
   type BotId,
   type BotRecord,
   type BotSkillPlugin,
-  type ServerProviderSkill,
   botAvatarFileName,
   botAvatarReference,
   botAvatarReferenceFromFileName,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/bot";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";

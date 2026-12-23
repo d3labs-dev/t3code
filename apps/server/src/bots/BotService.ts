@@ -1,4 +1,15 @@
 import {
+  CommandId,
+  type EnvironmentId,
+  MessageId,
+  ProjectId,
+  type RunId,
+  RuntimeRequestId,
+  type ScheduledTaskId,
+  type ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   BOT_DOCUMENTS,
   BOT_DEFAULT_COLOR,
   BOT_DEFAULT_ICON,
@@ -36,11 +47,15 @@ import {
   type BotListTasksInput,
   type BotListTasksResult,
   type BotUpdateInput,
-  type ModelSelection,
-  CommandId,
-  type EnvironmentId,
+  isBotAvatarReference,
+  isBotAvatarState,
+  botDocumentChars,
+  botDocumentFits,
+  slugifyBotName,
+} from "@t3tools/contracts/bot";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
   isCompactionCommandMessage,
-  MessageId,
   type OrchestrationV2BotDesignField,
   type OrchestrationV2ConversationMessage,
   isOrchestrationV2WorkActive,
@@ -50,20 +65,9 @@ import {
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
-  ProjectId,
-  ProviderRequestKind,
   RUN_STOPPED_BY_USER_REASON,
-  type RunId,
-  RuntimeRequestId,
-  type ScheduledTaskId,
-  type ThreadId,
-  TurnItemId,
-  isBotAvatarReference,
-  isBotAvatarState,
-  botDocumentChars,
-  botDocumentFits,
-  slugifyBotName,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderRequestKind } from "@t3tools/contracts/providerPolicy";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 import {

@@ -1,7 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { botGroupSuggestions, defaultBotModel } from "@t3tools/client-runtime/bot-form";
 import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
-import type { BotRecord, EnvironmentId, ModelSelection, RuntimeMode } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BotRecord } from "@t3tools/contracts/bot";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
 import { msg } from "gt-i18n";
 import { useState } from "react";

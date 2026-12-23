@@ -1,7 +1,7 @@
 import { useAtomMount } from "@effect/atom-react";
 import { appThreadOpens } from "@t3tools/client-runtime/state/thread-search";
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { useAppForeground, useIsFocused } from "../../lib/screenState.ts";
 import { environmentCatalog } from "../../state/environments.ts";

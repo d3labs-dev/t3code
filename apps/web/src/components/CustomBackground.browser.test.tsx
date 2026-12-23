@@ -1,8 +1,8 @@
 import {
-  DEFAULT_CLIENT_SETTINGS,
   defaultCustomBackgroundFilter,
   type CustomBackgroundRecord,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/customBackground";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";

@@ -1,4 +1,4 @@
-import type { CustomBackgroundRecord } from "@t3tools/contracts";
+import type { CustomBackgroundRecord } from "@t3tools/contracts/customBackground";
 import { create } from "zustand";
 
 import { useSidebarPanelStore } from "~/components/sidebar/sidebarPanelStore";

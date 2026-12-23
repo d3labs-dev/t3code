@@ -1,6 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { type BotsIndex, groupBotsForSidebar } from "@t3tools/client-runtime/state/bots";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import type { BotsSidebarMode, BotsUiState } from "./botsUiStore";
 
