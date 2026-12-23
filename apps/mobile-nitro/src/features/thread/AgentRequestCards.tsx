@@ -28,6 +28,7 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
 import {
@@ -39,8 +40,8 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Text, View } from "nitro-ui-renderer";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Text, View, type ViewProps } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { openUrl } from "../../platform/native.ts";
@@ -53,11 +54,14 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, confirmAlert, promptSecrets } from "../../ui/uikit.ts";
 import { BotProposalCard } from "../bots/BotCards.tsx";
+import { RequestAsker } from "../bots/RequestAsker.tsx";
 import { Switch } from "../settings/controls.tsx";
+import { CardRequestCard } from "./CardRequestCard.tsx";
 import { HandoffRequestCard } from "./HandoffRequestCard.tsx";
 import { LinkRequestCard } from "./LinkRequestCard.tsx";
 import {
   Card,
+  CardSourceContext,
   RequestError,
   RequestField,
   RequestNote,
@@ -75,6 +79,7 @@ export const isAgentRequestActivityGroup = (entry: ActivityGroup) => {
   const type = entry.activities.length === 1 ? entry.activities[0]?.projectedItem.item.type : null;
   return (
     type === "secret_request" ||
+    type === "card_request" ||
     type === "bot_design_request" ||
     type === "feedback_request" ||
     type === "handoff_request" ||
@@ -82,21 +87,33 @@ export const isAgentRequestActivityGroup = (entry: ActivityGroup) => {
   );
 };
 
+const FEED_LAYOUT = { paddingLeft: 16, paddingRight: 16, paddingBottom: 12 };
+
 /** apps/mobile's SecretRequestCard, FeedbackRequestCard, HandoffRequestCard and LinkRequestCard. */
 export function AgentRequestCard(props: {
   readonly environmentId: EnvironmentId;
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly projectedItem: Pick<ThreadStructureVisibleTurnItem, "item" | "visibility">;
+  /** The feed row's margins unless the card sits elsewhere. */
+  readonly layout?: ViewProps["layout"];
 }) {
-  const { projectedItem } = props;
+  const { projectedItem, layout = FEED_LAYOUT } = props;
   const { item, visibility } = projectedItem;
   const card = { environmentId: props.environmentId, visibility };
+  const threadRef = { environmentId: props.environmentId, threadId: item.threadId };
+  const source = useContext(CardSourceContext) ?? <RequestAsker threadRef={threadRef} />;
   // Keyed, since the list reuses this cell for the next proposal.
   if (item.type === "bot_design_request") {
-    return <BotProposalCard key={item.requestId} {...card} item={item} />;
+    return (
+      <CardSourceContext.Provider value={source}>
+        <BotProposalCard key={item.requestId} {...card} item={item} layout={layout} />
+      </CardSourceContext.Provider>
+    );
   }
   const content =
     item.type === "secret_request" ? (
       <SecretRequestCard {...card} item={item} />
+    ) : item.type === "card_request" ? (
+      <CardRequestCard environmentId={props.environmentId} item={item} />
     ) : item.type === "feedback_request" ? (
       <FeedbackRequestCard {...card} item={item} />
     ) : item.type === "handoff_request" ? (
@@ -104,7 +121,11 @@ export function AgentRequestCard(props: {
     ) : item.type === "link_request" ? (
       <LinkRequestCard {...card} item={item} />
     ) : null;
-  return <View layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>{content}</View>;
+  return (
+    <View layout={layout}>
+      <CardSourceContext.Provider value={source}>{content}</CardSourceContext.Provider>
+    </View>
+  );
 }
 
 /** A selectable chip, like apps/mobile's small Chip. */

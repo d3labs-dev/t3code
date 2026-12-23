@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  askingBot,
   createBotsEnvironmentAtoms,
   type ScopedBotEntry,
   withoutBotsModeThreads,
@@ -39,6 +40,16 @@ export function isBotChat(ref: ScopedThreadRef): boolean {
 
 export function useBotForThread(ref: ScopedThreadRef | null): ScopedBotEntry | null {
   return useAtomValue(botsEnvironment.botForThreadAtom(ref));
+}
+
+/** The Bot behind a thread's cards and questions: its own, or the one that supervises it. */
+export function useAskingBot(ref: ScopedThreadRef): ScopedBotEntry | null {
+  return useAtomValue(botsEnvironment.indexAtom, (index) => askingBot(index, ref));
+}
+
+/** Its name alone, which holds while any Bot's status changes. */
+export function useAskingBotName(ref: ScopedThreadRef): string | undefined {
+  return useAtomValue(botsEnvironment.indexAtom, (index) => askingBot(index, ref)?.bot.name);
 }
 
 const ROSTER_WAIT_MS = 2_000;
