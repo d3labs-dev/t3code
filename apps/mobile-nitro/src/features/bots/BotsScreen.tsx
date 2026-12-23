@@ -11,6 +11,7 @@ import {
 import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import { msg } from "gt-i18n";
 import { useState } from "react";
+import { Platform } from "nitro-ui-core";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -36,6 +37,8 @@ import { BotAvatar } from "./BotAvatar.tsx";
 import { runBotCommand } from "./botCommands.ts";
 
 const NEW_BOT_SIZE = 56;
+/** Android's compose button makes a Bot here instead. */
+const DRAWS_NEW_BOT = Platform.OS === "ios";
 
 const keyOf = ({ environmentId, bot }: ScopedBotEntry) => botKey(environmentId, bot.id);
 
@@ -49,7 +52,10 @@ export function BotsScreen() {
   const inSidebar = splitRole === "sidebar" && splitExpanded;
   const openChat = useSelectedSplitDetail("Bots")?.params.threadId;
   const newBotBottom = useFloatingBottom(16);
-  const bottomPadding = useListBottomPadding(16, newBotBottom + NEW_BOT_SIZE + 16);
+  const bottomPadding = useListBottomPadding(
+    16,
+    DRAWS_NEW_BOT ? newBotBottom + NEW_BOT_SIZE + 16 : 0,
+  );
   const environments = useAtomValue(workspaceConnections.environmentsAtom);
   const index = useAtomValue(botsEnvironment.indexAtom);
   const pending = useAtomValue(botsEnvironment.rosterPendingAtom);
@@ -168,7 +174,7 @@ export function BotsScreen() {
           )}
         </ScrollPage>
       )}
-      {environments.length === 0 ? null : (
+      {!DRAWS_NEW_BOT || environments.length === 0 ? null : (
         <NewBotButton
           bottom={newBotBottom}
           onPress={() => selectSplitDetail(navigation, splitRole, "NewBot", undefined)}

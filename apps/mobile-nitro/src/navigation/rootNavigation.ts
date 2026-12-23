@@ -103,6 +103,9 @@ export function useSelectedSplitDetail(tab: keyof TabRoutes): SelectedSplitDetai
   return useAtomValue(expanded ? selectedDetailAtomForTab(tab) : NULL_DETAIL_ATOM);
 }
 
+/** Fork: Android's compose button makes a Bot while the Bots tab is open. */
+export const botsTabOpenAtom = Atom.make(false).pipe(Atom.keepAlive);
+
 let container: Container | null = null;
 let queued: AppLink | null = null;
 
@@ -167,10 +170,8 @@ export function syncComposeTabVisibility(): void {
   const splitLayout =
     selected === undefined ? null : getTabSplitLayout(selected.name as keyof TabRoutes);
   const platform = Platform.OS === "android" ? "android" : "ios";
-  setComposeTabHidden(
-    shouldHideComposeTabBar({ platform, splitLayout, visibleBaseRouteCount }),
-    selected?.name !== "Bots",
-  );
+  setComposeTabHidden(shouldHideComposeTabBar({ platform, splitLayout, visibleBaseRouteCount }));
+  appAtomRegistry.set(botsTabOpenAtom, selected?.name === "Bots");
 }
 
 /** Whether the active tab stack has a poppable screen (respecting expanded split root depth). */
@@ -248,6 +249,11 @@ export function openNewChatWithDraft(): void {
   if (container === null || !container.isReady()) return;
   const targetTab: keyof TabRoutes = hasTab("Chats") ? "Chats" : "SettingsTab";
   showDetailInTab(targetTab, { name: "NewChat" }, [], (route) => route.name === "NewChat");
+}
+
+/** Fork: opens New Bot in the Bots tab. */
+export function openNewBot(): void {
+  showDetailInTab("Bots", { name: "NewBot" }, [], (route) => route.name === "NewBot");
 }
 
 /** Opens a scheduled task in Settings, with the ScheduledTasks list underneath it. */

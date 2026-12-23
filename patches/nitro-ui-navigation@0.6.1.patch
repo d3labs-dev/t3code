@@ -821,10 +821,10 @@ index 261bc62209f17ba4ab25d13182aa0fde731b2ac1..45b05c36a1fb943c33f4b8358cdd56d8
      tabBarController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
 diff --git a/android/src/main/java/com/margelo/nitro/navigation/AndroidNavigationChrome.kt b/android/src/main/java/com/margelo/nitro/navigation/AndroidNavigationChrome.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..ee0fcd33ed755bb552a93898ac66d68deaaf0702
+index 0000000000000000000000000000000000000000..fd54a0fcd520619bc5cd39edb033e43d7825590c
 --- /dev/null
 +++ b/android/src/main/java/com/margelo/nitro/navigation/AndroidNavigationChrome.kt
-@@ -0,0 +1,395 @@
+@@ -0,0 +1,399 @@
 +package com.margelo.nitro.navigation
 +
 +import android.content.Context
@@ -894,6 +894,10 @@ index 0000000000000000000000000000000000000000..ee0fcd33ed755bb552a93898ac66d68d
 +  @Volatile
 +  var composeTitle: String = "New thread"
 +    private set
++
++  /** Fork: the compose button's drawable, set before the action it stands for. */
++  @Volatile
++  var composeIcon: Int = 0
 +
 +  @Volatile
 +  var composeCallback: (() -> Unit)? = null
@@ -3021,7 +3025,7 @@ index 2416276c830cd3ce814298512e18e1af3bb6133f..831917def9579ba28c014421607dbb3c
        val content = FragmentContainerView(AndroidHost.context)
        content.id = View.generateViewId()
 diff --git a/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationTabs.kt b/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationTabs.kt
-index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..39a439d343a57f5f1851f8daeaed3947c305c22e 100644
+index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..3367f11947bed83f2fa857e86f8726486d4fcf36 100644
 --- a/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationTabs.kt
 +++ b/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationTabs.kt
 @@ -1,27 +1,60 @@
@@ -3262,7 +3266,7 @@ index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..39a439d343a57f5f1851f8daeaed3947
        }
 -      true
 +      return
-     }
++    }
 +    val shift = -offset * PREVIEW_PARALLAX
 +    if (index == selected) {
 +      previewIndex = -1
@@ -3288,7 +3292,7 @@ index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..39a439d343a57f5f1851f8daeaed3947
 +    if (index != previewIndex) {
 +      previewIndex = index
 +      showPreview(index)
-+    }
+     }
 +    previewShift = shift
 +    previewIcon.translationX = shift
 +  }
@@ -3356,7 +3360,7 @@ index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..39a439d343a57f5f1851f8daeaed3947
    }
  
    override fun onActivityDetached() {
-@@ -181,29 +396,227 @@ private constructor(
+@@ -181,29 +396,231 @@ private constructor(
    }
  
    private fun updateMenu() {
@@ -3374,27 +3378,27 @@ index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..39a439d343a57f5f1851f8daeaed3947
 +    bar.setItems(screens.map { DockedTabBar.Item(it.title ?: "", it.tabBarIconDrawable, it.tabBarSelectedIconDrawable, it.tabBarBadge) })
      updateBarSelection()
 +    updateChrome()
++  }
++
++  private fun updateBarSelection() {
++    bar.setSelected(selected, animate = bar.isLaidOut)
    }
  
 -  private fun updateBadge(itemId: Int, badge: String?) {
 -    if (badge == null) bar.removeBadge(itemId)
 -    else bar.getOrCreateBadge(itemId).text = badge
-+  private fun updateBarSelection() {
-+    bar.setSelected(selected, animate = bar.isLaidOut)
-   }
- 
--  private fun updateBarSelection() {
--    selectingFromCode = true
--    bar.selectedItemId = selected
--    selectingFromCode = false
 +  private fun isWideWindow(): Boolean {
 +    val density = container.resources.displayMetrics.density
 +    val config = container.resources.configuration
 +    val widthDp = if (container.width > 0) container.width / density else config.screenWidthDp.toFloat()
 +    val heightDp = if (container.height > 0) container.height / density else config.screenHeightDp.toFloat()
 +    return widthDp >= WIDE_MIN_WIDTH_DP && heightDp >= WIDE_MIN_HEIGHT_DP
-+  }
-+
+   }
+ 
+-  private fun updateBarSelection() {
+-    selectingFromCode = true
+-    bar.selectedItemId = selected
+-    selectingFromCode = false
 +  private fun updateChrome() {
 +    val context = container.context
 +    val palette = AndroidNavigationChrome.paletteFor(context)
@@ -3461,9 +3465,17 @@ index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..39a439d343a57f5f1851f8daeaed3947
 +        (!inSidebar || !imeVisible) &&
 +        AndroidNavigationChrome.composeFabShown
 +    showComposeFab(showComposeFab)
++    // Fork: over a picture the docked bar is clear, so pages fade out into it. The fade is no taller
++    // than the room every list leaves below its last row, which is less without the button.
++    val fades = showDockedBar && !inSidebar && Color.alpha(palette.headerBg) == 0
++    val pages = content.parent as View
++    pages.isVerticalFadingEdgeEnabled = fades
++    pages.setFadingEdgeLength(dp(if (showComposeFab) 48 else 16))
++    pages.setWillNotDraw(!fades)
 +    if (showComposeFab) {
 +      val sizePx = dp(FAB_SIZE_DP)
-+      if (composeFabActionBg != palette.actionBg || composeFabActionFg != palette.actionFg) {
++      val icon = AndroidNavigationChrome.composeIcon
++      if (composeFabActionBg != palette.actionBg || composeFabActionFg != palette.actionFg || composeFabIconResId != icon) {
 +        composeFabActionBg = palette.actionBg
 +        composeFabActionFg = palette.actionFg
 +        val fabBg = GradientDrawable().apply {
@@ -3473,13 +3485,9 @@ index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..39a439d343a57f5f1851f8daeaed3947
 +        }
 +        composeFab.background = RippleDrawable(ColorStateList.valueOf((palette.actionFg and 0x00FFFFFF) or 0x33000000), fabBg, null)
 +        composeFab.elevation = dp(6).toFloat()
-+        val resId = composeFabIconResId ?: context.resources.getIdentifier("ic_t3_compose", "drawable", context.packageName).also {
-+          composeFabIconResId = it
-+          if (it != 0) composeFabIcon.setImageResource(it)
-+        }
-+        if (resId != 0) {
-+          composeFabIcon.setColorFilter(palette.actionFg)
-+        }
++        composeFabIconResId = icon
++        composeFabIcon.setImageResource(icon)
++        composeFabIcon.setColorFilter(palette.actionFg)
 +      }
 +      if (composeFab.animation == null && composeFab.scaleX == 1f) composeFab.alpha = composeFabAlpha()
 +      composeFab.isEnabled = AndroidNavigationChrome.hasConnections
@@ -3602,7 +3610,7 @@ index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..39a439d343a57f5f1851f8daeaed3947
    }
  
    private fun updateScreens() {
-@@ -216,6 +629,12 @@ private constructor(
+@@ -216,6 +633,14 @@ private constructor(
      val active = screens.getOrNull(selected)?.fragment
      val transaction = manager.beginTransaction()
      transaction.setReorderingAllowed(true)
@@ -3611,11 +3619,13 @@ index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..39a439d343a57f5f1851f8daeaed3947
 +    val leaving = displayedTab?.takeIf { it !== active && it in expected && it.isVisible }
 +    // Released on a preview too, like Claude's: the old header crossfades with the new one while the
 +    // preview fades off the new content, instead of everything swapping at once.
-+    val crossfade = leaving != null && content.isLaidOut
++    // Fork: over a picture the pages are clear and a crossfade would show both, so they swap at once.
++    val clear = Color.alpha(AndroidNavigationChrome.paletteFor(container.context).headerBg) == 0
++    val crossfade = leaving != null && content.isLaidOut && !clear
      for (fragment in manager.fragments) {
        if (fragment.id == content.id && fragment !in expected) transaction.remove(fragment)
      }
-@@ -231,45 +650,352 @@ private constructor(
+@@ -231,45 +656,354 @@ private constructor(
      }
      transaction.setPrimaryNavigationFragment(active)
      transaction.commitNow()
@@ -3955,7 +3965,9 @@ index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..39a439d343a57f5f1851f8daeaed3947
 +        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
 +        addView(previewIcon, FrameLayout.LayoutParams(previewIconPx, previewIconPx, Gravity.CENTER))
 +      }
-+      val contentFrame = FrameLayout(context).apply {
++      val contentFrame = object : FrameLayout(context) {
++        override fun getBottomFadingEdgeStrength() = 1f
++      }.apply {
 +        addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 +        addView(preview, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 +      }

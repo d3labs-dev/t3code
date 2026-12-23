@@ -51,8 +51,10 @@ import {
 import { routePresentation } from "./navigation/routePresentations.ts";
 import {
   attachRootNavigation,
+  botsTabOpenAtom,
   flushRootNavigation,
   installAppLinks,
+  openNewBot,
   openNewChatWithDraft,
   recordRootNavigationState,
   syncComposeTabVisibility,
@@ -291,7 +293,10 @@ function TabsScreen() {
   const initialRouteName: keyof TabRoutes =
     tabsEdited || !homeTab ? "SettingsTab" : ROUTE_FOR_TAB[homeTab];
 
-  const composeTitle = m(msg("New chat"));
+  // Fork: one Android button for every tab, so New chat and New Bot never both show mid-switch.
+  const makesBot = useAtomValue(botsTabOpenAtom) && Platform.OS === "android";
+  const composeSymbol = makesBot ? "plus" : "square.and.pencil";
+  const composeTitle = makesBot ? m(msg("New Bot")) : m(msg("New chat"));
   const cancelTitle = m(msg("Cancel"));
   const okTitle = m(msg("OK"));
 
@@ -305,11 +310,12 @@ function TabsScreen() {
     ) as ReadonlyArray<NavigationTab>;
     // Selected-state symbols per tab, in active tab order: Chats fills its bubble like apps/mobile.
     const selectedSymbols = activeTabs.map((tab) => (tab === "threads" ? "text.bubble.fill" : ""));
-    installComposeTab(composeTitle, "square.and.pencil", selectedSymbols, () => {
+    installComposeTab(composeTitle, composeSymbol, selectedSymbols, () => {
+      if (makesBot) return openNewBot();
       beginNewChat();
       openNewChatWithDraft();
     });
-  }, [composeTitle, visibleTabsKey]);
+  }, [composeSymbol, composeTitle, makesBot, visibleTabsKey]);
 
   useEffect(() => setAlertButtonTitles(cancelTitle, okTitle), [cancelTitle, okTitle]);
 
