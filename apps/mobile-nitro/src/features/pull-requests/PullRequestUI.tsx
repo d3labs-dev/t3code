@@ -21,7 +21,7 @@ export function PrimaryButton(props: {
       ? [theme.primary, theme.primaryForeground]
       : props.tone === "secondary"
         ? [theme.secondaryButton, theme.secondaryButtonForeground]
-        : [theme.foreground, theme.screen];
+        : [theme.foreground, theme.screenSolid];
   const foreground = props.enabled ? enabledForeground : theme.tertiary;
   return (
     <Pressable

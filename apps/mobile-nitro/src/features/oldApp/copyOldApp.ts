@@ -14,6 +14,7 @@ import {
   RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import { COLORLESS_SEED } from "@t3tools/shared/customBackgroundColors";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { videoMimeType } from "@t3tools/shared/video";
 import type { OldAppData, T3Platform } from "app-t3platform";
@@ -87,6 +88,9 @@ const OldMessage = Schema.Struct({
 });
 type OldMessage = typeof OldMessage.Type;
 
+/** The Material blue the old app saved as the color of a picture without any. */
+const OLD_COLORLESS_SEED = 0xff4285f4;
+
 const decodeCatalog = Schema.decodeSync(Schema.fromJsonString(ConnectionCatalogDocument));
 const JsonObject = Schema.Record(Schema.String, Schema.Unknown);
 const decodeObject = Schema.decodeUnknownOption(Schema.fromJsonString(JsonObject));
@@ -122,7 +126,20 @@ async function copySettings(old: OldApp, app: NewApp) {
   const { themeMode, ...settings } = saved.value;
   const theme = themeMode === "system" ? "auto" : themeMode;
   const preferences = decodePreferences(JSON.stringify({ ...settings, theme }));
-  await app.writeCacheFile("preferences.json", encodePreferences(preferences));
+  const sourceColors = Object.fromEntries(
+    Object.entries(preferences.phoneBackground?.sourceColors ?? {}).map(([imageId, seed]) => [
+      imageId,
+      seed === OLD_COLORLESS_SEED ? COLORLESS_SEED : seed,
+    ]),
+  );
+  const phoneBackground = preferences.phoneBackground && {
+    ...preferences.phoneBackground,
+    sourceColors,
+  };
+  await app.writeCacheFile(
+    "preferences.json",
+    encodePreferences({ ...preferences, phoneBackground }),
+  );
 }
 
 async function copyReviewDrafts(old: OldApp, app: NewApp) {

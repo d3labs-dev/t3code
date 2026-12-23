@@ -62,12 +62,12 @@ messages instead of the slightly dimmer default. The pencil next to the playlist
 ## Picture colors and themes
 
 On web and desktop, the picture showing seeds a **Picture colors** theme. It appears in
-**Settings → Appearance** and **Change theme** once a picture with color has shown, and works like
+**Settings → Appearance** and **Change theme** once a picture has shown, and works like
 any other theme: pick it for both appearances or for one, or **Duplicate** it into a theme you can
 edit. **Theme from image colors**, under **Theme and chats** in the panel, picks it; turning that
 off returns to the standard theme. While it is selected, the app recolors as the pictures rotate.
-A black-and-white picture has no color to lend, so the last colorful picture's palette stays, and
-it also stays with the background off until you pick another theme.
+A black-and-white picture turns it to plain grays. With the background off, the last picture's
+palette stays until you pick another theme.
 
 The bubble, glass, and reply text sliders set CSS variables, so a theme's
 [custom CSS](./appearance.md#custom-css) can restyle the look over a picture too. A value the theme
@@ -92,30 +92,27 @@ connect to remote environments; other browsers and devices keep their own appear
 ## Phone background
 
 T3 Code Mobile has its own background, set on the phone in **Settings → Appearance →
-Wallpaper**. The pictures stay on the phone, so the background works with any computer, or
-none. It shows behind home and threads, cropped to fill the screen.
+Background**. The pictures stay on the phone, so the background works with any computer, or
+none. It shows behind every screen, cropped to fill it.
 
-Pictures come in playlists, and one playlist shows at a time. **New playlist from a folder**
-follows a folder on the phone, such as Camera or Screenshots, instead of copying pictures:
-photos added to it join the rotation and deleted ones drop out, whenever the picture changes or
-you return to the app. **New playlist from photos** starts one from pictures you pick. Tap a
-playlist to show it; the quick adjust drawer can switch playlists too. The showing playlist
-can take more photos (**Add photos**) and more folders (**Sync a folder**); tap a picture to
-remove it, or a synced folder to stop syncing it. Each playlist keeps its own rotation and look.
+Pictures come in playlists, and one playlist shows at a time. A new playlist starts from photos you
+pick or from a folder on the phone, such as Camera or Screenshots. A folder is followed rather than
+copied: photos added to it join the rotation and deleted ones drop out, whenever the picture changes
+or you return to the app. The showing playlist can take more photos (**Add photos**) and more folders
+(**Sync a folder**); tap a picture to remove it, or a synced folder to stop syncing it. Each playlist
+keeps its own rotation and look.
 
-Folders need access to all photos; with Android's **Allow limited access**, a folder shows only
-the photos you selected.
+The app asks for your photos only when you sync a folder. Folders need access to all photos: with
+Android's **Allow limited access**, a folder would show only the photos you selected.
 
-The same screen sets how often the pictures change, their order, and whether they fade or cut,
-plus the bottom fade, picture opacity, and background blur. **Bubbles behind agent replies** sets each reply on a
-translucent bubble so it stays readable over bright pictures; it starts on, and **Bubble
-opacity** tunes it. **Colors from pictures** themes the app from the picture showing, and **Show
-behind home and threads** hides the background without deleting it. Turn on **Quick adjust
-button** to get a small button on home and threads that opens the fade, blur, and bubble
-controls in a drawer, so you see each change on the screen behind it.
+The same screen sets how often the pictures change, their order, and whether they fade or cut, plus
+the bottom fade, picture opacity and brightness adapt. **Colors from pictures** themes the app from
+the picture showing, and a black-and-white one gives plain grays. **Show background** hides the
+background without deleting it. Turn on **Quick adjust button** to get a small button on every screen
+that opens these look controls over it. Drag the button to move it.
 
-While a picture's colors theme the phone, its theme cards are hidden, since no theme choice would
-show. Turn off **Colors from pictures** to pick a theme again.
+While a picture's colors theme the phone, choosing a theme changes nothing. Turn off **Colors from
+pictures** to pick one.
 
 ## New chats and conversations
 

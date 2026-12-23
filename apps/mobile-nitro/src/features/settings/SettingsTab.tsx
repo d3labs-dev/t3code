@@ -25,6 +25,7 @@ import {
   LicensesScreen,
 } from "./AboutScreens.tsx";
 import { AddEnvironmentScreen } from "./AddEnvironmentScreen.tsx";
+import { PhoneBackgroundScreen } from "../phone-background/PhoneBackgroundScreen.tsx";
 import { AppearanceScreen } from "./AppearanceScreen.tsx";
 import { ArchiveScreen } from "./ArchiveScreen.tsx";
 import { ConnectOnboardingScreen } from "./ConnectOnboardingScreen.tsx";
@@ -153,6 +154,13 @@ export function SettingsTab() {
         component={StandardAppearanceScreen}
         getId={() => "Appearance"}
         options={{ title: m(msg("Appearance")) }}
+      />
+      <SettingsStack.Screen
+        name="PhoneBackground"
+        component={PhoneBackgroundScreen}
+        options={{
+          title: m(msg({ context: "settings page title, phone wallpaper" })`Background`),
+        }}
       />
       <SettingsStack.Screen
         name="ThreadRows"

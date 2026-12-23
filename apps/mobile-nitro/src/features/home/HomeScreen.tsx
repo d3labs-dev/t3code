@@ -1848,7 +1848,7 @@ function ChatsContent() {
       {showSearchRecents ? (
         <View
           layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-          style={{ background: inSidebar ? theme.drawer : theme.screen }}
+          style={{ background: inSidebar ? theme.drawer : theme.screenSolid }}
         >
           <ThreadSearchRecents
             searches={searchHistory}

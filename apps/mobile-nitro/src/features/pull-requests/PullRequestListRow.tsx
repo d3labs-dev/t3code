@@ -88,7 +88,7 @@ export const PullRequestListRow = memo(function PullRequestListRow(props: {
       iconBadge={
         pullRequestHasConflict(entry) ? (
           <View layout={ICON_BADGE_LAYOUT}>
-            <Icon name="exclamationmark.triangle.fill" size={15} color={theme.screen} />
+            <Icon name="exclamationmark.triangle.fill" size={15} color={theme.screenSolid} />
             <View layout={ICON_BADGE_OVERLAY_LAYOUT}>
               <Icon name="exclamationmark.triangle" size={15} color={theme.danger} />
             </View>

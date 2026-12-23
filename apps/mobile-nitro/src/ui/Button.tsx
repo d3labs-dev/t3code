@@ -17,7 +17,7 @@ function toneColors(theme: Theme, tone: ButtonTone) {
     case "text":
       return { background: undefined, foreground: theme.primaryText };
     case "contrast":
-      return { background: theme.foreground, foreground: theme.screen };
+      return { background: theme.foreground, foreground: theme.screenSolid };
   }
 }
 
