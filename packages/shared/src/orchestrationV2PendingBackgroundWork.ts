@@ -1,4 +1,5 @@
 import { type ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
+import { BotTaskId } from "@t3tools/contracts/bot";
 import {
   type OrchestrationV2AwaitedBotTask,
   type OrchestrationV2PendingBackgroundTask,
@@ -470,11 +471,19 @@ function pullRequestWatchTasks(
   );
 }
 
+const AWAITED_BOT_TASK_ID = "bot-task:";
+
+/** The Bot task behind a thread's pending work, or null for any other work. */
+export const awaitedBotTaskId = ({ taskId }: Pick<PendingBackgroundWorkTask, "taskId">) =>
+  taskId.startsWith(AWAITED_BOT_TASK_ID)
+    ? BotTaskId.make(taskId.slice(AWAITED_BOT_TASK_ID.length))
+    : null;
+
 function awaitedBotTaskWork(
   tasks: ReadonlyArray<OrchestrationV2AwaitedBotTask> | undefined,
 ): Array<PendingBackgroundWorkTask> {
   return (tasks ?? []).map((task) => ({
-    taskId: `bot-task:${task.taskId}`,
+    taskId: `${AWAITED_BOT_TASK_ID}${task.taskId}`,
     description: task.description,
     kind: "background_task",
   }));

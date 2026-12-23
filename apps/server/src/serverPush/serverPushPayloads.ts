@@ -683,7 +683,13 @@ export function deliveryForDevice(input: {
     if (preferences.liveActivitiesEnabled && previousAggregate !== null && aggregate !== null) {
       alert = androidAlertForAggregate({
         previousAggregate,
-        nextAggregate: aggregate,
+        // A Bot's answer alerts while its row on the card still shows it working.
+        nextAggregate: {
+          ...aggregate,
+          activities: aggregate.activities.map((row) =>
+            row.threadId === changedState.threadId ? aggregateRowForState(changedState) : row,
+          ),
+        },
         preferences,
         nowMs,
         threadAlerts,

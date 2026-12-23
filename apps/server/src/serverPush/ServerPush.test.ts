@@ -9,7 +9,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import { BotId, BotSlug, type BotRecord, BotTaskId } from "@t3tools/contracts/bot";
+import { BotId, BotSlug, type BotRecord, type BotTask, BotTaskId } from "@t3tools/contracts/bot";
 import type {
   OrchestrationV2AwaitedBotTask,
   OrchestrationV2ConversationMessage,
@@ -210,6 +210,21 @@ const launchedFix: OrchestrationV2AwaitedBotTask = {
   description: "Fix the login redirect.",
 };
 
+function botTask(threadId: ThreadId, id: BotTaskId, createdAt: DateTime.Utc): BotTask {
+  return {
+    kind: "thread",
+    id,
+    requesterBotId: BotId.make(`bot-${threadId}`),
+    targetThreadId: ThreadId.make(`job-${id}`),
+    watchedEnvironmentId: null,
+    brief: "Do the job.",
+    status: "open",
+    result: null,
+    createdAt: DateTime.formatIso(createdAt),
+    closedAt: null,
+  };
+}
+
 /** A pending question's turn item, which ServerPush reads for the alert's text. */
 function questionItem(
   threadId: ThreadId,
@@ -255,6 +270,7 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
   const botLists = yield* Queue.unbounded<ReadonlyArray<BotRecord>>();
   const messages = new Map<ThreadId, ReadonlyArray<OrchestrationV2ConversationMessage>>();
   const turnItems = new Map<ThreadId, ReadonlyArray<OrchestrationV2TurnItem>>();
+  const tasks = new Map<BotTaskId, BotTask>();
   const requests: Array<ReadonlyArray<ExpoMessage>> = [];
   const urls = new Set<string>();
   let nextTicket: ExpoTicket = { status: "ok", id: "ticket" };
@@ -313,6 +329,7 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
         }),
         Layer.mock(BotStore.BotStore)({
           findByThreadId: (threadId) => Effect.succeed(Option.fromUndefinedOr(bots.get(threadId))),
+          getTask: (taskId) => Effect.succeed(Option.fromUndefinedOr(tasks.get(taskId))),
         }),
         Layer.mock(BotService.BotService)({
           subscribeList: () =>
@@ -355,6 +372,7 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
     saveBots,
     messages,
     turnItems,
+    tasks,
     publish,
     threadReads,
     rejectNextPushes: (error: string) => {
@@ -982,6 +1000,116 @@ describe("ServerPush", { concurrent: false }, () => {
             }),
           );
           expect(alertBodies(harness.requests)).toEqual(["The preview runs on port 3000."]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
+
+  it.effect.each<{
+    readonly turn: string;
+    readonly reply: string;
+    readonly wake?: string;
+    readonly startsJob?: true;
+    readonly muted?: true;
+    readonly alerts: ReadonlyArray<string>;
+  }>([
+    { turn: "answers the user", reply: "It is blue.", alerts: ["It is blue."] },
+    {
+      turn: "reports another job",
+      wake: "bot-task-update:task-2:done",
+      reply: "The notes are ready.",
+      alerts: ["The notes are ready."],
+    },
+    {
+      turn: "reports a job and starts the next",
+      wake: "bot-wake:task-2:run-9",
+      reply: "The notes are ready. Now I'm sending them.",
+      startsJob: true,
+      alerts: ["The notes are ready. Now I'm sending them."],
+    },
+    {
+      turn: "continues after a helper reported",
+      wake: "bot-task-update:task-2:followed",
+      reply: "I started the next part.",
+      startsJob: true,
+      alerts: [],
+    },
+    { turn: "starts a job", reply: "I started it.", startsJob: true, alerts: [] },
+    { turn: "says nothing", reply: "NO_REPLY", alerts: [] },
+    { turn: "is muted", reply: "It is blue.", muted: true, alerts: [] },
+  ])(
+    "a Bot's turn that $turn while an older job is open alerts at most once",
+    ({ reply, wake, startsJob, muted, alerts }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const baseDir = yield* tempBaseDir;
+          const harness = yield* makeHarness(baseDir);
+          const now = yield* DateTime.now;
+          const started = DateTime.add(now, { seconds: 1 });
+          const done = DateTime.add(now, { seconds: 2 });
+          const threadId = ThreadId.make("bot-thread");
+          const runId = RunId.make("run-2");
+          const nextJob = { taskId: BotTaskId.make("task-3"), description: "Send the notes." };
+          harness.bots.set(threadId, bot(threadId, { muted: muted === true }));
+          harness.tasks.set(launchedFix.taskId, botTask(threadId, launchedFix.taskId, now));
+          harness.tasks.set(nextJob.taskId, botTask(threadId, nextJob.taskId, done));
+          harness.messages.set(threadId, [
+            {
+              ...assistantReply(threadId, runId, "", started),
+              id: MessageId.make(wake ?? "message-2"),
+              role: "user",
+              createdBy: wake === undefined ? "user" : "agent",
+            },
+            assistantReply(threadId, runId, reply, done),
+          ]);
+          const turn = { latestRunId: runId, latestRunStartedAt: started };
+
+          yield* Effect.gen(function* () {
+            const serverPush = yield* ServerPush.ServerPush;
+            yield* serverPush.registerDevice(phone);
+            yield* serverPush.drain;
+
+            yield* harness.publish(threadShell(threadId, started, turn));
+            const open = startsJob ? [launchedFix, nextJob] : [launchedFix];
+            yield* harness.publish(botTurnShell(threadId, runId, done, open, turn));
+            expect(alertBodies(harness.requests)).toEqual(alerts);
+            if (alerts.length === 0) return;
+            // The card still shows the Bot working, as the thread list does.
+            expect(harness.requests.at(-1)![0]!.data.activity_line_0).toMatch(/^Working\t/);
+
+            // The older job ends without another turn, such as when the user cancels it.
+            const later = DateTime.add(done, { seconds: 1 });
+            yield* harness.publish(botTurnShell(threadId, runId, later, [], turn));
+            expect(harness.requests.at(-1)![0]!.data.activity_line_0).toMatch(/^Done\t/);
+            expect(alertBodies(harness.requests)).toEqual(alerts);
+          }).pipe(Effect.provide(harness.layer));
+        }),
+      ),
+  );
+
+  it.effect("does not repeat a Bot's answer after a restart, once its older job ends", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const baseDir = yield* tempBaseDir;
+        const harness = yield* makeHarness(baseDir);
+        const now = yield* DateTime.now;
+        const beforeRestart = DateTime.add(now, { seconds: -10 });
+        const threadId = ThreadId.make("bot-thread");
+        const runId = RunId.make("run-2");
+        harness.bots.set(threadId, bot(threadId));
+        harness.messages.set(threadId, [
+          assistantReply(threadId, runId, "It is blue.", beforeRestart),
+        ]);
+
+        yield* Effect.gen(function* () {
+          const serverPush = yield* ServerPush.ServerPush;
+          yield* serverPush.registerDevice(phone);
+          yield* serverPush.drain;
+
+          yield* harness.publish(botTurnShell(threadId, runId, beforeRestart, [launchedFix]));
+          yield* harness.publish(botTurnShell(threadId, runId, beforeRestart, []));
+          expect(harness.requests).toHaveLength(2);
+          expect(alertBodies(harness.requests)).toEqual([]);
         }).pipe(Effect.provide(harness.layer));
       }),
     ),
