@@ -494,6 +494,15 @@ export const make = Effect.gen(function* () {
     if (isTerminalState(state) && previous === undefined) {
       if (!terminalWorkSinceStart(thread, startedAt)) return;
     }
+    // A turn that ended before this process started has already alerted, or chose not to.
+    if (
+      previous === undefined &&
+      Option.isSome(thread) &&
+      thread.value.latestRunCompletedAt != null &&
+      !terminalWorkSinceStart(thread, startedAt)
+    ) {
+      alertedRuns.set(threadId, latestRunId);
+    }
     // The request and run ids make a next question or a next turn's result a new state.
     const identity = agentAwarenessPublishIdentity(
       state,

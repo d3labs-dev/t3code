@@ -1086,4 +1086,32 @@ describe("ServerPush", { concurrent: false }, () => {
         }),
       ),
   );
+
+  it.effect("does not repeat a Bot's answer after a restart, once its older job ends", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const baseDir = yield* tempBaseDir;
+        const harness = yield* makeHarness(baseDir);
+        const now = yield* DateTime.now;
+        const beforeRestart = DateTime.add(now, { seconds: -10 });
+        const threadId = ThreadId.make("bot-thread");
+        const runId = RunId.make("run-2");
+        harness.bots.set(threadId, bot(threadId));
+        harness.messages.set(threadId, [
+          assistantReply(threadId, runId, "It is blue.", beforeRestart),
+        ]);
+
+        yield* Effect.gen(function* () {
+          const serverPush = yield* ServerPush.ServerPush;
+          yield* serverPush.registerDevice(phone);
+          yield* serverPush.drain;
+
+          yield* harness.publish(botTurnShell(threadId, runId, beforeRestart, [launchedFix]));
+          yield* harness.publish(botTurnShell(threadId, runId, beforeRestart, []));
+          expect(harness.requests).toHaveLength(2);
+          expect(alertBodies(harness.requests)).toEqual([]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
 });
