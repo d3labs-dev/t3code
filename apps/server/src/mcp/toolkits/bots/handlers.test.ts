@@ -389,7 +389,7 @@ it.effect(
         );
         expect(
           yield* toolkit
-            .handle("bot_done", { taskId, result: "Approved." })
+            .handle("bot_done", { taskId, result: "Approved.", userFollowedHere: false })
             .pipe(lastResult, asCaller(beta.threadId)),
         ).toEqual({ taskId, status: "done" });
 
