@@ -101,7 +101,7 @@ Android refuses to install a lower version code than the installed one. Releases
 
 ### Go back to the React Native app
 
-Until the Nitro app replaced it, releases carried the React Native app in `apps/mobile`. Never publish its last APK again: Android refuses a lower version code. Revert the merge of the pull request that made the swap instead:
+Until the Nitro app replaced it, releases carried the React Native app in `apps/mobile`. Never publish its last APK again: Android refuses a lower version code. Revert the merge of #493, which made the swap, instead:
 
 ```bash
 git revert -m 1 <merge commit>
