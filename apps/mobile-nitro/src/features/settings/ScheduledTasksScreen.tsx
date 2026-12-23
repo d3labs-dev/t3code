@@ -14,6 +14,7 @@ import {
 import {
   type FormScheduledTask,
   isFormScheduledTask,
+  mcpEventSubscriptionLabel,
 } from "@t3tools/client-runtime/scheduled-task-mcp-event";
 import { nextLocalHour } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import { weekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
@@ -75,6 +76,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { copyText, pickDate, showAlert } from "../../ui/uikit.ts";
 import { openModelPickerForDraft, RUNTIME_MODE_CHOICES } from "../modelPicker/ModelPicker.tsx";
 import { buildModelOptions, findModelOption } from "../modelPicker/modelOptions.ts";
+import { openMcpSignInSheet } from "../thread/McpSignInSheet.tsx";
 import { ActionRow, Note, SettingsPage, Switch, TextBlock } from "./controls.tsx";
 import { EllipsisMenu } from "./EllipsisMenu.tsx";
 import { type SettingsTarget, settingsTargetsAtom } from "./EnvironmentPicker.tsx";
@@ -168,6 +170,11 @@ function TaskRowSummary(props: {
       <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
         {taskSummary(task, props.timeZone, props.now, m, locale)}
       </Text>
+      {task.subscription?.lastError ? (
+        <Text fontSize={14} color={theme.danger} numberOfLines={2}>
+          {task.subscription.lastError}
+        </Text>
+      ) : null}
       {task.blockedByPolicy ? (
         <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
           {task.blockedByPolicy}
@@ -191,6 +198,10 @@ function taskSummary(
 ): string {
   const schedule = describeSchedule(task, timeZone, resolve, locale);
   if (!task.enabled) return resolve(msg`${{ schedule }} · Paused`);
+  if (task.subscription) {
+    const subscription = mcpEventSubscriptionLabel(task.subscription, resolve);
+    return resolve(msg`${{ schedule }} · ${{ subscription }}`);
+  }
   return task.nextRunAt
     ? resolve(
         msg`${{ schedule }} · ${{ nextRun: formatNextScheduledTaskRun(task.nextRunAt, now, resolve) }}`,
@@ -280,13 +291,18 @@ function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now
           <EllipsisMenu
             accessibilityTitle={m(msg`Actions for ${{ title: task.title }}`)}
             items={[
+              ...(task.subscription?.needsSignIn === true
+                ? [{ id: "sign-in", title: m(msg("Sign in")), disabled: !canOperate }]
+                : task.subscription?.signedIn === true
+                  ? [{ id: "sign-in", title: m(msg("Sign in again")), disabled: !canOperate }]
+                  : []),
               ...(isFormScheduledTask(task) ? [{ id: "edit", title: m(msg("Edit")) }] : []),
               {
                 id: "toggle",
                 title: task.enabled ? m(msg("Pause")) : m(msg("Resume")),
                 disabled: !canOperate,
               },
-              ...(task.schedule.type === "webhook"
+              ...(task.schedule.type === "webhook" || task.schedule.type === "mcp_event"
                 ? []
                 : [{ id: "run", title: m(msg("Run now")), disabled: !canOperate }]),
               { id: "delete", title: m(msg("Delete")), destructive: true, disabled: !canOperate },
@@ -294,6 +310,10 @@ function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now
             onSelect={(id) => {
               if (id === "edit") {
                 if (isFormScheduledTask(task)) edit(task);
+              } else if (id === "sign-in") {
+                if (task.schedule.type !== "mcp_event") return;
+                const { server } = task.schedule;
+                openMcpSignInSheet({ environmentId, target: { taskId: task.id, server } });
               } else if (id === "delete") {
                 void showAlert(m(msg("Delete task?")), task.title, [
                   { title: m(msg("Cancel")), style: "cancel" },

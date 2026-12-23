@@ -13,6 +13,7 @@ import {
   type OrchestrationV2TurnItem,
   type ProjectId,
   type ProviderThreadId,
+  type ScheduledTaskId,
   type ServerSettings,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -42,7 +43,9 @@ type McpSignInTarget =
       readonly server: string;
     }
   /** A server of the environment's or a project's, signed in from Settings → Tools; T3 keeps it. */
-  | { readonly gateway: true; readonly server: string; readonly projectId?: ProjectId };
+  | { readonly gateway: true; readonly server: string; readonly projectId?: ProjectId }
+  /** The server a scheduled task gets its events from, signed in for that task. */
+  | { readonly taskId: ScheduledTaskId; readonly server: string };
 
 const NOT_SIGNED_IN = Atom.make(false);
 const NO_SETTINGS = Atom.make<ServerSettings | null>(null);
@@ -150,12 +153,14 @@ function McpSignIn(props: {
   // Codex config overrides split keys on every dot, so a dotted name cannot be turned off there.
   const target = props.target;
   const gateway = "gateway" in target;
+  const forTask = "taskId" in target;
   const gatewayInput = {
     server: target.server,
     ...(gateway && target.projectId !== undefined ? { projectId: target.projectId } : {}),
   };
   const ownServer =
     !gateway &&
+    !forTask &&
     settings != null &&
     !isT3McpServer(settings, props.target.server) &&
     !props.target.server.includes(".");
@@ -195,12 +200,19 @@ function McpSignIn(props: {
             { environmentId: props.environmentId, input: gatewayInput },
             quiet,
           )
-        : await runAtomCommand(
-            appAtomRegistry,
-            threadEnvironment.mcpSignInStart,
-            { environmentId: props.environmentId, input: target },
-            quiet,
-          );
+        : "taskId" in target
+          ? await runAtomCommand(
+              appAtomRegistry,
+              serverEnvironment.startScheduledTaskMcpEventSignIn,
+              { environmentId: props.environmentId, input: { id: target.taskId } },
+              quiet,
+            )
+          : await runAtomCommand(
+              appAtomRegistry,
+              threadEnvironment.mcpSignInStart,
+              { environmentId: props.environmentId, input: target },
+              quiet,
+            );
       if (closed()) return;
       if (result._tag === "Failure") {
         setBusy(false);
@@ -234,12 +246,22 @@ function McpSignIn(props: {
           },
           quiet,
         )
-      : await runAtomCommand(
-          appAtomRegistry,
-          threadEnvironment.mcpSignInComplete,
-          { environmentId: props.environmentId, input: { ...target, callbackUrl: pasted } },
-          quiet,
-        );
+      : "taskId" in target
+        ? await runAtomCommand(
+            appAtomRegistry,
+            serverEnvironment.completeScheduledTaskMcpEventSignIn,
+            {
+              environmentId: props.environmentId,
+              input: { id: target.taskId, callbackUrl: pasted },
+            },
+            quiet,
+          )
+        : await runAtomCommand(
+            appAtomRegistry,
+            threadEnvironment.mcpSignInComplete,
+            { environmentId: props.environmentId, input: { ...target, callbackUrl: pasted } },
+            quiet,
+          );
     if (closed()) return;
     setBusy(false);
     if (result._tag === "Success") signedIn();
@@ -321,6 +343,7 @@ function McpSignIn(props: {
           }}
         />
       ) : !gateway &&
+        !forTask &&
         canDismiss &&
         dismissedServers !== undefined &&
         !dismissedServers.includes(props.target.server) ? (

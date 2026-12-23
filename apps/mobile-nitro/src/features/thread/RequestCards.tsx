@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isPendingUserInputOptionSelected } from "@t3tools/client-runtime/state/pending-user-input";
 import {
+  APPROVAL_KIND_LABEL,
   approvalTextParts,
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
@@ -22,7 +23,7 @@ import {
 } from "@t3tools/contracts";
 import { msg, plural, part as gtPart } from "gt-i18n";
 import { isLiquidGlassSupported } from "nitro-ui-glass";
-import { useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { ScrollView, ScrollViewContent, Text, TextInput, View } from "nitro-ui-renderer";
 
 import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
@@ -69,24 +70,20 @@ const NO_LONGER_AVAILABLE = msg(
   "The provider process for this request is no longer available. Interrupt or restart the run to continue.",
 );
 
+/** The first line of the card below: who asks. */
+export const CardSourceContext = createContext<ReactNode>(null);
+
 export function Card(props: { readonly children: React.ReactNode }) {
   const theme = useTheme();
+  const source = useContext(CardSourceContext);
   return (
     <View
       layout={{ gap: 10, padding: 16, borderWidth: 1 }}
       style={{ background: theme.cardAlt, cornerRadius: 20, borderColor: theme.border }}
     >
+      {source}
       {props.children}
     </View>
-  );
-}
-
-export function Eyebrow(props: { readonly children: string }) {
-  const theme = useTheme();
-  return (
-    <Text fontSize={11} fontWeight="bold" color={theme.secondary}>
-      {props.children.toUpperCase()}
-    </Text>
   );
 }
 
@@ -240,9 +237,10 @@ export function PendingApprovalCard(props: {
     parts.map((part) => part.text).join("");
   return (
     <Card>
-      <Eyebrow>{m(msg("Approval needed"))}</Eyebrow>
       <Text fontSize={18} fontWeight="bold" color={theme.foreground}>
-        {pushHooks ? m(PUSH_HOOKS_APPROVAL_QUESTION) : (approval.appName ?? approval.requestKind)}
+        {pushHooks
+          ? m(PUSH_HOOKS_APPROVAL_QUESTION)
+          : (approval.appName ?? m(APPROVAL_KIND_LABEL[approval.requestKind]))}
       </Text>
       {pushHooks ? (
         <View layout={{ gap: 6 }}>
@@ -609,16 +607,21 @@ export function PendingUserInputCard(props: {
 const COMPOSER_RESERVE = 96;
 const MIN_CARD_HEIGHT = 200;
 
+/** Re-renders on every frame of the nav bar's minimize animation, so call it from a thin wrapper. */
+export function useCardMaxHeight() {
+  const { height } = useScreenSize();
+  const insets = useSafeArea("top");
+  const bottomInset = useBottomInset();
+  return Math.max(MIN_CARD_HEIGHT, height - insets.top - bottomInset - COMPOSER_RESERVE);
+}
+
 /**
  * A Card that stops below the navigation bar instead of growing under it. Reads the top inset
  * here so the nav bar's per-frame minimize animation re-renders only this wrapper.
  */
 function ScreenBoundCard(props: { readonly children: React.ReactNode }) {
   const theme = useTheme();
-  const { height } = useScreenSize();
-  const insets = useSafeArea("top");
-  const bottomInset = useBottomInset();
-  const maxHeight = Math.max(MIN_CARD_HEIGHT, height - insets.top - bottomInset - COMPOSER_RESERVE);
+  const maxHeight = useCardMaxHeight();
   return (
     <View
       layout={{ gap: 10, padding: 16, borderWidth: 1, maxHeight }}

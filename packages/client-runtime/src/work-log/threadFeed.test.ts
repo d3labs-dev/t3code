@@ -28,6 +28,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   buildThreadFeed,
   createWorkRowCopyCoordinator,
+  feedWithoutWaitingCards,
   formatItemCopyText,
   resolveWorkRowCopyText,
   workEntryRowLabel,
@@ -2592,6 +2593,35 @@ describe("buildThreadFeed", () => {
       "follow-up",
     ]);
     expect(shown(false)).toContain("silent-prompt");
+  });
+
+  it("leaves a card out only while it waits on the user", () => {
+    const card = (id: string, position: number, visibility?: "inherited") =>
+      projected(
+        {
+          ...base(id, "2026-06-20T00:00:02.000Z", position),
+          type: "secret_request",
+          requestId: RuntimeRequestId.make(`request-${id}`),
+          label: id,
+          reason: "",
+        },
+        position,
+        visibility,
+      );
+    const feed = buildThreadFeed([
+      projected(userMessage(), 0),
+      projected(command(), 1),
+      card("answered", 2),
+      card("waiting", 3),
+      card("waiting-elsewhere", 4, "inherited"),
+    ]);
+    const kept = feedWithoutWaitingCards(
+      feed,
+      new Set(["waiting", "waiting-elsewhere"].map((id) => RuntimeRequestId.make(`request-${id}`))),
+    );
+    expect(feed.filter((entry) => !kept.includes(entry))).toMatchObject([
+      { activities: [{ projectedItem: { item: { id: "waiting" } } }] },
+    ]);
   });
 });
 

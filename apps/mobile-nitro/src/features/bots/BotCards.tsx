@@ -23,7 +23,7 @@ import {
 } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
-import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
+import { ScrollView, ScrollViewContent, Text, View, type ViewProps } from "nitro-ui-renderer";
 
 import monoFont from "../../assets/fonts/MesloLGS-NF-Regular.ttf";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
@@ -39,7 +39,6 @@ import { Card, RequestError, RequestNote, useRuntimeRequest } from "../thread/Re
 import { BotAvatar } from "./BotAvatar.tsx";
 
 const DOCUMENTS_MAX_HEIGHT = 260;
-const FEED_LAYOUT = { paddingLeft: 16, paddingRight: 16, paddingBottom: 12 } as const;
 
 interface CardAnswer {
   readonly label: string;
@@ -51,13 +50,14 @@ export function BotProposalCard(props: {
   readonly environmentId: EnvironmentId;
   readonly item: BotProposalItem;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
+  readonly layout: ViewProps["layout"];
 }) {
   const { environmentId, item } = props;
   const request = useRuntimeRequest(environmentId, item.threadId, item.requestId);
   const state = botProposalState(request);
   if (state === null || request === null) return null;
   return (
-    <View layout={FEED_LAYOUT}>
+    <View layout={props.layout}>
       {state.type === "waiting" ? (
         <WaitingProposal {...props} request={request} recordError={state.error} />
       ) : (
