@@ -230,16 +230,14 @@ function usePanelLooks() {
   return readable ?? strongest;
 }
 
-const PANEL_SHADOW = [{ offsetX: 0, offsetY: 6, blurRadius: 18, color: "rgba(0, 0, 0, 0.28)" }];
-
 function Panel(props: {
-  readonly look: { readonly background: string; readonly borderColor: string };
+  readonly look: ReturnType<typeof usePanelLooks>["group"];
   readonly children: ReactNode;
 }) {
   return (
     <View
       layout={{ borderWidth: 1, overflow: "hidden" }}
-      style={{ ...props.look, cornerRadius: 24, boxShadow: PANEL_SHADOW }}
+      style={{ ...props.look, cornerRadius: 24 }}
     >
       {props.children}
     </View>
