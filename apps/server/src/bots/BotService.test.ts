@@ -2530,7 +2530,7 @@ it.effect(
 );
 
 it.effect(
-  "bounds a prompt to 30 open tasks and 20 news items of 1,000 characters, and clips a bot_done wake",
+  "bounds a prompt to 30 open tasks and 20 whole news items, and clips a bot_done wake",
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
@@ -2561,8 +2561,7 @@ it.effect(
         assert.strictEqual(occurrences(news, "- Message from lead:"), 20);
         assert.include(news, "- 1 older items left out.");
         assert.notInclude(news, "Note 0.");
-        assert.include(news, `${"x".repeat(1_000)} [cut]`);
-        assert.notInclude(news, "x".repeat(1_001));
+        assert.include(news, "x".repeat(1_500));
 
         yield* bots.done({
           fromBotId: engineer!.id,
