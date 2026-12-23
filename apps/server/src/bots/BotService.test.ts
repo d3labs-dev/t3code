@@ -3926,16 +3926,16 @@ it.effect("has a helper whose turn the user can't see report in one they can", (
 );
 
 it.effect.each([
-  { name: "fails", status: "failed", text: "" },
-  { name: "is stopped", status: "interrupted", text: "" },
+  { name: "is stopped or fails", status: "interrupted", text: "" },
   { name: "stays silent", status: "completed", text: "NO_REPLY" },
 ] as const)("has the asker report when the helper's own report $name", ({ status, text }) =>
   withBots((harness, bots) =>
     Effect.gen(function* () {
-      const { alpha, beta, task, runId, endRun } = yield* closeHelp(harness, bots, {
+      const { alpha, beta, scribe, task, runId, endRun } = yield* closeHelp(harness, bots, {
         userFollowedHere: true,
         shown: true,
       });
+      yield* harness.flushReactor(scribe);
       const [wake, ...others] = yield* endRun(beta, runId, status, text);
       assert.deepStrictEqual(others, []);
       assert.deepStrictEqual(

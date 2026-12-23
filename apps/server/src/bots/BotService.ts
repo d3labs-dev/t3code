@@ -2296,7 +2296,6 @@ const make = Effect.gen(function* () {
     if (Option.isNone(sender)) return;
     if (Option.isSome(yield* store.findByThreadId(message.threadId))) return;
     const helpTaskId = (yield* currentTurn(sender.value)).messageIds
-      .filter((id) => id.startsWith(BOT_HELP_MESSAGE_PREFIX))
       .map(servedTaskId)
       .find((id) => id !== undefined);
     const opened = yield* store.openThreadTask({
