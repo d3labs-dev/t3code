@@ -843,10 +843,10 @@ index 261bc62209f17ba4ab25d13182aa0fde731b2ac1..45b05c36a1fb943c33f4b8358cdd56d8
      tabBarController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
 diff --git a/android/src/main/java/com/margelo/nitro/navigation/AndroidNavigationChrome.kt b/android/src/main/java/com/margelo/nitro/navigation/AndroidNavigationChrome.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..557cc5d98c5a2bbb870a9d7630002220cec8a10f
+index 0000000000000000000000000000000000000000..ee0fcd33ed755bb552a93898ac66d68deaaf0702
 --- /dev/null
 +++ b/android/src/main/java/com/margelo/nitro/navigation/AndroidNavigationChrome.kt
-@@ -0,0 +1,394 @@
+@@ -0,0 +1,395 @@
 +package com.margelo.nitro.navigation
 +
 +import android.content.Context
@@ -1209,7 +1209,8 @@ index 0000000000000000000000000000000000000000..557cc5d98c5a2bbb870a9d7630002220
 +    mainHandler.post {
 +      runCatching {
 +        val window = activity.window
-+        window.decorView.setBackgroundColor(palette.headerBg)
++        // Fork: the header is clear over a picture, and a clear window shows bare white or black.
++        window.decorView.setBackgroundColor(if (Color.alpha(palette.headerBg) == 0) palette.screenBg else palette.headerBg)
 +        val controller = WindowInsetsControllerCompat(window, window.decorView)
 +        controller.isAppearanceLightStatusBars = !palette.dark
 +        controller.isAppearanceLightNavigationBars = !palette.dark
