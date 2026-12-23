@@ -66,21 +66,25 @@ function pictureMarkup(picture: BotPicture, paint: BotAvatarPaint, unitsPerPoint
   }
 }
 
-/** A Bot's face with its status dot as one SVG, so rows and the native header draw the same. */
+/**
+ * A Bot's face with its status dot as one SVG, so rows and the native header draw the same. The gap
+ * around the dot is cut out of the face, so it shows whatever the face sits on.
+ */
 export function botFaceSvg(input: {
   readonly picture: BotPicture;
   readonly paint: BotAvatarPaint;
   readonly size: number;
   readonly muted: boolean;
-  readonly dot: { readonly color: string; readonly ring: string } | null;
+  readonly dotColor: string | null;
 }): string {
   const unitsPerPoint = BOX / input.size;
   const center = BOX - DOT_RADIUS;
-  const dot =
-    input.dot === null
-      ? ""
-      : `<circle cx="${center}" cy="${center}" r="${DOT_RADIUS - 0.7}" fill="${input.dot.color}" stroke="${input.dot.ring}" stroke-width="1.4"/>`;
-  return svg(
-    `<g opacity="${input.muted ? 0.68 : 1}">${pictureMarkup(input.picture, input.paint, unitsPerPoint)}${dot}</g>`,
-  );
+  const picture = pictureMarkup(input.picture, input.paint, unitsPerPoint);
+  const face =
+    input.dotColor === null
+      ? picture
+      : `<mask id="gap"><rect width="${BOX}" height="${BOX}" fill="white"/><circle cx="${center}" cy="${center}" r="${DOT_RADIUS}"/></mask>` +
+        `<g mask="url(#gap)">${picture}</g>` +
+        `<circle cx="${center}" cy="${center}" r="${DOT_RADIUS - 1.4}" fill="${input.dotColor}"/>`;
+  return svg(`<g opacity="${input.muted ? 0.68 : 1}">${face}</g>`);
 }
