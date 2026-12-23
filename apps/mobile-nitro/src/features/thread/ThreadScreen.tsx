@@ -1079,6 +1079,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ],
       };
 
+  const botEntry = useBotForThread(threadRef);
   // apps/mobile shows these beside its floating working control; here they are header buttons.
   const headerActions = [
     ...(inspectorPreview?.onBackToAgents === undefined
@@ -1097,6 +1098,15 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             id: "maximize",
             title: m(msg("Expand")),
             systemImage: "arrow.up.left.and.arrow.down.right",
+          },
+        ]),
+    ...(botEntry === null || inspectorPreview !== undefined
+      ? []
+      : [
+          {
+            id: "bot-settings",
+            title: m(msg`${{ name: botEntry.bot.name }} settings`),
+            systemImage: "slider.horizontal.3",
           },
         ]),
     ...(hostPressure === null
@@ -1134,13 +1144,18 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       ? []
       : [
           { id: "files", title: m(msg("Files")), systemImage: "folder" },
-          ...(Platform.OS === "android"
+          // Settings take this place in a Bot's chat, whose menu still opens Git.
+          ...(Platform.OS === "android" && botEntry === null
             ? [
                 {
                   id: "git",
                   title: m(msg({ context: "screen title" })`Git`),
                   systemImage: "arrow.triangle.branch",
                 },
+              ]
+            : []),
+          ...(Platform.OS === "android"
+            ? [
                 {
                   id: "terminal",
                   title: m(msg({ context: "screen title" })`Terminal`),
@@ -1188,7 +1203,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ) ?? null)
       : null;
 
-  const botEntry = useBotForThread(threadRef);
   useBotChatVisits(threadRef, botEntry !== null);
   const botImage = useBotFaceSvg({
     environmentId,
@@ -1372,6 +1386,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                   onSelect: (id) => {
                     if (id === "back-to-agents") {
                       inspectorPreview?.onBackToAgents?.();
+                    } else if (id === "bot-settings" && botEntry !== null) {
+                      navigation.push("BotSettings", { environmentId, botId: botEntry.bot.id });
                     } else if (id === "maximize") {
                       inspectorPreview?.onMaximize();
                     } else if (id === "host-pressure" && hostPressure !== null) {

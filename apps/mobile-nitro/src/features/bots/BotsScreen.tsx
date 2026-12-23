@@ -1,20 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   attentionOf,
   type BotAttention,
   botKey,
   botSubtitle,
-  createBotActivityAtoms,
   groupBotsForSidebar,
   matchesBotSearch,
   type ScopedBotEntry,
 } from "@t3tools/client-runtime/state/bots";
-import {
-  isAtomCommandInterrupted,
-  runAtomCommand,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
@@ -25,26 +18,23 @@ import { openAppLink, useSelectedSplitDetail } from "../../navigation/rootNaviga
 import { selectSplitDetail, useIsSplitExpanded, useSplitRole } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { botsEnvironment } from "../../state/bots.ts";
-import { appAtomRegistry } from "../../state/registry.ts";
 import { workspaceConnections } from "../../state/threadList.ts";
-import { environmentThreadShells } from "../../state/threads.ts";
-import { useListBottomPadding } from "../../ui/bottomInsets.ts";
+import { useFloatingBottom, useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { useTextRoles } from "../../ui/typography.ts";
-import { showAlert } from "../../ui/uikit.ts";
 import { HomeEmptyState, SHELF_MIN_HEIGHT } from "../home/ThreadListParts.tsx";
+import { attentionAtom } from "./botActivity.ts";
 import { BotAvatar } from "./BotAvatar.tsx";
+import { runBotCommand } from "./botCommands.ts";
 
-const { attentionAtom } = createBotActivityAtoms({
-  indexAtom: botsEnvironment.indexAtom,
-  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
-});
+const NEW_BOT_SIZE = 56;
 
 const keyOf = ({ environmentId, bot }: ScopedBotEntry) => botKey(environmentId, bot.id);
 
@@ -56,7 +46,8 @@ export function BotsScreen() {
   const splitExpanded = useIsSplitExpanded();
   const inSidebar = splitRole === "sidebar" && splitExpanded;
   const openChat = useSelectedSplitDetail("Bots")?.params.threadId;
-  const bottomPadding = useListBottomPadding(16);
+  const newBotBottom = useFloatingBottom(16);
+  const bottomPadding = useListBottomPadding(16, newBotBottom + NEW_BOT_SIZE + 16);
   const environments = useAtomValue(workspaceConnections.environmentsAtom);
   const index = useAtomValue(botsEnvironment.indexAtom);
   const pending = useAtomValue(botsEnvironment.rosterPendingAtom);
@@ -94,6 +85,12 @@ export function BotsScreen() {
           threadId: entry.bot.threadId,
           title: entry.bot.name,
           subtitle: entry.bot.role,
+        })
+      }
+      onSettings={() =>
+        selectSplitDetail(navigation, splitRole, "BotSettings", {
+          environmentId: entry.environmentId,
+          botId: entry.bot.id,
         })
       }
     />
@@ -156,6 +153,40 @@ export function BotsScreen() {
           )}
         </ScrollPage>
       )}
+      {environments.length === 0 ? null : (
+        <NewBotButton
+          bottom={newBotBottom}
+          onPress={() => selectSplitDetail(navigation, splitRole, "NewBot", undefined)}
+        />
+      )}
+    </View>
+  );
+}
+
+/** Floats where the other tabs have New chat, and looks like it. */
+function NewBotButton(props: { readonly bottom: number; readonly onPress: () => void }) {
+  const theme = useTheme();
+  const m = useMessages();
+  return (
+    <View
+      layout={{
+        position: "absolute",
+        right: 16,
+        bottom: props.bottom,
+        width: NEW_BOT_SIZE,
+        height: NEW_BOT_SIZE,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+      style={{ background: theme.primary, cornerRadius: 16 }}
+    >
+      <Icon name="plus" size={24} color={theme.primaryForeground} />
+      <MenuOverlay
+        items={[]}
+        onSelect={() => {}}
+        onPress={props.onPress}
+        accessibilityTitle={m(msg("New Bot"))}
+      />
     </View>
   );
 }
@@ -249,6 +280,7 @@ function BotRow(props: {
   readonly attention: BotAttention;
   readonly selected: boolean;
   readonly onPress: () => void;
+  readonly onSettings: () => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -297,7 +329,22 @@ function BotRow(props: {
           </Text>
         )}
       </View>
-      {archived ? <RestoreButton entry={props.entry} /> : <AttentionMark {...props} />}
+      {archived ? (
+        <RestoreButton entry={props.entry} />
+      ) : (
+        <>
+          <AttentionMark {...props} />
+          <View layout={{ width: 36, height: 44, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="slider.horizontal.3" size={18} color={theme.iconMuted} />
+            <MenuOverlay
+              items={[]}
+              onSelect={() => {}}
+              onPress={props.onSettings}
+              accessibilityTitle={m(msg`${{ name: bot.name }} settings`)}
+            />
+          </View>
+        </>
+      )}
     </Pressable>
   );
 }
@@ -332,18 +379,12 @@ function RestoreButton({ entry }: { readonly entry: ScopedBotEntry }) {
   const [restoring, setRestoring] = useState(false);
   const restore = async () => {
     setRestoring(true);
-    const result = await runAtomCommand(
-      appAtomRegistry,
+    await runBotCommand(
       botsEnvironment.updateBot,
       { environmentId, input: { botId: bot.id, archived: false } },
-      { reportFailure: false },
+      mNow(msg("Could not restore Bot")),
     );
     setRestoring(false);
-    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
-    void showAlert(
-      mNow(msg("Could not restore Bot")),
-      errorDisplayMessage(squashAtomCommandFailure(result), mNow) ?? mNow(msg("Try again.")),
-    );
   };
   return (
     <Button

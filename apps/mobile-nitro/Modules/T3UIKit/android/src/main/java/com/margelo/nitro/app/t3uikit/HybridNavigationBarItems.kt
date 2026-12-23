@@ -761,6 +761,7 @@ private constructor(
     "arrow.triangle.branch" -> "ic_t3_git_branch"
     "point.topleft.down.curvedto.point.bottomright.up" -> "ic_t3_git_merge"
     "exclamationmark.triangle" -> "ic_t3_warning"
+    "slider.horizontal.3" -> "ic_pierre_sliders"
     else -> null
   }
 

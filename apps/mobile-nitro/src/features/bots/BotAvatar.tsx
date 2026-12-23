@@ -3,7 +3,6 @@ import {
   botAvatarExpression,
   BOT_THEME_COLOR,
   DEFAULT_BOT_AVATAR_SHAPE,
-  DEFAULT_BOT_VISUAL_STYLE,
   resolveBotAvatarGlyph,
 } from "@t3tools/client-runtime/bot-avatar";
 import { botAvatarPaint } from "@t3tools/client-runtime/bot-avatar-paint";
@@ -27,6 +26,7 @@ import { imageStore } from "../../connection/cache.ts";
 import { assetEnvironment } from "../../state/assets.ts";
 import { botsEnvironment } from "../../state/bots.ts";
 import { environmentCatalog } from "../../state/environments.ts";
+import { preferencesAtom } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession } from "../../state/server.ts";
 import { downloadImage, svgImageLoaderFor } from "../../ui/RemoteImage.tsx";
@@ -83,9 +83,11 @@ const botPhotoAtom = Atom.family(
 
 interface BotFaceProps {
   readonly environmentId: EnvironmentId;
-  /** Null draws the default face, for a Bot this phone does not know. */
-  readonly bot: Pick<BotRecord, "id" | "icon" | "color"> | null;
+  /** Null draws the default face, for a Bot this phone does not know. One without an id is new. */
+  readonly bot: (Pick<BotRecord, "icon" | "color"> & { readonly id?: BotId }) | null;
   readonly size: number;
+  /** Draws `icon` as given, not the one the Bot's rules show now; for editors. */
+  readonly preview?: boolean;
   readonly status?: BotStatus | null;
   readonly muted?: boolean;
 }
@@ -107,13 +109,17 @@ function statusColor(theme: Theme, status: BotStatus): string | null {
 export function useBotFaceSvg(props: BotFaceProps): string {
   const theme = useTheme();
   const { environmentId, bot, status = null, muted = false } = props;
+  const botId = bot?.id;
+  const visualStyle = useAtomValue(preferencesAtom, (preferences) => preferences.botVisualStyle);
   const ruleIcon = useAtomValue(
-    botsEnvironment.resolvedBotIconAtom(bot === null ? null : { environmentId, bot }),
+    botsEnvironment.resolvedBotIconAtom(
+      botId === undefined || props.preview === true ? null : { environmentId, bot: { id: botId } },
+    ),
   );
   const glyph = resolveBotAvatarGlyph(ruleIcon ?? bot?.icon ?? BOT_DEFAULT_ICON);
   const photo = useAtomValue(
-    bot !== null && glyph.kind === "stored-image"
-      ? botPhotoAtom({ environmentId, botId: bot.id, avatar: glyph.reference })
+    botId !== undefined && glyph.kind === "stored-image"
+      ? botPhotoAtom({ environmentId, botId, avatar: glyph.reference })
       : NO_PHOTO,
   );
   const shape = {
@@ -127,7 +133,7 @@ export function useBotFaceSvg(props: BotFaceProps): string {
   const color = status === null ? null : statusColor(theme, status);
   return botFaceSvg({
     picture,
-    paint: botAvatarPaint(bot?.color ?? BOT_THEME_COLOR, DEFAULT_BOT_VISUAL_STYLE, theme.variables),
+    paint: botAvatarPaint(bot?.color ?? BOT_THEME_COLOR, visualStyle, theme.variables),
     size: props.size,
     muted,
     dot: color === null ? null : { color, ring: theme.groupedCard },

@@ -167,7 +167,10 @@ export function syncComposeTabVisibility(): void {
   const splitLayout =
     selected === undefined ? null : getTabSplitLayout(selected.name as keyof TabRoutes);
   const platform = Platform.OS === "android" ? "android" : "ios";
-  setComposeTabHidden(shouldHideComposeTabBar({ platform, splitLayout, visibleBaseRouteCount }));
+  setComposeTabHidden(
+    shouldHideComposeTabBar({ platform, splitLayout, visibleBaseRouteCount }),
+    selected?.name !== "Bots",
+  );
 }
 
 /** Whether the active tab stack has a poppable screen (respecting expanded split root depth). */

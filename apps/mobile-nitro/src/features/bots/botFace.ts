@@ -22,6 +22,15 @@ const EMOJI_SIZE = 12.5;
 const EMOJI_BASELINE = CENTER + EMOJI_SIZE * 0.36;
 const DOT_RADIUS = 3.6;
 
+const photoMarkup = (dataUrl: string) =>
+  `width="${BOX}" height="${BOX}" preserveAspectRatio="xMidYMid slice" xlink:href="${dataUrl}"/>`;
+
+const svg = (body: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${BOX} ${BOX}">${body}</svg>`;
+
+/** The middle square of a photo. */
+export const photoSquareSvg = (dataUrl: string) => svg(`<image ${photoMarkup(dataUrl)}`);
+
 const escapeText = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
 
 function pictureMarkup(picture: BotPicture, paint: BotAvatarPaint, unitsPerPoint: number): string {
@@ -52,7 +61,7 @@ function pictureMarkup(picture: BotPicture, paint: BotAvatarPaint, unitsPerPoint
     case "photo":
       return (
         `<clipPath id="round"><circle cx="${CENTER}" cy="${CENTER}" r="${CENTER}"/></clipPath>` +
-        `<image clip-path="url(#round)" width="${BOX}" height="${BOX}" preserveAspectRatio="xMidYMid slice" xlink:href="${picture.dataUrl}"/>`
+        `<image clip-path="url(#round)" ${photoMarkup(picture.dataUrl)}`
       );
   }
 }
@@ -71,8 +80,7 @@ export function botFaceSvg(input: {
     input.dot === null
       ? ""
       : `<circle cx="${center}" cy="${center}" r="${DOT_RADIUS - 0.7}" fill="${input.dot.color}" stroke="${input.dot.ring}" stroke-width="1.4"/>`;
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${BOX} ${BOX}">` +
-    `<g opacity="${input.muted ? 0.68 : 1}">${pictureMarkup(input.picture, input.paint, unitsPerPoint)}${dot}</g></svg>`
+  return svg(
+    `<g opacity="${input.muted ? 0.68 : 1}">${pictureMarkup(input.picture, input.paint, unitsPerPoint)}${dot}</g>`,
   );
 }
