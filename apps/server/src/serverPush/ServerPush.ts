@@ -22,6 +22,7 @@ import {
 } from "@t3tools/contracts/serverPush";
 import { isBotNoReplyMessage } from "@t3tools/shared/botPrompts";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
+import { awaitedBotTaskId } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -171,6 +172,8 @@ export const make = Effect.gen(function* () {
   const publishedIdentities = new Map<ThreadId, string>();
   const threadAlerts = new Map<ThreadId, ThreadAlert>();
   const confirmDeadlines = new Map<ThreadId, number>();
+  /** The last run each Bot's thread alerted as finished, so work that ends later can't repeat it. */
+  const alertedRuns = new Map<ThreadId, OrchestrationV2ThreadShell["latestRunId"]>();
 
   const persistDevices = Effect.suspend(() =>
     encodeDevicesJson([...devices.values()].map((device) => device.registration)),
@@ -313,28 +316,28 @@ export const make = Effect.gen(function* () {
   const findBot = (threadId: ThreadId) =>
     Option.isNone(botStore) ? Effect.succeedNone : botStore.value.findByThreadId(threadId);
 
-  // Null when the run ended without a reply, undefined when it could not be read, so the alert
-  // falls back to the status line.
-  const readLastReply = (shell: OrchestrationV2ThreadShell) =>
+  // The reply is null when the run ended without one, undefined when it could not be read, so the
+  // alert falls back to the status line.
+  const readLastTurn = (shell: OrchestrationV2ThreadShell) =>
     shell.latestRunId === null
-      ? Effect.undefined
+      ? Effect.succeed({ reply: undefined, reports: false })
       : threads
           .getThreadRecords(shell.id, ["messages"], {
             messageRunIds: [shell.latestRunId],
-            messageRoles: ["assistant"],
+            messageRoles: ["user", "assistant"],
           })
           .pipe(
-            Effect.map(
-              (records) =>
-                records.messages.findLast(
-                  (message) => message.role === "assistant" && !message.streaming,
-                )?.text ?? null,
-            ),
+            Effect.map(({ messages }) => ({
+              reply:
+                messages.findLast((message) => message.role === "assistant" && !message.streaming)
+                  ?.text ?? null,
+              reports: messages.some(BotService.isReportWake),
+            })),
             Effect.catchCause((cause) =>
               Effect.logWarning("server push could not read the thread's reply", {
                 threadId: shell.id,
                 cause: Cause.pretty(cause),
-              }).pipe(Effect.as(undefined)),
+              }).pipe(Effect.as({ reply: undefined, reports: false })),
             ),
           );
 
@@ -366,6 +369,33 @@ export const make = Effect.gen(function* () {
       );
   };
 
+  /**
+   * The open work that makes a Bot's finished turn an "I started it" reply, which stays silent:
+   * what the turn itself started, unless it reports other work.
+   */
+  const workTurnStarted = (shell: OrchestrationV2ThreadShell, reports: boolean) =>
+    Effect.filter(shell.pendingBackgroundTasks ?? [], (task) => {
+      if (task.kind === "monitor" && shell.latestRunBackgroundWake === true) {
+        return Effect.succeed(true);
+      }
+      if (reports) return Effect.succeed(false);
+      const botTaskId = awaitedBotTaskId(task);
+      if (botTaskId === null || Option.isNone(botStore)) {
+        return Effect.succeed(task.runId === undefined || task.runId === shell.latestRunId);
+      }
+      return botStore.value
+        .getTask(botTaskId)
+        .pipe(
+          Effect.map(
+            (stored) =>
+              Option.isNone(stored) ||
+              shell.latestRunStartedAt == null ||
+              Date.parse(stored.value.createdAt) >=
+                DateTime.toEpochMillis(shell.latestRunStartedAt),
+          ),
+        );
+    });
+
   const resolveThreadState = Effect.fn("ServerPush.resolveThreadState")(function* (
     threadId: ThreadId,
   ) {
@@ -381,14 +411,16 @@ export const make = Effect.gen(function* () {
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
-    const { state, waitRequestId } = resolveAgentAwarenessRelayPublishSnapshot({
-      environmentId,
-      thread,
-      project,
-      pendingSubagentRequest: null,
-    });
+    const snapshot = (shown: typeof thread) =>
+      resolveAgentAwarenessRelayPublishSnapshot({
+        environmentId,
+        thread: shown,
+        project,
+        pendingSubagentRequest: null,
+      });
+    const { state, waitRequestId } = snapshot(thread);
     if (state === null || Option.isNone(thread) || Option.isNone(bot)) {
-      return { thread, state, waitRequestId, bot: null, botReply: undefined };
+      return { thread, state, announced: state, waitRequestId, bot: null, botReply: undefined };
     }
     const icon = bot.value.icon.trim();
     const botAlert: BotAlert = {
@@ -401,15 +433,30 @@ export const make = Effect.gen(function* () {
       projectTitle: bot.value.role.trim() || "Bot",
       threadTitle: bot.value.name,
     };
-    if (botState.phase !== "completed") {
-      return { thread, state: botState, waitRequestId, bot: botAlert, botReply: undefined };
-    }
+    const working = {
+      thread,
+      state: botState,
+      announced: botState,
+      waitRequestId,
+      bot: botAlert,
+      botReply: undefined,
+    };
+    const heldByWork =
+      botState.phase === "running" &&
+      (thread.value.pendingBackgroundTasks ?? []).length > 0 &&
+      terminalWorkSinceStart(thread, startedAt);
+    if (botState.phase !== "completed" && !heldByWork) return working;
+    const { reply: botReply, reports } = yield* readLastTurn(thread.value);
     // A Bot that ended its turn without a reply, or chose not to reply, stays silent.
-    const botReply = yield* readLastReply(thread.value);
     if (botReply === null || (botReply !== undefined && isBotNoReplyMessage(botReply))) {
-      return { thread, state: null, waitRequestId, bot: null, botReply: undefined };
+      return heldByWork ? working : { ...working, state: null, announced: null, bot: null };
     }
-    return { thread, state: botState, waitRequestId, bot: botAlert, botReply };
+    if (!heldByWork) return { ...working, botReply };
+    const pendingBackgroundTasks = yield* workTurnStarted(thread.value, reports);
+    const { state: unheld } = snapshot(Option.some({ ...thread.value, pendingBackgroundTasks }));
+    return unheld?.phase === "completed"
+      ? { ...working, announced: { ...botState, phase: unheld.phase }, botReply }
+      : working;
   });
 
   /** What the thread's alert says beyond its status; read only once its state changed. */
@@ -428,7 +475,7 @@ export const make = Effect.gen(function* () {
       case "completed": {
         if (bot !== null) return botReply === undefined ? null : replySummary(botReply);
         if (shell.hasActionableProposedPlan) return "Plan ready";
-        const reply = yield* readLastReply(shell);
+        const { reply } = yield* readLastTurn(shell);
         return reply == null ? null : replySummary(reply);
       }
       default:
@@ -439,7 +486,10 @@ export const make = Effect.gen(function* () {
   // The relay publisher's guards against startup and transient noise.
   const updateThread = Effect.fn("ServerPush.updateThread")(function* (threadId: ThreadId) {
     if (devices.size === 0) return;
-    const { thread, state, waitRequestId, bot, botReply } = yield* resolveThreadState(threadId);
+    // `announced` differs from the card's `state` when a Bot answers while older work is open.
+    const { thread, state, announced, waitRequestId, bot, botReply } =
+      yield* resolveThreadState(threadId);
+    const latestRunId = Option.isSome(thread) ? thread.value.latestRunId : null;
     const previous = states.get(threadId);
     if (isTerminalState(state) && previous === undefined) {
       if (!terminalWorkSinceStart(thread, startedAt)) return;
@@ -447,8 +497,8 @@ export const make = Effect.gen(function* () {
     // The request and run ids make a next question or a next turn's result a new state.
     const identity = agentAwarenessPublishIdentity(
       state,
-      waitRequestId,
-      Option.isSome(thread) ? thread.value.latestRunId : null,
+      announced === state ? waitRequestId : latestRunId,
+      latestRunId,
     );
     if (identity === (publishedIdentities.get(threadId) ?? agentAwarenessPublishIdentity(null))) {
       confirmDeadlines.delete(threadId);
@@ -457,7 +507,7 @@ export const make = Effect.gen(function* () {
     // A removed thread and a first-state completion both appear transiently
     // while the projector is mid-write; hold them until they persist.
     const requiresConfirmation =
-      state === null || (state.phase === "completed" && previous === undefined);
+      announced === null || (announced.phase === "completed" && previous === undefined);
     if (requiresConfirmation) {
       const nowMs = yield* Clock.currentTimeMillis;
       const deadline = confirmDeadlines.get(threadId);
@@ -473,7 +523,7 @@ export const make = Effect.gen(function* () {
     }
     confirmDeadlines.delete(threadId);
 
-    if (state === null || Option.isNone(thread)) {
+    if (state === null || announced === null || Option.isNone(thread)) {
       states.delete(threadId);
       publishedIdentities.delete(threadId);
       threadAlerts.delete(threadId);
@@ -481,11 +531,14 @@ export const make = Effect.gen(function* () {
       states.set(threadId, state);
       publishedIdentities.set(threadId, identity);
       threadAlerts.set(threadId, {
-        detail: yield* readAlertDetail(thread.value, state.phase, bot, botReply),
+        detail: yield* readAlertDetail(thread.value, announced.phase, bot, botReply),
         bot,
       });
     }
-    yield* deliver({ changedState: state, deviceIds: [...devices.keys()] });
+    const botFinished = bot !== null && announced?.phase === "completed";
+    const repeated = botFinished && alertedRuns.get(threadId) === latestRunId;
+    if (botFinished) alertedRuns.set(threadId, latestRunId);
+    yield* deliver({ changedState: repeated ? null : announced, deviceIds: [...devices.keys()] });
   });
 
   const runJob = Effect.fn("ServerPush.runJob")(function* (job: ServerPushJob) {
@@ -507,6 +560,7 @@ export const make = Effect.gen(function* () {
           publishedIdentities.clear();
           threadAlerts.clear();
           confirmDeadlines.clear();
+          alertedRuns.clear();
           yield* catchUp;
         }
         return yield* deliver({ changedState: null, deviceIds: [deviceId] });

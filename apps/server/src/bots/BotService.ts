@@ -77,6 +77,7 @@ import {
   BOT_WORK_WAKE_PREFIX,
   isBotHelpMessage,
   isBotNoReplyMessage,
+  isBotWorkWake,
   isHumanInput,
 } from "@t3tools/shared/botPrompts";
 import {
@@ -452,6 +453,14 @@ const HELP_RESULT_LIMIT = 1_000;
 const HELP_OUTCOME_KEY = "done";
 /** The outcome of a task the user followed with the helper, whose own reply then reports it. */
 const FOLLOWED_OUTCOME_KEY = "followed";
+
+/** A wake that has the Bot tell the user something; after a followed task the user already knows. */
+export const isReportWake = (message: Parameters<typeof isBotWorkWake>[0]) =>
+  isBotWorkWake(message) &&
+  !(
+    message.id.startsWith(BOT_WORK_WAKE_PREFIX.taskUpdate) &&
+    message.id.endsWith(`:${FOLLOWED_OUTCOME_KEY}`)
+  );
 
 /** Its target still owes a result; an open task that has one waits only for the user to be told. */
 const awaitsResult = (task: Pick<BotTask, "status" | "result">) =>
