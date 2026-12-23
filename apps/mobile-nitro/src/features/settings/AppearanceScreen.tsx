@@ -44,6 +44,10 @@ import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { type Theme, themeFor, useTheme } from "../../ui/theme.ts";
+import {
+  PhoneBackgroundRow,
+  PictureThemeNote,
+} from "../phone-background/PhoneBackgroundScreen.tsx";
 import { ChoiceRow, Note, ToggleRow } from "./controls.tsx";
 
 const MODES: ReadonlyArray<{ readonly id: ThemePreference; readonly label: string | Msg }> = [
@@ -613,8 +617,11 @@ export function AppearanceScreen() {
         </View>
       </View>
 
+      <PhoneBackgroundRow key="background" />
+
       <View key="themes" layout={{ gap: 12 }}>
         <SectionLabel>{m(msg("Themes"))}</SectionLabel>
+        <PictureThemeNote />
         {themeRows.map((row) => (
           <View key={row[0]?.id} layout={{ flexDirection: "row", gap: 12 }}>
             {row.map((option) => (

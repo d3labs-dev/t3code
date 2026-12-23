@@ -78,7 +78,7 @@ type UploadRequest = {
 };
 
 const EMPTY: ReadonlyArray<DraftAttachment> = [];
-const draftsAtom = Atom.make<Readonly<Record<string, Draft>>>({}).pipe(Atom.keepAlive);
+export const draftsAtom = Atom.make<Readonly<Record<string, Draft>>>({}).pipe(Atom.keepAlive);
 /** The outbox's unsent chats. Their uploads are held like a draft's, so a retry joins them. */
 export const unsentAttachmentsAtom = Atom.make<ReadonlyArray<Draft>>([]).pipe(Atom.keepAlive);
 export const draftAttachmentKeysAtom = Atom.map(draftsAtom, Object.keys);

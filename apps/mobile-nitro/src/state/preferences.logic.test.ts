@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 
+import { DEFAULT_FORK_PREFERENCES } from "./forkPreferences.ts";
 import {
   decodePreferences,
   DEFAULT_PREFERENCES,
@@ -45,6 +46,7 @@ describe("decodePreferences", () => {
 
   it("round-trips what it writes", () => {
     const preferences = {
+      ...DEFAULT_FORK_PREFERENCES,
       language: "de",
       theme: "light",
       lightThemeId: "grove",

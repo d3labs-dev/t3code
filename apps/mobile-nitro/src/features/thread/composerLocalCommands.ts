@@ -27,6 +27,7 @@ import {
   AuthOrchestrationOperateScope,
   type ChatAttachment,
   CommandId,
+  isDelegatedAppThread,
   MessageId,
   type ModelSelection,
   type OrchestrationMessageContext,
@@ -124,7 +125,7 @@ export function useComposerLocalCommands(
     ? m(msg("Side chats start after the first message."))
     : shell?.lineage.sideChat === true
       ? m(msg("Side chats cannot start side chats."))
-      : shell?.lineage.relationshipToParent === "subagent"
+      : shell !== null && isDelegatedAppThread(shell)
         ? m(msg("Subagent threads cannot start side chats."))
         : shell === null || config === null
           ? m(msg("Side chats are not ready yet. Try again in a moment."))

@@ -7,12 +7,11 @@ import {
   type BotAvatarShape,
   type BotVisualStyle,
   botAvatarExpression,
-  botAvatarEyesPath,
+  botAvatarFace,
   DEFAULT_BOT_AVATAR_SHAPE,
   resolveBotAvatarGlyph,
 } from "@t3tools/client-runtime/bot-avatar";
 import type { BotAvatarReference, BotStatus } from "@t3tools/contracts";
-import { msg, type Msg } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -53,39 +52,24 @@ const BOT_STATUS_DOT_CLASS: Record<Exclude<BotStatus, "idle">, string> = {
   error: "bg-destructive",
 };
 
-export const BOT_STATUS_LABEL: Record<BotStatus, string | Msg> = {
-  idle: msg({ context: "Bot status" })`Idle`,
-  working: msg({ context: "Bot status" })`Working`,
-  waiting: msg({ context: "Bot status" })`Waiting`,
-  error: msg({ context: "Bot status" })`Error`,
-};
-
 function BotFace(props: {
   readonly eyes: BotAvatarEyes;
   readonly expression: BotAvatarExpression;
   readonly color: string;
 }) {
-  const { x, y, gap, scale } = props.eyes;
-  const centers = [x - gap, x + gap];
-  if (props.expression === "error" || props.expression === "asleep") {
-    const reach = 1.45 * scale;
-    const strokes = centers.map((cx) =>
-      props.expression === "error"
-        ? `M${cx - reach} ${y - reach}L${cx + reach} ${y + reach}M${cx + reach} ${y - reach}L${cx - reach} ${y + reach}`
-        : `M${cx - 1.7 * scale} ${y - 0.3 * scale}q${1.7 * scale} ${1.9 * scale} ${3.4 * scale} 0`,
-    );
-    return (
-      <path
-        d={strokes.join("")}
-        fill="none"
-        stroke={props.color}
-        strokeWidth={1.5 * scale}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    );
-  }
-  return <path d={botAvatarEyesPath(props.eyes, props.expression)} fill={props.color} />;
+  const { path, strokeWidth } = botAvatarFace(props.eyes, props.expression);
+  return strokeWidth === null ? (
+    <path d={path} fill={props.color} />
+  ) : (
+    <path
+      d={path}
+      fill="none"
+      stroke={props.color}
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  );
 }
 
 /** A bare silhouette in the current text color, for pickers. */

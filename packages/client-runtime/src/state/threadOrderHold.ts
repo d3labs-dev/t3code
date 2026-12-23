@@ -3,6 +3,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import { deadlineStore, minuteTick } from "../clock.ts";
+import type { BotsIndex } from "./bots.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { getThreadListOrderedSection, nextSnoozeWakeAfter } from "./threadList.ts";
 import { reconcilePendingThreadOrder, type PendingThreadOrder } from "./threadOrder.ts";
@@ -25,6 +26,8 @@ export function createPendingThreadOrderHold(input: {
   /** The environments whose server config is loaded, keyed by id. */
   readonly serverConfigsAtom: Atom.Atom<ReadonlyMap<EnvironmentId, unknown>>;
   readonly queuedThreadKeysAtom?: Atom.Atom<ReadonlySet<string>>;
+  /** Threads a Bot started sit in the Bots shelf, outside the active order. */
+  readonly supervisorsAtom?: Atom.Atom<BotsIndex["supervisorByCodingThreadKey"]>;
   readonly label: string;
 }) {
   const { registry } = input;
@@ -78,6 +81,9 @@ export function createPendingThreadOrderHold(input: {
         ...(input.queuedThreadKeysAtom
           ? { queuedThreadKeys: registry.get(input.queuedThreadKeysAtom) }
           : {}),
+        ...(input.supervisorsAtom
+          ? { supervisorByCodingThreadKey: registry.get(input.supervisorsAtom) }
+          : {}),
       });
       const next = reconcilePendingThreadOrder(current, ordered);
       if (next === null) {
@@ -97,6 +103,7 @@ export function createPendingThreadOrderHold(input: {
       ...(input.queuedThreadKeysAtom
         ? [registry.subscribe(input.queuedThreadKeysAtom, refresh)]
         : []),
+      ...(input.supervisorsAtom ? [registry.subscribe(input.supervisorsAtom, refresh)] : []),
       minuteTick.subscribe(refresh),
     );
     armWake(nextSnoozeWakeAfter(registry.get(input.threadsAtom), Date.now()));

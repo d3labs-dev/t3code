@@ -83,6 +83,7 @@ const INLINE_ROW_LAYOUT = {
   alignItems: "center" as const,
   gap: 4,
 };
+const VIA_BOT_ROW_LAYOUT = { ...INLINE_ROW_LAYOUT, gap: 8 };
 const PROVIDER_ROW_LAYOUT = {
   flexDirection: "row" as const,
   alignItems: "center" as const,
@@ -199,6 +200,8 @@ export interface ThreadRowItemContent {
   readonly pr: ThreadRowPrDisplay | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine: EnvironmentMachineKind | undefined;
+  /** The Bot that started the thread. The layout has no item for it, so it follows the environment. */
+  readonly viaBot?: ReactNode;
   readonly agents: {
     readonly instance: ThreadRowProviderInstance;
     readonly historyDrivers: ReadonlyArray<string>;
@@ -311,6 +314,15 @@ export function renderThreadRowToken(
         </Text>
       );
     case "environment": {
+      if (content.viaBot != null) {
+        const environment = renderThreadRowToken(token, { ...content, viaBot: null }, theme);
+        return (
+          <View layout={VIA_BOT_ROW_LAYOUT}>
+            {environment === null ? null : <View layout={FLEX_SHRINK_LAYOUT}>{environment}</View>}
+            {content.viaBot}
+          </View>
+        );
+      }
       if (content.environmentLabel === null) return null;
       const iconName = content.environmentMachine
         ? MACHINE_SYMBOLS[content.environmentMachine]

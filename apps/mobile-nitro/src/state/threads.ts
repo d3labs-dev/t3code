@@ -42,6 +42,7 @@ import { createForegroundReturnTracker } from "../connection/appStateWakeups.ts"
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { currentAppState, onAppStateChange } from "../platform/deviceSignals.ts";
 import { randomUUID } from "../platform/native.ts";
+import { botChatsAtom, withoutBotChats } from "./bots.ts";
 import { environmentCatalog, environmentPresentations, environmentShell } from "./environments.ts";
 import { readPreferences } from "./preferences.ts";
 import { appAtomRegistry } from "./registry.ts";
@@ -115,8 +116,7 @@ export const threadEnvironment = createThreadEnvironmentAtoms(
 // The trial has no thread-tag filter setting, so no tag hides a thread.
 const NO_HIDDEN_TAGS = Atom.make<ReadonlyArray<string> | null>(null);
 
-/** Threads across every connected environment, with run and request state for list rows. */
-export const environmentThreadShells = createEnvironmentThreadShellAtoms({
+const allThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
@@ -124,7 +124,17 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+  unlistedThreadsAtom: botChatsAtom,
 });
+
+/** Threads across every connected environment, with run and request state for list rows. */
+export const environmentThreadShells = {
+  ...allThreadShells,
+  visibleThreadShellsAtom: withoutBotChats(allThreadShells.visibleThreadShellsAtom),
+  quietThreadShellsAtom: withoutBotChats(allThreadShells.quietThreadShellsAtom),
+  liveNavigationThreadShellsAtom: withoutBotChats(allThreadShells.liveNavigationThreadShellsAtom),
+  navigationThreadShellsAtom: withoutBotChats(allThreadShells.navigationThreadShellsAtom),
+};
 
 // Kept outside the atom, so a rebuild of it does not look like a return to the steady rows.
 let foregroundReturns = 0;
@@ -232,15 +242,18 @@ export function useSidebarRowThreadKey(openThreadKey: string | null): string | n
 }
 
 /** The threads that lists arrange; see `steadyShellsHoldingAtom`. Search reads the live rows. */
-export const steadyNavigationThreadShellsAtom = createEnvironmentThreadShellAtoms({
-  catalogValueAtom: environmentCatalog.catalogValueAtom,
-  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
-  snapshotAtom: steadyShells.snapshotAtom,
-  shellStateAtom: environmentShell.stateValueAtom,
-  threadFamilyAtom: threadFamilies.familyAtom,
-  hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
-  threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
-}).navigationThreadShellsAtom;
+export const steadyNavigationThreadShellsAtom = withoutBotChats(
+  createEnvironmentThreadShellAtoms({
+    catalogValueAtom: environmentCatalog.catalogValueAtom,
+    connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
+    snapshotAtom: steadyShells.snapshotAtom,
+    shellStateAtom: environmentShell.stateValueAtom,
+    threadFamilyAtom: threadFamilies.familyAtom,
+    hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
+    threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+    unlistedThreadsAtom: botChatsAtom,
+  }).navigationThreadShellsAtom,
+);
 
 export const environmentProjects = createEnvironmentProjectAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
@@ -490,7 +503,7 @@ export function warmThread(input: {
 export const installIdleThreadPages = () =>
   startIdleThreadPageSaver({
     registry: appAtomRegistry,
-    threadsAtom: environmentThreadShells.liveNavigationThreadShellsAtom,
+    threadsAtom: allThreadShells.liveNavigationThreadShellsAtom,
     save: ({ environmentId, threadId }) =>
       void runAtomCommand(
         appAtomRegistry,

@@ -2,18 +2,12 @@ import {
   type DynamicColor,
   Hct,
   MaterialDynamicColors as Material,
-  SchemeTonalSpot,
   hexFromArgb,
 } from "@material/material-color-utilities";
 
+import { seedScheme } from "@t3tools/shared/customBackgroundColors";
 import type { ThemeAppearance, ThemeColors, ThemeDefinition } from "@t3tools/shared/themePalettes";
 
-/**
- * Tonal spot is the scheme Android defaults to for wallpaper colors. It keeps
- * chroma low enough that a saturated picture still yields surfaces someone can
- * read a diff on, which the vivid schemes do not.
- */
-const CONTRAST_LEVEL = 0;
 /** Amber, because Material has no warning role and a warning has to stay a warning. */
 const WARNING_HUE = 80;
 const WARNING_CHROMA = 70;
@@ -36,7 +30,7 @@ export function backgroundThemeColors(
   appearance: ThemeAppearance,
 ): ThemeColors {
   const dark = appearance === "dark";
-  const scheme = new SchemeTonalSpot(Hct.fromInt(sourceColor), dark, CONTRAST_LEVEL);
+  const scheme = seedScheme(sourceColor, appearance);
   const color = (role: DynamicColor): string => hexFromArgb(role.getArgb(scheme));
   const tone = (role: DynamicColor, value: number): string => {
     const hct = role.getHct(scheme);

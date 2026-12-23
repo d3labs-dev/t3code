@@ -3,6 +3,7 @@ import type { IssueCandidatesTarget } from "@t3tools/client-runtime/state/issues
 import type { DefaultBranchConfirmableAction } from "@t3tools/client-runtime/state/vcs";
 import type {
   AssetResource,
+  BotId,
   EnvironmentId,
   MessageId,
   ProjectId,
@@ -58,6 +59,8 @@ export type AddProjectRoutes = {
 
 /** Screens a tab pushes onto its own stack, so the tab bar stays (in the iPhone Duo's rail). */
 export type DetailRoutes = AddProjectRoutes & {
+  NewBot: undefined;
+  BotSettings: { readonly environmentId: EnvironmentId; readonly botId: BotId };
   /** A new-thread draft (`state/newChat.ts`); its first message creates the thread. */
   NewChat: undefined;
   /** The draft's pickers: branch, the worktree's repository checklist, project and environment. */
@@ -330,6 +333,7 @@ export type SettingsRoutes = {
   General: undefined;
   Language: undefined;
   Appearance: undefined;
+  PhoneBackground: undefined;
   ThreadRows: undefined;
   NavigationTabs: undefined;
   Chat: undefined;
@@ -376,6 +380,7 @@ export type SettingsRoutes = {
   /** apps/mobile's ConnectOnboarding: the account's environments, after a T3 Connect sign-in. */
   ConnectOnboarding: undefined;
   /** Overflow navigation tabs opened from the top of Settings when not pinned to the tab bar. */
+  OverflowBots: undefined;
   OverflowChats: undefined;
   OverflowPullRequests: undefined;
   OverflowIssues: undefined;
@@ -392,14 +397,16 @@ export type UsageRoutes = {
   };
 };
 
-/** The Chats, PRs, and Issues tabs' stacks: their root screen, then the details they push. */
+/** The Bots, Chats, PRs, and Issues tabs' stacks: their root screen, then the details they push. */
 export type TabStackRoutes = {
+  BotList: undefined;
   Chats: undefined;
   PullRequestList: undefined;
   IssueList: undefined;
 } & DetailRoutes;
 
 export type TabRoutes = {
+  Bots: undefined;
   Chats: undefined;
   PullRequests: undefined;
   IssuesTab: undefined;

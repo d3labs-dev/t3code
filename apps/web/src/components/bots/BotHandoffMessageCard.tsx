@@ -3,7 +3,7 @@ import {
   type BotPeerMessage,
   botHandoffPreviewLine,
 } from "@t3tools/client-runtime/bot-handoff-message";
-import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { botMessagePeer } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
@@ -57,36 +57,17 @@ function BotHandoffCard({
   const [expanded, setExpanded] = useState(false);
   const revealRef = findRevealRef(() => setExpanded(true));
 
-  const peerBot =
-    handoff.kind === "mention"
-      ? null
-      : ((senderThreadId !== undefined
-          ? index.botByThreadKey.get(scopedThreadKey(scopeThreadRef(environmentId, senderThreadId)))
-          : undefined) ??
-        index.bots.find(
-          (candidate) =>
-            candidate.environmentId === environmentId && candidate.bot.slug === handoff.botSlug,
-        ) ??
-        null);
-
+  const peer = botMessagePeer(index, environmentId, handoff, senderThreadId);
+  const targetThreadId = peer.threadId;
   const linksThread = handoff.kind === "mention";
   const targetMode = linksThread ? "threads" : "bots";
-  const targetThreadId =
-    handoff.kind === "mention"
-      ? handoff.threadId
-      : (peerBot?.bot.threadId ?? senderThreadId ?? null);
-
-  const peerName =
-    handoff.kind === "mention"
-      ? handoff.title
-      : (peerBot?.bot.name ?? (handoff.kind === "to_bot" ? handoff.botSlug : handoff.botName));
   const heading =
     handoff.kind === "from_bot"
-      ? gt`From ${{ name: peerName }}`
+      ? gt`From ${{ name: peer.name }}`
       : handoff.kind === "to_bot"
-        ? gt`To ${{ name: peerName }}`
+        ? gt`To ${{ name: peer.name }}`
         : gt`Mentioned in ${{ title: handoff.title }}`;
-  const openLabel = gt`Open ${{ name: peerName }}`;
+  const openLabel = gt`Open ${{ name: peer.name }}`;
 
   const preview = botHandoffPreviewLine(handoff.body);
   const hasMultipleLines = handoff.body.includes("\n") || handoff.body.length > 110;
@@ -112,9 +93,9 @@ function BotHandoffCard({
             </span>
           ) : (
             <BotAvatar
-              icon={peerBot?.bot.icon ?? DEFAULT_BOT_AVATAR_SHAPE.id}
-              color={peerBot?.bot.color ?? BOT_THEME_COLOR}
-              owner={peerBot}
+              icon={peer.botEntry?.bot.icon ?? DEFAULT_BOT_AVATAR_SHAPE.id}
+              color={peer.botEntry?.bot.color ?? BOT_THEME_COLOR}
+              owner={peer.botEntry}
               size="sm"
             />
           )}

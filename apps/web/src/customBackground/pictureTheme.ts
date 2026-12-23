@@ -21,7 +21,7 @@ let definition = storedSeed === null ? null : pictureThemeDefinition(storedSeed)
 const listeners = new Set<() => void>();
 
 /**
- * The theme seeded by the last colorful background picture. It outlives the
+ * The theme seeded by the last background picture. It outlives the
  * picture so selecting it keeps working with the background off, the way a
  * phone keeps its wallpaper colors.
  */

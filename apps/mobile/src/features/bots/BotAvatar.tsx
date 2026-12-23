@@ -7,14 +7,13 @@ import {
   type BotAvatarShape,
   type BotVisualStyle,
   botAvatarExpression,
-  botAvatarEyesPath,
+  botAvatarFace,
   DEFAULT_BOT_AVATAR_SHAPE,
   resolveBotAvatarGlyph,
 } from "@t3tools/client-runtime/bot-avatar";
+import { botAvatarPaint } from "@t3tools/client-runtime/bot-avatar-paint";
 import type { BotAvatarReference, BotStatus } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
 import { Image } from "expo-image";
-import { msg, type Msg } from "gt-react-native";
 import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import Svg, { Path } from "react-native-svg";
@@ -24,7 +23,6 @@ import { useControlTheme } from "../../components/ui/useControlTheme";
 import { assetImageSource } from "../../lib/assetImageSource";
 import { botAvatarUrlAtom } from "../../state/assets";
 import { botsEnvironment } from "../../state/bots";
-import { botAvatarPaint, botAvatarThemeColors } from "./botAvatarPaint";
 import { useBotVisualStyle } from "./botFormHelpers";
 
 export type BotAvatarSize = "xs" | "sm" | "md" | "lg" | "xl";
@@ -53,39 +51,24 @@ const STATUS_DOT_PX: Record<BotAvatarSize, number> = {
   xl: 16,
 };
 
-export const BOT_STATUS_LABEL: Record<BotStatus, string | Msg> = {
-  idle: msg({ context: "Bot status" })`Idle`,
-  working: msg({ context: "Bot status" })`Working`,
-  waiting: msg({ context: "Bot status" })`Waiting`,
-  error: msg({ context: "Bot status" })`Error`,
-};
-
 function BotFace(props: {
   readonly eyes: BotAvatarEyes;
   readonly expression: BotAvatarExpression;
   readonly color: string;
 }) {
-  const { x, y, gap, scale } = props.eyes;
-  const centers = [x - gap, x + gap];
-  if (props.expression === "error" || props.expression === "asleep") {
-    const reach = 1.45 * scale;
-    const strokes = centers.map((cx) =>
-      props.expression === "error"
-        ? `M${cx - reach} ${y - reach}L${cx + reach} ${y + reach}M${cx + reach} ${y - reach}L${cx - reach} ${y + reach}`
-        : `M${cx - 1.7 * scale} ${y - 0.3 * scale}q${1.7 * scale} ${1.9 * scale} ${3.4 * scale} 0`,
-    );
-    return (
-      <Path
-        d={strokes.join("")}
-        fill="none"
-        stroke={props.color}
-        strokeWidth={1.5 * scale}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    );
-  }
-  return <Path d={botAvatarEyesPath(props.eyes, props.expression)} fill={props.color} />;
+  const { path, strokeWidth } = botAvatarFace(props.eyes, props.expression);
+  return strokeWidth === null ? (
+    <Path d={path} fill={props.color} />
+  ) : (
+    <Path
+      d={path}
+      fill="none"
+      stroke={props.color}
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  );
 }
 
 /** A bare silhouette for shape pickers. */
@@ -101,10 +84,6 @@ export function BotShapeSilhouette(props: {
     </Svg>
   );
 }
-
-const NO_RULE_ICON = Atom.make<string | null>(null).pipe(
-  Atom.withLabel("mobile-bots:no-rule-icon"),
-);
 
 /** Keyed by Bot, so the image it keeps while the next one loads is always this Bot's. */
 function StoredBotImage(props: {
@@ -170,16 +149,9 @@ export function BotAvatar({
 }) {
   const preferredStyle = useBotVisualStyle();
   const { colors } = useControlTheme();
-  const ruleIcon = useAtomValue(
-    owner === null || staticPreview
-      ? NO_RULE_ICON
-      : botsEnvironment.resolvedBotIcon({
-          environmentId: owner.environmentId,
-          botId: owner.bot.id,
-        }),
-  );
+  const ruleIcon = useAtomValue(botsEnvironment.resolvedBotIconAtom(staticPreview ? null : owner));
   const dimension = SIZE_PX[size];
-  const paint = botAvatarPaint(color, visualStyle ?? preferredStyle, botAvatarThemeColors(colors));
+  const paint = botAvatarPaint(color, visualStyle ?? preferredStyle, colors);
   const dotSize = STATUS_DOT_PX[size];
   const dotColor =
     status === "working"

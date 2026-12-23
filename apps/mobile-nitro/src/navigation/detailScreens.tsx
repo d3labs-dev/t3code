@@ -1,6 +1,8 @@
 import { msg } from "gt-i18n";
 import { createStackNavigator } from "nitro-ui-navigation";
 
+import { BotSettingsScreen } from "../features/bots/BotSettingsScreen.tsx";
+import { NewBotScreen } from "../features/bots/NewBotScreen.tsx";
 import { BrowserPreviewScreen } from "../features/browser/BrowserPreviewScreen.tsx";
 import { LocalPreviewScreen } from "../features/browser/LocalPreviewScreen.tsx";
 import { DevicePreviewScreen } from "../features/devices/DevicePreviewScreen.tsx";
@@ -70,6 +72,16 @@ const DetailStack = createStackNavigator<DetailRoutes>();
 export function detailScreens(m: MessageResolver) {
   return (
     <>
+      <DetailStack.Screen
+        name="NewBot"
+        component={NewBotScreen}
+        options={{ title: m(msg("New Bot")) }}
+      />
+      <DetailStack.Screen
+        name="BotSettings"
+        component={BotSettingsScreen}
+        options={{ title: m(msg("Bot settings")) }}
+      />
       <DetailStack.Screen
         name="NewChat"
         component={NewChatScreen}

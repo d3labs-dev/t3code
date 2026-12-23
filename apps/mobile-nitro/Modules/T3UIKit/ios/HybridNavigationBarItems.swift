@@ -46,6 +46,8 @@ final class HybridNavigationBarItems: HybridNavigationBarItemsSpec {
     didSet { view.leadingSubtitle = leadingSubtitle }
   }
 
+  var leadingImage: String?
+
   var railCompose: Bool = false {
     didSet { view.railCompose = railCompose }
   }

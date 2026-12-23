@@ -1,0 +1,49 @@
+// Builds D3 Code, the fork's sideloaded app, when -Pd3codeReleasesUrl names the GitHub releases
+// API that lists its APKs. Without it this project stays upstream's.
+def releasesUrl = providers.gradleProperty("d3codeReleasesUrl").orNull
+if (releasesUrl == null) return
+
+if (!(releasesUrl ==~ /https?:\/\/\S+/)) {
+  throw new GradleException("d3codeReleasesUrl must be an http(s) URL.")
+}
+["nitroVersionCode", "nitroVersionName"].each {
+  if (!providers.gradleProperty(it).present) {
+    throw new GradleException("D3 Code compares versions to update itself, so it needs -P$it.")
+  }
+}
+
+// The user's own servers push to the phone once -Pd3codeExpoProjectId names the Expo project and
+// -Pd3codeGoogleServicesFile the Firebase config that carry the pushes.
+def packageId = "com.t3tools.t3code.preview"
+def expoProjectId = providers.gradleProperty("d3codeExpoProjectId").orNull
+def googleServicesPath = providers.gradleProperty("d3codeGoogleServicesFile").orNull
+if (!expoProjectId != !googleServicesPath) {
+  throw new GradleException("Server push needs both -Pd3codeExpoProjectId and -Pd3codeGoogleServicesFile.")
+}
+
+android {
+  defaultConfig {
+    applicationId packageId
+    manifestPlaceholders["d3codeReleasesUrl"] = releasesUrl
+    manifestPlaceholders["d3codeExpoProjectId"] = expoProjectId ?: ""
+    // The Google Services plugin only reads a file inside the project, so its values go in by hand.
+    if (googleServicesPath) {
+      def firebase = new groovy.json.JsonSlurper().parse(file(googleServicesPath))
+      def client = firebase.client.find {
+        it.client_info.android_client_info?.package_name == packageId
+      }
+      if (client == null) {
+        throw new GradleException("$googleServicesPath has no Android app for $packageId.")
+      }
+      resValue "string", "project_id", firebase.project_info.project_id
+      resValue "string", "gcm_defaultSenderId", firebase.project_info.project_number
+      resValue "string", "google_app_id", client.client_info.mobilesdk_app_id
+      resValue "string", "google_api_key", client.api_key[0].current_key
+    }
+  }
+  // Build type sources, because only those override upstream's resources in src/main.
+  ["debug", "release"].each {
+    sourceSets[it].manifest.srcFile "src/d3code/AndroidManifest.xml"
+    sourceSets[it].res.srcDir "src/d3code/res"
+  }
+}

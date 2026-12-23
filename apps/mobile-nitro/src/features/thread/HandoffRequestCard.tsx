@@ -11,6 +11,7 @@ import {
   linkRequestFailureMessage,
   type LinkableMachine,
 } from "@t3tools/client-runtime/link-request";
+import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -21,7 +22,6 @@ import {
   AuthAccessWriteScope,
   type AuthMcpClientAccess,
   type EnvironmentId,
-  type OrchestrationV2ProjectedTurnItem,
   type ProjectId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -101,7 +101,7 @@ function ChoiceRow(props: {
 /** An agent's ask to move its thread: the user picks the machine and moves it, or declines. */
 export function HandoffRequestCard(props: {
   readonly environmentId: EnvironmentId;
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly projectedItem: Pick<ThreadStructureVisibleTurnItem, "item" | "visibility">;
 }) {
   const m = useMessages();
   const { item, visibility } = props.projectedItem;

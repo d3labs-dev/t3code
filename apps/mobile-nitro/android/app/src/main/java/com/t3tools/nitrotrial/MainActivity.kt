@@ -28,6 +28,12 @@ class MainActivity : NitroActivity() {
         View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
     }
     WindowCompat.setDecorFitsSystemWindows(window, false)
+    // Fork: Android 15 ignores the call above on a recreated Activity, which a color scheme unlike the phone's causes at launch.
+    @Suppress("DEPRECATION")
+    window.decorView.systemUiVisibility =
+      window.decorView.systemUiVisibility or
+        View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
     AndroidNavigationChrome.applyWindowChrome(this)
     if (savedInstanceState == null && !launchedFromHistory) {
       forwardIntent(intent)

@@ -1,13 +1,17 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import type {
-  CustomBackgroundRecord,
-  CustomBackgroundSource,
-  PhoneBackground,
-} from "@t3tools/contracts";
+import type { CustomBackgroundSource, PhoneBackground } from "@t3tools/contracts";
 import {
   currentBackgroundImageId,
   upcomingBackgroundImageId,
 } from "@t3tools/shared/customBackgroundRotation";
+import {
+  droppedImageIds,
+  edit,
+  type PhoneBackgroundChange,
+  type PhonePicture,
+  picturesOf,
+  showingPlaylist,
+} from "@t3tools/shared/phoneBackground";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -15,16 +19,16 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useCallback } from "react";
 
 import type { PhoneBackgroundQuickAdjustPosition } from "../../persistence/mobile-preferences";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
-import {
-  activePhonePlaylist,
-  phoneBackgroundWithActivePlaylist,
-  phonePlaylist,
-  type PhonePlaylistPicture,
-} from "./phoneBackground.logic";
 import { appForegroundSignal, type PhoneFolderRead, readPhoneFolder } from "./phoneFolders";
-import { measurePhonePicture, type PictureMeasure, phonePictureFile } from "./phonePictures";
+import {
+  deletePhonePicture,
+  measurePhonePicture,
+  type PictureMeasure,
+  phonePictureFile,
+} from "./phonePictures";
 
 const DEFAULT_QUICK_ADJUST_POSITION: PhoneBackgroundQuickAdjustPosition = { x: 0, y: 0.45 };
 
@@ -67,27 +71,20 @@ export function usePhoneBackgroundQuickAdjustPosition(): PhoneBackgroundQuickAdj
   );
 }
 
-/** Edits the stored background; does nothing while the phone has none. */
-export function useUpdatePhoneBackground() {
+/** Changes the stored background and deletes the files of pictures no playlist shows anymore. */
+export function useEditPhoneBackground() {
   const savePreferences = useAtomCommand(saveMobilePreferences);
   return useCallback(
-    (change: (background: PhoneBackground) => PhoneBackground) =>
+    (change: PhoneBackgroundChange) => {
+      const before = appAtomRegistry.get(phoneBackgroundAtom);
       void savePreferences({
         transform: (current) => ({
-          phoneBackground: current.phoneBackground ? change(current.phoneBackground) : null,
+          phoneBackground: edit(current.phoneBackground ?? null, change),
         }),
-      }),
+      });
+      droppedImageIds(before, edit(before, change)).forEach(deletePhonePicture);
+    },
     [savePreferences],
-  );
-}
-
-/** Edits the showing playlist's own settings; does nothing while the phone has none. */
-export function useUpdateActivePlaylist() {
-  const update = useUpdatePhoneBackground();
-  return useCallback(
-    (change: (playlist: CustomBackgroundRecord) => CustomBackgroundRecord) =>
-      update((background) => phoneBackgroundWithActivePlaylist(background, change)),
-    [update],
   );
 }
 
@@ -107,12 +104,12 @@ const phoneFolderAtom = Atom.family((albumId: string) =>
 
 const activePlaylistIdAtom = Atom.make((get) => {
   const background = get(phoneBackgroundAtom);
-  return background === null ? null : activePhonePlaylist(background).id;
+  return background === null ? null : showingPlaylist(background).id;
 }).pipe(Atom.withLabel("phone-background-active-playlist"));
 
 const rotationMinutesAtom = Atom.make((get) => {
   const background = get(phoneBackgroundAtom);
-  const source = background === null ? null : activePhonePlaylist(background).source;
+  const source = background === null ? null : showingPlaylist(background).source;
   return source?.kind === "image" ? source.rotationMinutes : null;
 }).pipe(Atom.withLabel("phone-background-rotation-minutes"));
 
@@ -152,10 +149,9 @@ const phonePlaylistAtom = Atom.family((playlistId: string) =>
       (candidate) => candidate.id === playlistId,
     );
     if (playlist === undefined) return null;
-    return phonePlaylist({
-      playlist,
-      pictureUri: (imageId) => phonePictureFile(imageId).uri,
-      folderPictures: (albumId) => {
+    return picturesOf(playlist, {
+      storedUri: (imageId) => phonePictureFile(imageId).uri,
+      folder: (albumId) => {
         const read = get(phoneFolderReadAtom(albumId));
         return read?.status === "read" ? read.pictures : [];
       },
@@ -201,8 +197,8 @@ const NO_SOURCE: CustomBackgroundSource = { kind: "none" };
 
 /** The picture showing now and the next one, on the same wall clock the desktop rotates by. */
 export function usePhoneBackgroundImage(): {
-  readonly current: PhonePlaylistPicture | null;
-  readonly upcoming: PhonePlaylistPicture | null;
+  readonly current: PhonePicture | null;
+  readonly upcoming: PhonePicture | null;
 } {
   const playlist = useAtomValue(activePhonePlaylistAtom);
   const now = useAtomValue(rotationClockAtom);

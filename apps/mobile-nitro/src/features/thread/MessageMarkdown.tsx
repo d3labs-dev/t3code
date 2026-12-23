@@ -50,6 +50,7 @@ import type { View as NativeView } from "nitro-ui-renderer/hybrids";
 
 import { m, type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { copyText, openUrl } from "../../platform/native.ts";
+import { openBotChatInItsTab } from "../../navigation/rootNavigation.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { refreshAssetUrl, useAssetUrlState, useImageAssetUrlState } from "../../state/assets.ts";
 import { environmentPresentations } from "../../state/environments.ts";
@@ -297,6 +298,7 @@ export function openThreadLink(navigation: Navigation, via: ScopedThreadRef, lin
     own: own && { connected: own.connection.phase === "connected" },
   };
   const openDirect = () => {
+    if (openBotChatInItsTab(ref)) return;
     if (shell !== null) {
       pushThread();
       return;

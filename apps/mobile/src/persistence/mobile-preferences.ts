@@ -30,7 +30,7 @@ import {
 } from "@t3tools/contracts";
 import { ToolCallVisibility } from "@t3tools/contracts/settings";
 import type { BotVisualStyle } from "@t3tools/client-runtime/bot-avatar";
-import { BOT_VISUAL_STYLES } from "../features/bots/botAvatarPaint";
+import { BOT_VISUAL_STYLES } from "../features/bots/botVisualStyles";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";

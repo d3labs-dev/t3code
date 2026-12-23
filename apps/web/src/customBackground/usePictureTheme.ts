@@ -40,7 +40,7 @@ function usePictureThemeActive(): boolean {
 
 /**
  * Reseeds the picture theme from the picture on screen, and repaints when that
- * theme is the one showing. A picture without color leaves the last seed.
+ * theme is the one showing. With no picture the last seed stays.
  */
 export function usePictureThemeSync(imageId: CustomBackgroundImageId | null): void {
   const { refreshTheme } = useTheme();

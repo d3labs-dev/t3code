@@ -3,6 +3,7 @@ import {
   MAX_CUSTOM_BACKGROUND_FADE,
   MIN_CUSTOM_BACKGROUND_FADE,
 } from "@t3tools/contracts";
+import { showingPlaylist } from "@t3tools/shared/phoneBackground";
 import type { ComponentProps } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -10,13 +11,11 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { FontSizeSliderRow as SliderRow } from "../settings/appearance/components/FontSizeSliderRow";
 import {
+  useEditPhoneBackground,
   usePhoneBackground,
   usePhonePlaylist,
   useStepPhoneBackground,
-  useUpdateActivePlaylist,
-  useUpdatePhoneBackground,
 } from "./phoneBackground";
-import { activePhonePlaylist, phoneBackgroundShowingPlaylist } from "./phoneBackground.logic";
 
 // Material draws a tick per step, so percentages move in fives.
 const PERCENT_STEP = 5;
@@ -34,9 +33,7 @@ const LOOK_SLIDERS = [
 }>;
 
 export function PhoneBackgroundLookSliders(props: { readonly record: CustomBackgroundRecord }) {
-  const update = useUpdateActivePlaylist();
-  const setRecord = (change: Partial<CustomBackgroundRecord>) =>
-    update((playlist) => ({ ...playlist, ...change }));
+  const editBackground = useEditPhoneBackground();
   return (
     <>
       {LOOK_SLIDERS.map(({ key, label, icon }) => (
@@ -49,7 +46,7 @@ export function PhoneBackgroundLookSliders(props: { readonly record: CustomBackg
           step={PERCENT_STEP}
           value={props.record[key]}
           valueLabel={`${props.record[key]}%`}
-          onChange={(value) => setRecord({ [key]: value })}
+          onChange={(value) => editBackground({ kind: "set-look", look: { [key]: value } })}
         />
       ))}
     </>
@@ -89,9 +86,9 @@ export function PhoneBackgroundStepButtons() {
 /** One chip per playlist; tapping one shows it. Nothing while the phone has one or none. */
 export function PhonePlaylistChips() {
   const background = usePhoneBackground();
-  const update = useUpdatePhoneBackground();
+  const editBackground = useEditPhoneBackground();
   if (background === null || background.playlists.length < 2) return null;
-  const activeId = activePhonePlaylist(background).id;
+  const activeId = showingPlaylist(background).id;
   return (
     <ScrollView
       horizontal
@@ -107,9 +104,7 @@ export function PhonePlaylistChips() {
             accessibilityRole="radio"
             accessibilityState={{ checked: active }}
             accessibilityLabel={playlist.name}
-            onPress={() =>
-              update((current) => phoneBackgroundShowingPlaylist(current, playlist.id))
-            }
+            onPress={() => editBackground({ kind: "show-playlist", playlistId: playlist.id })}
             className={
               active
                 ? "rounded-full bg-primary px-3 py-1.5 active:opacity-70"

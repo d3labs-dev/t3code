@@ -10,6 +10,7 @@ import { routePresentation } from "../../navigation/routePresentations.ts";
 import { SplitEmptyDetail } from "../../navigation/SplitEmptyDetail.tsx";
 import type { DetailRoutes, SettingsRoutes, UsageRoutes } from "../../routes.ts";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
+import { BotsScreen } from "../bots/BotsScreen.tsx";
 import { HomeScreen } from "../home/HomeScreen.tsx";
 import { IssuesScreen } from "../issues/IssuesScreen.tsx";
 import { PullRequestsScreen } from "../pull-requests/PullRequestsScreen.tsx";
@@ -24,6 +25,7 @@ import {
   LicensesScreen,
 } from "./AboutScreens.tsx";
 import { AddEnvironmentScreen } from "./AddEnvironmentScreen.tsx";
+import { PhoneBackgroundScreen } from "../phone-background/PhoneBackgroundScreen.tsx";
 import { AppearanceScreen } from "./AppearanceScreen.tsx";
 import { ArchiveScreen } from "./ArchiveScreen.tsx";
 import { ConnectOnboardingScreen } from "./ConnectOnboardingScreen.tsx";
@@ -32,6 +34,8 @@ import { EnvironmentsScreen } from "./EnvironmentsScreen.tsx";
 import { LabsScreen } from "./LabsScreen.tsx";
 import { McpServerScreen, McpServerVariableScreen } from "./McpServerScreen.tsx";
 import { NavigationTabsScreen } from "./NavigationTabsScreen.tsx";
+import { serverPush } from "../notifications/serverPushNative.ts";
+import { ServerPushScreen } from "../notifications/ServerPushScreen.tsx";
 import { NotificationsScreen } from "./NotificationsScreen.tsx";
 import { ChatScreen, GeneralScreen, KeyboardScreen, LanguageScreen } from "./PreferencePages.tsx";
 import { ProjectScreen, ProjectsScreen } from "./ProjectsScreen.tsx";
@@ -68,7 +72,9 @@ function standardSettings<P extends object>(Component: ComponentType<P>): Compon
 }
 
 const StandardEnvironmentScreen = standardSettings(EnvironmentScreen);
-const StandardNotificationsScreen = standardSettings(NotificationsScreen);
+const StandardNotificationsScreen = standardSettings(
+  serverPush === null ? NotificationsScreen : ServerPushScreen,
+);
 const StandardGeneralScreen = standardSettings(GeneralScreen);
 const StandardLanguageScreen = standardSettings(LanguageScreen);
 const StandardAppearanceScreen = standardSettings(AppearanceScreen);
@@ -148,6 +154,13 @@ export function SettingsTab() {
         component={StandardAppearanceScreen}
         getId={() => "Appearance"}
         options={{ title: m(msg("Appearance")) }}
+      />
+      <SettingsStack.Screen
+        name="PhoneBackground"
+        component={PhoneBackgroundScreen}
+        options={{
+          title: m(msg({ context: "settings page title, phone wallpaper" })`Background`),
+        }}
       />
       <SettingsStack.Screen
         name="ThreadRows"
@@ -325,6 +338,14 @@ export function SettingsTab() {
         component={ArchiveScreen}
         getId={() => "Archive"}
         options={{ title: m(msg("Archived threads")) }}
+      />
+      <SettingsStack.Screen
+        name="OverflowBots"
+        component={BotsScreen}
+        getId={() => "OverflowBots"}
+        options={{
+          title: m(msg({ context: "navigation tab, persistent named agents" })`Bots`),
+        }}
       />
       <SettingsStack.Screen
         name="OverflowChats"

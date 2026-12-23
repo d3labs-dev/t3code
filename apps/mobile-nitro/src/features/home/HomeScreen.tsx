@@ -110,6 +110,7 @@ import {
   markLiveThreadShellSubmitted,
 } from "../../platform/startupTrace.ts";
 import type { DetailRoutes } from "../../routes.ts";
+import { supervisorByThreadKeyAtom } from "../../state/bots.ts";
 import {
   beginNewChat,
   newChatDraftAtom,
@@ -199,7 +200,7 @@ import {
 import { useBottomInset, useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
-type ShelfKind = "working" | "snoozed" | "settled";
+type ShelfKind = "working" | "bots" | "snoozed" | "settled";
 
 const SELECTION_DISMISS_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "back",
@@ -242,6 +243,7 @@ type Rows = {
   shelf: {
     readonly kind: ShelfKind;
     readonly count: number;
+    readonly dot: ProjectFolderDot | null;
     readonly expanded: boolean;
     readonly onToggle: () => void;
     readonly sidebarPane: boolean;
@@ -257,6 +259,7 @@ type Rows = {
 
 const SHELF_PREFERENCE = {
   working: "threadListWorkingShelfExpanded",
+  bots: "threadListBotsShelfExpanded",
   snoozed: "threadListSnoozedShelfExpanded",
   settled: "threadListSettledShelfExpanded",
 } as const;
@@ -287,6 +290,7 @@ const chatRenderers: ListRenderers<Rows> = {
     <ShelfHeader
       kind={item.data.kind}
       count={item.data.count}
+      dot={item.data.dot}
       expanded={item.data.expanded}
       onToggle={item.data.onToggle}
       sidebarPane={item.data.sidebarPane}
@@ -382,7 +386,7 @@ function threadRowCellType(
   item: ThreadListThreadRow["item"],
 ): "thread" | "threadGroup" | "threadSlim" {
   if (item.outline !== undefined) return "threadGroup";
-  return item.variant === "slim" ? "threadSlim" : "thread";
+  return item.variant === "slim" || item.variant === "shelf" ? "threadSlim" : "thread";
 }
 
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
@@ -391,6 +395,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
   group: (left, right) =>
     threadGroupHeadingsEqual(left.data.heading, right.data.heading) &&
     left.data.sharedWakeLabelText === right.data.sharedWakeLabelText &&
+    left.data.bot === right.data.bot &&
     left.data.canEdit === right.data.canEdit &&
     left.data.canPin === right.data.canPin &&
     left.data.canSettle === right.data.canSettle &&
@@ -422,6 +427,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.sidebarPane === right.data.sidebarPane,
   shelf: (left, right) =>
     left.data.count === right.data.count &&
+    left.data.dot === right.data.dot &&
     left.data.expanded === right.data.expanded &&
     left.data.sidebarPane === right.data.sidebarPane,
   showMore: (left, right) =>
@@ -811,6 +817,8 @@ function ChatsContent() {
   const boringSidebarEnabled = preferences.boringSidebarEnabled;
   const activeReorderDisabled = workingShelfEnabled || boringSidebarEnabled;
   const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const supervisorByCodingThreadKey = useAtomValueWhileVisible(supervisorByThreadKeyAtom, focused);
+  const [expandedBotKeys, setExpandedBotKeys] = useState<ReadonlySet<string>>(() => new Set());
   const { projectFolders, folderScopeByKey } = useMemo(() => {
     if (!boringSidebarEnabled) {
       return { projectFolders: null, folderScopeByKey: new Map<string, HomeProjectScope>() };
@@ -870,6 +878,7 @@ function ChatsContent() {
             section,
             pendingOrder,
             now: layoutTime,
+            supervisorByCodingThreadKey,
           }),
         }),
       ]),
@@ -881,9 +890,11 @@ function ChatsContent() {
     activeReorderEnvironmentIds,
     pendingOrder,
     layoutTime,
+    supervisorByCodingThreadKey,
   ]);
   const {
     threadListWorkingShelfExpanded: workingShelfExpanded,
+    threadListBotsShelfExpanded: botsShelfExpanded,
     threadListSnoozedShelfExpanded: snoozedShelfExpanded,
     threadListSettledShelfExpanded: settledShelfExpanded,
     threadListToggledGroups,
@@ -944,6 +955,9 @@ function ChatsContent() {
         projectFolders,
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
+        supervisorByCodingThreadKey,
+        botsShelfExpanded,
+        expandedBotKeys,
         snoozedShelfExpanded,
         settledShelfExpanded,
         selectedThreadKey,
@@ -967,6 +981,9 @@ function ChatsContent() {
       workingShelfExpanded,
       projectFolders,
       inbox,
+      supervisorByCodingThreadKey,
+      botsShelfExpanded,
+      expandedBotKeys,
       snoozedShelfExpanded,
       settledShelfExpanded,
       toggledGroupKeys,
@@ -1002,6 +1019,11 @@ function ChatsContent() {
         workingCount: layout.workingCount,
         workingShelfExpanded,
         workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
+        botsCount: layout.botsCount,
+        botsDot: layout.botsDot,
+        botsShelfExpanded,
+        botsShelfHeaderIndex: layout.botsShelfHeaderIndex,
+        botGroupStarts: layout.botGroupStarts,
         snoozedCount: layout.snoozedCount,
         snoozedShelfExpanded,
         snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
@@ -1017,6 +1039,7 @@ function ChatsContent() {
       layout,
       pendingTasks,
       workingShelfExpanded,
+      botsShelfExpanded,
       snoozedShelfExpanded,
       settledShelfExpanded,
       snoozeLabelNow,
@@ -1174,7 +1197,7 @@ function ChatsContent() {
   const syncingEnvironmentIds = useAtomValueWhileVisible(staleThreadRowEnvironmentIdsAtom, focused);
   const contextFor = useCallback(
     (item: ThreadListThreadRow): ThreadRowContext => {
-      const { thread, pinned } = item.item;
+      const { thread, pinned, inBotsShelf } = item.item;
       const environmentId = thread.environmentId;
       const matchKey = threadSearchMatchKey({ environmentId, threadId: thread.id });
       const operate = operateScopes.get(environmentId);
@@ -1200,7 +1223,9 @@ function ChatsContent() {
           listEnvironments.titleRegenerationEnvironmentIds.has(environmentId),
         reorderSupported: pinned
           ? pinReorderEnvironmentIds.has(environmentId)
-          : !activeReorderDisabled && activeReorderEnvironmentIds.has(environmentId),
+          : !activeReorderDisabled &&
+            !inBotsShelf &&
+            activeReorderEnvironmentIds.has(environmentId),
         // Only rows listed for their messages show one.
         searchMatch: layout.contentOnlyThreadKeys.has(matchKey)
           ? searchMatches.get(matchKey)
@@ -1209,6 +1234,9 @@ function ChatsContent() {
         threadSwipes: preferences.threadSwipes,
         titleQuery: searchQuery,
         rowLayout: threadRowLayout,
+        supervisedBy: inBotsShelf
+          ? null
+          : (supervisorByCodingThreadKey.get(`${environmentId}:${thread.id}`)?.botEntry ?? null),
         selected: selectedThreadKey === `${environmentId}:${thread.id}`,
         selectionMode,
         multiSelected: selectedThreadKeys?.has(`${environmentId}:${thread.id}`) ?? false,
@@ -1236,6 +1264,7 @@ function ChatsContent() {
       rowSearchQuery,
       searchQuery,
       threadRowLayout,
+      supervisorByCodingThreadKey,
       preferences.threadSwipes,
       selectedThreadKey,
       selectionMode,
@@ -1268,6 +1297,13 @@ function ChatsContent() {
     setShowAllFolderKeys((current) => {
       const next = new Set(current);
       if (!next.delete(folderKey)) next.add(folderKey);
+      return next;
+    });
+  }, []);
+  const toggleBotShowAll = useCallback((botKey: string) => {
+    setExpandedBotKeys((current) => {
+      const next = new Set(current);
+      if (!next.delete(botKey)) next.add(botKey);
       return next;
     });
   }, []);
@@ -1335,7 +1371,10 @@ function ChatsContent() {
   // avoiding re-renders at cold launch and on every navigation-bar collapse frame while scrolling.
   const mightFitShelves =
     items.length * SHELF_MIN_HEIGHT < height &&
-    (layout.workingCount > 0 || layout.snoozedCount > 0 || layout.settledCount > 0);
+    (layout.workingCount > 0 ||
+      layout.botsCount > 0 ||
+      layout.snoozedCount > 0 ||
+      layout.settledCount > 0);
   const topInset = useSafeArea(
     ...(Platform.OS === "ios" && mightFitShelves ? ["top" as const] : []),
   ).top;
@@ -1425,6 +1464,7 @@ function ChatsContent() {
           key: entry.key,
           data: {
             heading: entry.heading,
+            bot: entry.botEntry ?? null,
             sharedWakeLabelText: entry.sharedWakeLabelText,
             ...threadGroupHeadingPermissions({
               heading: entry.heading,
@@ -1494,19 +1534,32 @@ function ChatsContent() {
             onPress: () => toggleProjectFolderShowAll(entry.folderKey),
           },
         });
-      } else if (entry.type !== "list-bots-shelf" && entry.type !== "list-bot-group-more") {
+      } else if (entry.type === "list-bot-group-more") {
+        listRows.push({
+          type: "projectFolderMore",
+          key: entry.key,
+          data: {
+            hiddenCount: entry.hiddenCount,
+            sidebarPane: inSidebar,
+            onPress: () => toggleBotShowAll(entry.botKey),
+          },
+        });
+      } else {
         const kind: ShelfKind =
           entry.type === "list-working-shelf"
             ? "working"
-            : entry.type === "list-snoozed-shelf"
-              ? "snoozed"
-              : "settled";
+            : entry.type === "list-bots-shelf"
+              ? "bots"
+              : entry.type === "list-snoozed-shelf"
+                ? "snoozed"
+                : "settled";
         listRows.push({
           type: "shelf",
           key: entry.key,
           data: {
             kind,
             count: entry.count,
+            dot: entry.type === "list-bots-shelf" ? entry.dot : null,
             expanded: entry.expanded,
             onToggle: () => toggleShelf(kind),
             sidebarPane: inSidebar,
@@ -1584,6 +1637,7 @@ function ChatsContent() {
     toggleProjectFolder,
     toggleThreadGroup,
     toggleProjectFolderShowAll,
+    toggleBotShowAll,
     startNewThreadInProject,
     toggleShelf,
     emptyTitle,
@@ -1794,7 +1848,7 @@ function ChatsContent() {
       {showSearchRecents ? (
         <View
           layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-          style={{ background: inSidebar ? theme.drawer : theme.screen }}
+          style={{ background: inSidebar ? theme.drawer : theme.screenSolid }}
         >
           <ThreadSearchRecents
             searches={searchHistory}

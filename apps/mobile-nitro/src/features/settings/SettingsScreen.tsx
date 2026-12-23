@@ -89,6 +89,7 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "Language":
       return "general";
     case "Appearance":
+    case "PhoneBackground":
       return "appearance";
     case "ThreadRows":
       return "thread-rows";
@@ -129,6 +130,8 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
       return "about";
     case "Archive":
       return "archive";
+    case "OverflowBots":
+      return "overflow-bots";
     case "OverflowChats":
       return "overflow-threads";
     case "OverflowPullRequests":
@@ -145,9 +148,10 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
 const OVERFLOW_ROUTE: Readonly<
   Record<
     NavigationTab,
-    "OverflowChats" | "OverflowPullRequests" | "OverflowIssues" | "OverflowUsage"
+    "OverflowBots" | "OverflowChats" | "OverflowPullRequests" | "OverflowIssues" | "OverflowUsage"
   >
 > = {
+  bots: "OverflowBots",
   threads: "OverflowChats",
   pullRequests: "OverflowPullRequests",
   issues: "OverflowIssues",

@@ -1,4 +1,4 @@
-import { ADAPT_MAX_REDUCTION, adaptToBrightness } from "@t3tools/shared/customBackgroundBrightness";
+import { lookOf, showingPlaylist } from "@t3tools/shared/phoneBackground";
 import { Image } from "expo-image";
 import { StyleSheet, View } from "react-native";
 
@@ -8,7 +8,7 @@ import {
   usePhonePictureMeasure,
   useShownPhoneBackground,
 } from "./phoneBackground";
-import { activePhonePlaylist, fadeOverlayGradient } from "./phoneBackground.logic";
+import { fadeOverlayGradient } from "./phoneBackground.logic";
 
 // The desktop's slide transition length, so a rotation looks the same on both.
 const FADE_TRANSITION = { duration: 1400, effect: "cross-dissolve" } as const;
@@ -22,21 +22,14 @@ const FADE_TRANSITION = { duration: 1400, effect: "cross-dissolve" } as const;
 export function PhoneBackgroundLayer() {
   const background = useShownPhoneBackground();
   const { phoneBackdropColor, themeAppearance } = useAppearancePreferences();
-  const record = background === null ? null : activePhonePlaylist(background);
+  const record = background === null ? null : showingPlaylist(background);
   const image = usePhoneBackgroundImage();
   const current = record === null ? null : image.current;
-  const tone = usePhonePictureMeasure(current?.uri ?? null)?.tone;
+  const tone = usePhonePictureMeasure(current?.uri ?? null)?.tone ?? null;
   // Measured ahead so the next picture arrives with its own look already known.
   usePhonePictureMeasure(record === null ? null : (image.upcoming?.uri ?? null));
   if (record === null || phoneBackdropColor === null) return null;
-  const look = tone
-    ? adaptToBrightness({
-        ...record,
-        tone,
-        appearance: themeAppearance,
-        maxReduction: ADAPT_MAX_REDUCTION.behindBubbles,
-      })
-    : record;
+  const look = lookOf(record, tone, themeAppearance);
 
   return (
     <View
@@ -60,10 +53,7 @@ export function PhoneBackgroundLayer() {
       <View
         className="absolute inset-0"
         style={{
-          experimental_backgroundImage: fadeOverlayGradient(phoneBackdropColor, {
-            ...record,
-            fade: look.fade,
-          }),
+          experimental_backgroundImage: fadeOverlayGradient(phoneBackdropColor, look),
         }}
       />
     </View>

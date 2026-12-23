@@ -5,6 +5,11 @@ import { useSyncExternalStore } from "react";
 import { Alert, AppState, Platform } from "react-native";
 
 import {
+  type ApkRelease,
+  decodeGitHubReleases,
+  findNewerApkRelease,
+} from "@t3tools/client-runtime/apk-updates";
+import {
   type AtomCommandResult,
   reportAtomCommandResult,
   settlePromise,
@@ -12,12 +17,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 
 import { defaultFlushPendingWrites, shouldRecheckAppUpdateOnForeground } from "./app-updates";
-import {
-  type ApkRelease,
-  decodeGitHubReleases,
-  findNewerApkRelease,
-  resolveApkUpdateConfig,
-} from "./apk-updates.logic";
+import { resolveApkUpdateConfig } from "./apk-updates.logic";
 
 export type ApkUpdateState =
   | { readonly status: "idle" }

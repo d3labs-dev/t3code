@@ -24,6 +24,11 @@ import * as Schema from "effect/Schema";
 import { MOBILE_THEME_IDS, type MobileThemeId } from "@t3tools/shared/mobileTheme";
 
 import { NAVIGATION_TAB_ORDER, type NavigationTab } from "../navigation/navigationTabs.ts";
+import {
+  decodeForkPreferences,
+  DEFAULT_FORK_PREFERENCES,
+  ForkPreferences,
+} from "./forkPreferences.ts";
 
 // apps/mobile's lib/appearancePreferences.ts & lib/terminalPreferences.ts.
 export const DEFAULT_BASE_FONT_SIZE = 16;
@@ -241,6 +246,7 @@ const NavigationTabSchema = Schema.Literals(NAVIGATION_TAB_ORDER);
 const ThreadRowLayoutSchema = Schema.Record(Schema.String, Schema.Array(Schema.String));
 
 const Preferences = Schema.Struct({
+  ...ForkPreferences.fields,
   /** The client `language` setting: a locale code or "system", as apps/mobile saves it. */
   language: Schema.String,
   theme: ThemePreference,
@@ -316,6 +322,7 @@ export type Preferences = typeof Preferences.Type;
 
 /** The RN app's defaults, so both clients start out alike. */
 export const DEFAULT_PREFERENCES: Preferences = {
+  ...DEFAULT_FORK_PREFERENCES,
   language: "en",
   theme: "auto",
   lightThemeId: "t3-code",
@@ -446,6 +453,7 @@ export function decodePreferences(raw: string | undefined): Preferences {
       ? normalizeCodeFontSize(rawCodeSize)
       : null;
   return {
+    ...decodeForkPreferences(record),
     language: stringOr(record.language, DEFAULT_PREFERENCES.language),
     theme: fieldOr(ThemePreference, record.theme, DEFAULT_PREFERENCES.theme),
     lightThemeId: fieldOr(ThemeId, record.lightThemeId, DEFAULT_PREFERENCES.lightThemeId),

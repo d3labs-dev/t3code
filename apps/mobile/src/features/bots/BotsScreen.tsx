@@ -4,8 +4,9 @@ import {
   type ScopedBotEntry,
   attentionOf,
   botKey,
-  botWaitingLabel,
+  botSubtitle,
   groupBotsForSidebar,
+  matchesBotSearch,
 } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
@@ -26,7 +27,6 @@ import { IconButton } from "../../components/ui/IconButton";
 import { CollapsibleListSection, ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useContentTopInset } from "../../components/ui/useBarInset";
-import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
 import {
   ANDROID_READING_MAX_WIDTH,
@@ -45,30 +45,8 @@ import { WorkspaceBrandTitle } from "../layout/workspace/WorkspaceBrandTitle";
 import { useWorkspaceListEmptyTopInset } from "../layout/workspace/workspace-list-insets";
 import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePreferencesProvider";
 import { openSettings } from "../settings/settings-navigation";
-import { BOT_STATUS_LABEL, BotAvatar } from "./BotAvatar";
+import { BotAvatar } from "./BotAvatar";
 import { reportBotCommandFailure } from "./botFormHelpers";
-
-function matchesBotSearch(entry: ScopedBotEntry, normalizedQuery: string): boolean {
-  if (normalizedQuery === "") return true;
-  const { bot } = entry;
-  return (
-    bot.name.toLowerCase().includes(normalizedQuery) ||
-    bot.role.toLowerCase().includes(normalizedQuery) ||
-    (bot.groupName?.toLowerCase().includes(normalizedQuery) ?? false)
-  );
-}
-
-function botSubtitle(
-  entry: ScopedBotEntry,
-  attention: BotAttention,
-  resolve: MessageResolver,
-): string | null {
-  if (attention.kind === "waiting") return botWaitingLabel(attention.waitingFor, resolve);
-  const role = entry.bot.role.trim();
-  if (entry.status === "idle") return role || null;
-  const statusLabel = resolve(BOT_STATUS_LABEL[entry.status]);
-  return role ? `${statusLabel} · ${role}` : statusLabel;
-}
 
 export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
   const navigation = useNavigation();
@@ -90,14 +68,14 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
 
   const tabState = workspace?.state.tabs.bots;
   const searchQuery = tabState?.query ?? "";
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filtering = searchQuery.trim() !== "";
   const searching = (tabState?.searchMode ?? "resting") !== "resting";
 
   const activeBots = index.bots.filter(
-    (entry) => entry.bot.archivedAt === null && matchesBotSearch(entry, normalizedQuery),
+    (entry) => entry.bot.archivedAt === null && matchesBotSearch(entry, searchQuery),
   );
   const archivedBots = index.bots.filter(
-    (entry) => entry.bot.archivedAt !== null && matchesBotSearch(entry, normalizedQuery),
+    (entry) => entry.bot.archivedAt !== null && matchesBotSearch(entry, searchQuery),
   );
   const hasAnyActiveBots = index.bots.some((entry) => entry.bot.archivedAt === null);
 
@@ -138,7 +116,7 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
   const { waiting, primary, groups } = groupBotsForSidebar(
     activeBots,
     attention,
-    normalizedQuery === "" ? index.groups : [],
+    filtering ? [] : index.groups,
   );
   const showGroupHeaders = groups.some((group) => group.name !== null);
 
@@ -193,7 +171,7 @@ export function BotsScreen(props: { readonly sidebar?: boolean } = {}) {
     <View className="items-center py-8">
       <AppActivityIndicator colorClassName="accent-icon-muted" />
     </View>
-  ) : normalizedQuery !== "" ? (
+  ) : filtering ? (
     <EmptyState
       title={gt`No matching Bots`}
       detail={gt`No Bots match "${{ query: searchQuery.trim() }}".`}

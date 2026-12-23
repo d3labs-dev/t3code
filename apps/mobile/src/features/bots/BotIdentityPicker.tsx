@@ -22,7 +22,7 @@ import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { cn } from "../../lib/cn";
 import { pickBotAvatarImage } from "./botAvatarImage";
-import { BOT_VISUAL_STYLES } from "./botAvatarPaint";
+import { BOT_VISUAL_STYLES } from "./botVisualStyles";
 import { BotAvatar, BotShapeSilhouette } from "./BotAvatar";
 
 interface BotIconChoiceProps {

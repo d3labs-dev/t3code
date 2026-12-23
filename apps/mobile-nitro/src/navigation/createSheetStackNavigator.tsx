@@ -22,6 +22,8 @@ import {
   viewPropsSetters,
 } from "nitro-ui-renderer";
 
+import { OverPicture } from "../ui/theme.ts";
+
 /** How a route appears: pushed (`card`, the default), or presented over the routes before it. */
 export type Presentation = "card" | "formSheet" | "pageSheet" | "fullScreenModal";
 
@@ -87,7 +89,7 @@ export function GroupStack(props: {
 }
 
 export function PresentedGroup(props: {
-  readonly presentation: Presentation | "inspectorSheet";
+  readonly presentation: Presentation | "inspectorSheet" | "undimmedSheet";
   readonly detents: readonly number[];
   readonly onDismiss: () => void;
   readonly children: ReactNode;
@@ -106,7 +108,7 @@ export function PresentedGroup(props: {
       layout={{ position: "absolute", top: 0, left: 0, width: size.width, height: size.height }}
     >
       <ViewControllerContext.Provider value={modal.viewController}>
-        {props.children}
+        <OverPicture value={false}>{props.children}</OverPicture>
       </ViewControllerContext.Provider>
     </ModalHost>
   );

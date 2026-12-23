@@ -6,6 +6,7 @@ import {
   matchComposerProjectItems,
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
+import { mentionableBotItems } from "@t3tools/client-runtime/state/bots";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { pullRequestComposerContext } from "@t3tools/client-runtime/pull-request-agent-tasks";
 import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requests";
@@ -48,6 +49,7 @@ import {
   withLinkedComposerPullRequestsFirst,
 } from "@t3tools/shared/composerPullRequestMatches";
 import {
+  botContextRecord,
   formatComposerContextReference,
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
@@ -72,6 +74,7 @@ import { Platform } from "nitro-ui-core";
 import { LiquidGlassView } from "nitro-ui-glass";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 
+import { BotAvatar } from "../bots/BotAvatar.tsx";
 import { openModelPicker, useThreadPicks } from "../modelPicker/ModelPicker.tsx";
 import type { ModelOption } from "../modelPicker/modelOptions.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
@@ -87,6 +90,7 @@ import {
   readComposerDraft,
   setFreshSessionPending,
 } from "../../state/composerDrafts.ts";
+import { botsEnvironment } from "../../state/bots.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { pullRequests } from "../../state/forge.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
@@ -112,6 +116,7 @@ const PULL_REQUEST_SEARCH_DEBOUNCE_MS = 180;
 const MAX_LIST_HEIGHT = 180;
 
 type CommandItem =
+  | ({ readonly type: "bot" } & ReturnType<typeof mentionableBotItems>[number])
   | {
       readonly id: string;
       readonly type: "model-picker";
@@ -476,6 +481,7 @@ function replacementFor(item: CommandItem): string {
   switch (item.type) {
     case "command":
       return item.command === "side" || item.command === "btw" ? `/${item.command} ` : "";
+    case "bot":
     case "thread":
     case "environment":
     case "pull-request":
@@ -614,7 +620,10 @@ const SKILL_SOURCE_SYMBOL: Record<ProviderSkillSourceKind, string> = {
   other: "cube",
 };
 
-function ItemIcon(props: { readonly item: CommandItem; readonly theme: Theme }) {
+function ItemIcon(props: {
+  readonly item: Exclude<CommandItem, { readonly type: "bot" }>;
+  readonly theme: Theme;
+}) {
   const { item, theme } = props;
   if (item.type === "model") {
     return (
@@ -661,6 +670,7 @@ function groupLabel(
 
 function Row(props: {
   readonly item: CommandItem;
+  readonly environmentId: EnvironmentId;
   readonly slashSkill: boolean;
   readonly onPress: () => void;
 }) {
@@ -679,7 +689,11 @@ function Row(props: {
         paddingBottom: 10,
       }}
     >
-      <ItemIcon item={item} theme={theme} />
+      {item.type === "bot" ? (
+        <BotAvatar environmentId={props.environmentId} bot={item.bot} size={18} />
+      ) : (
+        <ItemIcon item={item} theme={theme} />
+      )}
       {props.slashSkill && item.type === "skill" ? (
         <View layout={{ flexDirection: "row", flexShrink: 0 }}>
           <Text
@@ -781,6 +795,7 @@ function MenuPopover(props: {
       ? environmentProjects.projectsAtom
       : NO_PROJECTS,
   );
+  const { bots } = useAtomValue(botsEnvironment.indexAtom);
   const presentations = useAtomValue(
     trigger.kind === "path" && props.mentionsEnvironments
       ? environmentPresentations.presentationsAtom
@@ -839,6 +854,12 @@ function MenuPopover(props: {
               }${entry.title}`,
             }))
           : [
+              ...mentionableBotItems(
+                bots,
+                environmentId,
+                trigger.query,
+                props.hasThread ? props.threadRef.threadId : null,
+              ).map((item): CommandItem => ({ ...item, type: "bot" })),
               ...matchComposerThreadItems(
                 {
                   shells,
@@ -910,6 +931,9 @@ function MenuPopover(props: {
         if (shell) attach(threadContextRecord(item.thread, shell.title));
         return;
       }
+      case "bot":
+        attach(botContextRecord(item.bot));
+        return;
       case "environment":
         attach({
           version: 1,
@@ -993,6 +1017,7 @@ function MenuPopover(props: {
                 )}
                 <Row
                   item={item}
+                  environmentId={environmentId}
                   slashSkill={trigger.kind === "slash-command" && item.type === "skill"}
                   onPress={() => select(item)}
                 />

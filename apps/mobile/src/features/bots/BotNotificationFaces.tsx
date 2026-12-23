@@ -1,4 +1,5 @@
-import { botAvatarEyesPath, resolveBotAvatarGlyph } from "@t3tools/client-runtime/bot-avatar";
+import { botAvatarFace, resolveBotAvatarGlyph } from "@t3tools/client-runtime/bot-avatar";
+import { botAvatarPaint } from "@t3tools/client-runtime/bot-avatar-paint";
 import type { BotId } from "@t3tools/contracts";
 import { useEffect } from "react";
 import { processColor } from "react-native";
@@ -6,7 +7,6 @@ import { processColor } from "react-native";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { useBotsIndex, useBotsRosterPending } from "../../state/bots";
 import { saveAndroidBotFaces } from "../agent-awareness/androidNotifications";
-import { botAvatarPaint, botAvatarThemeColors } from "./botAvatarPaint";
 import { useBotVisualStyle } from "./botFormHelpers";
 
 /** Android's packed 0xAARRGGBB, so native code never parses a CSS color. */
@@ -34,15 +34,15 @@ export function BotNotificationFaces() {
   const { bots } = useBotsIndex();
   const rosterPending = useBotsRosterPending();
   const visualStyle = useBotVisualStyle();
-  const theme = botAvatarThemeColors(useControlTheme().colors);
+  const { colors } = useControlTheme();
   const faces: Record<BotId, BotNotificationFace> = {};
   for (const { bot } of bots) {
     const glyph = resolveBotAvatarGlyph(bot.icon);
     if (glyph.kind !== "shape") continue;
-    const paint = botAvatarPaint(bot.color, visualStyle, theme);
+    const paint = botAvatarPaint(bot.color, visualStyle, colors);
     faces[bot.id] = {
       body: glyph.shape.path,
-      eyes: botAvatarEyesPath(glyph.shape.eyes, "calm"),
+      eyes: botAvatarFace(glyph.shape.eyes, "calm").path,
       fill: argb(paint.fill),
       stroke: paint.stroke === undefined ? null : argb(paint.stroke),
       strokeWidth: paint.strokeWidth,

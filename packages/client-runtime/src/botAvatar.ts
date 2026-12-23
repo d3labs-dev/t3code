@@ -227,24 +227,46 @@ export function botAvatarExpression(status: BotStatus | null, muted: boolean): B
   }
 }
 
-/** Both open eyes as one fill path in the shape's 24-unit box, each a pill as wide as it is round. */
-export function botAvatarEyesPath(
-  eyes: BotAvatarEyes,
-  expression: Exclude<BotAvatarExpression, "error" | "asleep">,
-): string {
-  const { x, y, gap, scale } = eyes;
+/** The eyes as one path in the shape's 24-unit box, filled unless they have a stroke width. */
+export function botAvatarFace(
+  { x, y, gap, scale }: BotAvatarEyes,
+  expression: BotAvatarExpression,
+): { readonly path: string; readonly strokeWidth: number | null } {
+  const eyes = (draw: (cx: number) => string) => [x - gap, x + gap].map(draw).join("");
+  if (expression === "error") {
+    const reach = 1.45 * scale;
+    return {
+      path: eyes(
+        (cx) =>
+          `M${cx - reach} ${y - reach}L${cx + reach} ${y + reach}` +
+          `M${cx + reach} ${y - reach}L${cx - reach} ${y + reach}`,
+      ),
+      strokeWidth: 1.5 * scale,
+    };
+  }
+  if (expression === "asleep") {
+    return {
+      path: eyes(
+        (cx) =>
+          `M${cx - 1.7 * scale} ${y - 0.3 * scale}q${1.7 * scale} ${1.9 * scale} ${3.4 * scale} 0`,
+      ),
+      strokeWidth: 1.5 * scale,
+    };
+  }
+  // Each open eye is a pill as wide as it is round.
   const shift = expression === "focused" ? 0.7 * scale : 0;
   const width = (expression === "attentive" ? 3.3 : 2.7) * scale;
   const height = (expression === "attentive" ? 4.5 : expression === "focused" ? 3.7 : 4.2) * scale;
   const radius = width / 2;
   const top = y - shift - height / 2;
-  return [x - gap, x + gap]
-    .map(
+  return {
+    path: eyes(
       (cx) =>
         `M${cx + shift - radius} ${top + radius}a${radius} ${radius} 0 0 1 ${width} 0` +
         `v${height - width}a${radius} ${radius} 0 0 1 ${-width} 0Z`,
-    )
-    .join("");
+    ),
+    strokeWidth: null,
+  };
 }
 
 export const BOT_THEME_COLOR = "theme";

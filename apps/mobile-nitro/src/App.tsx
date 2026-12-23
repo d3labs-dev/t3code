@@ -20,17 +20,22 @@ import pierrePullRequestFillIcon from "./ui/icons/pierre/pull-request-fill.svg";
 import pierrePullRequestIcon from "./ui/icons/pierre/pull-request.svg";
 import squircleDotFillIcon from "./ui/icons/pierre/squircle-dot-fill.svg";
 import squircleDotIcon from "./ui/icons/pierre/squircle-dot.svg";
+import robotIcon from "./ui/icons/tabler-robot.svg";
+import { BotsScreen } from "./features/bots/BotsScreen.tsx";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator.tsx";
 import { WelcomeCoordinator } from "./features/connection/WelcomeCoordinator.tsx";
 import { HomeScreen } from "./features/home/HomeScreen.tsx";
 import { IssuesScreen } from "./features/issues/IssuesScreen.tsx";
+import { overPhoneBackground } from "./features/phone-background/PhoneBackgroundLayer.tsx";
 import { HardwareKeyboardCommandProvider } from "./features/keyboard/HardwareKeyboardCommandProvider.tsx";
 import { ForgeListScreen } from "./features/forge/forgeList.tsx";
 import { SettingsTab } from "./features/settings/SettingsTab.tsx";
+import { ServerPushCoordinator } from "./features/notifications/ServerPushCoordinator.tsx";
 import { installIncomingShareRuntime } from "./features/sharing/incomingShareRuntime.ts";
 import { installAgentThreadRowLayout } from "./features/home/agentThreadRowLayout.ts";
 import { installAppShortcuts } from "./features/shortcuts/appShortcutsRuntime.ts";
 import { installAppIntents } from "./features/intents/intentsRuntime.ts";
+import { installApkUpdateChecks } from "./features/updates/apkUpdates.ts";
 import { GlobalVoiceInputControl } from "./features/voice/GlobalVoiceInputControl.tsx";
 import { UsageAccountScreen } from "./features/usage/UsageAccountScreen.tsx";
 import { UsageScreen } from "./features/usage/UsageScreen.tsx";
@@ -56,6 +61,7 @@ import { SplitEmptyDetail } from "./navigation/SplitEmptyDetail.tsx";
 import { subscribeTabSplitLayout } from "./navigation/splitView.ts";
 import type { RootRoutes, TabRoutes, TabStackRoutes, UsageRoutes } from "./routes.ts";
 import { beginNewChat, restoreUnsentNewChats } from "./state/newChat.ts";
+import { keepThreadAttachments } from "./state/threadAttachments.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "./state/preferences.ts";
 import { installIdleThreadPages } from "./state/threads.ts";
 import { appAtomRegistry } from "./state/registry.ts";
@@ -67,6 +73,7 @@ import { useAppearanceTypography } from "./ui/fonts.ts";
 import { buildAndroidChromeConfigJson, useTheme } from "./ui/theme.ts";
 import { installComposeTab, setAlertButtonTitles, setAndroidNavigationStyle } from "./ui/uikit.ts";
 
+const TabsOverPicture = overPhoneBackground(TabsScreen);
 const Tabs = createBottomTabNavigator<TabRoutes>();
 const RootStack = createStackNavigator<RootRoutes>();
 const UsageStack = createStackNavigator<UsageRoutes>();
@@ -78,6 +85,25 @@ const TabStack = createSheetSplitNavigator<TabStackRoutes>();
 const visibleTabsKeyAtom = Atom.map(preferencesAtom, (prefs) =>
   visibleNavigationTabs(prefs.navigationTabOrder, prefs.hiddenNavigationTabs).join(","),
 ).pipe(Atom.keepAlive);
+
+function BotsTab() {
+  const m = useMessages();
+  return (
+    <TabStack.Navigator
+      tabName="Bots"
+      initialRouteName="BotList"
+      screenOptions={routePresentation}
+      placeholder={<SplitEmptyDetail kind="bots" />}
+    >
+      <TabStack.Screen
+        name="BotList"
+        component={BotsScreen}
+        options={{ title: m(NAVIGATION_TAB_LABELS.bots) }}
+      />
+      {detailScreens(m)}
+    </TabStack.Navigator>
+  );
+}
 
 function ChatsTab() {
   const m = useMessages();
@@ -155,6 +181,7 @@ function UsageTab() {
 }
 
 const ROUTE_FOR_TAB: Readonly<Record<NavigationTab, keyof TabRoutes>> = {
+  bots: "Bots",
   threads: "Chats",
   pullRequests: "PullRequests",
   issues: "IssuesTab",
@@ -165,6 +192,8 @@ export function App() {
   // Restore unsent threads once navigation mounts.
   useEffect(() => {
     installAppLinks();
+    installApkUpdateChecks();
+    void keepThreadAttachments();
     void restoreUnsentNewChats();
     // iOS can suspend the app before a debounced draft save runs.
     const stopDraftFlush = onAppStateChange((state) => {
@@ -194,6 +223,7 @@ export function App() {
     <RegistryContext.Provider value={appAtomRegistry}>
       <ConnectDeviceApprovalCoordinator />
       <WidgetSyncCoordinator />
+      <ServerPushCoordinator />
       <NavigationContainer
         ref={attachRootNavigation}
         onReady={flushRootNavigation}
@@ -205,7 +235,11 @@ export function App() {
         }}
       >
         <RootStack.Navigator initialRouteName="Tabs">
-          <RootStack.Screen name="Tabs" component={TabsScreen} options={{ headerShown: false }} />
+          <RootStack.Screen
+            name="Tabs"
+            component={TabsOverPicture}
+            options={{ headerShown: false }}
+          />
         </RootStack.Navigator>
       </NavigationContainer>
       <WelcomeCoordinator />
@@ -285,6 +319,21 @@ function TabsScreen() {
       <Tabs.Navigator key={visibleTabsKey} initialRouteName={initialRouteName}>
         {visibleTabs.map((tab) => {
           switch (tab) {
+            case "bots":
+              return (
+                <Tabs.Screen
+                  key="Bots"
+                  name="Bots"
+                  component={BotsTab}
+                  options={{
+                    title: m(NAVIGATION_TAB_LABELS.bots),
+                    tabBarIcon: Platform.select({
+                      ios: { sfSymbol: "face.smiling" },
+                      android: robotIcon,
+                    }),
+                  }}
+                />
+              );
             case "threads":
               return (
                 <Tabs.Screen

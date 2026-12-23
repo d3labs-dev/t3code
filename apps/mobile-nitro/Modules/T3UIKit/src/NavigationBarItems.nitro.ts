@@ -61,6 +61,8 @@ export declare class NavigationBarItems extends View {
   leadingTitleBrand: boolean;
   /** A second line under `leadingTitle`, e.g. a thread's project and machine. */
   leadingSubtitle: string | undefined;
+  /** SVG source of a picture before `leadingTitle`, such as a Bot's face. Android only. */
+  leadingImage: string | undefined;
   /** When non-empty, the leading title is a button with a chevron that opens these choices. */
   titleMenu: NavigationFilter[];
   /** Puts the tab bar's compose button in this bar while the iPhone Duo's rail holds the tabs. */

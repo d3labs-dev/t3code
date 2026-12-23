@@ -1,4 +1,8 @@
-import type { ThreadPendingApproval, ThreadPendingUserInput } from "../state/threadRequests.ts";
+import {
+  type ThreadPendingApproval,
+  type ThreadPendingUserInput,
+  turnItemAwaitsAnswer,
+} from "../state/threadRequests.ts";
 import { botBackgroundRuns, isBotHelpBrief } from "../botBackgroundRuns.ts";
 import { isBotNoReplyAnswer, isBotWorkWake } from "@t3tools/shared/botPrompts";
 import { getProjectionArrayReplacementIndex } from "../state/orchestrationV2Projection.ts";
@@ -76,6 +80,7 @@ import type {
   RunAttemptId,
   ScheduledTaskId,
   TurnItemId,
+  RuntimeRequestId,
 } from "@t3tools/contracts";
 import { idleCompactionOf, isCompactionCommandMessage, RunId, ThreadId } from "@t3tools/contracts";
 import {
@@ -3894,4 +3899,19 @@ export function buildThreadFeed(
           };
   }
   return feed;
+}
+
+/** The feed without the cards that wait on the user, for a client that shows them above the composer. */
+export function feedWithoutWaitingCards(
+  feed: ReadonlyArray<ThreadFeedEntry>,
+  pendingRequestIds: ReadonlySet<RuntimeRequestId>,
+): ReadonlyArray<ThreadFeedEntry> {
+  return feed.filter(
+    (entry) =>
+      entry.type !== "activity-group" ||
+      !entry.activities.every(
+        (activity) =>
+          activity.prominent && turnItemAwaitsAnswer(activity.projectedItem, pendingRequestIds),
+      ),
+  );
 }

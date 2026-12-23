@@ -843,10 +843,10 @@ index 261bc62209f17ba4ab25d13182aa0fde731b2ac1..45b05c36a1fb943c33f4b8358cdd56d8
      tabBarController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
 diff --git a/android/src/main/java/com/margelo/nitro/navigation/AndroidNavigationChrome.kt b/android/src/main/java/com/margelo/nitro/navigation/AndroidNavigationChrome.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..fb2f48b4b0fbce4379b35fe084d112698b02fd35
+index 0000000000000000000000000000000000000000..ee0fcd33ed755bb552a93898ac66d68deaaf0702
 --- /dev/null
 +++ b/android/src/main/java/com/margelo/nitro/navigation/AndroidNavigationChrome.kt
-@@ -0,0 +1,389 @@
+@@ -0,0 +1,395 @@
 +package com.margelo.nitro.navigation
 +
 +import android.content.Context
@@ -1003,6 +1003,11 @@ index 0000000000000000000000000000000000000000..fb2f48b4b0fbce4379b35fe084d11269
 +  /** The header's fill: the page header's color, or the sheet's own inside a sheet. */
 +  fun headerBackground(view: View, palette: Palette = paletteFor(view.context)): Int =
 +    if (isInSheet(view)) palette.screenBg else palette.headerBg
++
++  /** Fork: a clear header color means the app draws a picture behind its screens, so pages clear too. */
++  internal fun clearOverPicture(page: View) {
++    page.background?.alpha = if (Color.alpha(paletteFor(page.context).headerBg) == 0) 0 else 255
++  }
 +
 +  /**
 +   * Paints a Material sheet (`design_bottom_sheet`) in the theme's page color, flat, because Material
@@ -1204,7 +1209,8 @@ index 0000000000000000000000000000000000000000..fb2f48b4b0fbce4379b35fe084d11269
 +    mainHandler.post {
 +      runCatching {
 +        val window = activity.window
-+        window.decorView.setBackgroundColor(palette.headerBg)
++        // Fork: the header is clear over a picture, and a clear window shows bare white or black.
++        window.decorView.setBackgroundColor(if (Color.alpha(palette.headerBg) == 0) palette.screenBg else palette.headerBg)
 +        val controller = WindowInsetsControllerCompat(window, window.decorView)
 +        controller.isAppearanceLightStatusBars = !palette.dark
 +        controller.isAppearanceLightNavigationBars = !palette.dark
@@ -3037,7 +3043,7 @@ index 2416276c830cd3ce814298512e18e1af3bb6133f..831917def9579ba28c014421607dbb3c
        val content = FragmentContainerView(AndroidHost.context)
        content.id = View.generateViewId()
 diff --git a/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationTabs.kt b/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationTabs.kt
-index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..cf147fd22a171bb20e7fa460a401d8c2d41f3aaf 100644
+index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..39a439d343a57f5f1851f8daeaed3947c305c22e 100644
 --- a/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationTabs.kt
 +++ b/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationTabs.kt
 @@ -1,27 +1,60 @@
@@ -3372,7 +3378,7 @@ index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..cf147fd22a171bb20e7fa460a401d8c2
    }
  
    override fun onActivityDetached() {
-@@ -181,29 +396,226 @@ private constructor(
+@@ -181,29 +396,227 @@ private constructor(
    }
  
    private fun updateMenu() {
@@ -3420,6 +3426,7 @@ index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..cf147fd22a171bb20e7fa460a401d8c2
 +    val hasCompose = AndroidNavigationChrome.composeCallback != null
 +
 +    container.setBackgroundColor(palette.headerBg)
++    screens.forEach { AndroidNavigationChrome.clearOverPicture(it.nativeState.view) }
 +
 +    val searching = AndroidNavigationChrome.searchActive
 +    // Wide, a split showing its sidebar beside the detail takes the bar at the bottom of that
@@ -3617,7 +3624,7 @@ index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..cf147fd22a171bb20e7fa460a401d8c2
    }
  
    private fun updateScreens() {
-@@ -216,6 +628,12 @@ private constructor(
+@@ -216,6 +629,12 @@ private constructor(
      val active = screens.getOrNull(selected)?.fragment
      val transaction = manager.beginTransaction()
      transaction.setReorderingAllowed(true)
@@ -3630,7 +3637,7 @@ index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..cf147fd22a171bb20e7fa460a401d8c2
      for (fragment in manager.fragments) {
        if (fragment.id == content.id && fragment !in expected) transaction.remove(fragment)
      }
-@@ -231,45 +649,352 @@ private constructor(
+@@ -231,45 +650,352 @@ private constructor(
      }
      transaction.setPrimaryNavigationFragment(active)
      transaction.commitNow()
@@ -4089,7 +4096,7 @@ index b9f79185701b9cc09c73b2583cc67bf3dceda556..6d238b6bb709ecebf3bf1b477985bf90
      back.isEnabled = screen.onAndroidBackPress != null
    }
 diff --git a/android/src/main/java/com/margelo/nitro/navigation/NavigationStackScreenView.kt b/android/src/main/java/com/margelo/nitro/navigation/NavigationStackScreenView.kt
-index effd689d515c635b6acb4899d56199d7b12f768f..83fe821e7cf10a468dcfc890c49ebc0bc11a0b7c 100644
+index effd689d515c635b6acb4899d56199d7b12f768f..c93f9aa223231127882be9a5e3c205ddd53481f9 100644
 --- a/android/src/main/java/com/margelo/nitro/navigation/NavigationStackScreenView.kt
 +++ b/android/src/main/java/com/margelo/nitro/navigation/NavigationStackScreenView.kt
 @@ -1,39 +1,159 @@
@@ -4258,7 +4265,7 @@ index effd689d515c635b6acb4899d56199d7b12f768f..83fe821e7cf10a468dcfc890c49ebc0b
    }
  
    fun updateHeader(
-@@ -43,29 +163,178 @@ internal class NavigationStackScreenView(context: Context, val content: View) :
+@@ -43,29 +163,179 @@ internal class NavigationStackScreenView(context: Context, val content: View) :
      canGoBack: Boolean,
      onBack: View.OnClickListener?,
    ): Boolean {
@@ -4443,12 +4450,13 @@ index effd689d515c635b6acb4899d56199d7b12f768f..83fe821e7cf10a468dcfc890c49ebc0b
 +        cardHost.layoutParams = lp
 +      }
 +    }
++    if (!inSheet) listOf(cardHost, content).forEach(AndroidNavigationChrome::clearOverPicture)
 +  }
 +
    private fun headerTitle(title: String, tint: Int?): CharSequence {
      if (tint == null) return title
      val styled = SpannableString(title)
-@@ -74,8 +343,22 @@ internal class NavigationStackScreenView(context: Context, val content: View) :
+@@ -74,8 +344,22 @@ internal class NavigationStackScreenView(context: Context, val content: View) :
    }
  
    private fun updatePadding() {
@@ -4474,7 +4482,7 @@ index effd689d515c635b6acb4899d56199d7b12f768f..83fe821e7cf10a468dcfc890c49ebc0b
  
    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
 diff --git a/android/src/main/java/com/margelo/nitro/navigation/PredictiveBackPreview.kt b/android/src/main/java/com/margelo/nitro/navigation/PredictiveBackPreview.kt
-index 65de1bb71e32d6a07c4f1f3aaf7f7428b1a58573..6f30b5fdd8e527f665c0e5d4efcacac1e9831b68 100644
+index 65de1bb71e32d6a07c4f1f3aaf7f7428b1a58573..c73258c4e63eb5b9dfb93a1b9926a6c51c49df9d 100644
 --- a/android/src/main/java/com/margelo/nitro/navigation/PredictiveBackPreview.kt
 +++ b/android/src/main/java/com/margelo/nitro/navigation/PredictiveBackPreview.kt
 @@ -3,7 +3,9 @@ package com.margelo.nitro.navigation
@@ -4554,7 +4562,7 @@ index 65de1bb71e32d6a07c4f1f3aaf7f7428b1a58573..6f30b5fdd8e527f665c0e5d4efcacac1
    private class Surface(val view: View) {
      private val translationX = view.translationX
      private val translationY = view.translationY
-@@ -194,3 +212,307 @@ internal class PredictiveBackPreview(
+@@ -194,3 +212,312 @@ internal class PredictiveBackPreview(
      }
    }
  }
@@ -4588,6 +4596,7 @@ index 65de1bb71e32d6a07c4f1f3aaf7f7428b1a58573..6f30b5fdd8e527f665c0e5d4efcacac1
 +  private val origAlpha = outgoing.alpha
 +  private val origClipToOutline = outgoing.clipToOutline
 +  private val origOutline = outgoing.outlineProvider
++  private val origBackground = outgoing.background
 +
 +  private val incomingVisibility = incoming.visibility
 +  private val incomingAccessibility = incomingInteractionTarget.importantForAccessibility
@@ -4646,6 +4655,9 @@ index 65de1bb71e32d6a07c4f1f3aaf7f7428b1a58573..6f30b5fdd8e527f665c0e5d4efcacac1
 +    incomingInteractionTarget.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
 +    (incomingInteractionTarget as? ViewGroup)?.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
 +    incomingInteractionTarget.isEnabled = false
++    // Fork: over a picture the pages are clear, and their text would mix while one slides off the other.
++    val palette = AndroidNavigationChrome.paletteFor(outgoing.context)
++    if (Color.alpha(palette.headerBg) == 0) outgoing.background = ColorDrawable(palette.screenBg)
 +    outgoing.translationZ = maxOf(origTz, incoming.z + ELEVATION_DP * density)
 +    if (!scrimAdded) {
 +      scrim.setBounds(0, 0, incoming.width, incoming.height)
@@ -4812,6 +4824,7 @@ index 65de1bb71e32d6a07c4f1f3aaf7f7428b1a58573..6f30b5fdd8e527f665c0e5d4efcacac1
 +  private fun cleanupCommon(keepIncomingVisible: Boolean) {
 +    finished = true
 +    stopTimers()
++    outgoing.background = origBackground
 +    if (scrimAdded) {
 +      incoming.overlay.remove(scrim)
 +      scrimAdded = false

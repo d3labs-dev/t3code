@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { askingBot } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import type { ReactNode } from "react";
@@ -24,13 +25,8 @@ export function useRuntimeRequest(
   );
 }
 
-/** The Bot whose thread asks, or the Bot supervising the coding thread that asks. */
 export function useAskingBot(environmentId: EnvironmentId, threadId: ThreadId) {
-  const index = useBotsIndex();
-  const key = scopedThreadKey(scopeThreadRef(environmentId, threadId));
-  return (
-    index.botByThreadKey.get(key) ?? index.supervisorByCodingThreadKey.get(key)?.botEntry ?? null
-  );
+  return askingBot(useBotsIndex(), scopeThreadRef(environmentId, threadId));
 }
 
 /** The look every request card shares: who asked, the title, then the card's own content. */

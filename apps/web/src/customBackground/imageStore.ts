@@ -1,6 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2";
 import type { CustomBackgroundImageId } from "@t3tools/contracts";
 import type { PictureTone } from "@t3tools/shared/customBackgroundBrightness";
+import { COLORLESS_SEED } from "@t3tools/shared/customBackgroundColors";
 import { useSyncExternalStore } from "react";
 
 import { type ImageCompressionFailureReason, reencodeImage } from "~/lib/imageCompression";
@@ -55,7 +56,7 @@ export interface StoredBackgroundImage {
   readonly width: number;
   readonly height: number;
   readonly byteLength: number;
-  /** Material seed color scored from the picture; null when it scored nothing. */
+  /** Material seed color scored from the picture; null on ones stored before colorless ones had a seed. */
   readonly sourceColor: number | null;
   readonly createdAt: string;
 }
@@ -381,13 +382,13 @@ function ensureSourceColor(id: CustomBackgroundImageId): SourceColorState {
     }
   };
   void readBackgroundImage(id)
-    .then((image) => settle(image?.sourceColor ?? null))
+    .then((image) => settle(image && (image.sourceColor ?? COLORLESS_SEED)))
     .catch(() => settle(null))
     .finally(emitUrlChange);
   return loading;
 }
 
-/** The image's Material seed color; `null` while it loads, `false` when it scored none. */
+/** The image's Material seed color; `null` while it loads, `false` when there is no image. */
 export function useBackgroundImageSourceColor(
   id: CustomBackgroundImageId | null,
 ): number | null | false {

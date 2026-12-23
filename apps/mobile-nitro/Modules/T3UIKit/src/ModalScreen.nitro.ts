@@ -14,7 +14,10 @@ export declare class ModalScreen extends View {
   public constructor();
   /** The presented controller whose view holds the children. */
   readonly viewController: ViewController;
-  /** `formSheet`, `pageSheet` or `fullScreenModal`; read when it presents. Sheets show a grabber. */
+  /**
+   * `formSheet`, `pageSheet` or `fullScreenModal`; read when it presents. Sheets show a grabber.
+   * Android's `undimmedSheet` leaves the screen behind it as bright as it was.
+   */
   presentation: string;
   /** Sheet heights as fractions of the largest; 1 is the large detent. Empty is large only. */
   detents: number[];
