@@ -58,7 +58,6 @@
     "). Le programme d'installation d'Android s'ouvre à la fin du téléchargement."
   ],
   "7c16da895b8f6c2a": "Mettre à jour",
-  "4b4347a583a51a97": "Requiert votre attention",
   "e583ceb50ad7d9b7": [
     [
       "count",
@@ -210,38 +209,17 @@
   "9073a4ace89deb55": "Android ne redemandera pas. Autorisez les photos pour cette app dans les réglages du système afin de synchroniser un dossier.",
   "90a416bea066cb6d": "Redemander",
   "fdb07d6509f37d90": "Bot",
-  "f41364e9284e4ec4": "Rôle",
   "1625f237da10ab56": "Inactif",
   "1a7372f01d606ce1": "Au travail",
   "f43f8d741277193a": "En attente",
   "6e70b62926f74dd4": "Erreur",
-  "c0a61decfb21e1db": ["Changer l’icône de ", ["state"], " à ", ["time"]],
-  "3104d00a2df58ac1": ["Temps dans l’état ", ["state"]],
-  "a5a301b702f715f2": ["Ajouter une étape ", ["state"]],
   "646b09e4c70ba364": "Retirer l’étape",
-  "1c004d878a96f3d8": "Avatar selon l’état",
   "ce9b1223261b9a52": "Changez l’avatar au fil du temps dans chaque état. Les Bots en sourdine et archivés gardent leur icône principale.",
-  "2c5c798252f91fdc": "Ajouter",
-  "aa5440690d51cc14": "Affiche l’icône principale.",
-  "1adc5499f6e4ef68": "Deux étapes commencent au même moment.",
-  "a63c6d357566852e": [
-    "Un Bot a au plus ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " étapes d’avatar."
-  ],
   "87189da70ed790ff": "Impossible de lire l’image",
   "5b9569c20e804f97": "Lecture de l’image…",
   "a55b4e17133e5dc5": "Remplacer l’image",
   "8a5038970c9e580a": "Choisir une image",
   "f1044302960decc6": "Retirer l’image",
-  "d0e774d17c85e7e7": "Personnalisé",
-  "8fe43be1bf73c453": "Portrait",
-  "4e3097059c78ff40": "Forme",
-  "f6108edf33ab9122": "Finition",
-  "b0cbc9acb4698e63": "Couleur",
   "9ff7277b4738c61f": ["Abandonner les modifications non enregistrées de ", ["name"], " ?"],
   "b5099787ad929b7f": "Vos modifications de ce Bot ne sont pas encore enregistrées.",
   "ebfe2b4320311746": "Abandonner",
@@ -260,9 +238,6 @@
   "4991dbe5ce1f9a7c": "Âme •",
   "ae7b17dbfd49814b": "Âme",
   "2d1572f8a5b21680": "Activité",
-  "70c4276eea57cad1": "Nom du Bot",
-  "5d2cd53e230b5cb1": "Rôle du Bot",
-  "51a8b7b74f12a3a1": "Rôle",
   "19ab76f880dd8955": "Groupe",
   "6e877b0f8c1cf78e": "Sans groupe",
   "f0df8974e052e00e": "Archivé",
@@ -276,23 +251,6 @@
   "8c89633ffea0d51d": "Supprimer le Bot",
   "cc1f83e88874d744": "Impossible de charger les documents du Bot",
   "442e4698238f0f82": [["used"], " / ", ["limit"], " caractères"],
-  "9e0e71048f2e77ca": "Archivé",
-  "43e6d5b948742ed5": "Groupe",
-  "9b62f1427b7bc612": "Partagé par tous les Bots",
-  "e09a36ef3ffd9115": "Non enregistré",
-  "dcdc4f2cf1d7a9d9": ["Supervisé par ", ["name"], ". Ouvrir ", ["name"]],
-  "187834d342d41e2d": [
-    "Supervisé par",
-    " ",
-    {
-      "t": "Text",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    }
-  ],
   "2af0392e840d0829": "No work yet.",
   "0325345a208bc875": "Active",
   "77b8b4b54dbdf3b4": "No work today.",
@@ -308,20 +266,10 @@
   "559846a5148707b2": ["Aucun Bot ne correspond à « ", ["query"], " »."],
   "1bd0d5eb5269a213": "Découvrez vos Bots",
   "2184c0ead7429f95": "Les Bots sont des agents dotés d’une âme, d’une mémoire et de leur propre dossier. Ils prennent du travail en charge, lancent des fils de code et les surveillent pendant leur exécution.",
-  "2fe1b921d561a82a": "Créez votre premier Bot",
   "3a1e3ea77940f516": "Nouveau Bot",
-  "6e273cbecdaed47a": [["count"], " en attente de vous"],
-  "bf637c24e34fd627": "Nouveaux résultats",
-  "836f73c272cf151c": [["name"], ", Bot principal"],
   "eab3518a87ea573f": ["Paramètres de ", ["name"]],
-  "cc9b7fd63d3534fe": ["Ouvrir le Bot archivé ", ["name"]],
   "b8b1704ae90ac19a": "Restaurer",
   "e3ba80eba92900e8": ["via ", ["name"]],
-  "79b5a9ca500ee48e": "Découvrez vos Bots",
-  "a04fb328cb112a3a": "Les Bots sont des agents dotés d’une âme, d’une mémoire et de leur propre dossier. Ils prennent du travail en charge, lancent des fils de code et les surveillent pendant leur exécution.",
-  "b1ce6149856a7fd3": "En attente de vous",
-  "35ba446b79347ddf": "Nouveau Bot",
-  "bc919627729f5b85": "Bot principal",
   "1ac0a33e46c63241": "Impossible de créer le Bot",
   "e53215e5e2c63bad": "Connectez un environnement avant de créer un Bot.",
   "463c7d5d6d8499a2": "Créer",
@@ -329,32 +277,16 @@
   "93cd1d52e2a8adba": "Nommez votre Bot",
   "912ce516fb1dd831": "Rôle (ex. chef de cabinet, designer)",
   "494d69a53cef75b3": [["file"], " de départ"],
-  "a04c15afd2a86515": "Créer le Bot",
-  "47614845559ee5bf": "Groupe, modèle et âme",
-  "8257030da7a4ad4e": "Modèle",
-  "92c839b19c50e339": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " de départ (facultatif)"
-  ],
-  "9c29ef19c4e54e24": "Impossible de lire les données de l’image.",
-  "80b14e5909afa3f3": "Cette image dépasse 512 Ko même après redimensionnement. Choisissez-en une autre.",
   "16539ba965b49bcc": "Plat",
   "fe86ea848dfb61da": "Verre",
   "1bf591f36968925f": "Contour",
   "51e7f88ec2fe236a": "Sélectionnez un Bot",
   "470f8bd776f0ad35": "Choisissez un Bot dans la barre latérale.",
-  "75d7a64b86677ea6": "Choisissez un Bot dans la barre latérale ou créez-en un nouveau.",
   "b93a09abf3ada88f": [["schedule"], " · ", ["subscription"]],
   "fd519610d7264524": "Impossible d’envoyer votre réponse.",
   "13f169cd53457895": "Remplace ton Bot principal.",
   "81fa7db74d67e256": "Masquer",
   "1188e6b3a2c05f58": "Créer",
-  "fe5d2ae7fa3700c3": "Créé",
-  "baa7f4c5029d2c34": "Masquée",
-  "c27770fe5bdce180": "Remplace ton Bot principal.",
   "4556f22aa427ab53": "Bots",
   "75dce4d8be3c28ea": ["De ", ["name"]],
   "f85d1855651c0ba7": ["À ", ["name"]],
@@ -364,18 +296,6 @@
     ["name"],
     " ou demandez-lui de planifier du travail ou de lancer un fil de code."
   ],
-  "59259d91f8c400fe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil lancé par un bot"],
-        "other": [["count"], " fils lancés par des bots"]
-      }
-    ]
-  ],
-  "843a952e1b239e72": "Replie les fils lancés par les bots.",
-  "5bb5c5b9c5f0d26c": "Déplie les fils lancés par les bots.",
   "fbd955353d0ea64f": "Développer la carte",
   "eea200a1bede92b3": [["count"], " en attente"],
   "060ef5a8655c939a": "Réduire la carte",

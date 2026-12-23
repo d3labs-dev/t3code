@@ -570,6 +570,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       always: ["^(?!.*compiles )"],
     },
   ].flatMap(({ test, root: appRoot, name, compiled, always }) => {
+    // Fork-only: vite.config.ts leaves apps/mobile's tests out.
+    if (appRoot === "apps/mobile/src/") return [];
     const changed = files.filter((file) => file.startsWith(appRoot) && compiled(file));
     if (changed.length === 0 || tests.has(test)) return [];
     const names = changed

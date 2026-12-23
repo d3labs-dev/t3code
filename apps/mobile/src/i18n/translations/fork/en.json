@@ -57,7 +57,6 @@
     "). Android's installer opens when the download finishes."
   ],
   "7c16da895b8f6c2a": "Update",
-  "4b4347a583a51a97": "Needs you",
   "e583ceb50ad7d9b7": [
     [
       "count",
@@ -209,38 +208,17 @@
   "9073a4ace89deb55": "Android won't ask again. Allow photos for this app in system settings to sync a folder.",
   "90a416bea066cb6d": "Ask again",
   "fdb07d6509f37d90": "Bot",
-  "f41364e9284e4ec4": "Role",
   "1625f237da10ab56": "Idle",
   "1a7372f01d606ce1": "Working",
   "f43f8d741277193a": "Waiting",
   "6e70b62926f74dd4": "Error",
-  "c0a61decfb21e1db": ["Change the ", ["state"], " icon at ", ["time"]],
-  "3104d00a2df58ac1": ["Time in the ", ["state"], " state"],
-  "a5a301b702f715f2": ["Add a ", ["state"], " step"],
   "646b09e4c70ba364": "Remove step",
-  "1c004d878a96f3d8": "Avatar by state",
   "ce9b1223261b9a52": "Swap the avatar as time passes in each state. Muted and archived Bots keep their main icon.",
-  "2c5c798252f91fdc": "Add",
-  "aa5440690d51cc14": "Shows the main icon.",
-  "1adc5499f6e4ef68": "Two steps start at the same time.",
-  "a63c6d357566852e": [
-    "A Bot has at most ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " avatar steps."
-  ],
   "87189da70ed790ff": "Could not read image",
   "5b9569c20e804f97": "Reading image…",
   "a55b4e17133e5dc5": "Replace image",
   "8a5038970c9e580a": "Choose an image",
   "f1044302960decc6": "Remove image",
-  "d0e774d17c85e7e7": "Custom",
-  "8fe43be1bf73c453": "Portrait",
-  "4e3097059c78ff40": "Shape",
-  "f6108edf33ab9122": "Finish",
-  "b0cbc9acb4698e63": "Color",
   "9ff7277b4738c61f": ["Discard unsaved changes to ", ["name"], "?"],
   "b5099787ad929b7f": "Your edits to this Bot have not been saved yet.",
   "ebfe2b4320311746": "Discard",
@@ -259,9 +237,6 @@
   "4991dbe5ce1f9a7c": "Soul •",
   "ae7b17dbfd49814b": "Soul",
   "2d1572f8a5b21680": "Activity",
-  "70c4276eea57cad1": "Bot name",
-  "5d2cd53e230b5cb1": "Bot role",
-  "51a8b7b74f12a3a1": "Role",
   "19ab76f880dd8955": "Group",
   "6e877b0f8c1cf78e": "Ungrouped",
   "f0df8974e052e00e": "Archived",
@@ -275,23 +250,6 @@
   "8c89633ffea0d51d": "Delete Bot",
   "cc1f83e88874d744": "Could not load Bot documents",
   "442e4698238f0f82": [["used"], " / ", ["limit"], " characters"],
-  "9e0e71048f2e77ca": "Archived",
-  "43e6d5b948742ed5": "Group",
-  "9b62f1427b7bc612": "Shared by every Bot",
-  "e09a36ef3ffd9115": "Unsaved",
-  "dcdc4f2cf1d7a9d9": ["Supervised by ", ["name"], ". Open ", ["name"]],
-  "187834d342d41e2d": [
-    "Supervised by",
-    " ",
-    {
-      "t": "Text",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    }
-  ],
   "2af0392e840d0829": "No work yet.",
   "0325345a208bc875": "Active",
   "77b8b4b54dbdf3b4": "No work today.",
@@ -307,20 +265,10 @@
   "559846a5148707b2": ["No Bots match \"", ["query"], "\"."],
   "1bd0d5eb5269a213": "Meet your Bots",
   "2184c0ead7429f95": "Bots are agents with a soul, a memory and their own folder. They take on work, start coding threads and keep watch while those run.",
-  "2fe1b921d561a82a": "Create your first Bot",
   "3a1e3ea77940f516": "New Bot",
-  "6e273cbecdaed47a": [["count"], " waiting on you"],
-  "bf637c24e34fd627": "New results",
-  "836f73c272cf151c": [["name"], ", Primary Bot"],
   "eab3518a87ea573f": [["name"], " settings"],
-  "cc9b7fd63d3534fe": ["Open archived Bot ", ["name"]],
   "b8b1704ae90ac19a": "Restore",
   "e3ba80eba92900e8": ["via ", ["name"]],
-  "79b5a9ca500ee48e": "Meet your Bots",
-  "a04fb328cb112a3a": "Bots are agents with a soul, a memory and their own folder. They take on work, start coding threads and keep watch while those run.",
-  "b1ce6149856a7fd3": "Waiting on you",
-  "35ba446b79347ddf": "New Bot",
-  "bc919627729f5b85": "Primary Bot",
   "1ac0a33e46c63241": "Could not create Bot",
   "e53215e5e2c63bad": "Connect an environment before creating a Bot.",
   "463c7d5d6d8499a2": "Create",
@@ -328,33 +276,16 @@
   "93cd1d52e2a8adba": "Name your Bot",
   "912ce516fb1dd831": "Role (e.g. Chief of Staff, Designer)",
   "494d69a53cef75b3": ["Starter ", ["file"]],
-  "a04c15afd2a86515": "Create Bot",
-  "47614845559ee5bf": "Group, model & soul",
-  "8257030da7a4ad4e": "Model",
-  "92c839b19c50e339": [
-    "Starter ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " (optional)"
-  ],
-  "9c29ef19c4e54e24": "Could not read image data.",
-  "80b14e5909afa3f3": "This image is over 512 KB even after resizing. Choose another.",
   "16539ba965b49bcc": "Flat",
   "fe86ea848dfb61da": "Glass",
   "1bf591f36968925f": "Outline",
   "51e7f88ec2fe236a": "Select a Bot",
   "470f8bd776f0ad35": "Choose a Bot from the sidebar.",
-  "75d7a64b86677ea6": "Choose a Bot from the sidebar or create a new one.",
   "b93a09abf3ada88f": [["schedule"], " · ", ["subscription"]],
   "fd519610d7264524": "Could not send your answer.",
   "13f169cd53457895": "Replaces your primary Bot.",
   "81fa7db74d67e256": "Hide",
   "1188e6b3a2c05f58": "Create",
-  "fe5d2ae7fa3700c3": "Created",
-  "baa7f4c5029d2c34": "Hidden",
-  "c27770fe5bdce180": "Replaces your primary Bot.",
   "4556f22aa427ab53": "Bots",
   "75dce4d8be3c28ea": ["From ", ["name"]],
   "f85d1855651c0ba7": ["To ", ["name"]],
@@ -364,18 +295,6 @@
     ["name"],
     ", or ask it to plan work or launch a coding thread."
   ],
-  "59259d91f8c400fe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread a Bot started"],
-        "other": [["count"], " threads Bots started"]
-      }
-    ]
-  ],
-  "843a952e1b239e72": "Collapses the threads Bots started.",
-  "5bb5c5b9c5f0d26c": "Expands the threads Bots started.",
   "fbd955353d0ea64f": "Expand the card",
   "eea200a1bede92b3": [["count"], " waiting"],
   "060ef5a8655c939a": "Collapse the card",

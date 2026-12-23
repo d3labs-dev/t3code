@@ -14,13 +14,14 @@ const TEST_EXCLUDE = [
   "**/dist/**",
   "**/dist-electron/**",
   "**/.{idea,git,cache,output,temp}/**",
+  // Fork-only: upstream's React Native app doesn't fit the fork's shared code, and the fork doesn't ship it.
+  "apps/mobile/**",
 ];
 
 // Directories whose tests belong to a package's own test config. desktop also
 // owns the kde-snap-shot tests through its `include`.
 const TEST_CONFIG_PACKAGES = [
   "apps/desktop",
-  "apps/mobile",
   "apps/mobile-nitro",
   "apps/server",
   "apps/web",
@@ -293,6 +294,8 @@ export const lintIgnorePatterns = [
   "apps/mobile/uniwind-types.d.ts",
   // These re-export nitrogen output, which exists only after a native prepare.
   "apps/mobile-nitro/Modules/**/*.nitro.ts",
+  // Fork-only: see TEST_EXCLUDE.
+  "apps/mobile/**",
 ];
 
 // Registered always so a disable comment for intentional English counts as used.
@@ -962,7 +965,6 @@ export default defineConfig({
           "apps/mobile/src/features/review/useNativeReviewDiffBridge.ts",
           "apps/mobile/src/features/settings/SettingsEnvironmentsRouteScreen.tsx",
           "apps/mobile/src/features/threads/ThreadComposer.tsx",
-          "apps/mobile/src/features/threads/PendingApprovalCard.tsx",
           "apps/mobile/src/components/ComposerSurface.tsx",
           "apps/mobile/src/features/threads/ThreadFeed.tsx",
           "apps/mobile/src/features/threads/ThreadQueueControl.tsx",
@@ -974,7 +976,6 @@ export default defineConfig({
           "apps/mobile/src/native/T3ComposerEditor.native.tsx",
           "apps/mobile/src/native/SelectableMarkdownText.tsx",
           "apps/mobile/src/native/useEnrichedLinkVariants.ts",
-          "apps/mobile/src/features/threads/threadRequestCard.tsx",
         ],
         rules: {
           "t3code/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],

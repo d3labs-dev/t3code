@@ -1,6 +1,6 @@
 /**
  * The relay's Android delivery rules, ported from infra/relay/src/agentActivity.
- * apps/mobile/modules/t3-agent-notifications reads these keys; keep them in step
+ * apps/mobile-nitro/Modules/T3Platform reads these keys; keep them in step
  * with the relay's.
  */
 import type {
