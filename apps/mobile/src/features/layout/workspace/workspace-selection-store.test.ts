@@ -57,7 +57,6 @@ vi.mock("../../../state/presentation", () => ({ environmentPresentations: {} }))
 vi.mock("../../../state/atom-registry", () => ({
   appAtomRegistry: { get: (atom: unknown) => atom },
 }));
-vi.mock("../../../state/bots", () => ({ isBotChat: () => false }));
 // The shell has loaded without a row for the chat: it leaves an idle subagent out.
 vi.mock("../../../state/shell", () => ({
   environmentShell: { stateValueAtom: () => ({ removedAt: new Map() }) },

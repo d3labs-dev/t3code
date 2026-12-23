@@ -5,11 +5,11 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { useGT } from "gt-react-native";
+import { T, useGT, Var } from "gt-react-native";
 import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
-import { View, type StyleProp, type ViewStyle } from "react-native";
-import Animated, { type AnimatedStyle } from "react-native-reanimated";
+import { ScrollView, View } from "react-native";
+import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-reanimated";
 import { AppText } from "../../components/ui/AppText";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -22,10 +22,14 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <View className="gap-2">
+    <View className="mx-3.5 my-2 gap-2">
+      <AppText className="font-t3-bold text-sm text-foreground">
+        <T>
+          Approval from <Var>{entry.title}</Var>
+        </T>
+      </AppText>
       <PendingApprovalCard
         environmentId={entry.thread.environmentId}
-        sourceTitle={entry.title}
         canOperateThread={canRespond}
         approval={entry.approval}
         respondingApprovalId={responding ? entry.approval.requestId : null}
@@ -62,33 +66,28 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
 
 export function ChildThreadApprovals({
   threadRef,
-  heightStyle,
+  maxHeight,
 }: {
   threadRef: ScopedThreadRef | null;
-  heightStyle: StyleProp<AnimatedStyle<StyleProp<ViewStyle>>>;
+  maxHeight: DerivedValue<number>;
 }) {
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(320, maxHeight.value / 2) }));
   if (approvals.length === 0) return null;
   return (
-    <View className="shrink-0 px-4 pb-3">
-      <Animated.ScrollView
-        style={heightStyle}
-        keyboardShouldPersistTaps="handled"
-        nestedScrollEnabled
-      >
-        <View className="gap-3">
-          {approvals.map((entry) => (
-            <ChildApproval
-              key={JSON.stringify([
-                entry.thread.environmentId,
-                entry.thread.threadId,
-                entry.approval.requestId,
-              ])}
-              entry={entry}
-            />
-          ))}
-        </View>
-      </Animated.ScrollView>
-    </View>
+    <Animated.View style={heightStyle} className="overflow-hidden">
+      <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
+        {approvals.map((entry) => (
+          <ChildApproval
+            key={JSON.stringify([
+              entry.thread.environmentId,
+              entry.thread.threadId,
+              entry.approval.requestId,
+            ])}
+            entry={entry}
+          />
+        ))}
+      </ScrollView>
+    </Animated.View>
   );
 }

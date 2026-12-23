@@ -45,7 +45,6 @@ import {
   type RunId,
   ThreadId,
   type ProjectScript,
-  headlinePendingRequest,
 } from "@t3tools/contracts";
 import {
   projectScriptCwd,
@@ -128,7 +127,6 @@ import {
 import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-workflows";
 import { threadEnvironment, unconfirmedEnvironmentAtom } from "../../state/threads";
 import { threadErrorText, type ThreadSyncError } from "@t3tools/client-runtime/state/threads";
-import { useBotForThread, useSupervisorForThread } from "../../state/bots";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { useProjects, useSideChats } from "../../state/entities";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
@@ -166,7 +164,6 @@ import { useStartSideChat } from "./useStartSideChat";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import {
   forgetWorkspaceThread,
   workspaceThreadReopening,
@@ -743,13 +740,6 @@ function ThreadRouteContent(
     selectedEnvironmentConnection,
   } = useThreadSelection();
   useRememberThreadProject(selectedThreadProject);
-  const openLinkedThread = useOpenLinkedThread();
-  const threadScopeRef =
-    selectedThread === null
-      ? null
-      : scopeThreadRef(selectedThread.environmentId, selectedThread.id);
-  const botEntry = useBotForThread(threadScopeRef);
-  const botSupervisor = useSupervisorForThread(threadScopeRef);
   const canOperateThread = useEnvironmentScope(
     selectedThread?.environmentId ?? null,
     AuthOrchestrationOperateScope,
@@ -786,8 +776,7 @@ function ThreadRouteContent(
         : null,
     approvalRequestId: requests.activePendingApproval?.requestId ?? null,
     userInputRequestId: requests.activePendingUserInput?.requestId ?? null,
-    shellRequestId:
-      headlinePendingRequest(selectedThread?.source.pendingRequests ?? [])?.id ?? null,
+    shellRequestId: selectedThread?.source.pendingRuntimeRequest?.id ?? null,
     shellPendingUserInput: selectedThread?.hasPendingUserInput === true,
     working: composer.activeWorkStartedAt !== null || composer.isCompacting,
     run: composer.selectedThreadAnnouncedRun,
@@ -1647,16 +1636,6 @@ function ThreadRouteContent(
               statusAccent={syncingMessages}
               environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
               originLabel={headerOriginLabel}
-              botEntry={botEntry}
-              onOpenBotSettings={
-                botEntry
-                  ? () =>
-                      navigation.navigate("BotSettings", {
-                        environmentId: String(botEntry.environmentId),
-                        botId: String(botEntry.bot.id),
-                      })
-                  : undefined
-              }
               gitControls={threadGitControlProps}
               activityMenu={activityMenu}
               hasThreadCwd={selectedThreadCwd !== null}
@@ -1666,16 +1645,6 @@ function ThreadRouteContent(
               onReturnToThread={props.onReturnToThread}
             />
           )
-        }
-        botSupervisor={botSupervisor}
-        onOpenSupervisorBot={
-          botSupervisor
-            ? () =>
-                openLinkedThread({
-                  environmentId: String(botSupervisor.botEntry.environmentId),
-                  threadId: String(botSupervisor.botEntry.bot.threadId),
-                })
-            : undefined
         }
         canOperateThread={canOperateThread}
         selectedThread={selectedThreadWithDraftSettings ?? selectedThread}

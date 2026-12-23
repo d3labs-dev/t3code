@@ -26,8 +26,6 @@ import {
 } from "./threadOrder";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
-  BotId,
-  BotSlug,
   CommandId,
   EnvironmentId,
   MessageId,
@@ -55,13 +53,6 @@ import {
   threadListRowsAreEqual,
   threadHasUnseenCompletion,
 } from "@t3tools/client-runtime/state/thread-list";
-
-import {
-  botKey,
-  indexBotsAcrossEnvironments,
-  type BotsIndex,
-} from "@t3tools/client-runtime/state/bots";
-const NO_BOT_THREADS: BotsIndex["supervisorByCodingThreadKey"] = new Map();
 
 const environmentId = EnvironmentId.make("environment-1");
 const decodeThreadShell = Schema.decodeUnknownSync(OrchestrationV2ThreadShell);
@@ -311,7 +302,6 @@ describe("search lists ranked matches", () => {
 
   it("lists matches by rank across shelves, then threads listed for their messages", () => {
     const layout = buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads: [
         makeThread({ id: ThreadId.make("notes"), title: "Deploy notes" }),
         makeThread({ id: ThreadId.make("mentioned"), title: "Weekly notes" }),
@@ -370,20 +360,14 @@ describe("getThreadListOrderedSection", () => {
       }),
     ];
     expect(
-      getThreadListOrderedSection({
-        supervisorByCodingThreadKey: NO_BOT_THREADS,
-        threads,
-        section: "active",
-        now: NOW,
-      }).map((thread) => thread.id),
+      getThreadListOrderedSection({ threads, section: "active", now: NOW }).map(
+        (thread) => thread.id,
+      ),
     ).toEqual(["active-new", "active-first", "active-later"]);
     expect(
-      getThreadListOrderedSection({
-        supervisorByCodingThreadKey: NO_BOT_THREADS,
-        threads,
-        section: "pinned",
-        now: NOW,
-      }).map((thread) => thread.id),
+      getThreadListOrderedSection({ threads, section: "pinned", now: NOW }).map(
+        (thread) => thread.id,
+      ),
     ).toEqual(["pinned-first", "pinned-later"]);
   });
 });
@@ -391,7 +375,6 @@ describe("getThreadListOrderedSection", () => {
 describe("buildThreadListItems", () => {
   it("hides snoozed threads and counts them — visibility parity with web", () => {
     const layout = buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads: [
         makeThread({ id: ThreadId.make("active"), title: "Active" }),
         makeThread({
@@ -418,7 +401,6 @@ describe("buildThreadListItems", () => {
 
   it("builds snoozed rows between active and settled when the shelf is expanded", () => {
     const layout = buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads: [
         makeThread({ id: ThreadId.make("active"), title: "Active" }),
         makeThread({
@@ -459,7 +441,6 @@ describe("buildThreadListItems", () => {
 
   it("partitions settled threads into a slim shelf", () => {
     const layout = buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads: [
         makeThread({ id: ThreadId.make("active"), title: "Active" }),
         makeThread({
@@ -492,7 +473,6 @@ describe("buildThreadListItems", () => {
 
   it("keeps settled threads in the tail and filters by search query", () => {
     const { items } = buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads: [
         makeThread({ id: ThreadId.make("match"), title: "Fix login bug" }),
         makeThread({ id: ThreadId.make("miss"), title: "Greeting" }),
@@ -518,7 +498,6 @@ describe("buildThreadListItems", () => {
     const remoteEnvironmentId = EnvironmentId.make("environment-remote");
     const projectId = ProjectId.make("project-1");
     const { items } = buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads: [
         makeThread({ id: ThreadId.make("local"), projectId, title: "Local" }),
         makeThread({
@@ -565,7 +544,6 @@ describe("buildThreadListItems settled paging", () => {
     ];
 
     const layout = buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads,
       environmentId: null,
       searchQuery: "",
@@ -598,7 +576,6 @@ describe("buildThreadListItems settled paging", () => {
     const older = Array.from({ length: 40 }, (_, index) => settled(`g-${index}`, index, true));
     const page = (settledLimit: number, selected?: string) => {
       const layout = buildThreadListItems({
-        supervisorByCodingThreadKey: NO_BOT_THREADS,
         threads: [...shown, ...older],
         environmentId: null,
         searchQuery: "",
@@ -631,7 +608,6 @@ describe("buildThreadListItems settled paging", () => {
       });
     const threads = [settled(1), settled(2), settled(3)];
     const layout = buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads,
       environmentId: null,
       searchQuery: "",
@@ -652,7 +628,6 @@ describe("buildThreadListItems settled paging", () => {
 
     // A scope whose settled threads are all older still shows its Settled header.
     const unloadedOnly = buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads: [],
       environmentId: null,
       searchQuery: "",
@@ -685,7 +660,6 @@ describe("buildThreadListItems settled sort reuse", () => {
     scope: EnvironmentId | null = null,
   ) {
     return buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads,
       environmentId: scope,
       searchQuery: "",
@@ -754,7 +728,6 @@ function makePendingTask(id: string): PendingNewTask {
 
 describe("buildThreadListRowItems", () => {
   const layout = buildThreadListItems({
-    supervisorByCodingThreadKey: NO_BOT_THREADS,
     threads: [
       makeThread({ id: ThreadId.make("active"), title: "active" }),
       makeThread({
@@ -836,7 +809,6 @@ describe("buildThreadListRowItems", () => {
         variant: "slim" as const,
         snoozed: false,
         pinned: false,
-        inBotsShelf: false,
         wokeAt: null,
         isLast: false,
       }));
@@ -877,12 +849,7 @@ describe("pending mobile thread moves", () => {
         pinnedAt: section === "pinned" ? `2026-06-01T0${3 - index}:00:00.000Z` : null,
       }),
     );
-    const ordered = getThreadListOrderedSection({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
-      threads: rows,
-      section,
-      now: NOW,
-    });
+    const ordered = getThreadListOrderedSection({ threads: rows, section, now: NOW });
     const orderedIds = ordered.map((row) => `${row.environmentId}:${row.id}`);
     const movedId = orderedIds[2]!;
     const assignments = planPinnedReorder({
@@ -915,7 +882,6 @@ describe("pending mobile thread moves", () => {
     searchQuery = "",
   ) {
     return buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads: rows,
       pendingOrder,
       environmentId: null,
@@ -936,12 +902,7 @@ describe("pending mobile thread moves", () => {
         current = update(current, assignment);
         hold = reconcilePendingThreadOrder(
           hold!,
-          getThreadListOrderedSection({
-            supervisorByCodingThreadKey: NO_BOT_THREADS,
-            threads: current,
-            section,
-            now: NOW,
-          }),
+          getThreadListOrderedSection({ threads: current, section, now: NOW }),
         );
         expect(hold).not.toBeNull();
         expect(layout(current, hold)).toEqual(desired);
@@ -977,12 +938,7 @@ describe("pending mobile thread moves", () => {
       makeThread({ ...pinned, id: ThreadId.make("C"), title: "C", pinOrderKey: "b" }),
       makeThread({ ...pinned, id: ThreadId.make("B"), title: "B", group, pinOrderKey: "c" }),
     ];
-    const ordered = getThreadListOrderedSection({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
-      threads: rows,
-      section: "pinned",
-      now: NOW,
-    });
+    const ordered = getThreadListOrderedSection({ threads: rows, section: "pinned", now: NOW });
     const movedId = `${environmentId}:B`;
     const assignments = createThreadMovePlanner({
       ordered,
@@ -1019,12 +975,7 @@ describe("pending mobile thread moves", () => {
         createdAt: `2026-06-01T09:0${minute}:00.000Z`,
       });
     const rows = [member("A", 1), member("B", 2), member("C", 3)];
-    const ordered = getThreadListOrderedSection({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
-      threads: rows,
-      section: "active",
-      now: NOW,
-    });
+    const ordered = getThreadListOrderedSection({ threads: rows, section: "active", now: NOW });
     const assignments = createThreadMovePlanner({
       ordered,
       allThreads: rows,
@@ -1046,12 +997,7 @@ describe("pending mobile thread moves", () => {
     const thread = (id: string, createdAt: string) =>
       makeThread({ id: ThreadId.make(id), title: id, modelSelection, createdAt });
     const rows = [thread("A", "2026-06-01T09:00:00.000Z"), thread("B", "2026-06-01T10:00:00.000Z")];
-    const ordered = getThreadListOrderedSection({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
-      threads: rows,
-      section: "active",
-      now: NOW,
-    });
+    const ordered = getThreadListOrderedSection({ threads: rows, section: "active", now: NOW });
     const movedAt = "2026-06-01T11:00:00.000Z";
     vi.useFakeTimers();
     vi.setSystemTime(movedAt);
@@ -1124,12 +1070,9 @@ describe("thread drag destinations", () => {
           row[field],
       }));
       expect(
-        getThreadListOrderedSection({
-          supervisorByCodingThreadKey: NO_BOT_THREADS,
-          threads: confirmed,
-          section,
-          now: NOW,
-        }).map((row) => `${row.environmentId}:${row.id}`),
+        getThreadListOrderedSection({ threads: confirmed, section, now: NOW }).map(
+          (row) => `${row.environmentId}:${row.id}`,
+        ),
       ).toEqual(pending.orderedIds);
       expect(
         reconcilePendingThreadOrder({ ...pending, commandsComplete: true }, confirmed),
@@ -1213,30 +1156,17 @@ it("excludes subagents from navigation, search and ordering while retaining user
   });
   const threads = [root, child, fork];
   expect(
-    buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
-      threads,
-      environmentId: null,
-      searchQuery: "",
-      now: NOW,
-    }).items.map((item) => item.thread.id),
+    buildThreadListItems({ threads, environmentId: null, searchQuery: "", now: NOW }).items.map(
+      (item) => item.thread.id,
+    ),
   ).toEqual([fork.id, root.id]);
   expect(
-    buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
-      threads,
-      environmentId: null,
-      searchQuery: "Child",
-      now: NOW,
-    }).items,
+    buildThreadListItems({ threads, environmentId: null, searchQuery: "Child", now: NOW }).items,
   ).toEqual([]);
   expect(
-    getThreadListOrderedSection({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
-      threads,
-      section: "active",
-      now: NOW,
-    }).map((thread) => thread.id),
+    getThreadListOrderedSection({ threads, section: "active", now: NOW }).map(
+      (thread) => thread.id,
+    ),
   ).toEqual([fork.id, root.id]);
 });
 
@@ -1251,7 +1181,6 @@ describe("threadListRowsAreEqual", () => {
     latestUserMessageAt: isoAt(BASE_MS - 5 * MINUTE_MS),
   });
   const layout = buildThreadListItems({
-    supervisorByCodingThreadKey: NO_BOT_THREADS,
     threads: [thread],
     environmentId: null,
     searchQuery: "",
@@ -1356,7 +1285,6 @@ describe("Working section beta", () => {
   ];
   const build = (input: Partial<Parameters<typeof buildThreadListItems>[0]> = {}) =>
     buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads,
       environmentId: null,
       searchQuery: "",
@@ -1476,7 +1404,6 @@ describe("thread list search filtering and multi-environment metadata", () => {
     });
 
     const layout = buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads: [listed, remoteDelegate, departed],
       environmentId: null,
       searchQuery: "beebox compaction",
@@ -1696,99 +1623,5 @@ describe("thread multi-select state and bulk action planning", () => {
       "queued",
       "legacy",
     ]);
-  });
-});
-
-// Fork-only tests stay below so upstream syncs merge cleanly.
-describe("Bots shelf", () => {
-  it("draws each Bot's block under an upstream group heading below Active", () => {
-    const bot = (name: string) => ({
-      id: BotId.make(`bot-${name}`),
-      slug: BotSlug.make(name.toLowerCase()),
-      name,
-      role: "",
-      groupName: null,
-      icon: "bot",
-      color: "#6366f1",
-      isPrimary: false,
-      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
-      runtimeMode: "full-access" as const,
-      systemPromptMode: "custom" as const,
-      muted: false,
-      threadId: ThreadId.make(`${name}-chat`),
-      folderPath: `/bots/${name}`,
-      archivedAt: null,
-      createdAt: NOW,
-      updatedAt: NOW,
-    });
-    const manet = bot("Manet");
-    const navani = bot("Navani");
-    const thread = (id: string, title: string, hasPendingUserInput = false) =>
-      makeThread({
-        id: ThreadId.make(id),
-        title,
-        hasPendingUserInput,
-        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
-      });
-    const threads = [
-      thread("inbox", "Inbox"),
-      thread("manet-1", "Manet first"),
-      thread("manet-2", "Manet second", true),
-      thread("navani-1", "Navani first"),
-    ];
-    const link = (owner: typeof manet, threadId: string) => ({
-      botId: owner.id,
-      threadId: ThreadId.make(threadId),
-      environmentId: null,
-      status: "open" as const,
-      createdAt: NOW,
-      closedAt: null,
-    });
-    const index = indexBotsAcrossEnvironments([
-      [
-        environmentId,
-        {
-          bots: [
-            { bot: manet, status: "idle", since: 0 },
-            { bot: navani, status: "idle", since: 0 },
-          ],
-          backingProjectId: null,
-          codingThreads: [link(manet, "manet-1"), link(manet, "manet-2"), link(navani, "navani-1")],
-          groups: [],
-        },
-      ],
-    ]);
-
-    const layout = buildThreadListItems({
-      supervisorByCodingThreadKey: index.supervisorByCodingThreadKey,
-      threads,
-      environmentId: null,
-      searchQuery: "",
-      now: NOW,
-      botsShelfExpanded: true,
-      toggledGroupKeys: new Set([botKey(environmentId, manet.id)]),
-    });
-    const listed = buildThreadListRowItems({
-      items: layout.items,
-      pendingTasks: [],
-      botsCount: layout.botsCount,
-      botsShelfExpanded: true,
-      botsShelfHeaderIndex: layout.botsShelfHeaderIndex,
-      botGroupStarts: layout.botGroupStarts,
-    }).flatMap((item) =>
-      item.type === "list-thread"
-        ? [item.item.thread.title]
-        : item.type === "list-group"
-          ? [
-              `${item.botEntry?.bot.name ?? "group"} ${item.heading.collapsed ? "folded" : "open"} ${item.heading.dot ?? "-"}`,
-            ]
-          : [],
-    );
-
-    expect(listed.indexOf("Inbox")).toBeLessThan(listed.indexOf("Manet folded attention"));
-    expect(listed).toContain("Navani open -");
-    expect(listed).toContain("Navani first");
-    expect(listed).not.toContain("Manet first");
-    expect(listed).not.toContain("Manet second");
   });
 });

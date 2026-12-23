@@ -177,12 +177,9 @@ let remembered: WorkspaceSelections = {};
  * Drops the flow of every draft route that left the stack, popped (discarded)
  * or promoted to a live thread, unless it is the draft the Chats tab reopens.
  */
-export function pruneNewTaskFlowStates(
-  state: NavigationRoutes,
-  isBotChat: Parameters<typeof workspaceSelectionsIn>[2],
-): void {
+export function pruneNewTaskFlowStates(state: NavigationRoutes): void {
   const flows = appAtomRegistry.get(flowStatesAtom);
-  remembered = workspaceSelectionsIn(state.routes, remembered, isBotChat);
+  remembered = workspaceSelectionsIn(state.routes, remembered);
   const draft = remembered.threadsDraft;
   const rememberedFlowKey = draft && newTaskFlowKey({ ...draft, params: draft.params as object });
   const live = new Set(liveNewTaskFlowKeys(state));

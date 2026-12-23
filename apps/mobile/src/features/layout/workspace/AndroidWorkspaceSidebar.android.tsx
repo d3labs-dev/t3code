@@ -9,7 +9,6 @@ import { useAndroidControlSizing } from "../../../components/ui/useAndroidContro
 import { FLOATING_TABS } from "./floating-workspace-tabs";
 import { View } from "react-native";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
-import { BotsScreen } from "../../bots/BotsScreen";
 import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
 import { ListSearchToolbar } from "./ListSearchToolbar.android";
 import { IssuesScreen } from "../../issues/IssuesScreen";
@@ -47,22 +46,13 @@ export function AndroidWorkspaceSidebar() {
   const context = { ...controls, bottomClearance };
   if (enabled.length === 0) return <WorkspaceNoTabs />;
   return (
-    // Bots shows its own New Bot button where New thread would sit.
-    <AndroidHomeFabLayout
-      sidebar
-      disabled={coveredByPage || selectedTab === "bots"}
-      onStartNewTask={startNewTask}
-    >
+    <AndroidHomeFabLayout sidebar disabled={coveredByPage} onStartNewTask={startNewTask}>
       <WorkspaceAppBarScope>
         <WorkspaceTabPanes
           tabs={NAVIGATION_TAB_ORDER}
           selected={selectedTab}
           renderTab={(tab) =>
-            tab === "bots" ? (
-              <WorkspaceTabsContext value={context}>
-                <BotsScreen sidebar />
-              </WorkspaceTabsContext>
-            ) : tab === "threads" ? (
+            tab === "threads" ? (
               <WorkspaceThreadSidebar />
             ) : tab === "usage" || tab === "workflows" ? (
               <View className="flex-1 bg-screen" />

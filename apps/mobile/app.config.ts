@@ -2,7 +2,6 @@ import type { ExpoConfig } from "expo/config";
 
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
-import { withCustomAndroidRelease } from "./custom-android-release.ts";
 
 type AppVariant = "development" | "preview" | "production";
 
@@ -82,7 +81,7 @@ const VARIANT_CONFIG = {
     assets: DEVELOPMENT_ASSETS,
   },
   preview: {
-    appName: "D3 Code",
+    appName: "T3 Code Preview",
     scheme: "t3code-preview",
     iosBundleIdentifier: "com.t3tools.t3code.preview",
     androidPackage: "com.t3tools.t3code.preview",
@@ -525,4 +524,4 @@ const config: ExpoConfig = {
   },
 };
 
-export default withCustomAndroidRelease(config, repoEnv);
+export default config;

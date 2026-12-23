@@ -21,7 +21,6 @@ import {
   type EnvironmentProject,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import type { ScopedCodingThreadSupervisor } from "@t3tools/client-runtime/state/bots";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import type { ThreadSelectionState } from "@t3tools/client-runtime/state/thread-selection";
@@ -92,8 +91,6 @@ import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { useThreadRowLayout, useThreadSwipes } from "../threads/thread-row-layout";
 import {
-  ThreadListBotGroupMoreRow,
-  ThreadListBotsShelfHeader,
   renderThreadListProjectFolderRow,
   ThreadListGroupHeader,
   ThreadListPendingRow,
@@ -153,7 +150,6 @@ interface HomeScreenProps {
   readonly onOpenThread: OpenThread;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
-  readonly supervisorByThreadKey: ReadonlyMap<string, ScopedCodingThreadSupervisor>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly catalogState: WorkspaceState;
   readonly environments: ReadonlyArray<
@@ -481,7 +477,6 @@ export function HomeScreen(props: HomeScreenProps) {
     setSettledVisibleCount((count) => count + THREAD_LIST_SETTLED_PAGE_COUNT);
   const {
     loaded: shelfPreferencesLoaded,
-    botsShelfExpanded,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
@@ -493,7 +488,6 @@ export function HomeScreen(props: HomeScreenProps) {
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
-    toggleBotsShelf,
     toggleProjectFolder,
   } = useThreadListShelfPreferences();
   const [readListedThreadGroups] = useState(createListedThreadGroupsCache);
@@ -540,7 +534,6 @@ export function HomeScreen(props: HomeScreenProps) {
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
-    toggleBotGroupShowAll,
   } = useThreadList({
     threads: props.threads,
     pendingTasks: props.pendingTasks,
@@ -565,8 +558,6 @@ export function HomeScreen(props: HomeScreenProps) {
     projectFolders,
     snoozedShelfExpanded,
     settledShelfExpanded,
-    botsShelfExpanded,
-    supervisorByCodingThreadKey: props.supervisorByThreadKey,
     selectedThreadKey,
     toggledGroupKeys,
   });
@@ -741,7 +732,6 @@ export function HomeScreen(props: HomeScreenProps) {
           actions={props.bulkActions}
           onToggle={toggleThreadGroup}
           pane={sidebarSurface ? "sidebar" : "screen"}
-          bot={item.botEntry}
         />
       );
     }
@@ -768,26 +758,6 @@ export function HomeScreen(props: HomeScreenProps) {
           expanded={item.expanded}
           onToggle={toggleWorkingShelf}
           pane={sidebarSurface ? "sidebar" : "screen"}
-        />
-      );
-    }
-    if (item.type === "list-bots-shelf") {
-      return (
-        <ThreadListBotsShelfHeader
-          count={item.count}
-          dot={item.dot}
-          disabled={item.disabled}
-          expanded={item.expanded}
-          onToggle={toggleBotsShelf}
-        />
-      );
-    }
-    if (item.type === "list-bot-group-more") {
-      return (
-        <ThreadListBotGroupMoreRow
-          hiddenCount={item.hiddenCount}
-          canShowLess={item.canShowLess}
-          onPress={() => toggleBotGroupShowAll(item.botKey)}
         />
       );
     }
@@ -845,12 +815,6 @@ export function HomeScreen(props: HomeScreenProps) {
         snoozeWakeLabelText={item.snoozeWakeLabelText}
         timeLabel={item.timeLabel}
         showTrailingDivider={item.showTrailingDivider}
-        supervisedByBot={
-          item.item.inBotsShelf
-            ? null
-            : (props.supervisorByThreadKey.get(scopedThreadKey(thread.environmentId, thread.id))
-                ?.botEntry ?? null)
-        }
         project={projectByKey.get(scopedProjectKey(thread.environmentId, thread.projectId)) ?? null}
         projectIconFallbacks={projectIconFallbacksByKey.get(
           scopedProjectKey(thread.environmentId, thread.projectId),
@@ -930,7 +894,6 @@ export function HomeScreen(props: HomeScreenProps) {
     environmentLabelsById,
     searchQuery: props.searchQuery,
     selectedThreadKey,
-    supervisorByThreadKey: props.supervisorByThreadKey,
     selectionMode,
     selectedThreadKeys,
     preferredFolderProjectKey,

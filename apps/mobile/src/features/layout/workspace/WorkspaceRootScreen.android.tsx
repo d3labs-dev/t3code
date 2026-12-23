@@ -13,7 +13,6 @@ import { AppBar } from "../../../components/ui/AppBar";
 import { WorkspaceEmptyDetail } from "../WorkspaceEmptyDetail";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
-import { BotsScreen } from "../../bots/BotsScreen";
 import { HomeRouteScreen } from "../../home/HomeRouteScreen";
 import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
 import { ListSearchToolbar } from "./ListSearchToolbar.android";
@@ -78,20 +77,7 @@ function WorkspaceRoot() {
   );
 
   const renderPane = (tab: WorkspaceTab) =>
-    tab === "bots" ? (
-      layout.usesSplitView ? (
-        <>
-          <NativeStackScreenOptions options={{ headerShown: false }} />
-          <AppBar
-            embedded
-            title={gt({ context: "navigation tab, persistent named agents" })`Bots`}
-          />
-          <WorkspaceEmptyDetail tab="bots" />
-        </>
-      ) : (
-        <BotsScreen />
-      )
-    ) : tab === "threads" ? (
+    tab === "threads" ? (
       <HomeRouteScreen />
     ) : tab === "usage" || tab === "workflows" ? (
       <WorkspacePageFrame width={workspacePageWidth ?? null}>
@@ -148,9 +134,8 @@ function WorkspaceRoot() {
                 selected={tab}
                 renderTab={(tab) => (
                   <WorkspaceTabsContext value={paneContext}>
-                    {/* Bots shows its own New Bot button where New thread would sit. */}
                     <AndroidHomeFabLayout
-                      disabled={layout.usesSplitView || tab === "bots"}
+                      disabled={layout.usesSplitView}
                       reserveSafeAreaBottom={!workspaceUsesColumns(tab)}
                       onStartNewTask={startNewTask}
                     >

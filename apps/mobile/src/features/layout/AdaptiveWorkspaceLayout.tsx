@@ -64,7 +64,6 @@ import {
 } from "../../lib/layout";
 import type { ThreadListFilters } from "../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { isBotChat } from "../../state/bots";
 import { useProjects } from "../../state/entities";
 import { readNewThreadProject } from "../../state/new-thread-project";
 import { environmentThreadShells } from "../../state/threads";
@@ -604,17 +603,7 @@ function AdaptiveWorkspaceLayoutContent(
       setFileInspectorPreferredVisible(false);
       setInspectorSheetRoute(null);
       if (layout.variant === "medium") setPrimarySidebarVisible(false);
-      const targetTab =
-        detail.name === "Thread" &&
-        detail.params?.environmentId &&
-        detail.params?.threadId &&
-        isBotChat({
-          environmentId: detail.params.environmentId,
-          threadId: detail.params.threadId,
-        })
-          ? "bots"
-          : workspaceTabOf(detail.name);
-      workspace?.dispatch({ type: "select", tab: targetTab });
+      workspace?.dispatch({ type: "select", tab: workspaceTabOf(detail.name) });
       // A chat the user selects is theirs, also when the app had reopened that same chat.
       if (detail.name === "Thread") markWorkspaceThreadReopened(undefined);
       startOpeningDetail(detail);
@@ -1158,9 +1147,7 @@ function AdaptiveWorkspaceLayoutContent(
                   onNewThread={handleStartNewTask}
                 />
               ) : compactAndroidSettings ? (
-                <View className="bg-sheet-solid">
-                  <AndroidWorkspaceNavigation onNewThread={handleStartNewTask} />
-                </View>
+                <AndroidWorkspaceNavigation onNewThread={handleStartNewTask} />
               ) : null}
             </WorkspaceSettledContentWidthContext>
           </WorkspaceContentWidthContext>

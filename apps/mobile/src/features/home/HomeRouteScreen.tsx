@@ -8,7 +8,6 @@ import { Platform } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { withoutBotsModeThreads } from "@t3tools/client-runtime/state/bots";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import {
   enterThreadSelection,
@@ -18,7 +17,6 @@ import {
 } from "@t3tools/client-runtime/state/thread-selection";
 import { useRememberThreadSearch } from "./useThreadSearchHistory";
 
-import { useBotsIndex } from "../../state/bots";
 import { useProjects } from "../../state/entities";
 import { readNewThreadProject } from "../../state/new-thread-project";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
@@ -81,16 +79,11 @@ export function HomeRouteScreen() {
   useThreadListOnScreen(
     visible && !searching && (!layout.usesSplitView || Boolean(nativePrimaryColumn)),
   );
-  const botsIndex = useBotsIndex();
-  const rawThreads = useLaunchingThreads(
+  const threads = useLaunchingThreads(
     useAtomValueWhileVisible(
       searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
       visible,
     ),
-  );
-  const threads = useMemo(
-    () => withoutBotsModeThreads(rawThreads, botsIndex),
-    [rawThreads, botsIndex],
   );
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const navigation = useNavigation();
@@ -291,7 +284,6 @@ export function HomeRouteScreen() {
         selectedEnvironmentId={selectedEnvironmentId}
         selectedProjectKey={selectedProjectKey}
         selection={effectiveSelection}
-        supervisorByThreadKey={botsIndex.supervisorByCodingThreadKey}
         threads={threads}
         visible={visible}
       />

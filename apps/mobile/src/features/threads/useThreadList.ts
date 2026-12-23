@@ -184,8 +184,6 @@ export function useThreadList(input: {
   readonly projectFolders?: ThreadListProjectFolders | null;
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
-  readonly botsShelfExpanded: boolean;
-  readonly supervisorByCodingThreadKey: LayoutInput["supervisorByCodingThreadKey"];
   readonly selectedThreadKey: string | null;
 }) {
   // Rows hold resolved text, so two builds of an unchanged row compare equal; a language switch rebuilds them.
@@ -215,7 +213,6 @@ export function useThreadList(input: {
         pendingOrder: input.pendingOrder,
         now: layoutTime,
         queuedThreadKeys: input.queuedThreadKeys,
-        supervisorByCodingThreadKey: input.supervisorByCodingThreadKey,
       }),
       active: activeReorderDisabled
         ? []
@@ -225,17 +222,9 @@ export function useThreadList(input: {
             pendingOrder: input.pendingOrder,
             now: layoutTime,
             queuedThreadKeys: input.queuedThreadKeys,
-            supervisorByCodingThreadKey: input.supervisorByCodingThreadKey,
           }),
     }),
-    [
-      threads,
-      input.pendingOrder,
-      layoutTime,
-      input.queuedThreadKeys,
-      input.supervisorByCodingThreadKey,
-      activeReorderDisabled,
-    ],
+    [threads, input.pendingOrder, layoutTime, input.queuedThreadKeys, activeReorderDisabled],
   );
   const pinnedReorderMask =
     input.pendingOrder != null
@@ -294,13 +283,6 @@ export function useThreadList(input: {
     visibleCount: input.searchQuery.trim().length === 0 ? input.settledLimit : 0,
   });
   const { isListed, unloadedCount } = olderSettledShelf;
-  const [expandedBotKeys, setExpandedBotKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleBotGroupShowAll = (botKey: string) =>
-    setExpandedBotKeys((current) => {
-      const next = new Set(current);
-      if (!next.delete(botKey)) next.add(botKey);
-      return next;
-    });
   const layout = useMemo(
     () =>
       buildThreadListItems({
@@ -324,9 +306,6 @@ export function useThreadList(input: {
         projectFolders,
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
-        supervisorByCodingThreadKey: input.supervisorByCodingThreadKey,
-        botsShelfExpanded: input.botsShelfExpanded,
-        expandedBotKeys,
         snoozedShelfExpanded: input.snoozedShelfExpanded,
         settledShelfExpanded: input.settledShelfExpanded,
         selectedThreadKey: input.selectedThreadKey,
@@ -361,9 +340,6 @@ export function useThreadList(input: {
       projectFolders,
       inbox.returnedAt,
       inbox.isWorking,
-      input.supervisorByCodingThreadKey,
-      input.botsShelfExpanded,
-      expandedBotKeys,
       input.snoozedShelfExpanded,
       input.settledShelfExpanded,
       input.selectedThreadKey,
@@ -414,11 +390,6 @@ export function useThreadList(input: {
       workingCount: layout.workingCount,
       workingShelfExpanded: input.workingShelfExpanded,
       workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
-      botsCount: layout.botsCount,
-      botsDot: layout.botsDot,
-      botsShelfExpanded: input.botsShelfExpanded,
-      botsShelfHeaderIndex: layout.botsShelfHeaderIndex,
-      botGroupStarts: layout.botGroupStarts,
       snoozedCount: layout.snoozedCount,
       snoozedShelfExpanded: input.snoozedShelfExpanded,
       snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
@@ -439,7 +410,6 @@ export function useThreadList(input: {
     layout,
     pendingTasks,
     input.workingShelfExpanded,
-    input.botsShelfExpanded,
     input.snoozedShelfExpanded,
     input.settledShelfExpanded,
     input.now,
@@ -450,14 +420,7 @@ export function useThreadList(input: {
     input.shelfPreferencesLoaded,
     messages,
   ]);
-  return {
-    layout,
-    items,
-    contentOnlyThreadKeys,
-    olderSettledShelf,
-    olderSettledFailed,
-    toggleBotGroupShowAll,
-  };
+  return { layout, items, contentOnlyThreadKeys, olderSettledShelf, olderSettledFailed };
 }
 
 const EMPTY_PROJECT_SCOPES: ReadonlyMap<string, HomeProjectScope> = new Map();

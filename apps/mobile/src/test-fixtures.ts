@@ -37,7 +37,7 @@ export function makeRawThreadShell(
     latestRunId: null,
     activeRunId: null,
     status: "idle",
-    pendingRequests: [],
+    pendingRuntimeRequest: null,
     latestVisibleMessage: null,
     latestUserMessageAt: null,
     hasActionableProposedPlan: false,

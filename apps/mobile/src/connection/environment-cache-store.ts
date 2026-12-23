@@ -23,10 +23,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as MobileDatabase from "../persistence/mobile-database";
-import { botAvatarDatabaseCache } from "../lib/botAvatarDatabaseCache";
-import { attachImageCacheDatabase } from "../lib/imageCacheDatabase";
 import { waitUntilScrollIdle } from "../lib/list-scroll-activity";
-import { projectFaviconDatabaseCache } from "../lib/projectFaviconDatabaseCache";
+import {
+  attachProjectFaviconDatabase,
+  projectFaviconDatabaseCache,
+} from "../lib/projectFaviconDatabaseCache";
 
 const yieldToScrollIdle = yieldToHostTimer.pipe(Effect.andThen(waitUntilScrollIdle));
 
@@ -139,7 +140,7 @@ function loadDecodedCache<A, B, E>(input: {
 
 export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
   const database = yield* MobileDatabase.MobileDatabase;
-  attachImageCacheDatabase(database);
+  attachProjectFaviconDatabase(database);
   const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder({
     yieldToHost: yieldToScrollIdle,
   });
@@ -169,9 +170,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
             : Option.none(),
       }).pipe(
         Effect.zipWith(
-          Effect.promise(() =>
-            Promise.all([projectFaviconDatabaseCache.hydrate(), botAvatarDatabaseCache.hydrate()]),
-          ),
+          Effect.promise(() => projectFaviconDatabaseCache.hydrate()),
           (snapshot) => snapshot,
           { concurrent: true },
         ),
@@ -360,12 +359,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
     clear: Effect.fn("MobileEnvironmentCache.clear")((environmentId) => {
       threadWriteOrder.clearEnvironment(environmentId);
       serverConfigReuse.forget(environmentId);
-      return Effect.promise(() =>
-        Promise.all([
-          projectFaviconDatabaseCache.clearEnvironment(environmentId),
-          botAvatarDatabaseCache.clearEnvironment(environmentId),
-        ]),
-      ).pipe(
+      return Effect.promise(() => projectFaviconDatabaseCache.clearEnvironment(environmentId)).pipe(
         Effect.andThen(database.clearEnvironmentCache(environmentId)),
         Effect.mapError(mapDatabaseError("clear-environment")),
       );

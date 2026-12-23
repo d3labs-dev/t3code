@@ -18,7 +18,6 @@ import { rootStackState, type RootStackNavigation } from "../../../lib/root-stac
 import { workspaceRoutesOf } from "../workspace-overlay-routes";
 import type { WorkspaceSelections } from "../../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../../state/atom-registry";
-import { isBotChat } from "../../../state/bots";
 import { environmentPresentations } from "../../../state/presentation";
 import { environmentShell } from "../../../state/shell";
 import { environmentThreadShells, startOpeningEnvironmentThread } from "../../../state/threads";
@@ -60,7 +59,6 @@ function withoutRouteKeys(saved: WorkspaceSelections | undefined): WorkspaceSele
     rest;
   const {
     threads,
-    bots,
     pullRequests,
     issues,
     settingsKey: _,
@@ -70,7 +68,6 @@ function withoutRouteKeys(saved: WorkspaceSelections | undefined): WorkspaceSele
   return {
     ...rest,
     ...(threads ? { threads: omitKey(threads) } : {}),
-    ...(bots ? { bots: omitKey(bots) } : {}),
     ...(pullRequests ? { pullRequests: omitKey(pullRequests) } : {}),
     ...(issues ? { issues: omitKey(issues) } : {}),
   };
@@ -102,7 +99,7 @@ export function currentWorkspaceSelections() {
 export function recordWorkspaceSelections(state: NavigationState | undefined) {
   if (!REMEMBERS || !state) return;
   const routes = state.routes.slice(0, state.index + 1);
-  selections = workspaceSelectionsIn(routes, selections, isBotChat);
+  selections = workspaceSelectionsIn(routes, selections);
   // Opening another chat, or anything from the reopened one, makes what is on screen the user's.
   if (
     reopened &&

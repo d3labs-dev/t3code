@@ -53,11 +53,6 @@ import {
   getMobileUniwindThemeName,
   type MobileThemeRuntimeState,
 } from "../../../lib/mobileThemeRuntime";
-import {
-  usePhoneBackgroundSourceColor,
-  useShownPhoneBackground,
-} from "../../phone-background/phoneBackground";
-import { phoneBackgroundThemeVariables } from "../../phone-background/phoneBackground.logic";
 
 interface AppearancePreferencesContextValue {
   readonly appearance: ResolvedAppearance;
@@ -74,8 +69,6 @@ interface AppearancePreferencesContextValue {
     Record<MobileThemeAppearance, MobileThemeVariables>
   >;
   readonly systemColorPalettes: ReturnType<typeof readSystemColorPalettes>;
-  /** The theme's screen color under the phone's background; null when none shows. */
-  readonly phoneBackdropColor: string | null;
   readonly isReady: boolean;
   readonly setThemeIdForAppearance: (
     appearance: MobileThemeAppearance,
@@ -242,20 +235,7 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     themeIds,
     systemColorPalettes,
   );
-  const phoneBackground = useShownPhoneBackground();
-  const phoneSourceColor = usePhoneBackgroundSourceColor(phoneBackground);
-  const phoneTheme = useMemo(
-    () =>
-      phoneBackground === null
-        ? null
-        : phoneBackgroundThemeVariables({
-            variables: themeVariablesByAppearance[themeAppearance],
-            appearance: themeAppearance,
-            sourceColor: phoneSourceColor,
-          }),
-    [phoneBackground, phoneSourceColor, themeAppearance, themeVariablesByAppearance],
-  );
-  const themeVariables = phoneTheme?.variables ?? themeVariablesByAppearance[themeAppearance];
+  const themeVariables = themeVariablesByAppearance[themeAppearance];
   const activeThemeName = getMobileUniwindThemeName(themeId, themeAppearance);
   const { baseFontSize, codeFontSize, codeWordBreak, terminalFontSize } = preferences;
   const appearance = useMemo(
@@ -361,7 +341,6 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       themeVariables,
       themeVariablesByAppearance,
       systemColorPalettes,
-      phoneBackdropColor: phoneTheme?.backdropColor ?? null,
       isReady,
       setThemeIdForAppearance,
       setThemeIdForBothAppearances,
@@ -391,7 +370,6 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       themeVariables,
       themeVariablesByAppearance,
       systemColorPalettes,
-      phoneTheme,
       isReady,
       setThemeIdForAppearance,
       setThemeIdForBothAppearances,

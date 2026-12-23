@@ -48,7 +48,6 @@ import {
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
 import { supportsAgentAwarenessPush } from "./capabilities";
 import { makeRelayDeviceRegistrationRequest, resolveApsEnvironment } from "./registrationPayload";
-import { isServerPushEnabled } from "../server-push/serverPushConfig";
 
 const REMOTE_ACTIVITY_REGISTRATION_RETRY_MS = 15_000;
 
@@ -209,7 +208,7 @@ export function setAgentAwarenessRelayTokenProvider(
   if (!isExistingIdentity) {
     // An unset JS identity may mean remount; native configure checks the persisted account on cold start.
     if (relayTokenProviderIdentity && identity !== relayTokenProviderIdentity) {
-      if (!isServerPushEnabled()) clearAndroidAgentNotifications();
+      clearAndroidAgentNotifications();
     }
     if (provider) {
       publishWidget({ kind: "loading" });
@@ -223,7 +222,7 @@ export function setAgentAwarenessRelayTokenProvider(
   relayTokenProvider = provider;
   relayTokenProviderIdentity = provider ? (identity ?? null) : null;
   if (!provider) {
-    if (!isServerPushEnabled()) clearAndroidAgentNotifications();
+    clearAndroidAgentNotifications();
     pushTokenSubscription?.remove();
     pushTokenSubscription = null;
     appStateSubscription?.remove();
@@ -303,21 +302,15 @@ const nativePushTokenRegistration = Effect.fn("remoteRegistration.nativePushToke
     const alertsEnabled =
       permissions.granted &&
       (Platform.OS === "android" && Number(Platform.Version) >= 26
-        ? yield* Effect.forEach(["agent-needs-you", "agent-updates"], (id) =>
-            Effect.tryPromise({
-              try: () => Notifications.getNotificationChannelAsync(id),
-              catch: (cause) =>
-                new AgentAwarenessOperationError({
-                  operation: "read-notification-permissions",
-                  cause,
-                }),
-            }),
-          ).pipe(
-            Effect.map((channels) =>
-              channels.some(
-                (channel) => channel?.importance !== Notifications.AndroidImportance.NONE,
-              ),
-            ),
+        ? yield* Effect.tryPromise({
+            try: () => Notifications.getNotificationChannelAsync("agent-alerts"),
+            catch: (cause) =>
+              new AgentAwarenessOperationError({
+                operation: "read-notification-permissions",
+                cause,
+              }),
+          }).pipe(
+            Effect.map((channel) => channel?.importance !== Notifications.AndroidImportance.NONE),
             Effect.orElseSucceed(() => false),
           )
         : true);
@@ -760,7 +753,7 @@ const registerDevice = Effect.fn("remoteRegistration.registerDevice")(function* 
         input.preferencesOverride,
       );
       if (expectedGeneration !== deviceRegistrationGeneration) return;
-      if (relayTokenProvider && relayTokenProviderIdentity && !isServerPushEnabled()) {
+      if (relayTokenProvider && relayTokenProviderIdentity) {
         configureAndroidAgentNotifications(
           deviceId,
           relayTokenProviderIdentity,

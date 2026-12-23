@@ -72,17 +72,12 @@ import {
   type CodexArtifactTemplate,
 } from "@t3tools/shared/codexArtifactTemplates";
 import {
-  askedByBot,
   declinePendingApprovals,
-  pendingRuntimeRequestIds,
-  waitingCards,
   sendApprovalFeedback,
   type ApprovalResponder,
   type ThreadUserInputQuestion,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { useDeadlinePassed } from "../../lib/clock";
-import { useAskingBot } from "./RequestCard";
-import { WaitingRequestCard } from "./threadRequestCard";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
   type BackgroundWorkStopRequest,
@@ -176,7 +171,6 @@ import {
 } from "../../lib/layout";
 import { editPendingThreadMessage } from "../../state/edit-pending-thread-message";
 import { environmentCatalog } from "../../connection/catalog";
-import { useBotForThread } from "../../state/bots";
 import { useThreadDevicePreviewCount } from "../../state/device";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
 import { previewEnvironment, useThreadServerBrowserTabCount } from "../../state/preview";
@@ -262,8 +256,6 @@ import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadHasSubagents, useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
-import type { ScopedCodingThreadSupervisor } from "@t3tools/client-runtime/state/bots";
-import { BotSupervisedBar } from "../bots/BotSupervisedBar";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import { ReadAloudBar } from "../read-aloud/ReadAloudBar";
@@ -276,8 +268,6 @@ import { threadOpens } from "../../state/threadOpens";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
 
 export interface ThreadDetailScreenProps {
-  readonly botSupervisor?: ScopedCodingThreadSupervisor | null;
-  readonly onOpenSupervisorBot?: () => void;
   readonly draftMode?: {
     /** viewportHeight excludes the composer so draft chrome can resize it without feedback. */
     readonly content: (
@@ -507,7 +497,6 @@ function ThreadTimelineFeed(
       : environmentThreadDetails.sequenceAtom(feedProps.detailRef),
   );
   const [feedCache] = useState(createThreadFeedCache);
-  const bot = useBotForThread(feedProps.detailRef);
   const projectedMessages = structure?.projection.messages;
   const pendingCreation =
     pendingCreationMessage !== null &&
@@ -521,7 +510,6 @@ function ThreadTimelineFeed(
     cache: feedCache,
     resolve,
     locale,
-    botThread: bot !== null,
   });
   const pendingAcknowledgments = selectPendingAcknowledgedMessages(acknowledgedMessages, {
     threadKey,
@@ -1048,14 +1036,14 @@ function ThreadDetailBody(
     if (props.creationState?.kind === "failed") {
       return null;
     }
-    // Approvals are answered in the panel above the composer; the pill leads to the questions.
-    const childQuestions = childThreadInputs.filter((child) => !child.hasPendingApprovals);
-    const childInput = childQuestions[0];
+    const childInput = childThreadInputs[0];
     if (childInput && contentPresentationKind === "ready") {
       return {
         kind: "child-input",
-        label: childThreadInputsTitle(childQuestions, messages),
-        accessibilityLabel: gt`Open question from ${{ title: childInput.title }}`,
+        label: childThreadInputsTitle(childThreadInputs, messages),
+        accessibilityLabel: childInput.hasPendingApprovals
+          ? gt`Open approval from ${{ title: childInput.title }}`
+          : gt`Open question from ${{ title: childInput.title }}`,
         onPress: () => {
           Keyboard.dismiss();
           openLinkedThread({ environmentId: childInput.environmentId, threadId: childInput.id });
@@ -1217,20 +1205,9 @@ function ThreadDetailBody(
     readonly collapsed: boolean;
   } | null>(null);
   const activeUserInputRequestId = props.activePendingUserInput?.requestId ?? null;
-  const threadStructure = useQuietThreadStructure(props.selectedThreadDetailRef)?.projection;
-  const dockedCards = waitingCards(
-    threadStructure?.visibleTurnItems ?? [],
-    pendingRuntimeRequestIds(threadStructure?.runtimeRequests ?? []),
-  );
-  const waitingCard = dockedCards[0] ?? null;
-  const askingBotName = useAskingBot(props.environmentId, props.selectedThread.id)?.bot.name;
   const questionInFlow = Platform.OS === "android" && activeUserInputRequestId !== null;
-  const userInputToggled =
-    userInputToggle !== null && userInputToggle.requestId === activeUserInputRequestId;
-  const userInputCollapsed = userInputToggled && userInputToggle.collapsed;
-  // A collapsed question gives the composer back to chat until it is expanded again.
   const composerSlotHidden =
-    (activeUserInputRequestId !== null && !userInputCollapsed) ||
+    activeUserInputRequestId !== null ||
     props.creationState?.kind === "failed" ||
     threadHandoffClosesComposer(props.selectedThread.handoff);
   const pendingMessageEditBlocked =
@@ -1280,6 +1257,9 @@ function ThreadDetailBody(
     setUsageLimitsPanel((current) =>
       current !== null && current.threadKey === threadKey ? null : current,
     );
+  const userInputToggled =
+    userInputToggle !== null && userInputToggle.requestId === activeUserInputRequestId;
+  const userInputCollapsed = userInputToggled && userInputToggle.collapsed;
   // A height React sets from keyboard state lags the sticky translation by a Yoga pass and
   // flashes over the nav header on the way up, so the usage panel reserves the keyboard instead.
   const [lastKnownKeyboardHeight, setLastKnownKeyboardHeight] = useState(0);
@@ -2096,18 +2076,12 @@ function ThreadDetailBody(
                     />
                     <ChildThreadApprovals
                       threadRef={props.selectedThreadDetailRef}
-                      heightStyle={approvalHeightStyle}
+                      maxHeight={pendingUserInputMaxHeight}
                     />
                     <ThreadGuestShareBar
                       threadRef={props.selectedThreadDetailRef}
                       canOperateThread={props.canOperateThread}
                     />
-                    {props.botSupervisor && props.onOpenSupervisorBot ? (
-                      <BotSupervisedBar
-                        supervisor={props.botSupervisor}
-                        onOpenBot={props.onOpenSupervisorBot}
-                      />
-                    ) : null}
                     {props.sideChats?.length ? (
                       <ThreadSideChatsRow
                         sideChats={props.sideChats}
@@ -2190,7 +2164,7 @@ function ThreadDetailBody(
                       environmentId={props.environmentId}
                       threadId={props.selectedThread.id}
                     />
-                    {props.activePendingApproval || props.activePendingUserInput || waitingCard ? (
+                    {props.activePendingApproval || props.activePendingUserInput ? (
                       <Animated.View
                         className="shrink-0 gap-3 px-4 pb-3"
                         style={
@@ -2228,10 +2202,7 @@ function ThreadDetailBody(
                             threadId={props.selectedThread.id}
                             workspaceRoot={props.threadCwd}
                             canOperateThread={props.canOperateThread}
-                            pendingUserInput={askedByBot(
-                              props.activePendingUserInput,
-                              askingBotName,
-                            )}
+                            pendingUserInput={props.activePendingUserInput}
                             maxHeight={pendingUserInputMaxHeight}
                             collapsed={userInputCollapsed}
                             onToggleCollapsed={handleToggleUserInputCollapsed}
@@ -2251,15 +2222,6 @@ function ThreadDetailBody(
                             onChangeCustomAnswer={props.onChangeUserInputCustomAnswer}
                             onSubmit={props.onSubmitUserInput}
                             onDismiss={props.onDismissUserInput}
-                          />
-                        ) : null}
-                        {!props.activePendingApproval &&
-                        !props.activePendingUserInput &&
-                        waitingCard ? (
-                          <WaitingRequestCard
-                            environmentId={props.environmentId}
-                            projectedItem={waitingCard}
-                            waitingCount={dockedCards.length}
                           />
                         ) : null}
                       </Animated.View>

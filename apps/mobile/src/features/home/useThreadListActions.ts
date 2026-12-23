@@ -1,5 +1,4 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { botsIndexAtom } from "../../state/bots";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { getThreadListOrderedSection } from "@t3tools/client-runtime/state/thread-list";
@@ -887,7 +886,6 @@ export function useThreadListActions(): {
       section,
       now: new Date().toISOString(),
       queuedThreadKeys: appAtomRegistry.get(queuedThreadKeysAtom),
-      supervisorByCodingThreadKey: appAtomRegistry.get(botsIndexAtom).supervisorByCodingThreadKey,
     });
     const assignments = createThreadMovePlanner({
       allThreads: shells,

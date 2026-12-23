@@ -20,7 +20,6 @@ import { getMobileUniwindThemeName } from "../../../../lib/mobileThemeRuntime";
 import type { MessageResolver } from "../../../../i18n/messages";
 import { cn } from "../../../../lib/cn";
 import { useAppearancePreferences } from "../AppearancePreferencesProvider";
-import { PhoneThemeGrid } from "../../../phone-background/PhoneThemeGrid";
 
 const THEME_NAMES: Readonly<Record<string, string | Msg>> = {
   grove: msg({ context: "color theme name" })`Grove`,
@@ -346,7 +345,7 @@ export function ThemeAppearanceSection() {
 
       <View className="gap-3">
         <SectionLabel>{gt`Themes`}</SectionLabel>
-        <PhoneThemeGrid>
+        <View className="flex-row flex-wrap gap-3">
           {MOBILE_THEME_OPTIONS.filter(
             (theme) => theme.id !== "material-you" || systemColorsAvailable,
           ).map((theme) => (
@@ -361,7 +360,7 @@ export function ThemeAppearanceSection() {
               themeId={theme.id}
             />
           ))}
-        </PhoneThemeGrid>
+        </View>
       </View>
     </View>
   );

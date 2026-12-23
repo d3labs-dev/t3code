@@ -40,13 +40,18 @@ export type McpSignInTarget =
 
 /**
  * Signs an agent's MCP server in from the notice that says it needs one, or one of the
- * environment's servers from Settings → Tools.
+ * environment's servers from Settings → Tools. The user approves in a browser, then pastes back
+ * the address it lands on, which is often a localhost page on another machine.
  */
 export function McpSignInSheet(props: {
   readonly environmentId: EnvironmentId;
   readonly target: McpSignInTarget;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
+  const insets = useSafeAreaInsets();
+  const { server } = props.target;
   const start = useAtomCommand(threadEnvironment.mcpSignInStart, {
     label: "start MCP sign-in",
     reportFailure: false,
@@ -67,60 +72,19 @@ export function McpSignInSheet(props: {
     reportFailure: false,
     reportDefect: false,
   });
-  const { environmentId, target } = props;
+  const target = props.target;
   const gateway = "gateway" in target;
   const gatewayInput = {
-    server: target.server,
+    server,
     ...(gateway && target.projectId !== undefined ? { projectId: target.projectId } : {}),
   };
-  return (
-    <McpPasteBackSignInSheet
-      environmentId={environmentId}
-      server={target.server}
-      offerDismiss={!gateway}
-      start={() =>
-        gateway
-          ? startGateway({ environmentId, input: gatewayInput })
-          : start({ environmentId, input: target })
-      }
-      complete={(callbackUrl) =>
-        gateway
-          ? completeGateway({ environmentId, input: { ...gatewayInput, callbackUrl } })
-          : complete({ environmentId, input: { ...target, callbackUrl } })
-      }
-      onClose={props.onClose}
-    />
-  );
-}
-
-/**
- * The paste-back sign-in for an MCP server: the user approves in a browser, then pastes back
- * the address it lands on, which is often a localhost page on another machine. Callers decide
- * who signs in, the agent or T3.
- */
-export function McpPasteBackSignInSheet(props: {
-  readonly environmentId: EnvironmentId;
-  readonly server: string;
-  /** Offers to stop the notice, for a sign-in an agent asked for. */
-  readonly offerDismiss: boolean;
-  /** The page to approve on; a null page means the server is already signed in. */
-  readonly start: () => Promise<
-    AtomCommandResult<{ readonly authorizationUrl: string | null }, unknown>
-  >;
-  readonly complete: (callbackUrl: string) => Promise<AtomCommandResult<unknown, unknown>>;
-  readonly onClose: () => void;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  const insets = useSafeAreaInsets();
-  const { server, start, complete } = props;
-  const canDismiss =
-    useEnvironmentScope(props.environmentId, AuthSettingsWriteScope) && props.offerDismiss;
+  const canDismiss = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
   const dismissedServers = settings?.dismissedMcpSignIns;
   // A server T3 gives agents is switched in Settings; the agent's own one is turned off.
   // Codex config overrides split keys on every dot, so a dotted name cannot be turned off there.
-  const ownServer = settings != null && !isT3McpServer(settings, server) && !server.includes(".");
+  const ownServer =
+    !gateway && settings != null && !isT3McpServer(settings, server) && !server.includes(".");
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     label: "stop MCP sign-in notices",
     reportFailure: false,
@@ -144,7 +108,7 @@ export function McpPasteBackSignInSheet(props: {
         m(msg("The sign-in couldn't continue. Try again.")),
     );
   };
-  // The command records the sign-in, which every place that shows the server then reflects.
+  // The command marks the server signed in for the thread, which every notice about it shows.
   const signedIn = () => {
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     close();
@@ -154,7 +118,9 @@ export function McpPasteBackSignInSheet(props: {
     setError(null);
     let page = url;
     if (page === null) {
-      const result = await start();
+      const result = gateway
+        ? await startGateway({ environmentId: props.environmentId, input: gatewayInput })
+        : await start({ environmentId: props.environmentId, input: target });
       if (closed.current) return;
       if (result._tag === "Failure") {
         setBusy(false);
@@ -179,7 +145,15 @@ export function McpPasteBackSignInSheet(props: {
     if (pasted.length === 0) return;
     setBusy(true);
     setError(null);
-    const result = await complete(pasted);
+    const result = gateway
+      ? await completeGateway({
+          environmentId: props.environmentId,
+          input: { ...gatewayInput, callbackUrl: pasted },
+        })
+      : await complete({
+          environmentId: props.environmentId,
+          input: { ...target, callbackUrl: pasted },
+        });
     if (closed.current) return;
     setBusy(false);
     if (result._tag === "Success") signedIn();
@@ -269,7 +243,10 @@ export function McpPasteBackSignInSheet(props: {
             }}
             fullWidth
           />
-        ) : canDismiss && dismissedServers !== undefined && !dismissedServers.includes(server) ? (
+        ) : !gateway &&
+          canDismiss &&
+          dismissedServers !== undefined &&
+          !dismissedServers.includes(server) ? (
           <Button
             label={gt`Don't ask again`}
             tone="secondary"

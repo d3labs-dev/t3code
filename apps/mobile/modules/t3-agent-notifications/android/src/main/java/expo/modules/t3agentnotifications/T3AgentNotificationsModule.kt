@@ -30,36 +30,6 @@ class T3AgentNotificationsModule : Module() {
       appContext.reactContext?.let { AgentNotifications.showcase(it, scheme, data) }
     }
 
-    AsyncFunction("saveBotAvatar") { reference: String, dataUrl: String ->
-      appContext.reactContext?.let { AgentNotifications.saveBotAvatar(it, reference, dataUrl) }
-    }
-
-    Function("saveBotFaces") { facesJson: String ->
-      appContext.reactContext?.let { BotFaces.save(it, facesJson) }
-    }
-
-    Events("onAlertRead")
-
-    OnStartObserving("onAlertRead") {
-      AgentNotifications.readListener = { sendEvent("onAlertRead") }
-    }
-
-    OnStopObserving("onAlertRead") {
-      AgentNotifications.readListener = null
-    }
-
-    Function("pendingAlertReads") {
-      appContext.reactContext?.let { context ->
-        AgentNotifications.pendingReads(context).map { (group, readAt) ->
-          mapOf("group" to group, "readAt" to readAt.toDouble())
-        }
-      }.orEmpty()
-    }
-
-    Function("forgetAlertRead") { group: String, readAt: Double ->
-      appContext.reactContext?.let { AgentNotifications.forgetRead(it, group, readAt.toLong()) }
-    }
-
     Function("setThreadOnScreen") { path: String? ->
       AgentNotifications.setThreadOnScreen(path)
     }
