@@ -371,7 +371,12 @@ const ASSISTANT_OUTER_COMPACT = {
   paddingBottom: 4,
   gap: 8,
 } as const;
-const RUN_FOLD_OUTER = { paddingLeft: 16, paddingRight: 16, paddingTop: 4 } as const;
+const RUN_FOLD_OUTER = {
+  paddingLeft: 16,
+  paddingRight: 16,
+  paddingTop: 4,
+  paddingBottom: 5,
+} as const;
 const RUN_FOLD_ROW = {
   minHeight: 40,
   flexDirection: "row",
@@ -380,7 +385,6 @@ const RUN_FOLD_ROW = {
   paddingLeft: 8,
   paddingRight: 8,
 } as const;
-const RUN_FOLD_DIVIDER = { height: 1, marginBottom: 4 } as const;
 const RUN_FOLD_SKELETON_OUTER = {
   gap: 8,
   paddingLeft: 12,
@@ -419,7 +423,6 @@ const SENT_MESSAGE_OUTER = {
 
 interface TimelineThemeStyles {
   readonly userBubble: { readonly background: string; readonly cornerRadius: 20 };
-  readonly divider: { readonly background: string };
   readonly skeletonIcon: { readonly background: string; readonly cornerRadius: 4 };
   readonly skeletonBar: { readonly background: string; readonly cornerRadius: 5 };
 }
@@ -429,7 +432,6 @@ function getTimelineThemeStyles(theme: Theme): TimelineThemeStyles {
   if (cached === undefined) {
     cached = {
       userBubble: { background: theme.userBubble, cornerRadius: 20 },
-      divider: { background: theme.borderSubtle },
       skeletonIcon: { background: theme.subtleStrong, cornerRadius: 4 },
       skeletonBar: { background: theme.subtleStrong, cornerRadius: 5 },
     };
@@ -1116,7 +1118,6 @@ const RunFold = memo(function RunFold(props: {
           ))}
         </View>
       ) : null}
-      <View layout={RUN_FOLD_DIVIDER} style={styles.divider} />
     </View>
   );
 });
