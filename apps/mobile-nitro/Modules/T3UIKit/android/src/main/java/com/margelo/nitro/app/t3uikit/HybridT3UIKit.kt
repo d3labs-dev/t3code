@@ -50,6 +50,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import androidx.fragment.app.FragmentActivity
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -74,7 +75,9 @@ import com.margelo.nitro.renderer.ActivityAttachment
 import com.margelo.nitro.renderer.AndroidHost
 import com.margelo.nitro.renderer.HybridViewController
 import com.margelo.nitro.renderer.HybridViewControllerSpec
+import com.margelo.nitro.renderer.HybridViewSpec
 import com.margelo.nitro.renderer.ListScrollActivity
+import com.margelo.nitro.renderer.NativeView
 import com.margelo.nitro.renderer.TextInputColors
 import com.margelo.nitro.renderer.TextInputTheme
 import java.io.File
@@ -1418,6 +1421,15 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
   }
 
   override fun isListScrolling(): Boolean = ListScrollActivity.isScrolling
+
+  override fun setLongPressAction(view: HybridViewSpec, label: String, onAction: Callback<() -> Unit>) {
+    ViewCompat.replaceAccessibilityAction(
+      (view as NativeView).nativeState.view, AccessibilityActionCompat.ACTION_LONG_CLICK, label,
+    ) { _, _ ->
+      onAction.callAndForget()
+      true
+    }
+  }
 
   override fun bottomBarLine(): Double? =
     AndroidNavigationChrome.bottomChromeLinePx.takeIf { it >= 0 }

@@ -182,7 +182,6 @@ it("lists the Bot's coding threads and peer tasks once each, leaving subagents t
       id: BotTaskId.make("peer-task"),
       requesterBotId: peerId,
       targetBotId: botId,
-      mode: "help",
       parentTaskId: null,
       targetThreadId: ThreadId.make("peer-thread"),
       brief: "Fix the login bug\nThe session cookie expires early.",

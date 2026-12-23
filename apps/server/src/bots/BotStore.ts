@@ -151,7 +151,6 @@ const TASK_COLUMNS = `
   kind,
   requester_bot_id AS "requesterBotId",
   target_bot_id AS "targetBotId",
-  mode,
   target_thread_id AS "targetThreadId",
   parent_task_id AS "parentTaskId",
   brief,
@@ -309,19 +308,16 @@ export class BotStore extends Context.Service<
       readonly runId: RunId;
     }) => Effect.Effect<void, BotStoreError>;
     readonly getTask: (taskId: BotTaskId) => Effect.Effect<Option.Option<BotTask>, BotStoreError>;
-    /** Returns the task only when it moved from one of `from`, so each close acts once. */
+    /**
+     * Returns the task only when it moved from one of `from`, so each close acts once. A Bot task
+     * closed as `open` has its result and stays held until its target has told the user.
+     */
     readonly closeTask: (input: {
       readonly taskId: BotTaskId;
       readonly from: ReadonlyArray<BotTaskStatus>;
-      readonly status: Exclude<BotTaskStatus, "open">;
+      readonly status: BotTaskStatus;
       readonly result: string | null;
       readonly closedAt: IsoDateTime;
-    }) => Effect.Effect<Option.Option<BotTask>, BotStoreError>;
-    /** Returns the task only when it is an unfinished Bot task between these two, now a handover. */
-    readonly handOverTask: (input: {
-      readonly taskId: BotTaskId;
-      readonly requesterBotId: BotId;
-      readonly targetBotId: BotId;
     }) => Effect.Effect<Option.Option<BotTask>, BotStoreError>;
     /** Tasks the Bot requested or received, newest first. */
     readonly listTasksForBot: (
@@ -342,8 +338,8 @@ export class BotStore extends Context.Service<
     readonly listOpenTasks: () => Effect.Effect<ReadonlyArray<StoredTask>, BotStoreError>;
     /**
      * Open tasks whose outcome the Bot still owes the user, oldest first: help it asked a peer for
-     * and coding threads it set working. A handover's peer reports itself, a blocked task already
-     * woke the Bot to report it, and a stale one woke it to say so.
+     * and coding threads it set working. A blocked task already woke the Bot to report it, and a
+     * stale one woke it to say so.
      */
     readonly listAwaitedTasks: (
       requesterBotId: BotId,
@@ -429,9 +425,6 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
       }
       if (!(yield* hasColumn(sql, "bot_tasks", "outcome_key"))) {
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN outcome_key TEXT`;
-      }
-      if (!(yield* hasColumn(sql, "bot_tasks", "mode"))) {
-        yield* sql`ALTER TABLE bot_tasks ADD COLUMN mode TEXT NOT NULL DEFAULT 'help'`;
       }
       if (!(yield* hasColumn(sql, "bot_tasks", "outcome_run_id"))) {
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN outcome_run_id TEXT`;
@@ -559,7 +552,6 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       kind TEXT NOT NULL,
       requester_bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
       target_bot_id TEXT,
-      mode TEXT NOT NULL DEFAULT 'help',
       target_thread_id TEXT NOT NULL,
       parent_task_id TEXT,
       brief TEXT NOT NULL,
@@ -850,7 +842,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
 
   const openForBot = (botId: string) => sql`
     (requester_bot_id = ${botId} OR target_bot_id = ${botId})
-    AND ${sql.literal(UNFINISHED_TASK)}
+    AND ${sql.literal(UNFINISHED_TASK)} AND (status = 'blocked' OR result IS NULL)
   `;
 
   const selectOpenLinkedThreadTasks = SqlSchema.findAll({
@@ -882,7 +874,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     execute: (botId) => sql`
       SELECT ${sql.literal(TASK_COLUMNS)}
       FROM bot_tasks
-      WHERE requester_bot_id = ${botId} AND status = 'open' AND mode = 'help'
+      WHERE requester_bot_id = ${botId} AND status = 'open'
         AND stale_woken_at IS NULL
       ORDER BY created_at ASC, rowid ASC
     `,
@@ -1179,7 +1171,6 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
           kind: task.kind,
           requester_bot_id: task.requesterBotId,
           target_bot_id: task.kind === "bot" ? task.targetBotId : null,
-          mode: task.kind === "bot" ? task.mode : "help",
           target_thread_id: task.targetThreadId,
           parent_task_id: task.kind === "bot" ? task.parentTaskId : null,
           brief: task.brief,
@@ -1259,7 +1250,8 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     function* (input) {
       yield* sql`
         UPDATE bot_tasks SET outcome_key = ${input.outcomeKey}, outcome_run_id = ${input.runId}
-        WHERE task_id = ${input.taskId} AND coalesce(outcome_key, ${input.outcomeKey}) = ${input.outcomeKey}
+        WHERE task_id = ${input.taskId}
+          AND (kind = 'bot' OR coalesce(outcome_key, ${input.outcomeKey}) = ${input.outcomeKey})
       `;
     },
     mapError("recordOwedRun"),
@@ -1355,22 +1347,6 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
       `;
     return moved.length === 0 ? Option.none() : yield* getTask(input.taskId);
   }, mapError("closeTask"));
-
-  const handOverTask: BotStore["Service"]["handOverTask"] = Effect.fn("BotStore.handOverTask")(
-    function* (input) {
-      const moved = yield* sql`
-        UPDATE bot_tasks SET mode = 'handover'
-        WHERE task_id = ${input.taskId}
-          AND kind = 'bot'
-          AND requester_bot_id = ${input.requesterBotId}
-          AND target_bot_id = ${input.targetBotId}
-          AND status IN ('open', 'blocked')
-        RETURNING task_id
-      `;
-      return moved.length === 0 ? Option.none() : yield* getTask(input.taskId);
-    },
-    mapError("handOverTask"),
-  );
 
   const listTasksForBot: BotStore["Service"]["listTasksForBot"] = Effect.fn(
     "BotStore.listTasksForBot",
@@ -1662,7 +1638,6 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     clearNextModel,
     getTask,
     closeTask,
-    handOverTask,
     listTasksForBot,
     listPeerTasks,
     findOpenTasksByTargetThread,

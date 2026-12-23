@@ -165,13 +165,6 @@ const BotTaskFields = {
 };
 
 /**
- * `help` keeps the requester responsible: the result comes back to it and it tells the user.
- * `handover` makes the peer responsible: it tells the user itself and the requester hears nothing.
- */
-export const BotTaskMode = Schema.Literals(["help", "handover"]);
-export type BotTaskMode = typeof BotTaskMode.Type;
-
-/**
  * Work a Bot waits on. A peer Bot closes a `bot` task with `bot_done`; a supervised coding
  * thread can't speak, so its one `thread` task per Bot closes when the thread comes to rest and
  * reopens when the Bot sends it more work.
@@ -180,7 +173,6 @@ export const BotTask = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("bot"),
     targetBotId: BotId,
-    mode: BotTaskMode,
     /** The task the requester was serving when it handed this one on. */
     parentTaskId: Schema.NullOr(BotTaskId),
     ...BotTaskFields,
@@ -409,15 +401,7 @@ export const BotTaskInput = Schema.Struct({
   fromBotId: BotId,
   to: BotSlug,
   brief: TrimmedNonEmptyString,
-  mode: Schema.optionalKey(BotTaskMode).annotate({
-    description:
-      "help (default): you stay responsible; the result comes back here and you tell the user. handover: the peer owns the goal and tells the user itself; you hear nothing more.",
-  }),
   parentTaskId: Schema.optionalKey(BotTaskId),
-  taskId: Schema.optionalKey(BotTaskId).annotate({
-    description:
-      "An open help task you asked `to` for. With mode: handover it becomes a handover, and `brief` is your note to the peer.",
-  }),
   staleAfterMinutes: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: BOT_TASK_MAX_STALE_AFTER_MINUTES })),
   ).annotate({
@@ -441,6 +425,10 @@ export const BotDoneInput = Schema.Struct({
   }),
   link: Schema.optionalKey(TrimmedNonEmptyString).annotate({
     description: "The PR or preview that holds the full result.",
+  }),
+  userFollowedHere: Schema.Boolean.annotate({
+    description:
+      "Did the user write about this task, or answer a card or approval about it, in this chat? If unsure, false.",
   }),
 });
 export type BotDoneInput = typeof BotDoneInput.Type;

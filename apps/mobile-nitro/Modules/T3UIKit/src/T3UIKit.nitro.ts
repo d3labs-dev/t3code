@@ -362,6 +362,9 @@ export declare class T3UIKit extends HybridObject {
    */
   setAndroidNavigationStyle(style: string): void;
 
+  /** Tells screen readers what a view's long press does, and lets them run it. */
+  setLongPressAction(view: View, label: string, onAction: () => void): void;
+
   /**
    * How far, in points/dp, above the window's bottom edge the app's tab bar ends where it sits
    * beside content rather than below it: the iPhone Duo's rail, or an Android split's sidebar.

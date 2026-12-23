@@ -8,6 +8,7 @@ import {
   matchesBotSearch,
   type ScopedBotEntry,
 } from "@t3tools/client-runtime/state/bots";
+import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
@@ -21,7 +22,6 @@ import { botsEnvironment } from "../../state/bots.ts";
 import { workspaceConnections } from "../../state/threadList.ts";
 import { useFloatingBottom, useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { Button } from "../../ui/Button.tsx";
-import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
@@ -29,6 +29,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { useTextRoles } from "../../ui/typography.ts";
+import { impactHaptic, setLongPressAction } from "../../ui/uikit.ts";
 import { FoldHeader, HomeEmptyState } from "../home/ThreadListParts.tsx";
 import { attentionAtom } from "./botActivity.ts";
 import { BotAvatar } from "./BotAvatar.tsx";
@@ -41,6 +42,7 @@ const keyOf = ({ environmentId, bot }: ScopedBotEntry) => botKey(environmentId, 
 export function BotsScreen() {
   const theme = useTheme();
   const m = useMessages();
+  const size = useTextRoles();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const splitRole = useSplitRole();
   const splitExpanded = useIsSplitExpanded();
@@ -78,6 +80,7 @@ export function BotsScreen() {
       key={keyOf(entry)}
       entry={entry}
       attention={attentionOf(attention, entry)}
+      featured={entry === primary}
       selected={inSidebar && openChat === entry.bot.threadId}
       onPress={() =>
         selectSplitDetail(navigation, splitRole, "Thread", {
@@ -118,14 +121,24 @@ export function BotsScreen() {
           background={background}
         >
           {waiting.length === 0 ? null : (
-            <GroupedSection title={m(msg("Waiting on you"))}>{waiting.map(row)}</GroupedSection>
+            <View layout={{ gap: 8 }}>
+              <Text
+                fontSize={size("footnote")}
+                fontWeight="medium"
+                color={theme.muted}
+                layout={{ paddingLeft: 16 }}
+              >
+                {m(msg("Waiting on you"))}
+              </Text>
+              <View>{waiting.map(row)}</View>
+            </View>
           )}
-          {primary === null ? null : <GroupedSection>{row(primary)}</GroupedSection>}
+          {primary === null ? null : row(primary)}
           {groups.map((group) => {
             const key = group.name ?? "";
             const open = !named || !folded.has(key);
             return (
-              <View key={key} layout={{ gap: 8 }}>
+              <View key={key}>
                 {named ? (
                   <FoldHeader
                     title={group.name ?? m(msg("Ungrouped"))}
@@ -136,14 +149,12 @@ export function BotsScreen() {
                     inset={16}
                   />
                 ) : null}
-                {open && group.bots.length > 0 ? (
-                  <GroupedSection>{group.bots.map(row)}</GroupedSection>
-                ) : null}
+                {open ? group.bots.map(row) : null}
               </View>
             );
           })}
           {archived.length === 0 ? null : (
-            <View layout={{ gap: 8 }}>
+            <View>
               <FoldHeader
                 title={m(msg({ context: "Bots put away" })`Archived`)}
                 count={archived.length}
@@ -152,7 +163,7 @@ export function BotsScreen() {
                 color={theme.muted}
                 inset={16}
               />
-              {showsArchived ? <GroupedSection>{archived.map(row)}</GroupedSection> : null}
+              {showsArchived ? archived.map(row) : null}
             </View>
           )}
         </ScrollPage>
@@ -245,6 +256,7 @@ function NoBots(props: {
 function BotRow(props: {
   readonly entry: ScopedBotEntry;
   readonly attention: BotAttention;
+  readonly featured: boolean;
   readonly selected: boolean;
   readonly onPress: () => void;
   readonly onSettings: () => void;
@@ -257,7 +269,14 @@ function BotRow(props: {
   const subtitle = botSubtitle(props.entry, props.attention, m);
   return (
     <Pressable
+      ref={(row) => {
+        if (row !== null) setLongPressAction(row, m(msg("Open settings")), props.onSettings);
+      }}
       onPress={props.onPress}
+      onLongPress={() => {
+        impactHaptic();
+        props.onSettings();
+      }}
       layout={{
         flexDirection: "row",
         alignItems: "center",
@@ -268,7 +287,14 @@ function BotRow(props: {
         paddingTop: 10,
         paddingBottom: 10,
       }}
-      {...(props.selected ? { style: { background: theme.splitSelection } } : {})}
+      style={{
+        cornerRadius: 16,
+        background: props.selected
+          ? theme.splitSelection
+          : props.featured
+            ? themeColorWithAlpha(theme.foreground, 0.05)
+            : theme.screenClear,
+      }}
     >
       <BotAvatar
         environmentId={props.entry.environmentId}
@@ -296,22 +322,7 @@ function BotRow(props: {
           </Text>
         )}
       </View>
-      {archived ? (
-        <RestoreButton entry={props.entry} />
-      ) : (
-        <>
-          <AttentionMark {...props} />
-          <View layout={{ width: 36, height: 44, alignItems: "center", justifyContent: "center" }}>
-            <Icon name="slider.horizontal.3" size={18} color={theme.iconMuted} />
-            <MenuOverlay
-              items={[]}
-              onSelect={() => {}}
-              onPress={props.onSettings}
-              accessibilityTitle={m(msg`${{ name: bot.name }} settings`)}
-            />
-          </View>
-        </>
-      )}
+      {archived ? <RestoreButton entry={props.entry} /> : <AttentionMark {...props} />}
     </Pressable>
   );
 }

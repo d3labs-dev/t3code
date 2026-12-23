@@ -302,7 +302,6 @@ it.effect(
               id: BotTaskId.make(id),
               requesterBotId: lead.id,
               targetBotId: bot.id,
-              mode: "help",
               targetThreadId: oldThreadId,
               parentTaskId: null,
               brief: "Check the notes.",

@@ -137,7 +137,7 @@ export function useBotFaceSvg(props: BotFaceProps): string {
     paint: botAvatarPaint(bot?.color ?? BOT_THEME_COLOR, visualStyle, theme.variables),
     size: props.size,
     muted,
-    dot: color === null ? null : { color, ring: theme.groupedCard },
+    dotColor: color,
   });
 }
 
