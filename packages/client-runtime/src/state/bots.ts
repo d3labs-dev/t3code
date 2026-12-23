@@ -34,6 +34,7 @@ import {
   threadFollowsConnection,
 } from "./models.ts";
 import { persistQuery } from "./queryPersistence.ts";
+import { effectiveSnoozed } from "./threadSettled.ts";
 import { resolveThreadActivityTimestamp } from "./threadSort.ts";
 import {
   createEnvironmentRpcCommand,
@@ -571,6 +572,24 @@ export function withoutBotsModeThreads<
       ),
   );
   return kept.length === threads.length ? threads : kept;
+}
+
+/** The threads a Bot started that sit in the Bots shelf: not pinned, snoozed, settled or archived. */
+export function botsShelfThreads(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  supervisorByCodingThreadKey: BotsIndex["supervisorByCodingThreadKey"],
+  now: string,
+): ReadonlyArray<EnvironmentThreadShell> {
+  return threads.filter(
+    (thread) =>
+      supervisorByCodingThreadKey.has(
+        scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+      ) &&
+      thread.archivedAt === null &&
+      thread.pinnedAt == null &&
+      thread.settledOverride !== "settled" &&
+      !effectiveSnoozed(thread, { now }),
+  );
 }
 
 /** A Bot's block in the Bots shelf: the threads it started, newest activity first. */

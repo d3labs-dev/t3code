@@ -18,6 +18,7 @@ import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";
 
 import { m } from "../../i18n/messages.ts";
+import { supervisorByThreadKeyAtom } from "../../state/bots.ts";
 import { readPreferences } from "../../state/preferences.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -812,6 +813,7 @@ export async function moveThread(input: Thread, direction: ThreadMoveDestination
     threads: appAtomRegistry.get(steadyNavigationThreadShellsAtom),
     section,
     now: nowIso,
+    supervisorByCodingThreadKey: appAtomRegistry.get(supervisorByThreadKeyAtom),
   });
   const assignments = createThreadMovePlanner({
     allThreads: shells,

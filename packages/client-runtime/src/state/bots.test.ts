@@ -33,12 +33,14 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { scopedThreadKey } from "../environment/scoped.ts";
 import type * as RpcSession from "../rpc/session.ts";
+import { previewThreads } from "../threadRowPreviewThreads.ts";
 import { EnvironmentQueryStore } from "./queryPersistence.ts";
 import {
   type BotAttention,
   botAttention,
   botAttentionByKey,
   botKey,
+  botsShelfThreads,
   botWorkToday,
   createBotsEnvironmentAtoms,
   groupBotsForSidebar,
@@ -48,6 +50,7 @@ import {
   type ScopedBotEntry,
   withoutBotsModeThreads,
 } from "./bots.ts";
+import { threadDragAction } from "./threadOrder.ts";
 
 const local = EnvironmentId.make("local");
 const remote = EnvironmentId.make("remote");
@@ -429,6 +432,61 @@ describe("withoutBotsModeThreads", () => {
     expect(
       withoutBotsModeThreads([botThread, backingThread, codingThread, sameIdsElsewhere], index),
     ).toEqual([codingThread, sameIdsElsewhere]);
+  });
+});
+
+describe("Bots shelf", () => {
+  const now = "2026-11-26T12:00:00.000Z";
+
+  it("holds a Bot's open threads until they are pinned, snoozed, settled or archived", () => {
+    const scout = bot("scout");
+    const [sample] = previewThreads({
+      environmentId: local,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      now: Date.parse(now),
+      random: null,
+    });
+    const thread = (id: string, state: Partial<(typeof sample & {})["thread"]> = {}) => ({
+      ...sample!.thread,
+      id: ThreadId.make(id),
+      pinnedAt: null,
+      settledOverride: null,
+      archivedAt: null,
+      ...state,
+    });
+    const threads = [
+      thread("mine"),
+      thread("open"),
+      thread("pinned", { pinnedAt: now }),
+      thread("snoozed", { snoozedUntil: "2026-11-27T12:00:00.000Z", snoozedAt: now }),
+      thread("settled", { settledOverride: "settled" }),
+      thread("archived", { archivedAt: now }),
+    ];
+    const { supervisorByCodingThreadKey } = indexBotsAcrossEnvironments([
+      [
+        local,
+        listResult({
+          bots: [{ bot: scout, status: "idle", since: 0 }],
+          codingThreads: threads.slice(1).map(({ id }) => link(scout, id, "open", 10)),
+        }),
+      ],
+    ]);
+
+    expect(botsShelfThreads(threads, supervisorByCodingThreadKey, now).map(({ id }) => id)).toEqual(
+      ["open"],
+    );
+  });
+
+  it("lets its threads be dragged to Pinned or Settled, and nothing be dragged in", () => {
+    const from = (source: "pinned" | "active" | "bots" | "snoozed" | "settled") =>
+      (["pinned", "active", "bots", "settled"] as const).filter(
+        (destination) => threadDragAction(source, destination) !== null,
+      );
+
+    expect(from("bots")).toEqual(["pinned", "settled"]);
+    for (const source of ["pinned", "active", "snoozed", "settled"] as const) {
+      expect(from(source)).not.toContain("bots");
+    }
   });
 });
 

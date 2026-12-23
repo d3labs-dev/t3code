@@ -1,3 +1,4 @@
+import type { ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
 import type { HomeProjectScope } from "@t3tools/client-runtime/state/home-project-scopes";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import {
@@ -28,12 +29,14 @@ import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme, type Theme } from "../../ui/theme.ts";
 import { alert } from "../../ui/uikit.ts";
+import { BotAvatar } from "../bots/BotAvatar.tsx";
 import { ThreadGroupIcon, ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { runThreadGroupHeadingAction, ungroupThreadGroup } from "./threadGroupActions.ts";
 import { chooseCustomSnooze } from "./threadListActions.ts";
 
 const SHELF_LABELS = {
   working: msg({ context: "thread list section" })`Working`,
+  bots: msg({ context: "thread list section" })`Bots`,
   snoozed: msg({ context: "thread list section" })`Snoozed`,
   settled: msg({ context: "thread list section" })`Settled`,
 } as const;
@@ -46,6 +49,7 @@ export const SHELF_MIN_HEIGHT = 32;
 export function ShelfHeader(props: {
   readonly kind: keyof typeof SHELF_LABELS;
   readonly count: number;
+  readonly dot: ProjectFolderDot | null;
   readonly expanded: boolean;
   readonly onToggle: () => void;
   /** On the split view's drawer surface, where apps/mobile uses the drawer's own roles. */
@@ -53,7 +57,31 @@ export function ShelfHeader(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const color = props.sidebarPane === true ? theme.drawerForegroundMuted : theme.muted;
+  const sidebarPane = props.sidebarPane === true;
+  return (
+    <FoldHeader
+      title={m(SHELF_LABELS[props.kind])}
+      count={props.count}
+      dot={props.dot}
+      expanded={props.expanded}
+      onToggle={props.onToggle}
+      color={sidebarPane ? theme.drawerForegroundMuted : theme.muted}
+      inset={sidebarPane ? SIDEBAR_EDGE_INSET : 20}
+    />
+  );
+}
+
+export function FoldHeader(props: {
+  readonly title: string;
+  readonly count: number;
+  readonly dot?: ProjectFolderDot | null;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+  readonly color: string;
+  readonly inset: number;
+}) {
+  const theme = useTheme();
+  const { color } = props;
   return (
     <Pressable
       onPress={props.onToggle}
@@ -62,8 +90,8 @@ export function ShelfHeader(props: {
         alignItems: "center",
         gap: 8,
         minHeight: SHELF_MIN_HEIGHT,
-        paddingLeft: props.sidebarPane === true ? SIDEBAR_EDGE_INSET : 20,
-        paddingRight: props.sidebarPane === true ? SIDEBAR_EDGE_INSET : 20,
+        paddingLeft: props.inset,
+        paddingRight: props.inset,
       }}
     >
       <Text
@@ -74,8 +102,14 @@ export function ShelfHeader(props: {
         iosRenderer="core-text"
         layout={{ flex: 1 }}
       >
-        {m(SHELF_LABELS[props.kind])}
+        {props.title}
       </Text>
+      {props.dot ? (
+        <View
+          layout={GROUP_DOT_LAYOUT}
+          style={{ background: FOLDER_DOT_COLOR[props.dot](theme), cornerRadius: 3 }}
+        />
+      ) : null}
       <Text fontSize={13} color={color}>
         {String(props.count)}
       </Text>
@@ -127,6 +161,8 @@ const GROUP_PRESSABLE_LAYOUT = {
  */
 export function ThreadGroupHeader(props: {
   readonly heading: ThreadListGroupHeading;
+  /** Set for a Bot's block in the Bots shelf: its face leads, and the block has no actions. */
+  readonly bot: ScopedBotEntry | null;
   readonly sharedWakeLabelText: string | undefined;
   /** Every machine under the heading lets this connection change its threads. */
   readonly canEdit: boolean;
@@ -199,6 +235,7 @@ export function ThreadGroupHeader(props: {
   };
   // The long-press menu lists the snooze presets in a submenu.
   const contextMenuItems = (): ReadonlyArray<MenuEntry> => {
+    if (props.bot !== null) return [];
     if (snoozed) return [...leadingEntries, wakeEntry, ...editEntries];
     const presets = resolveThreadListSnoozePresets(
       { secondary: "snooze", now: new Date().toISOString(), presets: props.snoozePresetSettings },
@@ -293,7 +330,8 @@ export function ThreadGroupHeader(props: {
         alignItems: "center",
         marginTop: 4,
         paddingLeft: 20,
-        paddingRight: sidebarPane ? 12 : 4,
+        // Without the ⋯ button, a Bot's count ends where its rows' status does.
+        paddingRight: props.bot !== null ? (sidebarPane ? 14.5 : 16) : sidebarPane ? 12 : 4,
       }}
     >
       {heading.group.icon && heading.group.icon.kind !== "emoji" ? (
@@ -313,7 +351,11 @@ export function ThreadGroupHeader(props: {
               color={mutedColor}
             />
           </View>
-          {heading.group.icon ? <ThreadGroupIcon icon={heading.group.icon} size={18} /> : null}
+          {props.bot !== null ? (
+            <BotAvatar environmentId={props.bot.environmentId} bot={props.bot.bot} size={20} />
+          ) : heading.group.icon ? (
+            <ThreadGroupIcon icon={heading.group.icon} size={18} />
+          ) : null}
           <Text
             fontSize={14}
             fontWeight="medium"
@@ -358,14 +400,16 @@ export function ThreadGroupHeader(props: {
           </Text>
         </Pressable>
       </ContextMenu>
-      <View layout={GROUP_OVERFLOW_LAYOUT}>
-        <Icon name="ellipsis" size={14} color={mutedColor} />
-        <MenuOverlay
-          items={overflowMenuItems}
-          onSelect={handleMenuAction}
-          accessibilityTitle={m(msg`Group actions for ${{ name: heading.group.name }}`)}
-        />
-      </View>
+      {props.bot !== null ? null : (
+        <View layout={GROUP_OVERFLOW_LAYOUT}>
+          <Icon name="ellipsis" size={14} color={mutedColor} />
+          <MenuOverlay
+            items={overflowMenuItems}
+            onSelect={handleMenuAction}
+            accessibilityTitle={m(msg`Group actions for ${{ name: heading.group.name }}`)}
+          />
+        </View>
+      )}
     </View>
   );
 }
