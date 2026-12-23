@@ -2,6 +2,7 @@ import { type ImageViewerItem, T3UIKit } from "app-t3uikit";
 import * as Base64 from "effect/encoding/Base64";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
+import type { ViewRef } from "nitro-ui-renderer";
 
 import { m } from "../i18n/messages.ts";
 import { copyText as copyPlatformText, t3Platform } from "../platform/native.ts";
@@ -11,6 +12,12 @@ let native: T3UIKit | undefined;
 export function dismissKeyboard(): void {
   native ??= new T3UIKit();
   native.dismiss();
+}
+
+/** See T3UIKit.setLongPressAction. */
+export function setLongPressAction(view: ViewRef, label: string, onAction: () => void): void {
+  native ??= new T3UIKit();
+  native.setLongPressAction(view, label, onAction);
 }
 
 /** See T3UIKit.bottomBarLine. */

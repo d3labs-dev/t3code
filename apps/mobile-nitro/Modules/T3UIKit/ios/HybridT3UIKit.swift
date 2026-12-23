@@ -485,6 +485,19 @@ final class HybridT3UIKit: HybridT3UIKitSpec {
     }
   }
 
+  func setLongPressAction(
+    view: any HybridViewSpec, label: String, onAction: any Callback<(), Void>
+  ) throws {
+    MainActor.assumeIsolated {
+      view.view.accessibilityCustomActions = [
+        UIAccessibilityCustomAction(name: label) { _ in
+          onAction.callAndForget()
+          return true
+        }
+      ]
+    }
+  }
+
   func bottomBarLine() throws -> Double? {
     MainActor.assumeIsolated {
       guard let root = ComposeTab.rootView() else { return nil }
