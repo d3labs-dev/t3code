@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   BotAvatarReference,
+  type BotError,
   type BotId,
   type BotListResult,
   type BotRecord,
@@ -259,6 +260,36 @@ const askInThread = (
       },
     },
   ];
+};
+
+/** The user pressed Stop in `threadId`. */
+const userStopped = (threadId: ThreadId): OrchestrationV2DomainEvent => {
+  const runId = RunId.make("run:stopped");
+  return {
+    id: EventId.make("event"),
+    threadId,
+    runId,
+    occurredAt: at,
+    type: "turn-item.updated",
+    payload: {
+      id: TurnItemId.make("item:stop"),
+      threadId,
+      runId,
+      nodeId: NodeId.make("node:stop"),
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "completed",
+      title: "Interrupt requested",
+      startedAt: at,
+      completedAt: at,
+      updatedAt: at,
+      type: "run_interrupt_request",
+      message: RUN_STOPPED_BY_USER_REASON,
+    },
+  };
 };
 
 /** A PNG header is all a Bot avatar check reads; `padding` grows the file past it. */
@@ -1966,7 +1997,6 @@ it.effect.each([
               ...fields,
               kind: "bot",
               targetBotId: owner!.id,
-              mode: "help",
               targetThreadId: owner!.threadId,
               parentTaskId: null,
             }
@@ -2141,7 +2171,7 @@ it.effect(
         );
 
         const byRequester = yield* bots
-          .done({ fromBotId: lead!.id, taskId: task.id, result: "Done." })
+          .done({ fromBotId: lead!.id, taskId: task.id, result: "Done.", userFollowedHere: false })
           .pipe(Effect.match({ onFailure: ({ code }) => code, onSuccess: () => "closed" }));
         assert.strictEqual(byRequester, "invalid_request");
         assert.strictEqual(yield* taskStatus(bots, lead!, task.id), "open");
@@ -2151,6 +2181,7 @@ it.effect(
           taskId: task.id,
           result: "Fixed in PR 7.",
           link: "https://github.com/acme/app/pull/7",
+          userFollowedHere: false,
         });
         assert.strictEqual(closed.task.status, "done");
         const results = yield* harness.sentUntilFlushed(scribe!);
@@ -2167,7 +2198,13 @@ it.effect(
 
         const closeAgain = (result: string) =>
           bots
-            .done({ fromBotId: engineer!.id, taskId: task.id, result })
+            .done({
+              fromBotId: engineer!.id,
+              taskId: task.id,
+              result,
+              link: "https://github.com/acme/app/pull/7",
+              userFollowedHere: false,
+            })
             .pipe(
               Effect.match({ onFailure: ({ code }) => code, onSuccess: ({ task }) => task.status }),
             );
@@ -2531,6 +2568,7 @@ it.effect(
           fromBotId: engineer!.id,
           taskId: tasks[30]!.id,
           result: "y".repeat(5_000),
+          userFollowedHere: false,
         });
         const [wake] = (yield* harness.sentUntilFlushed(scribe!)).filter(
           ({ threadId }) => threadId === lead!.threadId,
@@ -2732,7 +2770,7 @@ it.effect(
 );
 
 it.effect(
-  "wakes the requester on every request the work it waits on raises, with what it asks",
+  "wakes a Bot on every request its coding thread raises, with what it asks, and nobody on a helper Bot's",
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
@@ -2797,7 +2835,7 @@ it.effect(
         assert.include(wakes[1]!.text, "request:db");
 
         const lead = (yield* bots.create({ name: "Lead", modelSelection })).bot;
-        const { task, delivery } = yield* bots.createTask({
+        const { delivery } = yield* bots.createTask({
           fromBotId: lead.id,
           to: engineer.slug,
           brief: "Ship the login fix.",
@@ -2816,17 +2854,7 @@ it.effect(
             prompt: "pnpm deploy",
           }),
         );
-        const held = yield* harness.sentUntilFlushed(engineer);
-        assert.deepStrictEqual(
-          held.map(({ threadId, text }) => [
-            threadId,
-            text.startsWith(
-              `[Help from Bot: Engineer (engineer), task ${task.id}, waiting. Answer it if you can; otherwise text the user what it needs.]`,
-            ),
-            text.includes("pnpm deploy"),
-          ]),
-          [[lead.threadId, true, true]],
-        );
+        yield* harness.flushReactor(engineer);
       }),
     ),
 );
@@ -3524,115 +3552,56 @@ it.effect(
     ),
 );
 
-it.effect(
-  "switches an open help task to a handover, so the helper owns it and its result wakes nobody",
-  () =>
-    withBots((harness, bots) =>
-      Effect.gen(function* () {
-        yield* bots.start();
-        const [manet, rushu, scribe] = yield* createBots(bots, ["Manet", "Rushu", "Scribe"]);
-        const help = yield* bots.createTask({
-          fromBotId: manet!.id,
-          to: rushu!.slug,
-          brief: "Check the FanLink signup flow.",
-        });
-        yield* harness.sentUntilFlushed(scribe!);
+it.effect("returns a help result only to the asker, and asks it once more if it stays quiet", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      yield* bots.start();
+      const [navani, shallan, scribe] = yield* createBots(bots, ["Navani", "Shallan", "Scribe"]);
+      const dm = harness.threads.get(navani!.threadId)!;
+      const help = yield* bots.createTask({
+        fromBotId: navani!.id,
+        to: shallan!.slug,
+        brief: "Design the lobby.",
+      });
+      const [brief] = yield* harness.sentUntilFlushed(scribe!);
+      assert.strictEqual(brief!.messageId.split(":")[0], "bot-help");
 
-        const switched = yield* bots.createTask({
-          fromBotId: manet!.id,
-          to: rushu!.slug,
-          taskId: help.task.id,
-          mode: "handover",
-          brief: "Diego will continue with you directly.",
-        });
-        assert.strictEqual(switched.task.id, help.task.id);
-        const [note] = yield* harness.sentUntilFlushed(scribe!);
-        assert.strictEqual(note!.threadId, rushu!.threadId);
-        assert.strictEqual(
-          note!.text,
-          `[Task ${help.task.id} from Bot: Manet (manet) is now a handover. You own it and tell the user yourself; the Bot that asked hears nothing more.]\n\nDiego will continue with you directly.`,
-        );
+      yield* bots.done({
+        fromBotId: shallan!.id,
+        taskId: help.task.id,
+        result: `The lobby design is ready. ${"x".repeat(2_000)}`,
+        link: "https://example.com/pages/lobby.html",
+        userFollowedHere: false,
+      });
+      const [result] = yield* harness.sentUntilFlushed(scribe!);
+      assert.strictEqual(result!.threadId, navani!.threadId);
+      assert.isTrue(
+        result!.text.startsWith(
+          `[Help from Bot: Shallan (shallan), task ${help.task.id}, done. Text the user now in one or two sentences: what's ready and its link.]\n\nLinks: https://example.com/pages/lobby.html\n\nThe lobby design is ready.`,
+        ),
+      );
+      assert.isTrue(result!.text.endsWith(" [cut]"));
+      assert.isBelow(result!.text.length, 1_300);
 
-        yield* bots.done({
-          fromBotId: rushu!.id,
-          taskId: help.task.id,
-          result: "Signup works end to end.",
-        });
-        assert.deepStrictEqual(yield* harness.sentUntilFlushed(scribe!), []);
-      }),
-    ),
-);
-
-it.effect(
-  "returns a help result only to the asker, asks it once more if it stays quiet, and leaves a handover to its target",
-  () =>
-    withBots((harness, bots) =>
-      Effect.gen(function* () {
-        yield* bots.start();
-        const [navani, shallan, scribe] = yield* createBots(bots, ["Navani", "Shallan", "Scribe"]);
-        const dm = harness.threads.get(navani!.threadId)!;
-        const help = yield* bots.createTask({
-          fromBotId: navani!.id,
-          to: shallan!.slug,
-          brief: "Design the lobby.",
-        });
-        const handover = yield* bots.createTask({
-          fromBotId: navani!.id,
-          to: shallan!.slug,
-          brief: "Own the rankings page from here.",
-          mode: "handover",
-        });
-        const briefs = yield* harness.sentUntilFlushed(scribe!);
-        assert.deepStrictEqual(
-          briefs.map(({ threadId, messageId }) => [threadId, messageId.split(":")[0]]),
-          [
-            [shallan!.threadId, "bot-help"],
-            [shallan!.threadId, "bot-task"],
-          ],
-        );
-
-        yield* bots.done({
-          fromBotId: shallan!.id,
-          taskId: handover.task.id,
-          result: "Rankings page shipped.",
-        });
-        assert.deepStrictEqual(yield* harness.sentUntilFlushed(scribe!), []);
-
-        yield* bots.done({
-          fromBotId: shallan!.id,
-          taskId: help.task.id,
-          result: `The lobby design is ready. ${"x".repeat(2_000)}`,
-          link: "https://example.com/pages/lobby.html",
-        });
-        const [result] = yield* harness.sentUntilFlushed(scribe!);
-        assert.strictEqual(result!.threadId, navani!.threadId);
-        assert.isTrue(
-          result!.text.startsWith(
-            `[Help from Bot: Shallan (shallan), task ${help.task.id}, done. Text the user now in one or two sentences: what's ready and its link.]\n\nLinks: https://example.com/pages/lobby.html\n\nThe lobby design is ready.`,
-          ),
-        );
-        assert.isTrue(result!.text.endsWith(" [cut]"));
-        assert.isBelow(result!.text.length, 1_300);
-
-        const resultRunId = dm.messages.find(({ id }) => id === result!.messageId)!.runId!;
-        dm.messages.push(
-          message({
-            id: harness.nextId("message"),
-            threadId: navani!.threadId,
-            runId: resultRunId,
-            role: "assistant",
-            text: "NO_REPLY",
-            createdBy: "agent",
-          }),
-        );
-        yield* Queue.offer(harness.events, runUpdated(navani!.threadId, resultRunId, "completed"));
-        const [reask] = yield* harness.sentUntilFlushed(scribe!);
-        assert.strictEqual(
-          reask!.text,
-          `[You haven't told the user what Shallan found yet (task ${help.task.id}). Text the user now in one or two sentences: what's ready and its link.]\n\nLinks: https://example.com/pages/lobby.html`,
-        );
-      }),
-    ),
+      const resultRunId = dm.messages.find(({ id }) => id === result!.messageId)!.runId!;
+      dm.messages.push(
+        message({
+          id: harness.nextId("message"),
+          threadId: navani!.threadId,
+          runId: resultRunId,
+          role: "assistant",
+          text: "NO_REPLY",
+          createdBy: "agent",
+        }),
+      );
+      yield* Queue.offer(harness.events, runUpdated(navani!.threadId, resultRunId, "completed"));
+      const [reask] = yield* harness.sentUntilFlushed(scribe!);
+      assert.strictEqual(
+        reask!.text,
+        `[You haven't told the user what Shallan found yet (task ${help.task.id}). Text the user now in one or two sentences: what's ready and its link.]\n\nLinks: https://example.com/pages/lobby.html`,
+      );
+    }),
+  ),
 );
 
 it.effect(
@@ -3762,32 +3731,7 @@ it.effect(
           ),
         );
 
-        const botRunId = RunId.make(harness.nextId("run"));
-        yield* Queue.offer(harness.events, {
-          id: EventId.make("event"),
-          threadId: engineer!.threadId,
-          runId: botRunId,
-          occurredAt: at,
-          type: "turn-item.updated",
-          payload: {
-            id: TurnItemId.make("item:stop"),
-            threadId: engineer!.threadId,
-            runId: botRunId,
-            nodeId: NodeId.make("node:stop"),
-            providerThreadId: null,
-            providerTurnId: null,
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: 1,
-            status: "completed",
-            title: "Interrupt requested",
-            startedAt: at,
-            completedAt: at,
-            updatedAt: at,
-            type: "run_interrupt_request",
-            message: RUN_STOPPED_BY_USER_REASON,
-          },
-        });
+        yield* Queue.offer(harness.events, userStopped(engineer!.threadId));
         yield* Queue.offer(harness.events, runUpdated(codingThreadId, codingRunId, "completed"));
         yield* harness.flushReactor(scribe!);
 
@@ -3859,4 +3803,242 @@ it.effect(
         assert.deepStrictEqual(yield* modelOf(chooser!), modelSelection);
       }),
     ),
+);
+
+/** The tasks the Bot's thread is held on, by their first line. */
+const heldOn = (harness: Harness, bot: BotRecord) =>
+  harness.dispatched
+    .flatMap((command) =>
+      command.type === "thread.awaited-bot-tasks.set" && command.threadId === bot.threadId
+        ? [command.awaitedBotTasks.map(({ description }) => description)]
+        : [],
+    )
+    .at(-1) ?? [];
+
+/** Alpha asks Beta for help, and Beta closes it from the turn its brief started. */
+const closeHelp = (
+  harness: Harness,
+  bots: BotService.BotService["Service"],
+  input: {
+    readonly userFollowedHere: boolean;
+    /** The user wrote in Beta's turn, so its chat shows that turn. */
+    readonly shown: boolean;
+    readonly beforeDone?: (alpha: BotRecord) => Effect.Effect<unknown, BotError>;
+  },
+) =>
+  Effect.gen(function* () {
+    yield* bots.start();
+    const [alpha, beta, scribe] = yield* createBots(bots, ["Alpha", "Beta", "Scribe"]);
+    const { task, delivery } = yield* bots.createTask({
+      fromBotId: alpha!.id,
+      to: beta!.slug,
+      brief: "Draft the release notes.",
+    });
+    harness.runs.set(delivery.runId, runRecord(beta!.threadId, delivery.runId, "running"));
+    if (input.shown) {
+      harness.threads.get(beta!.threadId)!.messages.push(
+        message({
+          id: harness.nextId("message"),
+          threadId: beta!.threadId,
+          runId: delivery.runId,
+          role: "user",
+          text: "Keep them short.",
+          createdBy: "user",
+        }),
+      );
+    }
+    yield* input.beforeDone?.(alpha!) ?? Effect.void;
+    yield* harness.sentUntilFlushed(scribe!);
+    yield* bots.done({
+      fromBotId: beta!.id,
+      taskId: task.id,
+      result: "The notes are ready.",
+      link: "https://example.com/notes",
+      userFollowedHere: input.userFollowedHere,
+    });
+    /** Ends a Bot's run, and returns what woke which Bot before the reactor went quiet. */
+    const endRun = (
+      bot: BotRecord,
+      runId: RunId,
+      status: OrchestrationV2Run["status"],
+      text = "",
+    ) =>
+      Effect.gen(function* () {
+        if (text !== "") reply(harness, bot, runId, text);
+        yield* Queue.offer(harness.events, runUpdated(bot.threadId, runId, status));
+        const sent = yield* harness.sentUntilFlushed(scribe!);
+        return sent.map((wake) => ({
+          bot: wake.threadId === alpha!.threadId ? "alpha" : "beta",
+          header: wake.text.split("]")[0]!,
+          text: wake.text,
+          hidden: wake.messageId.startsWith("bot-help:"),
+          runId: harness.threads
+            .get(wake.threadId)!
+            .messages.find(({ id }) => id === wake.messageId)!.runId!,
+        }));
+      });
+    return { alpha: alpha!, beta: beta!, scribe: scribe!, task, runId: delivery.runId, endRun };
+  });
+
+it.effect(
+  "lets the helper report a task the user followed in its chat, then gives the asker the result to use",
+  () =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const { alpha, beta, scribe, task, runId, endRun } = yield* closeHelp(harness, bots, {
+          userFollowedHere: true,
+          shown: true,
+        });
+        yield* harness.flushReactor(scribe);
+        assert.deepStrictEqual(heldOn(harness, alpha), ["Draft the release notes."]);
+
+        const [wake, ...others] = yield* endRun(beta, runId, "completed", "The notes are ready.");
+        assert.deepStrictEqual(others, []);
+        assert.strictEqual(wake!.bot, "alpha");
+        assert.include(wake!.header, "The user already has this from Beta.");
+        assert.include(wake!.text, "https://example.com/notes");
+        assert.deepStrictEqual(heldOn(harness, alpha), []);
+        assert.strictEqual(yield* taskStatus(bots, alpha, task.id), "done");
+        // Nothing is owed, so the asker may stay silent.
+        assert.deepStrictEqual(yield* endRun(alpha, wake!.runId, "completed", "NO_REPLY"), []);
+      }),
+    ),
+);
+
+it.effect("has a helper whose turn the user can't see report in one they can", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      const { beta, runId, endRun } = yield* closeHelp(harness, bots, {
+        userFollowedHere: true,
+        shown: false,
+      });
+      const [ask, ...others] = yield* endRun(beta, runId, "completed", "The notes are ready.");
+      assert.deepStrictEqual(others, []);
+      assert.deepStrictEqual([ask!.bot, ask!.hidden], ["beta", false]);
+      assert.include(ask!.text, "https://example.com/notes");
+      const after = yield* endRun(beta, ask!.runId, "completed", "The notes are ready.");
+      assert.deepStrictEqual(
+        after.map(({ bot, header }) => [bot, header.includes("The user already has this")]),
+        [["alpha", true]],
+      );
+    }),
+  ),
+);
+
+it.effect.each([
+  { name: "fails", status: "failed", text: "" },
+  { name: "is stopped", status: "interrupted", text: "" },
+  { name: "stays silent", status: "completed", text: "NO_REPLY" },
+] as const)("has the asker report when the helper's own report $name", ({ status, text }) =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      const { alpha, beta, task, runId, endRun } = yield* closeHelp(harness, bots, {
+        userFollowedHere: true,
+        shown: true,
+      });
+      const [wake, ...others] = yield* endRun(beta, runId, status, text);
+      assert.deepStrictEqual(others, []);
+      assert.deepStrictEqual(
+        [wake!.bot, wake!.header],
+        [
+          "alpha",
+          `[Help from Bot: Beta (beta), task ${task.id}, done. Text the user now in one or two sentences: what's ready and its link.`,
+        ],
+      );
+      assert.include(wake!.text, "The notes are ready.");
+      const [reask] = yield* endRun(alpha, wake!.runId, "completed", "NO_REPLY");
+      assert.include(reask!.header, "You haven't told the user what Beta found yet");
+    }),
+  ),
+);
+
+it.effect("has the asker report a result whose helper was reporting when the server stopped", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      const { alpha, scribe, task } = yield* closeHelp(harness, bots, {
+        userFollowedHere: true,
+        shown: true,
+      });
+      yield* harness.flushReactor(scribe);
+      yield* bots.start();
+      const [wake, ...others] = yield* harness.sentUntilFlushed(scribe);
+      assert.deepStrictEqual(others, []);
+      assert.strictEqual(wake!.threadId, alpha.threadId);
+      assert.include(wake!.text, "Text the user now");
+      assert.include(wake!.text, "The notes are ready.");
+      assert.strictEqual(yield* taskStatus(bots, alpha, task.id), "done");
+    }),
+  ),
+);
+
+it.effect.each([{ name: "stopped" }, { name: "archived" }] as const)(
+  "has the helper report, and wakes nobody else, when the Bot that asked was $name",
+  ({ name }) =>
+    withBots((harness, bots) =>
+      Effect.gen(function* () {
+        const { alpha, beta, runId, endRun } = yield* closeHelp(harness, bots, {
+          userFollowedHere: false,
+          shown: true,
+          beforeDone: (asker) =>
+            name === "archived"
+              ? bots.update({ botId: asker.id, archived: true })
+              : Queue.offer(harness.events, userStopped(asker.threadId)),
+        });
+        const [ask, ...others] = yield* endRun(beta, runId, "completed", "Anything else?");
+        assert.deepStrictEqual(others, []);
+        assert.deepStrictEqual([ask!.bot, ask!.hidden], ["beta", false]);
+        assert.include(ask!.text, "The notes are ready.");
+        assert.deepStrictEqual(
+          yield* endRun(beta, ask!.runId, "completed", "The notes are ready."),
+          [],
+        );
+        assert.deepStrictEqual(heldOn(harness, alpha), []);
+      }),
+    ),
+);
+
+it.effect("shows the user work that finishes after the task it served closed", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      yield* bots.start();
+      const [alpha, beta, scribe] = yield* createBots(bots, ["Alpha", "Beta", "Scribe"]);
+      const { task, delivery } = yield* bots.createTask({
+        fromBotId: alpha!.id,
+        to: beta!.slug,
+        brief: "Fix the login redirect.",
+      });
+      harness.runs.set(delivery.runId, runRecord(beta!.threadId, delivery.runId, "running"));
+      const codingThreadId = harness.addThread("Fix login");
+      const codingRunId = RunId.make(harness.nextId("run"));
+      yield* Queue.offer(
+        harness.events,
+        messageUpdated(
+          message({
+            id: harness.nextId("message"),
+            threadId: codingThreadId,
+            runId: codingRunId,
+            role: "user",
+            text: "Fix the login redirect.",
+            createdBy: "agent",
+            senderThreadId: beta!.threadId,
+          }),
+        ),
+      );
+      yield* harness.sentUntilFlushed(scribe!);
+      yield* bots.done({
+        fromBotId: beta!.id,
+        taskId: task.id,
+        result: "The fix is on its way.",
+        userFollowedHere: false,
+      });
+      yield* harness.sentUntilFlushed(scribe!);
+
+      yield* Queue.offer(harness.events, runUpdated(codingThreadId, codingRunId, "completed"));
+      const [late, ...others] = yield* harness.sentUntilFlushed(scribe!);
+      assert.deepStrictEqual(others, []);
+      assert.strictEqual(late!.threadId, beta!.threadId);
+      assert.isFalse(late!.messageId.startsWith("bot-help:"));
+      assert.include(late!.text, "Text the user now");
+    }),
+  ),
 );
