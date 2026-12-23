@@ -56,13 +56,13 @@ Remove the hourly job without deleting the application, data, or signing identit
 
 ## Android app
 
-Install the `-android-arm64.apk` from a release. It installs as `com.t3tools.t3code.preview` under the name D3 Code, next to the Play Store app and local development builds. Its Clerk sign-in callback is already allowlisted, so T3 Connect works. It never takes upstream's over-the-air updates.
+The Android app is `apps/mobile-nitro`. Install the `-android-arm64.apk` from a release. It installs as `com.t3tools.t3code.preview` under the name D3 Code, next to the Play Store app and local development builds. Its Clerk sign-in callback is already allowlisted, so T3 Connect works. It never takes upstream's over-the-air updates.
 
 The app checks the fork's releases at launch and after 15 minutes in the background, and offers newer APKs. **Settings > About > Check for updates** checks on demand. Android asks to confirm every install; the first update also asks to allow D3 Code to install unknown apps.
 
 ### Agent notifications
 
-The APK cannot use T3 Connect's relay for notifications, so each T3 Code server the phone connects to pushes them itself through Expo's push service: questions and approvals waiting on you, finished and failed work, and the ongoing activity card. The phone registers with every server it connects to, and a server only notifies about its own threads. After that, pushes arrive while the app is closed, as long as the server is running and can reach `exp.host` on the internet. Removing a server in the app unregisters the phone only while that server is connected.
+The APK cannot use T3 Connect's relay for notifications, so each T3 Code server the phone connects to pushes them itself through Expo's push service: questions and approvals waiting on you, finished and failed work, and the ongoing activity card. The phone registers with every server it connects to, and a server only notifies about its own threads. After that, pushes arrive while the app is closed, as long as the server is running and can reach `exp.host` on the internet. Removing a server in the app stops its notifications, even while that server is offline.
 
 Notifications stay off until the build has both an Expo project and a Firebase app:
 
@@ -85,6 +85,8 @@ Replacing the key means reinstalling the app.
 
 ### Build locally
 
+Building needs Bun and Android NDK 29.0.14206865, which Gradle installs into the SDK if it is missing.
+
 ```bash
 JAVA_HOME="$(/usr/libexec/java_home -v 17)" \
 ANDROID_HOME="$HOME/Library/Android/sdk" \
@@ -95,28 +97,25 @@ T3CODE_ANDROID_KEYSTORE_PASSWORD="$(security find-generic-password -s 'T3 Code C
 
 Android refuses to install a lower version code than the installed one. Releases use minutes since the Unix epoch, so keep local version codes below that. Set `T3CODE_ANDROID_UPDATE_RELEASES_URL` to point a test build at another GitHub-style releases feed.
 
-### Build the Nitro app
+`apps/mobile-nitro` builds D3 Code only when `-Pd3codeReleasesUrl` names a releases feed, which the script always passes. Without that property Gradle builds upstream's trial app, which has another package id and no updater.
 
-Releases still carry the React Native app. `apps/mobile-nitro` builds D3 Code too, as an update to that app with the same package id, once `-Pd3codeReleasesUrl` names a releases feed. Without that property it builds upstream's trial app, which has another package id and no updater. It needs Bun and Android NDK 29, and signs with the debug key unless `NITRO_ANDROID_KEYSTORE_PATH` is set.
+### Go back to the React Native app
+
+Until the Nitro app replaced it, releases carried the React Native app in `apps/mobile`. Never publish its last APK again: Android refuses a lower version code. Revert the merge of #493, which made the swap, instead:
 
 ```bash
-vp run --filter @t3tools/mobile-nitro prepare:native
-cd apps/mobile-nitro/android
-NITRO_ANDROID_KEYSTORE_PATH=<release.p12> NITRO_ANDROID_KEY_ALIAS=t3code-custom \
-NITRO_ANDROID_KEYSTORE_PASSWORD=<password> NITRO_ANDROID_KEY_PASSWORD=<password> \
-  ./gradlew :app:assembleRelease -PnitroUIAbis=arm64-v8a \
-  -PnitroVersionName=<version-name> -PnitroVersionCode=<version-code> \
-  -Pd3codeReleasesUrl=https://api.github.com/repos/d3labs-dev/t3code/releases \
-  -Pd3codeExpoProjectId=<id> -Pd3codeGoogleServicesFile=<google-services.json>
+git revert -m 1 <merge commit>
 ```
 
-The last line turns on [agent notifications](#agent-notifications) with the same Expo project and Firebase app as the React Native app. Leave out both properties to build without them.
+The next release then carries the React Native app with a higher version code, and phones get it as an ordinary update. If the Nitro app doesn't start, install that APK from the release page in the phone's browser.
 
-The first time this build runs over the React Native app, it copies that app's servers, settings, drafts, queued messages and phone backgrounds (`src/features/oldApp`). It never changes the old files, so the old app can be installed again with everything it had. Once no phone still has the old app's data to copy, delete that folder, its two lines in `src/index.tsx`, and `OldAppData` in `Modules/T3Platform`.
+The React Native app comes back with the data it had before the swap. The first time the Nitro app runs over it, Nitro copies its servers, settings, drafts, queued messages and phone backgrounds (`src/features/oldApp`) and never changes the old files. Anything added in Nitro stays in Nitro's own files, and that copy runs only once per phone. A reply that was still queued before the swap sends when the old app next connects, even if you already sent it from Nitro.
+
+Once no phone still has the old app's data to copy, delete `src/features/oldApp`, its two lines in `src/index.tsx`, and `OldAppData` in `Modules/T3Platform`.
 
 ## Publish a build
 
-`scripts/custom-nightly-linux.sh` publishes from a Linux machine with Docker, `gh`, `git`, `jq`, the Android SDK in `~/Android/Sdk` or `ANDROID_HOME`, and the signing directory below. Every minute it checks `custom-nightly`. When the branch has moved since the last release, it builds the Linux x64 CLI archive inside the Ubuntu 24.04 image in `scripts/custom-nightly-linux.Dockerfile`, because `scripts/build-cli-archive.ts` bundles Ubuntu's libatomic and its package metadata. It smoke-tests the archive and publishes it with `SHA256SUMS` as a prerelease. The release starts as a draft and is published only once its files are attached, because servers take the newest published nightly. Then it installs the same build on this machine's T3 Code server, which restarts its background service. Last, it builds the Android APK in the same image, checks its package, version code and signing certificate, and attaches it with the `android-version-code` marker the Android app looks for. A cold Gradle cache makes that build take about 25 minutes, and a warm one about 5.
+`scripts/custom-nightly-linux.sh` publishes from a Linux machine with Docker, `gh`, `git`, `jq`, the Android SDK in `~/Android/Sdk` or `ANDROID_HOME`, and the signing directory below. Every minute it checks `custom-nightly`. When the branch has moved since the last release, it builds the Linux x64 CLI archive inside the Ubuntu 24.04 image in `scripts/custom-nightly-linux.Dockerfile`, because `scripts/build-cli-archive.ts` bundles Ubuntu's libatomic and its package metadata. It smoke-tests the archive and publishes it with `SHA256SUMS` as a prerelease. The release starts as a draft and is published only once its files are attached, because servers take the newest published nightly. Then it installs the same build on this machine's T3 Code server, which restarts its background service. Last, it builds the Android APK in the same image, using the machine's own Android SDK and [its NDK](#build-locally), checks its package, version code and signing certificate, and attaches it with the `android-version-code` marker the Android app looks for. A cold Gradle cache makes that build take about 10 minutes, and a warm one about 2.
 
 Pushing to `custom-nightly` is how a change reaches this server, in about 5 minutes, or later when it lands during an APK build.
 

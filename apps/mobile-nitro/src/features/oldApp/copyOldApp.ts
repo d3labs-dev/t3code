@@ -9,6 +9,7 @@ import {
   MessageId,
   ModelSelection,
   OrchestrationMessageContext,
+  PastedTextAttachmentSource,
   ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
@@ -21,7 +22,6 @@ import type { OldAppData, T3Platform } from "app-t3platform";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { DraftComposerAttachmentSchema } from "../../../../mobile/src/lib/composer-image-schema.ts";
 import type { SavedDraftAttachment } from "../../state/attachmentCache.ts";
 import type { DraftsDocument } from "../../state/composerDrafts.ts";
 import { decodePreferences, encodePreferences } from "../../state/preferences.logic.ts";
@@ -44,10 +44,19 @@ const DEVICE_ID = "t3code.agent-awareness.device-id";
 
 // apps/mobile's use-composer-drafts.ts and thread-outbox-model.ts import React Native, so the
 // fields carried over are repeated here.
+const OldAttachment = Schema.Struct({
+  id: Schema.String,
+  type: Schema.Literals(["image", "file"]),
+  name: Schema.String,
+  mimeType: Schema.String,
+  sizeBytes: Schema.Number,
+  fileUri: Schema.optional(Schema.String),
+  source: Schema.optional(PastedTextAttachmentSource),
+});
 const OldContent = {
   text: Schema.String,
   context: Schema.optional(Schema.Unknown),
-  attachments: Schema.Array(DraftComposerAttachmentSchema),
+  attachments: Schema.Array(OldAttachment),
   modelSelection: Schema.optional(ModelSelection),
   runtimeMode: Schema.optional(RuntimeMode),
 };
@@ -186,7 +195,7 @@ function readContent(old: OldApp, saved: Pick<OldDraft, "text" | "context" | "at
           width: 0,
           height: 0,
           thumbnailPath: "",
-          ...(type === "file" && attachment.source ? { source: attachment.source } : {}),
+          ...(attachment.source ? { source: attachment.source } : {}),
         },
       ];
     }),

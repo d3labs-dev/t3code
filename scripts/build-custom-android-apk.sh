@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds the fork's signed Android APK, which updates itself from GitHub releases.
-# Needs Java 17 in JAVA_HOME, the Android SDK in ANDROID_HOME, and the release
+# Builds the fork's signed Android APK from apps/mobile-nitro. The app updates itself from GitHub releases.
+# Needs Bun, Java 17 in JAVA_HOME, the Android SDK in ANDROID_HOME, and the release
 # keystore in T3CODE_ANDROID_KEYSTORE with its password in T3CODE_ANDROID_KEYSTORE_PASSWORD.
 
 set -euo pipefail
@@ -16,28 +16,25 @@ keystore="$(cd "$(dirname "$T3CODE_ANDROID_KEYSTORE")" && pwd)/$(basename "$T3CO
 output="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")"
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 
-export APP_VARIANT=preview
-export T3CODE_ANDROID_UPDATE_RELEASES_URL="${T3CODE_ANDROID_UPDATE_RELEASES_URL:-https://api.github.com/repos/d3labs-dev/t3code/releases}"
-export T3CODE_ANDROID_VERSION_NAME="$1"
-export T3CODE_ANDROID_VERSION_CODE="$2"
-# The public T3 Connect identifiers official builds ship with, overriding any local .env.
-while IFS= read -r setting; do
-  export "$setting"
-done < <(sed -n '/^T3CODE_CLERK_PUBLISHABLE_KEY=/p; /^T3CODE_CLERK_JWT_TEMPLATE=/p; /^T3CODE_RELAY_URL=/p' "$repo_root/.env.example")
+export NITRO_ANDROID_KEYSTORE_PATH="$keystore"
+export NITRO_ANDROID_KEYSTORE_PASSWORD="$T3CODE_ANDROID_KEYSTORE_PASSWORD"
+export NITRO_ANDROID_KEY_ALIAS="${T3CODE_ANDROID_KEY_ALIAS:-t3code-custom}"
+export NITRO_ANDROID_KEY_PASSWORD="$T3CODE_ANDROID_KEYSTORE_PASSWORD"
 
-cd "$repo_root/apps/mobile"
-EXPO_NO_GIT_STATUS=1 vp exec expo prebuild --clean --platform android --no-install
+cd "$repo_root"
+vp run --filter @t3tools/mobile-nitro prepare:native
 
-cd android
-# Release lint re-analyzes every native module on each build and gates nothing
-# the fork's checks miss. The build cache lives in the Gradle home CI restores.
+cd apps/mobile-nitro/android
+# Release lint gates nothing the fork's checks miss. d3code.gradle builds without
+# notifications when both of the last two properties are empty, and fails when one is.
 ./gradlew :app:assembleRelease \
   --build-cache \
   -x lintVitalRelease \
-  -PreactNativeArchitectures=arm64-v8a \
-  "-Pandroid.injected.signing.store.file=$keystore" \
-  "-Pandroid.injected.signing.store.password=$T3CODE_ANDROID_KEYSTORE_PASSWORD" \
-  "-Pandroid.injected.signing.key.alias=${T3CODE_ANDROID_KEY_ALIAS:-t3code-custom}" \
-  "-Pandroid.injected.signing.key.password=$T3CODE_ANDROID_KEYSTORE_PASSWORD"
+  -PnitroUIAbis=arm64-v8a \
+  "-PnitroVersionName=$1" \
+  "-PnitroVersionCode=$2" \
+  "-Pd3codeReleasesUrl=${T3CODE_ANDROID_UPDATE_RELEASES_URL:-https://api.github.com/repos/d3labs-dev/t3code/releases}" \
+  "-Pd3codeExpoProjectId=${T3CODE_EXPO_PROJECT_ID:-}" \
+  "-Pd3codeGoogleServicesFile=${T3CODE_ANDROID_GOOGLE_SERVICES_FILE:-}"
 cp app/build/outputs/apk/release/app-release.apk "$output"
 echo "Built $output"
