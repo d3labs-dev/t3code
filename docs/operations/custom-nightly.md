@@ -109,6 +109,8 @@ NITRO_ANDROID_KEYSTORE_PASSWORD=<password> NITRO_ANDROID_KEY_PASSWORD=<password>
   -Pd3codeReleasesUrl=https://api.github.com/repos/d3labs-dev/t3code/releases
 ```
 
+The first time this build runs over the React Native app, it copies that app's servers, settings, drafts, queued messages and phone backgrounds (`src/features/oldApp`). It never changes the old files, so the old app can be installed again with everything it had. Once no phone still has the old app's data to copy, delete that folder, its two lines in `src/index.tsx`, and `OldAppData` in `Modules/T3Platform`.
+
 ## Publish a build
 
 `scripts/custom-nightly-linux.sh` publishes from a Linux machine with Docker, `gh`, `git`, `jq`, the Android SDK in `~/Android/Sdk` or `ANDROID_HOME`, and the signing directory below. Every minute it checks `custom-nightly`. When the branch has moved since the last release, it builds the Linux x64 CLI archive inside the Ubuntu 24.04 image in `scripts/custom-nightly-linux.Dockerfile`, because `scripts/build-cli-archive.ts` bundles Ubuntu's libatomic and its package metadata. It smoke-tests the archive and publishes it with `SHA256SUMS` as a prerelease. The release starts as a draft and is published only once its files are attached, because servers take the newest published nightly. Then it installs the same build on this machine's T3 Code server, which restarts its background service. Last, it builds the Android APK in the same image, checks its package, version code and signing certificate, and attaches it with the `android-version-code` marker the Android app looks for. A cold Gradle cache makes that build take about 25 minutes, and a warm one about 5.
