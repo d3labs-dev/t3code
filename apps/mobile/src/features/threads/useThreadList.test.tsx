@@ -25,10 +25,6 @@ vi.mock("../../state/threads", () => ({
 }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: undefined }));
 
-// The app passes these from a memo and an atom, so their identity holds across renders.
-const NO_SUPERVISORS: Parameters<typeof useThreadList>[0]["supervisorByCodingThreadKey"] =
-  new Map();
-
 it("reuses a large thread list across tab renders and updates when its inputs change", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
@@ -69,8 +65,6 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
     workingShelfExpanded: false,
     snoozedShelfExpanded: false,
     settledShelfExpanded: true,
-    botsShelfExpanded: false,
-    supervisorByCodingThreadKey: NO_SUPERVISORS,
     selectedThreadKey: null,
   };
   const seen: Array<ReturnType<typeof useThreadList>> = [];
@@ -355,8 +349,6 @@ it("keeps list layout, resolvers, and unaffected rows stable across 12 hosts bec
       workingShelfExpanded: false,
       snoozedShelfExpanded: false,
       settledShelfExpanded: false,
-      botsShelfExpanded: false,
-      supervisorByCodingThreadKey: NO_SUPERVISORS,
       selectedThreadKey: null,
     });
     useLayoutEffect(() => {
@@ -561,8 +553,6 @@ it("computes per-row reorderSupported accurately across single pinned, active, s
       workingShelfExpanded: false,
       snoozedShelfExpanded: true,
       settledShelfExpanded: true,
-      botsShelfExpanded: false,
-      supervisorByCodingThreadKey: NO_SUPERVISORS,
       selectedThreadKey: null,
     });
     useLayoutEffect(() => {
@@ -716,7 +706,6 @@ it("anchors a scrolled thread list only when new active chats are inserted", () 
     variant,
     snoozed: false,
     pinned,
-    inBotsShelf: false,
     wokeAt: null,
     isLast: false,
   });

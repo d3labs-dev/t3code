@@ -35,7 +35,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
-  isDelegatedAppThread,
   MessageId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type EnvironmentId,
@@ -982,7 +981,7 @@ export function useThreadComposerState(input: {
     const serverConfig = selectedEnvironmentRuntime?.serverConfig;
     if (selectedThreadShell?.lineage.sideChat === true)
       return resolve(msg("Side chats cannot start side chats."));
-    if (selectedThreadShell && isDelegatedAppThread(selectedThreadShell)) {
+    if (selectedThreadShell?.lineage.relationshipToParent === "subagent") {
       return resolve(msg("Subagent threads cannot start side chats."));
     }
     if (!selectedThreadShell || !serverConfig) {

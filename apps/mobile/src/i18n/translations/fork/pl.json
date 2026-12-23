@@ -58,7 +58,6 @@
     "). Instalator Androida otworzy się po zakończeniu pobierania."
   ],
   "7c16da895b8f6c2a": "Aktualizuj",
-  "4b4347a583a51a97": "Wymaga Twojej uwagi",
   "e583ceb50ad7d9b7": [
     [
       "count",
@@ -212,38 +211,17 @@
   "9073a4ace89deb55": "Android nie zapyta ponownie. Aby zsynchronizować folder, zezwól tej aplikacji na dostęp do zdjęć w ustawieniach systemu.",
   "90a416bea066cb6d": "Zapytaj ponownie",
   "fdb07d6509f37d90": "Bot",
-  "f41364e9284e4ec4": "Rola",
   "1625f237da10ab56": "Bezczynny",
   "1a7372f01d606ce1": "Pracuje",
   "f43f8d741277193a": "Czeka",
   "6e70b62926f74dd4": "Błąd",
-  "c0a61decfb21e1db": ["Zmień ikonę dla stanu ", ["state"], " po ", ["time"]],
-  "3104d00a2df58ac1": ["Czas w stanie ", ["state"]],
-  "a5a301b702f715f2": ["Dodaj krok dla stanu ", ["state"]],
   "646b09e4c70ba364": "Usuń krok",
-  "1c004d878a96f3d8": "Awatar zależny od stanu",
   "ce9b1223261b9a52": "Zmieniaj awatar z upływem czasu w każdym stanie. Wyciszone i zarchiwizowane Boty zachowują główną ikonę.",
-  "2c5c798252f91fdc": "Dodaj",
-  "aa5440690d51cc14": "Pokazuje główną ikonę.",
-  "1adc5499f6e4ef68": "Dwa kroki zaczynają się w tym samym czasie.",
-  "a63c6d357566852e": [
-    "Bot może mieć najwyżej ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " kroków awatara."
-  ],
   "87189da70ed790ff": "Nie udało się odczytać obrazu",
   "5b9569c20e804f97": "Odczytywanie obrazu…",
   "a55b4e17133e5dc5": "Zastąp obraz",
   "8a5038970c9e580a": "Wybierz obraz",
   "f1044302960decc6": "Usuń obraz",
-  "d0e774d17c85e7e7": "Własny",
-  "8fe43be1bf73c453": "Portret",
-  "4e3097059c78ff40": "Kształt",
-  "f6108edf33ab9122": "Wykończenie",
-  "b0cbc9acb4698e63": "Kolor",
   "9ff7277b4738c61f": ["Odrzucić niezapisane zmiany w ", ["name"], "?"],
   "b5099787ad929b7f": "Twoje zmiany w tym Bocie nie zostały jeszcze zapisane.",
   "ebfe2b4320311746": "Odrzuć",
@@ -262,9 +240,6 @@
   "4991dbe5ce1f9a7c": "Dusza •",
   "ae7b17dbfd49814b": "Dusza",
   "2d1572f8a5b21680": "Aktywność",
-  "70c4276eea57cad1": "Nazwa Bota",
-  "5d2cd53e230b5cb1": "Rola Bota",
-  "51a8b7b74f12a3a1": "Rola",
   "19ab76f880dd8955": "Grupa",
   "6e877b0f8c1cf78e": "Bez grupy",
   "f0df8974e052e00e": "Zarchiwizowany",
@@ -278,23 +253,6 @@
   "8c89633ffea0d51d": "Usuń Bota",
   "cc1f83e88874d744": "Nie udało się wczytać dokumentów Bota",
   "442e4698238f0f82": [["used"], " / ", ["limit"], " znaków"],
-  "9e0e71048f2e77ca": "Zarchiwizowany",
-  "43e6d5b948742ed5": "Grupa",
-  "9b62f1427b7bc612": "Wspólne dla wszystkich Botów",
-  "e09a36ef3ffd9115": "Niezapisane",
-  "dcdc4f2cf1d7a9d9": ["Nadzorowany przez ", ["name"], ". Otwórz ", ["name"]],
-  "187834d342d41e2d": [
-    "Nadzorowany przez",
-    " ",
-    {
-      "t": "Text",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    }
-  ],
   "2af0392e840d0829": "No work yet.",
   "0325345a208bc875": "Active",
   "77b8b4b54dbdf3b4": "No work today.",
@@ -310,20 +268,10 @@
   "559846a5148707b2": ["Żaden Bot nie pasuje do „", ["query"], "”."],
   "1bd0d5eb5269a213": "Poznaj swoje Boty",
   "2184c0ead7429f95": "Boty to agenci z duszą, pamięcią i własnym folderem. Przejmują zadania, uruchamiają wątki kodowania i pilnują ich w trakcie działania.",
-  "2fe1b921d561a82a": "Utwórz pierwszego Bota",
   "3a1e3ea77940f516": "Nowy Bot",
-  "6e273cbecdaed47a": [["count"], " czeka na Ciebie"],
-  "bf637c24e34fd627": "Nowe wyniki",
-  "836f73c272cf151c": [["name"], ", Główny Bot"],
   "eab3518a87ea573f": ["Ustawienia: ", ["name"]],
-  "cc9b7fd63d3534fe": ["Otwórz zarchiwizowanego Bota ", ["name"]],
   "b8b1704ae90ac19a": "Przywróć",
   "e3ba80eba92900e8": ["przez ", ["name"]],
-  "79b5a9ca500ee48e": "Poznaj swoje Boty",
-  "a04fb328cb112a3a": "Boty to agenci z duszą, pamięcią i własnym folderem. Przejmują zadania, uruchamiają wątki kodowania i pilnują ich w trakcie działania.",
-  "b1ce6149856a7fd3": "Czeka na Ciebie",
-  "35ba446b79347ddf": "Nowy Bot",
-  "bc919627729f5b85": "Główny Bot",
   "1ac0a33e46c63241": "Nie udało się utworzyć Bota",
   "e53215e5e2c63bad": "Połącz środowisko przed utworzeniem Bota.",
   "463c7d5d6d8499a2": "Utwórz",
@@ -331,33 +279,16 @@
   "93cd1d52e2a8adba": "Nazwij swojego Bota",
   "912ce516fb1dd831": "Rola (np. szef sztabu, projektant)",
   "494d69a53cef75b3": ["Początkowy ", ["file"]],
-  "a04c15afd2a86515": "Utwórz Bota",
-  "47614845559ee5bf": "Grupa, model i dusza",
-  "8257030da7a4ad4e": "Model",
-  "92c839b19c50e339": [
-    "Początkowy ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " (opcjonalnie)"
-  ],
-  "9c29ef19c4e54e24": "Nie udało się odczytać danych obrazu.",
-  "80b14e5909afa3f3": "Ten obraz po zmniejszeniu nadal ma ponad 512 KB. Wybierz inny.",
   "16539ba965b49bcc": "Płaski",
   "fe86ea848dfb61da": "Szkło",
   "1bf591f36968925f": "Kontur",
   "51e7f88ec2fe236a": "Wybierz Bota",
   "470f8bd776f0ad35": "Wybierz Bota z paska bocznego.",
-  "75d7a64b86677ea6": "Wybierz Bota z paska bocznego lub utwórz nowego.",
   "b93a09abf3ada88f": [["schedule"], " · ", ["subscription"]],
   "fd519610d7264524": "Nie udało się wysłać odpowiedzi.",
   "13f169cd53457895": "Zastępuje twojego głównego Bota.",
   "81fa7db74d67e256": "Ukryj",
   "1188e6b3a2c05f58": "Utwórz",
-  "fe5d2ae7fa3700c3": "Utworzono",
-  "baa7f4c5029d2c34": "Ukryto",
-  "c27770fe5bdce180": "Zastępuje twojego głównego Bota.",
   "4556f22aa427ab53": "Boty",
   "75dce4d8be3c28ea": ["Od ", ["name"]],
   "f85d1855651c0ba7": ["Do: ", ["name"]],
@@ -367,20 +298,6 @@
     ["name"],
     " albo poproś o zaplanowanie pracy lub uruchomienie wątku kodowania."
   ],
-  "59259d91f8c400fe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " wątek uruchomiony przez bota"],
-        "few": [["count"], " wątki uruchomione przez boty"],
-        "many": [["count"], " wątków uruchomionych przez boty"],
-        "other": [["count"], " wątku uruchomionego przez boty"]
-      }
-    ]
-  ],
-  "843a952e1b239e72": "Zwija wątki uruchomione przez boty.",
-  "5bb5c5b9c5f0d26c": "Rozwija wątki uruchomione przez boty.",
   "fbd955353d0ea64f": "Rozwiń kartę",
   "eea200a1bede92b3": [["count"], " oczekujących"],
   "060ef5a8655c939a": "Zwiń kartę",

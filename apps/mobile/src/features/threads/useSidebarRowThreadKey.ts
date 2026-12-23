@@ -1,11 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
-import { withoutBotsModeThreads } from "@t3tools/client-runtime/state/bots";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 import { Atom } from "effect/reactivity";
 
 import { scopedThreadKey } from "../../lib/scopedEntities";
-import { botsIndexAtom } from "../../state/bots";
 import { environmentThreadShells } from "../../state/threads";
 
 const NULL_ROW_KEY_ATOM = Atom.make<string | null>(null);
@@ -17,10 +15,7 @@ const sidebarRowThreadKeyAtom = Atom.family((openThreadKey: string) =>
   Atom.make((get): string | null => {
     const openThreadRef = parseScopedThreadKey(openThreadKey);
     if (openThreadRef === null) return openThreadKey;
-    const threads = withoutBotsModeThreads(
-      get(environmentThreadShells.quietThreadShellsAtom),
-      get(botsIndexAtom),
-    );
+    const threads = get(environmentThreadShells.quietThreadShellsAtom);
     const rowRef = resolveListedAncestorThreadRef(openThreadRef, threads);
     return scopedThreadKey(rowRef.environmentId, rowRef.threadId);
   }),

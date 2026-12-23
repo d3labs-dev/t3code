@@ -408,9 +408,7 @@ async function defaultConfirmInstallNow(): Promise<boolean> {
   });
 }
 
-export async function defaultFlushPendingWrites(): Promise<void> {
-  // Attempt every flush before surfacing the first failure, so one broken
-  // store cannot keep the others from landing.
+async function defaultFlushPendingWrites(): Promise<void> {
   const results = await Promise.allSettled([
     import("../../state/use-composer-drafts").then((drafts) => drafts.flushComposerDrafts()),
     import("../../state/thread-outbox").then((outbox) => outbox.flushThreadOutbox()),
@@ -492,7 +490,7 @@ function isAppUpdateUnavailableError(error: unknown): boolean {
 
 const FOREGROUND_APP_UPDATE_RECHECK_AFTER_MS = 15 * 60 * 1000;
 
-export function shouldRecheckAppUpdateOnForeground(
+function shouldRecheckAppUpdateOnForeground(
   backgroundedAtMs: number | null,
   activeAtMs: number,
   pendingInstall: boolean,

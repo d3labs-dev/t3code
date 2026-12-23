@@ -22,7 +22,6 @@ import { useWorkspaceEnvironments } from "../../state/workspace";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { relayManagedEnvironmentIds } from "./environmentSections";
-import { unregisterServerPushDevice } from "../server-push/serverPushRegistration";
 
 export interface RelayEnvironmentView {
   readonly environment: RelayClientEnvironmentRecord;
@@ -90,7 +89,7 @@ export function useConnectionController() {
       }),
     );
   const removeEnvironment = (environmentId: EnvironmentId) =>
-    unregisterServerPushDevice(environmentId).then(() => removeEnvironmentMutation(environmentId));
+    removeEnvironmentMutation(environmentId);
   const setEnvironmentEnabled = (environmentId: EnvironmentId, enabled: boolean) =>
     setEnvironmentEnabledMutation({ environmentId, enabled });
   const setEnvironmentPinned = (environmentId: EnvironmentId, pinned: boolean) =>

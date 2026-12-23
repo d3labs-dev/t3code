@@ -58,7 +58,6 @@
     "). Androids installationsprogram öppnas när nedladdningen är klar."
   ],
   "7c16da895b8f6c2a": "Uppdatera",
-  "4b4347a583a51a97": "Behöver dig",
   "e583ceb50ad7d9b7": [
     [
       "count",
@@ -210,38 +209,17 @@
   "9073a4ace89deb55": "Android frågar inte igen. Tillåt foton för appen i systeminställningarna för att synka en mapp.",
   "90a416bea066cb6d": "Fråga igen",
   "fdb07d6509f37d90": "Bot",
-  "f41364e9284e4ec4": "Roll",
   "1625f237da10ab56": "Inaktiv",
   "1a7372f01d606ce1": "Arbetar",
   "f43f8d741277193a": "Väntar",
   "6e70b62926f74dd4": "Fel",
-  "c0a61decfb21e1db": ["Byt ikon för ", ["state"], " vid ", ["time"]],
-  "3104d00a2df58ac1": ["Tid i tillståndet ", ["state"]],
-  "a5a301b702f715f2": ["Lägg till ett steg för ", ["state"]],
   "646b09e4c70ba364": "Ta bort steg",
-  "1c004d878a96f3d8": "Avatar efter tillstånd",
   "ce9b1223261b9a52": "Byt avatar allt eftersom tiden går i varje tillstånd. Ljudlösa och arkiverade Bots behåller sin huvudikon.",
-  "2c5c798252f91fdc": "Lägg till",
-  "aa5440690d51cc14": "Visar huvudikonen.",
-  "1adc5499f6e4ef68": "Två steg börjar vid samma tid.",
-  "a63c6d357566852e": [
-    "En Bot har högst ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " avatarsteg."
-  ],
   "87189da70ed790ff": "Kunde inte läsa bilden",
   "5b9569c20e804f97": "Läser bild…",
   "a55b4e17133e5dc5": "Ersätt bild",
   "8a5038970c9e580a": "Välj en bild",
   "f1044302960decc6": "Ta bort bild",
-  "d0e774d17c85e7e7": "Anpassad",
-  "8fe43be1bf73c453": "Porträtt",
-  "4e3097059c78ff40": "Form",
-  "f6108edf33ab9122": "Yta",
-  "b0cbc9acb4698e63": "Färg",
   "9ff7277b4738c61f": ["Kasta osparade ändringar i ", ["name"], "?"],
   "b5099787ad929b7f": "Dina ändringar av den här botten har inte sparats än.",
   "ebfe2b4320311746": "Kasta",
@@ -260,9 +238,6 @@
   "4991dbe5ce1f9a7c": "Själ •",
   "ae7b17dbfd49814b": "Själ",
   "2d1572f8a5b21680": "Aktivitet",
-  "70c4276eea57cad1": "Botnamn",
-  "5d2cd53e230b5cb1": "Botroll",
-  "51a8b7b74f12a3a1": "Roll",
   "19ab76f880dd8955": "Grupp",
   "6e877b0f8c1cf78e": "Utan grupp",
   "f0df8974e052e00e": "Arkiverad",
@@ -276,23 +251,6 @@
   "8c89633ffea0d51d": "Ta bort bot",
   "cc1f83e88874d744": "Det gick inte att läsa in botens dokument",
   "442e4698238f0f82": [["used"], " / ", ["limit"], " tecken"],
-  "9e0e71048f2e77ca": "Arkiverad",
-  "43e6d5b948742ed5": "Grupp",
-  "9b62f1427b7bc612": "Delas av alla bottar",
-  "e09a36ef3ffd9115": "Ej sparad",
-  "dcdc4f2cf1d7a9d9": ["Övervakas av ", ["name"], ". Öppna ", ["name"]],
-  "187834d342d41e2d": [
-    "Övervakas av",
-    " ",
-    {
-      "t": "Text",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    }
-  ],
   "2af0392e840d0829": "No work yet.",
   "0325345a208bc875": "Active",
   "77b8b4b54dbdf3b4": "No work today.",
@@ -308,20 +266,10 @@
   "559846a5148707b2": ["Inga botar matchar ”", ["query"], "”."],
   "1bd0d5eb5269a213": "Möt dina botar",
   "2184c0ead7429f95": "Botar är agenter med en själ, ett minne och en egen mapp. De tar sig an arbete, startar kodtrådar och håller koll medan de körs.",
-  "2fe1b921d561a82a": "Skapa din första bot",
   "3a1e3ea77940f516": "Ny bot",
-  "6e273cbecdaed47a": [["count"], " väntar på dig"],
-  "bf637c24e34fd627": "Nya resultat",
-  "836f73c272cf151c": [["name"], ", primär bot"],
   "eab3518a87ea573f": ["Inställningar för ", ["name"]],
-  "cc9b7fd63d3534fe": ["Öppna arkiverad bot ", ["name"]],
   "b8b1704ae90ac19a": "Återställ",
   "e3ba80eba92900e8": ["via ", ["name"]],
-  "79b5a9ca500ee48e": "Möt dina botar",
-  "a04fb328cb112a3a": "Botar är agenter med en själ, ett minne och en egen mapp. De tar sig an arbete, startar kodtrådar och håller koll medan de körs.",
-  "b1ce6149856a7fd3": "Väntar på dig",
-  "35ba446b79347ddf": "Ny bot",
-  "bc919627729f5b85": "Primär bot",
   "1ac0a33e46c63241": "Det gick inte att skapa botten",
   "e53215e5e2c63bad": "Anslut en miljö innan du skapar en bot.",
   "463c7d5d6d8499a2": "Skapa",
@@ -329,33 +277,16 @@
   "93cd1d52e2a8adba": "Namnge din bot",
   "912ce516fb1dd831": "Roll (t.ex. stabschef, designer)",
   "494d69a53cef75b3": ["Start-", ["file"]],
-  "a04c15afd2a86515": "Skapa bot",
-  "47614845559ee5bf": "Grupp, modell & själ",
-  "8257030da7a4ad4e": "Modell",
-  "92c839b19c50e339": [
-    "Start-",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " (valfritt)"
-  ],
-  "9c29ef19c4e54e24": "Kunde inte läsa bilddata.",
-  "80b14e5909afa3f3": "Bilden är större än 512 KB även efter förminskning. Välj en annan.",
   "16539ba965b49bcc": "Platt",
   "fe86ea848dfb61da": "Glas",
   "1bf591f36968925f": "Kontur",
   "51e7f88ec2fe236a": "Välj en bot",
   "470f8bd776f0ad35": "Välj en bot i sidofältet.",
-  "75d7a64b86677ea6": "Välj en bot i sidofältet eller skapa en ny.",
   "b93a09abf3ada88f": [["schedule"], " · ", ["subscription"]],
   "fd519610d7264524": "Det gick inte att skicka ditt svar.",
   "13f169cd53457895": "Ersätter din primära Bot.",
   "81fa7db74d67e256": "Dölj",
   "1188e6b3a2c05f58": "Skapa",
-  "fe5d2ae7fa3700c3": "Skapad",
-  "baa7f4c5029d2c34": "Dold",
-  "c27770fe5bdce180": "Ersätter din primära Bot.",
   "4556f22aa427ab53": "Botar",
   "75dce4d8be3c28ea": ["Från ", ["name"]],
   "f85d1855651c0ba7": ["Till ", ["name"]],
@@ -365,18 +296,6 @@
     ["name"],
     " eller be den planera arbete eller starta en kodtråd."
   ],
-  "59259d91f8c400fe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " tråd som en bot startade"],
-        "other": [["count"], " trådar som botar startade"]
-      }
-    ]
-  ],
-  "843a952e1b239e72": "Fäller ihop trådarna som botar startade.",
-  "5bb5c5b9c5f0d26c": "Fäller ut trådarna som botar startade.",
   "fbd955353d0ea64f": "Fäll ut kortet",
   "eea200a1bede92b3": [["count"], " väntar"],
   "060ef5a8655c939a": "Fäll ihop kortet",

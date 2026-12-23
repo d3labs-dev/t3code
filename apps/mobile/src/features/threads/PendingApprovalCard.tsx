@@ -7,7 +7,6 @@ import {
   type RuntimeRequestId,
 } from "@t3tools/contracts";
 import {
-  APPROVAL_KIND_LABEL,
   type ApprovalTextPart,
   approvalTextParts,
   FULL_ACCESS_OVERRIDE_QUESTION,
@@ -16,7 +15,7 @@ import {
   PUSH_HOOKS_APPROVAL_QUESTION,
   pushHooksApprovalRows,
 } from "@t3tools/client-runtime/state/thread-requests";
-import { T, useGT, useMessages, plural, part as gtPart, Var } from "gt-react-native";
+import { T, useGT, useMessages, plural, part as gtPart } from "gt-react-native";
 import { type ComponentRef, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -24,13 +23,10 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import type { PendingApproval } from "@t3tools/client-runtime/work-log/thread-feed";
 import { useEnvironmentScope } from "../../state/session";
-import { BotChangeApprovalCard } from "./BotProposalCard";
 
 export interface PendingApprovalCardProps {
   readonly environmentId: EnvironmentId;
   readonly canOperateThread: boolean;
-  /** The subagent thread that asks, when it is not the open thread. */
-  readonly sourceTitle?: string;
   readonly approval: PendingApproval;
   readonly respondingApprovalId: RuntimeRequestId | null;
   readonly onRespond: (
@@ -40,44 +36,6 @@ export interface PendingApprovalCardProps {
 }
 
 export function PendingApprovalCard(props: PendingApprovalCardProps) {
-  const { approval } = props;
-  if (!approval.botChange) return <ApprovalOptionsCard {...props} />;
-  const canRespond = approval.responseCapability === "live";
-  return (
-    <BotChangeApprovalCard
-      eyebrow={<ApprovalSource title={props.sourceTitle} />}
-      environmentId={props.environmentId}
-      change={approval.botChange}
-      busy={props.respondingApprovalId === approval.requestId}
-      onRespond={
-        canRespond && props.canOperateThread
-          ? (decision) => void props.onRespond(approval.requestId, decision)
-          : undefined
-      }
-      error={
-        canRespond ? null : (
-          <T>
-            The provider process for this request is no longer available. Interrupt or restart the
-            run to continue.
-          </T>
-        )
-      }
-    />
-  );
-}
-
-function ApprovalSource(props: { readonly title: string | undefined }) {
-  if (props.title === undefined) return null;
-  return (
-    <Text className="font-t3-medium text-xs text-foreground-muted">
-      <T>
-        Approval from <Var>{props.title}</Var>
-      </T>
-    </Text>
-  );
-}
-
-function ApprovalOptionsCard(props: PendingApprovalCardProps) {
   const gt = useGT();
   const m = useMessages();
   const canRememberApproval = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
@@ -100,11 +58,13 @@ function ApprovalOptionsCard(props: PendingApprovalCardProps) {
     !pushHooks && props.approval.detail ? approvalTextParts(props.approval.detail) : null;
   return (
     <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
-      <ApprovalSource title={props.sourceTitle} />
+      <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
+        <T>Approval needed</T>
+      </Text>
       <Text className="font-t3-bold text-lg text-foreground">
         {pushHooks
           ? m(PUSH_HOOKS_APPROVAL_QUESTION)
-          : (props.approval.appName ?? m(APPROVAL_KIND_LABEL[props.approval.requestKind]))}
+          : (props.approval.appName ?? props.approval.requestKind)}
       </Text>
       {pushHooks ? (
         <View className="gap-1.5">
@@ -121,9 +81,9 @@ function ApprovalOptionsCard(props: PendingApprovalCardProps) {
         </View>
       ) : detail ? (
         <>
+          <ApprovalTextScroll parts={detail.parts} />
           {detail.hiddenLength > 0 ? (
             <>
-              <ApprovalTextScroll parts={detail.parts} />
               <Text className="font-sans text-xs leading-normal text-warning-foreground">
                 {gt`${plural(
                   { count: detail.hiddenLength },
@@ -135,9 +95,7 @@ function ApprovalOptionsCard(props: PendingApprovalCardProps) {
               </Text>
               <ApprovalTextScroll parts={detail.tail} fromEnd />
             </>
-          ) : (
-            <ApprovalTextScroll parts={detail.parts} />
-          )}
+          ) : null}
         </>
       ) : null}
       {props.approval.reason ? (
@@ -172,7 +130,7 @@ function ApprovalOptionsCard(props: PendingApprovalCardProps) {
       {warning ? (
         <Text className="font-sans text-xs leading-normal text-warning-foreground">{warning}</Text>
       ) : null}
-      <View className="flex-row flex-wrap justify-end gap-2">
+      <View className="gap-2">
         {options
           .filter((option) => option.scope !== "project" || canRememberApproval)
           .map((option) => (
@@ -188,7 +146,7 @@ function ApprovalOptionsCard(props: PendingApprovalCardProps) {
               }
               disabled={disabled || !props.canOperateThread}
               onPress={() => void props.onRespond(props.approval.requestId, option.decision)}
-              size="compact"
+              fullWidth
             />
           ))}
       </View>

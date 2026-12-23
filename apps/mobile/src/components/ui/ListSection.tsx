@@ -1,8 +1,7 @@
 import { MOBILE_SHAPE } from "../../lib/designTokens";
 import { Children, Fragment, isValidElement, useEffect, type ReactNode } from "react";
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 
-import { SymbolView } from "./AppSymbol";
 import { AppText as Text } from "./AppText";
 
 export const LIST_SECTION_RADIUS =
@@ -82,41 +81,5 @@ function SectionProblem(props: { readonly message: string }) {
     >
       {props.message}
     </Text>
-  );
-}
-
-export function CollapsibleListSection(props: {
-  readonly title: ReactNode;
-  readonly count: number | string;
-  readonly expanded: boolean;
-  readonly onToggle: () => void;
-  readonly trailing?: ReactNode;
-  readonly children: ReactNode;
-}) {
-  return (
-    <View className="gap-1.5">
-      <View className="flex-row items-center gap-2">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: props.expanded }}
-          onPress={props.onToggle}
-          className="min-w-0 flex-1 flex-row items-center gap-1.5 px-2 py-1 active:opacity-70"
-        >
-          <SymbolView
-            name={props.expanded ? "chevron.down" : "chevron.right"}
-            size={11}
-            tintColorClassName="accent-foreground-muted"
-          />
-          <Text textRole="footnote" className="shrink font-t3-medium text-foreground-muted">
-            {props.title}
-          </Text>
-          <Text textRole="caption" className="tabular-nums text-foreground-muted/70">
-            {props.count}
-          </Text>
-        </Pressable>
-        {props.trailing}
-      </View>
-      {props.expanded ? <ListSection>{props.children}</ListSection> : null}
-    </View>
   );
 }

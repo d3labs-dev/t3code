@@ -64,7 +64,8 @@ The most common defect in this repo is a change that works on the path you teste
 - **Reverse states.** Every way in needs a way out and a way to see it (snooze/unsnooze, close/reopen). A one-way door is a bug.
 - **Connection modes.** Local, remote/relay, and tunnel; multi-device and multi-environment.
 - **Languages.** Translate user-facing copy in `apps/{web,mobile}/src/i18n/translations` (`vp run i18n:generate` / `vp run i18n:check`) and `apps/marketing/src/i18n`. See [14_i18n.md](docs/internals/14_i18n.md).
-- **Fork strings.** This fork keeps its strings in `apps/{web,mobile}/src/i18n/translations/fork/*.json`, which overlay upstream's catalogs. Run `vp run i18n:generate` in the app and translate the new keys there. Never edit upstream's catalogs (`translations/*.json`); they stay identical to the upstream commit last merged.
+- **Fork phone app.** This fork ships `apps/mobile-nitro` as its only phone app. Never build or fix anything in `apps/mobile`: it stays at upstream's text so syncs merge cleanly (see [custom-nightly.md](docs/operations/custom-nightly.md#keep-customizations-out-of-upstream-files)). Where this file, the PR template or [18_client-parity.md](docs/internals/18_client-parity.md) asks for both mobile clients, do Nitro, and write "not shipped by this fork" on the template's `apps/mobile` line.
+- **Fork strings.** This fork keeps its strings in `apps/{web,mobile}/src/i18n/translations/fork/*.json`, which overlay upstream's catalogs. Nitro's are the ones in `apps/mobile`. Run `vp run i18n:generate` in the app and translate the new keys there. Never edit upstream's catalogs (`translations/*.json`); they stay identical to the upstream commit last merged.
 - **Docs.** Check whether the change makes existing guidance inaccurate. Follow [Documentation](#documentation).
 
 ## Dev servers and test data

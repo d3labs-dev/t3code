@@ -19,21 +19,13 @@ function floatingContainerColor(colors: MobileThemeVariables) {
   );
 }
 
-/**
- * The selection stays visible against the bar's actual surface.
- * Over a phone background the bar stays clear so the picture runs to the bottom edge,
- * and its selection is measured against the backdrop color the picture fades into.
- * Floating tabs keep their own surface.
- */
-export function androidWorkspaceNavigationColors(input: {
-  readonly colors: MobileThemeVariables;
-  readonly phoneBackdropColor: string | null;
-  readonly rail: boolean;
-  readonly floating?: boolean;
-}) {
-  const { colors, phoneBackdropColor, rail, floating = false } = input;
+export function androidWorkspaceNavigationColors(
+  colors: MobileThemeVariables,
+  rail: boolean,
+  floating = false,
+) {
   const screen = colors["--color-screen"];
-  const header = phoneBackdropColor ?? flattenThemeColor(colors["--color-header"], screen);
+  const header = flattenThemeColor(colors["--color-header"], screen);
   const containerColor = rail
     ? header
     : floating
@@ -48,8 +40,7 @@ export function androidWorkspaceNavigationColors(input: {
     1.5,
   );
   return {
-    containerColor:
-      rail || floating || phoneBackdropColor === null ? containerColor : "transparent",
+    containerColor,
     indicatorColor,
     selectedColor: themeColorWithContrast(
       flattenThemeColor(colors["--color-secondary-foreground"], indicatorColor),

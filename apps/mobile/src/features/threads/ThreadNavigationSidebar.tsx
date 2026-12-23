@@ -14,7 +14,6 @@ import {
   useAppearancePreferences,
   useAndroidFloatingTabs,
 } from "../settings/appearance/AppearancePreferencesProvider";
-import { withoutBotsModeThreads } from "@t3tools/client-runtime/state/bots";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -42,7 +41,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { useBarInset } from "../../components/ui/useBarInset";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
-import { useBotsIndex } from "../../state/bots";
 import { useProjects } from "../../state/entities";
 import {
   searchThreadShellsAtom,
@@ -97,8 +95,6 @@ import {
   ThreadListPendingRow,
   ThreadListRow,
   ThreadListSettledShelfHeader,
-  ThreadListBotGroupMoreRow,
-  ThreadListBotsShelfHeader,
   ThreadListShowMoreRow,
   ThreadListSnoozedShelfHeader,
   ThreadListWorkingShelfHeader,
@@ -185,14 +181,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   // The workspace keeps a hidden sidebar mounted. Search results read live rows, so the held
   // list is off screen and catches up meanwhile.
   useThreadListOnScreen(tabActive && props.visible && !searching);
-  const botsIndex = useBotsIndex();
-  const rawThreads = useAtomValueWhileVisible(
+  const threads = useAtomValueWhileVisible(
     searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
     tabActive,
-  );
-  const threads = useMemo(
-    () => withoutBotsModeThreads(rawThreads, botsIndex),
-    [rawThreads, botsIndex],
   );
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
@@ -331,7 +322,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     setSettledVisibleCount((count) => count + THREAD_LIST_SETTLED_PAGE_COUNT);
   const {
     loaded: shelfPreferencesLoaded,
-    botsShelfExpanded,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
@@ -343,7 +333,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
-    toggleBotsShelf,
     toggleProjectFolder,
   } = useThreadListShelfPreferences();
   const [readListedThreadGroups] = useState(createListedThreadGroupsCache);
@@ -389,7 +378,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
-    toggleBotGroupShowAll,
   } = useThreadList({
     threads: launchingThreads,
     pendingTasks,
@@ -414,8 +402,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     projectFolders,
     snoozedShelfExpanded,
     settledShelfExpanded,
-    botsShelfExpanded,
-    supervisorByCodingThreadKey: botsIndex.supervisorByCodingThreadKey,
     selectedThreadKey,
     toggledGroupKeys,
   });
@@ -546,7 +532,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     autoSettleOptOutEnvironmentIds,
     titleRegenerationEnvironmentIds,
     snoozePresetsByEnvironmentId,
-    supervisorByCodingThreadKey: botsIndex.supervisorByCodingThreadKey,
     rowPermissionsByEnvironmentId,
     threadSearchMatchByKey,
     rowLayout,
@@ -636,13 +621,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             resolvedSnoozePresets={resolvedSnoozePresets.get(thread.environmentId)}
             snoozeWakeLabelText={item.snoozeWakeLabelText}
             timeLabel={item.timeLabel}
-            supervisedByBot={
-              item.item.inBotsShelf
-                ? null
-                : (botsIndex.supervisorByCodingThreadKey.get(
-                    scopedThreadKey(thread.environmentId, thread.id),
-                  )?.botEntry ?? null)
-            }
             project={projectByKey.get(scopeKey) ?? null}
             projectIconFallbacks={projectIconFallbacksByKey.get(scopeKey)}
             providerInstance={resolveProviderInstance(thread)}
@@ -727,7 +705,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             actions={threadListActions}
             onToggle={toggleThreadGroup}
             pane="sidebar"
-            bot={item.botEntry}
           />
         );
       case "list-project-folder":
@@ -752,26 +729,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             disabled={item.disabled}
             expanded={item.expanded}
             onToggle={toggleWorkingShelf}
-            pane="sidebar"
-          />
-        );
-      case "list-bots-shelf":
-        return (
-          <ThreadListBotsShelfHeader
-            count={item.count}
-            dot={item.dot}
-            disabled={item.disabled}
-            expanded={item.expanded}
-            onToggle={toggleBotsShelf}
-            pane="sidebar"
-          />
-        );
-      case "list-bot-group-more":
-        return (
-          <ThreadListBotGroupMoreRow
-            hiddenCount={item.hiddenCount}
-            canShowLess={item.canShowLess}
-            onPress={() => toggleBotGroupShowAll(item.botKey)}
             pane="sidebar"
           />
         );

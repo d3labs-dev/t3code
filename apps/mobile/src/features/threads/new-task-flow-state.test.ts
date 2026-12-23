@@ -21,8 +21,6 @@ function draftRoute(key: string, draftId: string) {
   return { key, name: "Thread", params: { draft: { draftId } } };
 }
 
-const noBotChats = () => false;
-
 describe("new task flow state", () => {
   it("keeps a covered draft route's flow while another draft route is pushed above it", () => {
     const routeA = draftRoute("route-a", "draft-a");
@@ -35,7 +33,7 @@ describe("new task flow state", () => {
     updateNewTaskFlowState(flowA, { projectKey: "env:project-a", draftKey: "draft-a" });
     unmountA();
     const unmountB = appAtomRegistry.mount(newTaskFlowStateAtom(flowB));
-    pruneNewTaskFlowStates({ routes: [{ key: "home", name: "Home" }, routeA, routeB] }, noBotChats);
+    pruneNewTaskFlowStates({ routes: [{ key: "home", name: "Home" }, routeA, routeB] });
 
     expect(readNewTaskFlowState(flowB)).toBe(INITIAL_NEW_TASK_FLOW_STATE);
     expect(appAtomRegistry.get(newTaskFlowStateAtom(flowA))).toMatchObject({
@@ -45,7 +43,7 @@ describe("new task flow state", () => {
 
     // Popping B returns to A with its state intact.
     unmountB();
-    pruneNewTaskFlowStates({ routes: [{ key: "home", name: "Home" }, routeA] }, noBotChats);
+    pruneNewTaskFlowStates({ routes: [{ key: "home", name: "Home" }, routeA] });
     expect(readNewTaskFlowState(flowA).projectKey).toBe("env:project-a");
   });
 
@@ -55,14 +53,9 @@ describe("new task flow state", () => {
     updateNewTaskFlowState(newTaskFlowKey(routeA)!, { projectKey: "env:project-a" });
     updateNewTaskFlowState(newTaskFlowKey(routeB)!, { projectKey: "env:project-b" });
 
-    pruneNewTaskFlowStates(
-      {
-        routes: [
-          { key: "route-a", name: "Thread", params: { environmentId: "env", threadId: "t" } },
-        ],
-      },
-      noBotChats,
-    );
+    pruneNewTaskFlowStates({
+      routes: [{ key: "route-a", name: "Thread", params: { environmentId: "env", threadId: "t" } }],
+    });
 
     expect(readNewTaskFlowState(newTaskFlowKey(routeA)!)).toBe(INITIAL_NEW_TASK_FLOW_STATE);
     expect(readNewTaskFlowState(newTaskFlowKey(routeB)!)).toBe(INITIAL_NEW_TASK_FLOW_STATE);
@@ -72,18 +65,18 @@ describe("new task flow state", () => {
     const route = { key: "route-new", name: "Thread", params: { draft: { requestId: "r1" } } };
     const flowKey = newTaskFlowKey(route)!;
     const chats = { routes: [{ key: "home", name: "Home" }, route] };
-    const selections = workspaceSelectionsIn(chats.routes, {}, noBotChats);
+    const selections = workspaceSelectionsIn(chats.routes, {});
     updateNewTaskFlowState(flowKey, { projectKey: "env:project", draftKey: "new-task:draft-1" });
-    pruneNewTaskFlowStates(chats, noBotChats);
+    pruneNewTaskFlowStates(chats);
 
     const columns = {
       columns: true,
       check: { thread: () => true, pullRequest: () => true, issue: () => true },
     };
     const usage = workspaceTabNavigationState(chats, "usage", selections, columns);
-    pruneNewTaskFlowStates(usage, noBotChats);
+    pruneNewTaskFlowStates(usage);
     const back = workspaceTabNavigationState(usage, "threads", selections, columns);
-    pruneNewTaskFlowStates(back, noBotChats);
+    pruneNewTaskFlowStates(back);
 
     expect(back.routes.map((shown) => shown.key)).toContain("route-new");
     expect(readNewTaskFlowState(flowKey)).toMatchObject({

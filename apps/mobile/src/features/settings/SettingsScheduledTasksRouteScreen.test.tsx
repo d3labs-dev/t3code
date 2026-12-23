@@ -6,7 +6,6 @@ import {
   ScheduledTaskId,
   type ScheduledTask,
 } from "@t3tools/contracts";
-import type { FormScheduledTask } from "@t3tools/client-runtime/scheduled-task-mcp-event";
 import { Atom } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -75,7 +74,6 @@ vi.mock("../layout/workspace/useSelectWorkspaceDetail", () => ({
   useSelectWorkspaceDetail: () => vi.fn(),
 }));
 vi.mock("../../state/threads", () => ({ threadFamilies: {} }));
-vi.mock("../threads/McpSignInSheet", () => ({ McpPasteBackSignInSheet: () => null }));
 vi.mock("../../lib/copyTextWithHaptic", () => ({ tryCopyTextWithHaptic: vi.fn() }));
 vi.mock("../voice-input/useVoiceInputController", () => ({
   useVoiceInputController: () => ({ blocksSubmission: false }),
@@ -169,7 +167,7 @@ beforeEach(() => {
   mocks.upsert.mockReset();
   mocks.timePicker = null;
   mocks.upsert.mockResolvedValue({ _tag: "Success" });
-  const task: FormScheduledTask = {
+  const task: ScheduledTask = {
     id: ScheduledTaskId.make("task"),
     title: "Task",
     prompt: "Prompt",

@@ -17,7 +17,6 @@ import * as Runtime from "../lib/runtime";
 import { appAtomRegistry } from "../state/atom-registry";
 import * as BackgroundActivity from "./background-activity";
 import * as ConnectionPlatform from "./platform";
-import { serverPushRegistrationLayer } from "../features/server-push/serverPushRegistration";
 
 declare const module: { readonly hot?: FoundationHotModule } | undefined;
 
@@ -76,10 +75,9 @@ const layerProvidedClientConnection = layerClientState.pipe(
   ),
 );
 
-const layerConnection = Layer.merge(
-  BackgroundActivity.layerReporter,
-  serverPushRegistrationLayer,
-).pipe(Layer.provideMerge(layerProvidedClientConnection));
+const layerConnection = BackgroundActivity.layerReporter.pipe(
+  Layer.provideMerge(layerProvidedClientConnection),
+);
 
 export const connectionAtomRuntime: Atom.AtomRuntime<
   Layer.Success<ConnectionLayerSource>,

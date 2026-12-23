@@ -9,42 +9,22 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.BitmapShader
-import android.graphics.Canvas
-import android.graphics.Matrix
-import android.graphics.Paint
-import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
-import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.app.Person
-import androidx.core.content.LocusIdCompat
-import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.google.firebase.messaging.RemoteMessage
 import expo.modules.notifications.service.ExpoFirebaseMessagingService
-import java.io.File
 import java.security.MessageDigest
-import kotlin.math.abs
 
 class AgentMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
     if (remoteMessage.data["t3_kind"] == "agent_activity") {
       AgentNotifications.receive(this, remoteMessage.data)
     } else {
-      val expoData = expoPushAgentActivity(remoteMessage.data)
-      if (expoData != null) {
-        AgentNotifications.receive(this, expoData)
-      } else {
-        super.onMessageReceived(remoteMessage)
-      }
+      super.onMessageReceived(remoteMessage)
     }
   }
 }
@@ -61,23 +41,11 @@ class AgentActivityExpiryReceiver : BroadcastReceiver() {
   }
 }
 
-internal const val READ_AT = "read_at"
-
-class AgentAlertReadReceiver : BroadcastReceiver() {
-  override fun onReceive(context: Context, intent: Intent) {
-    val group = intent.data?.schemeSpecificPart ?: return
-    AgentNotifications.markRead(context, group, intent.getLongExtra(READ_AT, 0))
-  }
-}
-
 /** Handles data pushes natively so delivery does not depend on a running JS bridge. */
 object AgentNotifications {
   private const val STORE = "t3-agent-notifications"
   private const val ACTIVITY_CHANNEL = "agent-activity"
-  // Android freezes a channel's importance once created, so a new loudness needs a new id.
-  private const val NEEDS_YOU_CHANNEL = "agent-needs-you"
-  private const val UPDATES_CHANNEL = "agent-updates"
-  private const val RETIRED_ALERT_CHANNEL = "agent-alerts"
+  private const val ALERT_CHANNEL = "agent-alerts"
   private const val ACTIVITY_TAG = "t3-agent-activity"
   private const val ALERT_TAG = "t3-agent-alert"
   private const val ALERT_THREAD_TAG = "$ALERT_TAG-thread:"
@@ -85,45 +53,6 @@ object AgentNotifications {
   private const val MAX_MESSAGE_AGE_MS = 10 * 60 * 1000L
   private const val RUNNING_LIFETIME_MS = 2 * 60 * 60 * 1000L
   private const val MAX_LIFETIME_MS = 24 * 60 * 60 * 1000L
-  // Reads belong to an environment's thread, not to push registration, so clear() keeps them.
-  private const val READS_STORE = "t3-agent-alert-reads"
-  private const val ALERT_READS = "alertReads"
-  private const val MAX_ALERT_READS = 64
-  private const val BOT_AVATAR_DIR = "bot-avatars"
-  private const val MAX_BOT_AVATARS = 64
-
-  // expo-quick-actions owns this app's other dynamic shortcuts.
-  private const val BOT_SHORTCUT_PREFIX = "bot:"
-  private val BOT_AVATAR_REFERENCE = Regex("^avatar:([0-9a-f]{64})\\.(?:webp|png|jpeg|gif)$")
-
-  /** Keeps a Bot portrait the app already shows, so an alert naming it can use it offline. */
-  fun saveBotAvatar(context: Context, reference: String, dataUrl: String) {
-    val file = botAvatarFile(context, reference) ?: return
-    if (file.exists()) return
-    val bytes = try {
-      Base64.decode(dataUrl.substringAfter("base64,", ""), Base64.DEFAULT)
-    } catch (_: IllegalArgumentException) {
-      return
-    }
-    if (bytes.isEmpty()) return
-    file.parentFile?.mkdirs()
-    val partial = File(file.parentFile, "${file.name}.partial")
-    partial.writeBytes(bytes)
-    partial.renameTo(file)
-    file.parentFile?.listFiles()?.sortedByDescending { it.lastModified() }
-      ?.drop(MAX_BOT_AVATARS)?.forEach { it.delete() }
-  }
-
-  private fun botAvatarFile(context: Context, reference: String?): File? {
-    val sha = reference?.let { BOT_AVATAR_REFERENCE.matchEntire(it) }?.groupValues?.get(1)
-      ?: return null
-    return File(File(context.filesDir, BOT_AVATAR_DIR), sha)
-  }
-
-  private fun botAvatar(context: Context, reference: String?): Bitmap? =
-    botAvatarFile(context, reference)?.takeIf { it.exists() }?.let {
-      BitmapFactory.decodeFile(it.path)
-    }
 
   @Synchronized
   fun configure(
@@ -163,59 +92,9 @@ object AgentNotifications {
         it.tag?.startsWith("$ALERT_TAG-summary:") == true
     }
       .forEach { manager.cancel(it.tag, it.id) }
-    val botShortcuts = ShortcutManagerCompat.getShortcuts(
-      context,
-      ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED
-    ).map { it.id }.filter { it.startsWith(BOT_SHORTCUT_PREFIX) }
-    ShortcutManagerCompat.removeLongLivedShortcuts(context, botShortcuts)
   }
 
   @Volatile private var threadOnScreen: String? = null
-
-  @Volatile var readListener: (() -> Unit)? = null
-
-  /**
-   * Dismisses a thread's alert and keeps it read until the app tells its server. The read is
-   * stamped with the alert's server time, as opening a thread sends the server's own time, so a
-   * skewed phone clock neither leaves this reply unread nor marks a later one read.
-   */
-  @Synchronized
-  fun markRead(context: Context, group: String, readAt: Long) {
-    manager(context).cancel("$ALERT_THREAD_TAG$group", 0)
-    val prefs = context.getSharedPreferences(READS_STORE, Context.MODE_PRIVATE)
-    saveReads(prefs, pendingReads(prefs, System.currentTimeMillis()) - group + (group to readAt))
-    readListener?.invoke()
-  }
-
-  /** Thread groups read from an alert that the app has not yet reported, with when. */
-  @Synchronized
-  fun pendingReads(context: Context, now: Long = System.currentTimeMillis()): Map<String, Long> =
-    pendingReads(context.getSharedPreferences(READS_STORE, Context.MODE_PRIVATE), now)
-
-  @Synchronized
-  fun forgetRead(context: Context, group: String, readAt: Long) {
-    val prefs = context.getSharedPreferences(READS_STORE, Context.MODE_PRIVATE)
-    val reads = pendingReads(prefs, System.currentTimeMillis())
-    // A later read of the same thread stays until the app reports it too.
-    if (reads[group] == readAt) saveReads(prefs, reads - group)
-  }
-
-  // A read the app could not report within a day is about a thread it can no longer reach. Reads
-  // carry server time, so the window spans both ways for a phone whose clock runs behind.
-  private fun pendingReads(prefs: SharedPreferences, now: Long): Map<String, Long> =
-    prefs.getString(ALERT_READS, null)?.lines().orEmpty()
-      .mapNotNull { line ->
-        val parts = line.split('\t', limit = 2)
-        parts.getOrNull(1)?.let { group -> parts[0].toLongOrNull()?.let { group to it } }
-      }
-      .filter { (_, at) -> abs(now - at) <= MAX_LIFETIME_MS }
-      .toMap()
-
-  private fun saveReads(prefs: SharedPreferences, reads: Map<String, Long>) {
-    val kept = reads.entries.toList().takeLast(MAX_ALERT_READS)
-    prefs.edit().putString(ALERT_READS, kept.joinToString("\n") { "${it.value}\t${it.key}" })
-      .apply()
-  }
 
   fun setThreadOnScreen(path: String?) {
     threadOnScreen = path
@@ -293,7 +172,7 @@ object AgentNotifications {
       // Android drops posts to a blocked channel, so that alert shows nothing.
       return !onScreen && current && (
         Build.VERSION.SDK_INT < 26 ||
-          manager(context).getNotificationChannel(alertChannel(data))?.importance !=
+          manager(context).getNotificationChannel(ALERT_CHANNEL)?.importance !=
           NotificationManager.IMPORTANCE_NONE
         )
     }
@@ -315,110 +194,17 @@ object AgentNotifications {
     val tag = threadGroup?.let { "$ALERT_THREAD_TAG$it" } ?: ALERT_TAG
     val id = if (threadGroup != null) 0 else alertId.hashCode()
     val group = threadGroup ?: ALERT_TAG
-    val avatar = botAvatar(context, data["alert_avatar"])
-      ?: BotFaces.draw(context, data["alert_bot"])
-    val builder = base(context, alertChannel(data))
+    val notification = base(context, ALERT_CHANNEL)
       .setContentTitle(title).setContentText(body)
+      .setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setAutoCancel(true)
       .setGroup(group)
       .setContentIntent(
         contentIntent(context, scheme, data["alert_path"], (threadGroup ?: alertId).hashCode()),
       )
-    val conversation = if (threadGroup != null && avatar != null) {
-      botConversation(context, scheme, data, title, avatar)
-    } else {
-      null
-    }
-    if (conversation == null) {
-      builder.setStyle(NotificationCompat.BigTextStyle().bigText(body)).setLargeIcon(avatar)
-    } else {
-      val (shortcut, bot) = conversation
-      val sentAt = data["updated_at"]?.toLongOrNull() ?: System.currentTimeMillis()
-      builder.setCategory(NotificationCompat.CATEGORY_MESSAGE).setShortcutInfo(shortcut).setStyle(
-        NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
-          .setGroupConversation(false)
-          .addMessage(body, sentAt, bot),
-      )
-    }
-    if (threadGroup != null && data["alert_mark_read"] == "1") {
-      val readAt = data["updated_at"]?.toLongOrNull() ?: System.currentTimeMillis()
-      builder.addAction(markReadAction(context, threadGroup, readAt))
-    }
-    manager(context).notify(tag, id, builder.build())
+      .build()
+    manager(context).notify(tag, id, notification)
     postGroupSummary(context, scheme, group, data)
-  }
-
-  // The group rides in the data URI, which keeps each thread's PendingIntent distinct.
-  private fun markReadAction(
-    context: Context,
-    group: String,
-    readAt: Long
-  ): NotificationCompat.Action {
-    val intent = PendingIntent.getBroadcast(
-      context,
-      0,
-      Intent(context, AgentAlertReadReceiver::class.java)
-        .setData(Uri.fromParts("t3-alert-read", group, null))
-        .putExtra(READ_AT, readAt),
-      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-    return NotificationCompat.Action.Builder(0, "Mark as read", intent)
-      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
-      .setShowsUserInterface(false)
-      .build()
-  }
-
-  /**
-   * Publishes the Bot's conversation shortcut, which Android requires before it shows an alert as
-   * a chat. Keyed by the Bot, not the thread, so resetting its conversation keeps one chat.
-   */
-  private fun botConversation(
-    context: Context,
-    scheme: String,
-    data: Map<String, String>,
-    name: String,
-    avatar: Bitmap
-  ): Pair<ShortcutInfoCompat, Person>? {
-    val botId = data["alert_bot"]?.takeIf { it.isNotBlank() }
-    val intent = threadIntent(context, scheme, data["alert_path"])
-    if (Build.VERSION.SDK_INT < 30 || botId == null || intent == null) return null
-    val shortcutId = "$BOT_SHORTCUT_PREFIX$botId"
-    val label = name.ifBlank { "Bot" }
-    val icon = IconCompat.createWithBitmap(circleCrop(avatar))
-    val bot = Person.Builder().setKey(shortcutId).setName(label).setIcon(icon).build()
-    val shortcut = ShortcutInfoCompat.Builder(context, shortcutId)
-      .setShortLabel(label)
-      .setIcon(icon)
-      .setPerson(bot)
-      .setLongLived(true)
-      .setLocusId(LocusIdCompat(shortcutId))
-      .setIsConversation()
-      .setIntent(intent)
-      .build()
-    val published = try {
-      ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
-    } catch (_: IllegalArgumentException) {
-      false
-    } catch (_: IllegalStateException) {
-      false
-    }
-    return if (published) shortcut to bot else null
-  }
-
-  // One UI and older Android shades draw a conversation's shortcut icon unclipped, so a square
-  // portrait shows as a square unless the circle is in the bitmap itself.
-  private fun circleCrop(avatar: Bitmap): Bitmap {
-    val side = minOf(avatar.width, avatar.height)
-    val crop = Matrix().apply {
-      setTranslate((side - avatar.width) / 2f, (side - avatar.height) / 2f)
-    }
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      shader = BitmapShader(avatar, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        .apply { setLocalMatrix(crop) }
-    }
-    return Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888).also {
-      Canvas(it).drawCircle(side / 2f, side / 2f, side / 2f, paint)
-    }
   }
 
   // updated_at is when the relay read the thread's current state, so unlike the turn's own
@@ -455,7 +241,7 @@ object AgentNotifications {
     children.forEach {
       style.addLine(it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT))
     }
-    val summary = base(context, alertChannel(data))
+    val summary = base(context, ALERT_CHANNEL)
       .setContentTitle(data["alert_title"].orEmpty().take(120))
       .setContentText(data["alert_body"].orEmpty().take(608))
       .setStyle(style)
@@ -607,8 +393,7 @@ object AgentNotifications {
     if (Build.VERSION.SDK_INT >= 26) {
       manager(context).createNotificationChannels(
         listOf(
-          NotificationChannel(NEEDS_YOU_CHANNEL, "Needs you", NotificationManager.IMPORTANCE_HIGH),
-          NotificationChannel(UPDATES_CHANNEL, "Updates", NotificationManager.IMPORTANCE_DEFAULT),
+          NotificationChannel(ALERT_CHANNEL, "Agent alerts", NotificationManager.IMPORTANCE_HIGH),
           NotificationChannel(
             ACTIVITY_CHANNEL,
             "Ongoing agent activity",
@@ -616,35 +401,24 @@ object AgentNotifications {
           ),
         )
       )
-      manager(context).deleteNotificationChannel(RETIRED_ALERT_CHANNEL)
     }
   }
-
-  private fun alertChannel(data: Map<String, String>) =
-    if (data["alert_channel"] == UPDATES_CHANNEL) UPDATES_CHANNEL else NEEDS_YOU_CHANNEL
 
   private fun base(context: Context, channel: String): NotificationCompat.Builder =
     NotificationCompat.Builder(context, channel)
       .setPriority(
-        when (channel) {
-          NEEDS_YOU_CHANNEL -> NotificationCompat.PRIORITY_HIGH
-          UPDATES_CHANNEL -> NotificationCompat.PRIORITY_DEFAULT
-          else -> NotificationCompat.PRIORITY_LOW
+        if (channel ==
+          ALERT_CHANNEL
+        ) {
+          NotificationCompat.PRIORITY_HIGH
+        } else {
+          NotificationCompat.PRIORITY_LOW
         }
       )
-      .setDefaults(if (channel == ACTIVITY_CHANNEL) 0 else Notification.DEFAULT_ALL)
+      .setDefaults(if (channel == ALERT_CHANNEL) Notification.DEFAULT_ALL else 0)
       .setSmallIcon(R.drawable.agent_activity_mark)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setShowWhen(false)
-
-  private fun threadIntent(context: Context, scheme: String, path: String?): Intent? {
-    val threadPath = path?.takeIf { it.startsWith("/threads/") }
-    val route = threadPath?.takeUnless { it.contains('?') || it.contains('#') } ?: "/"
-    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-      ?: return null
-    return intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse("$scheme:/$route"))
-      .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-  }
 
   private fun contentIntent(
     context: Context,
@@ -652,7 +426,12 @@ object AgentNotifications {
     path: String?,
     id: Int
   ): PendingIntent? {
-    val intent = threadIntent(context, scheme, path) ?: return null
+    val threadPath = path?.takeIf { it.startsWith("/threads/") }
+    val route = threadPath?.takeUnless { it.contains('?') || it.contains('#') } ?: "/"
+    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+      ?: return null
+    intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse("$scheme:/$route"))
+      .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     return PendingIntent.getActivity(
       context,
       id,

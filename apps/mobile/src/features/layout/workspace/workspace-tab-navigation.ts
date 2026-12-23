@@ -95,12 +95,6 @@ function stringParam(params: object | undefined, key: string) {
   return typeof value === "string" ? value : undefined;
 }
 
-function chatSelection(params: object | undefined): Omit<ThreadSelection, "key"> | undefined {
-  const environmentId = stringParam(params, "environmentId");
-  const threadId = stringParam(params, "threadId");
-  return environmentId && threadId ? { environmentId, threadId } : undefined;
-}
-
 function pullRequestSelection(
   params: object | undefined,
 ): Omit<PullRequestSelection, "key"> | undefined {
@@ -160,21 +154,15 @@ function sameIssue(left: IssueSelection | undefined, right: Omit<IssueSelection,
 }
 
 /**
- * The page each tab shows in a root route chain: the newest Bot chat, other chat, pull request
- * and issue, and the Settings page directly above the Settings route. Returns `previous` when
- * nothing changed.
+ * The page each tab shows in a root route chain: the newest chat, pull request and issue, and
+ * the Settings page directly above the Settings route. Returns `previous` when nothing changed.
  */
 export function workspaceSelectionsIn(
   routes: readonly RouteLike[],
   previous: WorkspaceSelections,
-  isBotChat: (chat: Omit<ThreadSelection, "key">) => boolean,
 ): WorkspaceSelections {
   let next = previous;
-  const isBotChatRoute = (route: RouteLike) => {
-    const chat = route.name === "Thread" ? chatSelection(route.params) : undefined;
-    return chat !== undefined && isBotChat(chat);
-  };
-  const thread = routes.findLast((route) => route.name === "Thread" && !isBotChatRoute(route));
+  const thread = routes.findLast((route) => route.name === "Thread");
   const environmentId = stringParam(thread?.params, "environmentId");
   const threadId = stringParam(thread?.params, "threadId");
   if (
@@ -193,16 +181,6 @@ export function workspaceSelectionsIn(
     (next.threadsDraft?.key !== thread.key || next.threadsDraft.params !== thread.params)
   ) {
     next = { ...next, threadsDraft: { key: thread.key, params: thread.params } };
-  }
-  const botChatRoute = routes.findLast(isBotChatRoute);
-  const botChat = chatSelection(botChatRoute?.params);
-  if (
-    botChat &&
-    (next.bots?.environmentId !== botChat.environmentId ||
-      next.bots.threadId !== botChat.threadId ||
-      next.bots.key !== botChatRoute?.key)
-  ) {
-    next = { ...next, bots: { ...botChat, key: botChatRoute?.key } };
   }
   const pullRequestRoute = routes.findLast((route) => route.name === "PullRequest");
   const pullRequest = pullRequestSelection(pullRequestRoute?.params);
@@ -247,37 +225,19 @@ function keyed<Route extends RouteLike>(route: Route): Route & { readonly key: s
 }
 
 // A hidden tab renders the page it would open under this key, so opening it reuses that screen.
-// The tab is in the key because Bots and Threads both open Thread routes.
-function keyedPage<Route extends RouteLike>(
-  route: Route,
-  tab: WorkspaceTab | "settings",
-): Route & { readonly key: string } {
+function keyedPage<Route extends RouteLike>(route: Route): Route & { readonly key: string } {
   return route.key === undefined
-    ? { ...route, key: `${tab}-${route.name}-workspace-page` }
+    ? { ...route, key: `${route.name}-workspace-page` }
     : (route as Route & { readonly key: string });
-}
-
-function chatRoute(state: { readonly routes: readonly RouteLike[] }, chat: ThreadSelection) {
-  return (
-    state.routes.find((route) => showsThread(route, chat)) ?? {
-      key: chat.key,
-      name: "Thread",
-      params: { environmentId: chat.environmentId, threadId: chat.threadId },
-    }
-  );
 }
 
 function detailRoute(
   state: { readonly routes: readonly RouteLike[] },
-  tab: "bots" | "threads" | "pullRequests" | "issues",
+  tab: "threads" | "pullRequests" | "issues",
   selections: WorkspaceSelections,
   check: WorkspaceSelectionCheck,
   seedPullRequest?: (identity: Omit<PullRequestSelection, "key">) => object,
 ): RouteLike | undefined {
-  if (tab === "bots") {
-    const botChat = selections.bots;
-    return botChat && check.thread(botChat) ? chatRoute(state, botChat) : undefined;
-  }
   if (tab === "threads") {
     const draft = selections.threadsDraft;
     if (draft) {
@@ -290,7 +250,14 @@ function detailRoute(
       );
     }
     const thread = selections.threads;
-    return thread && check.thread(thread) ? chatRoute(state, thread) : undefined;
+    if (!thread || !check.thread(thread)) return undefined;
+    return (
+      state.routes.find((route) => showsThread(route, thread)) ?? {
+        key: thread.key,
+        name: "Thread",
+        params: { environmentId: thread.environmentId, threadId: thread.threadId },
+      }
+    );
   }
   if (tab === "issues") {
     const issue = selections.issues;
@@ -348,18 +315,17 @@ export function workspaceTabNavigationState<
     const [home, list, current] = settings.routes;
     const routes = [
       ...[home!, list!].map(keyed),
-      ...(current ? [keyedPage(current, tab)] : []),
+      ...(current ? [keyedPage(current)] : []),
       ...overlays,
     ];
     return { ...settings, index: routes.length - 1, routes };
   }
   const home = state.routes.find((route) => route.name === "Home") ?? { name: "Home" };
   const detail =
-    options.columns &&
-    (tab === "bots" || tab === "threads" || tab === "pullRequests" || tab === "issues")
+    options.columns && (tab === "threads" || tab === "pullRequests" || tab === "issues")
       ? detailRoute(state, tab, selections, options.check, options.seedPullRequest)
       : undefined;
-  const routes = [keyed(home), ...(detail ? [keyedPage(detail, tab)] : []), ...overlays];
+  const routes = [keyed(home), ...(detail ? [keyedPage(detail)] : []), ...overlays];
   return { ...state, index: routes.length - 1, routes };
 }
 

@@ -22,7 +22,6 @@ import { staleThreadRowEnvironmentIdsAtom, threadEnvironment } from "../../state
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import type { ThreadMoveDestination } from "./threadOrder";
-import type { ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -83,7 +82,6 @@ import type { ThreadListProvider } from "../../state/thread-list-environments";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
-import { BotAvatar } from "../bots/BotAvatar";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ThreadGroupIcon, ThreadGroupTint } from "./ThreadGroupEditSheet";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
@@ -93,6 +91,7 @@ import type {
   ThreadListGroupHeading,
   ThreadListProjectFolderListItem,
   ThreadListProjectFolderMoreListItem,
+  ThreadListVariant,
 } from "@t3tools/client-runtime/state/thread-list";
 import type { HomeProjectScope } from "../home/homeThreadList";
 import {
@@ -147,7 +146,6 @@ import {
   THREAD_LIST_SETTLED_PAGE_COUNT,
   threadHasUnseenCompletion,
   threadListMinute,
-  type ThreadListItem,
   type ThreadListStatus,
   type ThreadSwipePreferences,
 } from "@t3tools/client-runtime/state/thread-list";
@@ -477,7 +475,6 @@ const ThreadListSectionDivider = memo(function ThreadListSectionDivider(props: {
 
 type ThreadListShelfHeaderProps = {
   readonly count: number;
-  readonly dot?: ProjectFolderDot | null;
   readonly disabled?: boolean;
   readonly expanded: boolean;
   readonly onToggle: () => void;
@@ -499,19 +496,6 @@ const SHELF_COPY = {
       )}`,
     collapse: msg("Collapses the working threads."),
     expand: msg("Expands the working threads."),
-  },
-  bots: {
-    label: msg({ context: "thread list section" })`Bots`,
-    count: ({ count }: { count: number }) =>
-      msg`${plural(
-        { count },
-        {
-          one: part`${{ count }} thread a Bot started`,
-          other: part`${{ count }} threads Bots started`,
-        },
-      )}`,
-    collapse: msg("Collapses the threads Bots started."),
-    expand: msg("Expands the threads Bots started."),
   },
   snoozed: {
     label: msg({ context: "thread list section" })`Snoozed`,
@@ -568,9 +552,6 @@ function ThreadListShelfHeader(
       >
         {m(copy.label)}
       </Text>
-      {props.dot ? (
-        <View className={cn("size-1.5 rounded-full", FOLDER_DOT_CLASS_NAME[props.dot])} />
-      ) : null}
       <Text className={cn("shrink-0 text-xs tabular-nums", textToneClassName)}>{props.count}</Text>
       <SymbolView
         name="chevron.down"
@@ -589,41 +570,6 @@ export const ThreadListWorkingShelfHeader = memo(function ThreadListWorkingShelf
   props: ThreadListShelfHeaderProps,
 ) {
   return <ThreadListShelfHeader {...props} kind="working" />;
-});
-
-export const ThreadListBotsShelfHeader = memo(function ThreadListBotsShelfHeader(
-  props: ThreadListShelfHeaderProps,
-) {
-  return <ThreadListShelfHeader {...props} kind="bots" />;
-});
-
-/** Lists a Bot's older threads, or folds them back to the newest few. */
-export const ThreadListBotGroupMoreRow = memo(function ThreadListBotGroupMoreRow(props: {
-  readonly hiddenCount: number;
-  readonly canShowLess: boolean;
-  readonly onPress: () => void;
-  readonly pane?: "screen" | "sidebar";
-}) {
-  const gt = useGT();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={props.onPress}
-      className={cn("py-2", props.pane === "sidebar" ? "px-3" : "px-5")}
-      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-    >
-      <Text
-        className={cn(
-          "text-xs font-t3-medium",
-          props.pane === "sidebar" ? "text-drawer-foreground-muted" : "text-foreground-muted",
-        )}
-      >
-        {props.canShowLess
-          ? gt`Show less`
-          : gt`${plural({ count: props.hiddenCount }, { one: part`Show ${{ count: props.hiddenCount }} more`, other: part`Show ${{ count: props.hiddenCount }} more` })}`}
-      </Text>
-    </Pressable>
-  );
 });
 
 export const ThreadListSnoozedShelfHeader = memo(function ThreadListSnoozedShelfHeader(
@@ -845,8 +791,6 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
   readonly actions: ThreadGroupHeadingActions;
   readonly pane?: "screen" | "sidebar";
   readonly onToggle: (heading: ThreadListGroupHeading) => void;
-  /** A Bot's block in the Bots shelf: its avatar leads, and its membership is not editable. */
-  readonly bot?: ScopedBotEntry | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -870,65 +814,63 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
   const settled = heading.section === "settled";
   const snoozed = heading.section === "snoozed";
   const pinned = heading.section === "pinned";
-  const menuActions: MenuAction[] = props.bot
-    ? []
-    : [
-        ...(threadGroupPinnable(heading.section)
-          ? [
-              {
-                id: GROUP_MENU_ACTION_IDS.pin,
-                title: pinned ? gt`Unpin group` : gt`Pin group`,
-                image: pinned ? "pin.slash" : "pin",
-                attributes: { disabled: !props.canPin },
-              } satisfies MenuAction,
-            ]
-          : []),
-        {
-          id: GROUP_MENU_ACTION_IDS.settle,
-          title: settled ? gt`Reopen group` : gt`Settle group`,
-          image: settled ? "arrow.uturn.backward" : "checkmark",
-          attributes: { disabled: !props.canSettle },
-        },
-        snoozed
-          ? {
-              id: GROUP_MENU_ACTION_IDS.wake,
-              title: gt`Wake group`,
-              image: "clock",
+  const menuActions: MenuAction[] = [
+    ...(threadGroupPinnable(heading.section)
+      ? [
+          {
+            id: GROUP_MENU_ACTION_IDS.pin,
+            title: pinned ? gt`Unpin group` : gt`Pin group`,
+            image: pinned ? "pin.slash" : "pin",
+            attributes: { disabled: !props.canPin },
+          } satisfies MenuAction,
+        ]
+      : []),
+    {
+      id: GROUP_MENU_ACTION_IDS.settle,
+      title: settled ? gt`Reopen group` : gt`Settle group`,
+      image: settled ? "arrow.uturn.backward" : "checkmark",
+      attributes: { disabled: !props.canSettle },
+    },
+    snoozed
+      ? {
+          id: GROUP_MENU_ACTION_IDS.wake,
+          title: gt`Wake group`,
+          image: "clock",
+          attributes: { disabled: !props.canSnooze },
+        }
+      : {
+          id: GROUP_MENU_ACTION_IDS.snooze,
+          title: gt`Snooze group`,
+          image: "clock",
+          attributes: { disabled: !props.canSnooze },
+          // Native submenus do not inherit the parent's disabled state.
+          subactions: [
+            ...(props.snoozePresets ?? []).map((preset) => ({
+              id: `snooze:${preset.id}`,
+              title: preset.label,
+              subtitle: preset.whenLabel,
               attributes: { disabled: !props.canSnooze },
-            }
-          : {
-              id: GROUP_MENU_ACTION_IDS.snooze,
-              title: gt`Snooze group`,
-              image: "clock",
+            })),
+            {
+              id: "snooze:custom",
+              title: gt({ context: "custom snooze time" })`Custom…`,
               attributes: { disabled: !props.canSnooze },
-              // Native submenus do not inherit the parent's disabled state.
-              subactions: [
-                ...(props.snoozePresets ?? []).map((preset) => ({
-                  id: `snooze:${preset.id}`,
-                  title: preset.label,
-                  subtitle: preset.whenLabel,
-                  attributes: { disabled: !props.canSnooze },
-                })),
-                {
-                  id: "snooze:custom",
-                  title: gt({ context: "custom snooze time" })`Custom…`,
-                  attributes: { disabled: !props.canSnooze },
-                },
-              ],
             },
-        {
-          id: GROUP_MENU_ACTION_IDS.edit,
-          title: gt`Edit group`,
-          image: "pencil",
-          attributes: { disabled: !props.canEdit },
+          ],
         },
-        {
-          id: GROUP_MENU_ACTION_IDS.ungroup,
-          title: gt`Ungroup threads`,
-          image: "list.bullet.indent",
-          attributes: { disabled: !props.canEdit, destructive: true },
-        },
-      ];
+    {
+      id: GROUP_MENU_ACTION_IDS.edit,
+      title: gt`Edit group`,
+      image: "pencil",
+      attributes: { disabled: !props.canEdit },
+    },
+    {
+      id: GROUP_MENU_ACTION_IDS.ungroup,
+      title: gt`Ungroup threads`,
+      image: "list.bullet.indent",
+      attributes: { disabled: !props.canEdit, destructive: true },
+    },
+  ];
   const run = (choice: ThreadGroupHeadingChoice) =>
     runThreadGroupHeadingAction(heading, choice, props.actions, m);
   const onMenuAction = ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
@@ -973,9 +915,7 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
   return (
     <View
       className={cn(
-        // Without the ⋯ button, a Bot's count lines up with its rows' status.
-        "mt-1 flex-row items-center",
-        props.bot ? "pr-4" : "pr-1",
+        "mt-1 flex-row items-center pr-1",
         !sidebarPane && THREAD_LIST_GROUP_INSETS.headingClassName,
       )}
       style={{
@@ -1018,16 +958,7 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
               style={{ transform: [{ rotate: heading.collapsed ? "-90deg" : "0deg" }] }}
             />
           </View>
-          {props.bot ? (
-            <BotAvatar
-              icon={props.bot.bot.icon}
-              color={props.bot.bot.color}
-              owner={props.bot}
-              size="xs"
-            />
-          ) : heading.group.icon ? (
-            <ThreadGroupIcon icon={heading.group.icon} size={18} />
-          ) : null}
+          {heading.group.icon ? <ThreadGroupIcon icon={heading.group.icon} size={18} /> : null}
           <Text
             className={cn(
               "min-w-0 flex-1 text-sm font-t3-medium",
@@ -1069,28 +1000,21 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
           </Text>
         </Pressable>
       </Menu>
-      {menuActions.length > 0 ? (
-        <Menu
-          accessible
-          accessibilityLabel={gt`Group actions for ${{ name: heading.group.name }}`}
-          accessibilityRole="button"
-          actions={menuActions}
-          onPressAction={onMenuAction}
+      <Menu
+        accessible
+        accessibilityLabel={gt`Group actions for ${{ name: heading.group.name }}`}
+        accessibilityRole="button"
+        actions={menuActions}
+        onPressAction={onMenuAction}
+      >
+        <View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          className="size-[44px] items-center justify-center android:size-[48px]"
         >
-          <View
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            className="size-[44px] items-center justify-center android:size-[48px]"
-          >
-            <SymbolView
-              name="ellipsis"
-              size={14}
-              tintColorClassName={mutedTint}
-              type="monochrome"
-            />
-          </View>
-        </Menu>
-      ) : null}
+          <SymbolView name="ellipsis" size={14} tintColorClassName={mutedTint} type="monochrome" />
+        </View>
+      </Menu>
       {customSnoozeOpen ? (
         <CustomSnoozeSheet
           onClose={() => setCustomSnoozeOpen(false)}
@@ -1508,7 +1432,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   /** The group holds the selected thread, which brightens its connector. */
   readonly groupActive?: boolean;
   readonly thread: EnvironmentThreadShell;
-  readonly variant: ThreadListItem["variant"];
+  readonly variant: ThreadListVariant;
   readonly hasQueuedMessages?: boolean;
   readonly snoozed?: boolean;
   readonly pinned?: boolean;
@@ -1520,7 +1444,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   /** The thread's machine snooze presets resolved at `snoozePresetMinute`. */
   readonly resolvedSnoozePresets: ReadonlyArray<SnoozePreset> | undefined;
   readonly project: EnvironmentProject | null;
-  readonly supervisedByBot?: ScopedBotEntry | null;
   /** Projects whose icons the row tries, in order, when its own checkout has none. */
   readonly projectIconFallbacks: ReadonlyArray<EnvironmentProject> | undefined;
   readonly providers: ReadonlyArray<ThreadListProvider> | undefined;
@@ -1615,8 +1538,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const selectionMode = props.selectionMode === true;
   const multiSelected = selectionMode && props.multiSelected === true;
   const inFolder = variant === "folder";
-  // Folder and Bots shelf rows are one line, so their status takes the time slot.
-  const statusInTimeSlot = inFolder || variant === "shelf";
   const dormant = useSwipeRowDormant(props.activationKey);
 
   const { providerStack, providerIconUrl } = useMemo(() => {
@@ -1713,7 +1634,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const baseAccessibilityLabel = threadListRowAccessibilityLabel(
     {
       title: thread.title,
-      variant: variant === "shelf" ? "card" : variant,
+      variant,
       woke: !pendingSync && showsWoke,
       statusLabel: pendingSync ? undefined : (statusLabel?.label ?? undefined),
       timeLabel,
@@ -1824,7 +1745,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const snoozeGateNowMs = useNowAfter(snoozeGateExpiryMs === null ? null : snoozeGateExpiryMs + 1);
   const snoozeGateNow = new Date(snoozeGateNowMs).toISOString();
   const swipeActions = resolveThreadListSwipeActions({
-    variant: variant === "shelf" ? "card" : variant,
+    variant,
     settlementSupported: props.settlementSupported,
     snoozeSupported: props.snoozeSupported,
     snoozable: canSnooze(thread, { now: snoozeGateNow }),
@@ -2383,33 +2304,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : gt`Opens the thread. Swipe left for ${{ actions: [primaryAction.label, secondaryAction?.label].filter(Boolean).join(", ") }}.`;
 
   const projectIconFallbacks = props.projectIconFallbacks ?? [];
-  const supervisorPill = props.supervisedByBot ? (
-    <View
-      className={cn(
-        "min-w-0 shrink flex-row items-center gap-1 rounded-full px-1.5 py-0.5",
-        selected ? "bg-primary-foreground/15" : "bg-subtle",
-      )}
-    >
-      <BotAvatar
-        icon={props.supervisedByBot.bot.icon}
-        color={props.supervisedByBot.bot.color}
-        owner={props.supervisedByBot}
-        size="xs"
-        muted={props.supervisedByBot.bot.muted}
-      />
-      <Text
-        className={cn(
-          "shrink text-2xs font-t3-medium",
-          selected
-            ? selectedThreadRowColors.mutedForegroundClassName
-            : rowAppearance.tertiaryForegroundClassName,
-        )}
-        numberOfLines={1}
-      >
-        via {props.supervisedByBot.bot.name}
-      </Text>
-    </View>
-  ) : null;
   const muteTitle =
     status === "ready" &&
     recede &&
@@ -2447,7 +2341,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : null,
     environmentLabel: props.environmentLabel,
     environmentMachine: props.environmentMachine,
-    supervisorPill,
     agents: providerInstance
       ? {
           instance: providerInstance,
@@ -2639,7 +2532,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       ...(showsSlimIssues && issueBadgeLabel && !props.preview
         ? [{ name: "openIssues", label: issueBadgeLabel }]
         : []),
-      ...(statusInTimeSlot && showsWoke && !pendingSync && !props.preview
+      ...(inFolder && showsWoke && !pendingSync && !props.preview
         ? [{ name: "dismissWoke", label: gt`Dismiss Woke notification` }]
         : []),
       ...(hostPressure ? [{ name: "hostPressure", label: hostPressure.title }] : []),
@@ -2647,7 +2540,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     [
       gt,
       hostPressure,
-      statusInTimeSlot,
+      inFolder,
       issueBadgeLabel,
       pendingSync,
       props.preview,
@@ -2792,11 +2685,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               {!inFolder &&
               props.project &&
               !rowLayout.hidden.some((token) => token.id === "projectIcon") ? (
-                <View
-                  className={
-                    variant === "shelf" || (selected && snoozedRow) ? undefined : "opacity-40"
-                  }
-                >
+                <View className={selected && snoozedRow ? undefined : "opacity-40"}>
                   <ProjectFavicon
                     environmentId={thread.environmentId}
                     faviconPath={props.project.faviconPath}
@@ -2815,7 +2704,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               className={cn(
                 "text-base",
                 inFolder && !recede && "font-t3-medium",
-                statusInTimeSlot || selected ? titleColor : rowAppearance.mutedForegroundClassName,
+                inFolder || selected ? titleColor : rowAppearance.mutedForegroundClassName,
                 (isRegeneratingTitle || (inFolder && fadeCard)) && "opacity-55",
               )}
               numberOfLines={1}
@@ -2869,8 +2758,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             ? threadRowItemNode({ id: "issues", form: null, key: "issues" }, rowItemContent, m)
             : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
-          {statusInTimeSlot && statusNode ? (
-            inFolder && fadeCard ? (
+          {inFolder && statusNode ? (
+            fadeCard ? (
               <View className="opacity-55">{statusNode}</View>
             ) : (
               statusNode
@@ -3021,7 +2910,6 @@ export interface ThreadRowItemContent {
   readonly pullRequestAction?: { readonly label: string; readonly onPress: () => void } | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine?: EnvironmentMachineKind | undefined;
-  readonly supervisorPill?: ReactNode;
   readonly agents: {
     readonly instance: ThreadRowProviderInstance;
     readonly iconUrl: string | null | undefined;
@@ -3106,8 +2994,8 @@ export function threadRowItemNode(
           {project.title}
         </Text>
       ) : null;
-    case "environment": {
-      const environment = content.environmentLabel ? (
+    case "environment":
+      return content.environmentLabel ? (
         <View className="min-w-0 flex-row items-center gap-1">
           {content.environmentMachine ? (
             <EnvironmentMachineSymbol
@@ -3124,16 +3012,6 @@ export function threadRowItemNode(
           )}
         </View>
       ) : null;
-      // The layout has no item for the Bot pill, so it follows the environment.
-      return content.supervisorPill ? (
-        <View className="min-w-0 shrink flex-row items-center gap-2">
-          {environment ? <View className="min-w-0 shrink">{environment}</View> : null}
-          {content.supervisorPill}
-        </View>
-      ) : (
-        environment
-      );
-    }
     case "branch":
       return content.branch ? (
         <View className="min-w-0 flex-row items-center gap-1">

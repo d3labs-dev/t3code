@@ -41,7 +41,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
-import { useRuntimeRequest } from "./RequestCard";
 
 const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
 const PRIVATE_SYMBOL: AppSymbolName = { ios: "checkmark.shield", android: "lock" };
@@ -63,14 +62,13 @@ const EMPTY_SECRET_PROVIDERS: ServerSettings["secretProviders"] = {};
 
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
-  readonly item: SecretRequestItem;
-  readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
+  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly iconColor: ColorValue;
 }) {
   const m = useMessages();
-  const { item, visibility } = props;
-  const request = useRuntimeRequest(props.environmentId, item.threadId, item.requestId);
-  const display = secretRequestDisplay(item, request, visibility, m);
+  const { item, visibility } = props.projectedItem;
+  if (item.type !== "secret_request") return null;
+  const display = secretRequestDisplay(item, visibility, m);
   if (display.kind === "pending") {
     return (
       <PendingSecretRequestForm

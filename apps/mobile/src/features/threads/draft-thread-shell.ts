@@ -48,7 +48,7 @@ export function draftThreadShell(
     latestRunId: null,
     activeRunId: null,
     status: "idle",
-    pendingRequests: [],
+    pendingRuntimeRequest: null,
     latestVisibleMessage: null,
     latestUserMessageAt: timestamp,
     hasActionableProposedPlan: false,

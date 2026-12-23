@@ -13,6 +13,7 @@ Conflicts come from fork edits inside lines upstream also changes. Upstream rewr
 - **Styling** goes in `apps/web/src/custom.css`, which `index.css` imports last. Repeat an upstream selector there to change it, rather than editing `index.css` or a component's `className`.
 - **Components** go in their own files, and an upstream file gets only the import and one element, like `SidebarFooterExtras` in `SidebarChrome.tsx`.
 - **Translations** go in the overlay catalogs `apps/{web,mobile}/src/i18n/translations/fork/*.json`. Upstream's catalogs stay identical to the upstream commit last merged: in a sync, check out `translations/*.json` from the upstream commit being merged, then run `vp run i18n:generate` in `apps/web` and `apps/mobile`. It seeds the overlay with any key the fork still uses that upstream dropped; translate those.
+- **The React Native app**, `apps/mobile`, stays at upstream's text, because the fork ships `apps/mobile-nitro` instead. In a sync, take upstream's version of every file there. Only two things differ: the overlay catalogs in `src/i18n/translations/fork`, which Nitro loads, and the `i18n:generate` script in `package.json`, which writes them. `vite.config.ts` leaves the folder out of the fork's lint, type check and tests, because upstream's app doesn't fit the fork's shared code.
 - **Upstream UI primitives** are used only through what they export. Internal helpers such as a `cva` variants function can disappear in any nightly, which breaks the build without a merge conflict.
 
 ## Install the Mac updater
@@ -101,11 +102,15 @@ Android refuses to install a lower version code than the installed one. Releases
 
 ### Go back to the React Native app
 
-Until the Nitro app replaced it, releases carried the React Native app in `apps/mobile`. Never publish its last APK again: Android refuses a lower version code. Revert the merge of #493, which made the swap, instead:
+Until the Nitro app replaced it, releases carried the React Native app in `apps/mobile`. Never publish its last APK again: Android refuses a lower version code. Instead, revert two merges, newest first: #495, which returned `apps/mobile` to upstream's text, then #493, which made releases carry Nitro.
 
 ```bash
-git revert -m 1 <merge commit>
+git revert -m 1 "$(git log --merges --format=%H --grep='#495 from')"
+git revert -m 1 2972e2b124c   # the merge of #493
+vp install
 ```
+
+Both revert cleanly until the next upstream sync. After one, the first conflicts in `apps/mobile` wherever upstream changed lines the fork had changed too: keep both changes, then run `vp run i18n:generate` in `apps/mobile`. Reverting #493 first makes the other revert conflict on this page.
 
 The next release then carries the React Native app with a higher version code, and phones get it as an ordinary update. If the Nitro app doesn't start, install that APK from the release page in the phone's browser.
 

@@ -8,7 +8,6 @@ import {
   type OrchestrationV2ThreadShell,
   type ScopedProjectRef,
   type ScopedThreadRef,
-  pendingRequestSummaries,
 } from "@t3tools/contracts";
 import type {
   EnvironmentThreadStructure,
@@ -73,6 +72,8 @@ function threadDetailToShell(
   const thread = projection.thread;
   const latestRun = deriveLatestThreadRun(projection);
   const runtime = deriveThreadStructureRuntime(projection);
+  const pendingRequest =
+    projection.runtimeRequests.find((request) => request.status === "pending") ?? null;
   const latestRunRecord = projection.runs.at(-1);
   return presentThreadShell(environmentId, {
     id: thread.id,
@@ -95,7 +96,10 @@ function threadDetailToShell(
     latestRunId: latestRun?.runId ?? null,
     activeRunId: runtime?.activeRunId ?? null,
     status: runtime?.status ?? "idle",
-    pendingRequests: pendingRequestSummaries(projection.runtimeRequests),
+    pendingRuntimeRequest:
+      pendingRequest === null
+        ? null
+        : { id: pendingRequest.id, kind: pendingRequest.kind, createdAt: pendingRequest.createdAt },
     latestVisibleMessage: null,
     latestUserMessageAt: latestUserMessageAt(projection),
     hasActionableProposedPlan: false,

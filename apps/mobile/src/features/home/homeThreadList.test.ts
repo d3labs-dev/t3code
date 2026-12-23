@@ -9,9 +9,6 @@ import { buildHomeProjectScopes } from "./homeThreadList";
 import { makeThreadShellFixture } from "../../test-fixtures";
 import { buildThreadListItems } from "@t3tools/client-runtime/state/thread-list";
 
-import type { BotsIndex } from "@t3tools/client-runtime/state/bots";
-const NO_BOT_THREADS: BotsIndex["supervisorByCodingThreadKey"] = new Map();
-
 function makeProject(
   input: Partial<EnvironmentProject> & Pick<EnvironmentProject, "environmentId" | "id" | "title">,
 ): EnvironmentProject {
@@ -88,7 +85,6 @@ describe("home project scopes", () => {
     expect(scopes).toHaveLength(2);
     const scratchScope = scopes.find((scope) => scope.representative.isScratch)!;
     const filtered = buildThreadListItems({
-      supervisorByCodingThreadKey: NO_BOT_THREADS,
       threads,
       environmentId: null,
       projectRefs: scratchScope.projectRefs,
@@ -113,7 +109,6 @@ describe("home project scopes", () => {
     ]);
     expect(
       buildThreadListItems({
-        supervisorByCodingThreadKey: NO_BOT_THREADS,
         threads,
         environmentId: remoteEnvironmentId,
         projectRefs: remoteScratch.projectRefs,

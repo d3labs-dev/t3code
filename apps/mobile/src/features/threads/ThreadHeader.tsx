@@ -1,4 +1,3 @@
-import type { ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
@@ -29,8 +28,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
-import { AppText as Text } from "../../components/ui/AppText";
-import { BotAvatar } from "../bots/BotAvatar";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -48,8 +45,6 @@ export function ThreadHeader(props: {
   readonly title: string;
   readonly subtitle: string;
   readonly subtitleAccent?: boolean;
-  readonly botEntry?: ScopedBotEntry | null;
-  readonly onOpenBotSettings?: () => void;
   readonly gitControls: ThreadGitControlsProps;
   readonly activityMenu?: AppBarMenu | null;
   readonly onReturnToThread?: () => void;
@@ -131,20 +126,7 @@ export function ThreadHeader(props: {
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
-  const botEntry = props.botEntry ?? null;
-  const displayTitle = botEntry ? botEntry.bot.name : props.title;
-  const displaySubtitle = botEntry
-    ? props.subtitle || botEntry.bot.role.trim() || gt`Bot`
-    : props.subtitle;
   const actions: AppBarAction[] = [];
-  if (botEntry && props.onOpenBotSettings) {
-    actions.push({
-      accessibilityLabel: gt`${{ name: botEntry.bot.name }} settings`,
-      icon: "slider.horizontal.3",
-      separateBackground: false,
-      onPress: props.onOpenBotSettings,
-    });
-  }
   if (props.hasThreadCwd) {
     actions.push({
       accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
@@ -180,39 +162,12 @@ export function ThreadHeader(props: {
       ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
       : (gitMenu ?? props.activityMenu);
   const menus = [threadMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu != null);
-  const botTitleContent = botEntry ? (
-    <View className="flex-row items-center gap-2.5">
-      <BotAvatar
-        icon={botEntry.bot.icon}
-        color={botEntry.bot.color}
-        owner={botEntry}
-        size="sm"
-        status={botEntry.status}
-        muted={botEntry.bot.muted}
-      />
-      <View className="min-w-0 shrink">
-        <Text
-          textRole="title"
-          numberOfLines={1}
-          className="font-t3-semibold text-header-foreground"
-        >
-          {displayTitle}
-        </Text>
-        {displaySubtitle ? (
-          <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
-            {displaySubtitle}
-          </Text>
-        ) : null}
-      </View>
-    </View>
-  ) : undefined;
 
   const bar = (
     <AppBar
-      title={displayTitle}
-      titleContent={botTitleContent}
-      titleMenu={botEntry ? undefined : { items: titleMenu, paneWidth: panes.contentPaneWidth }}
-      subtitle={displaySubtitle}
+      title={props.title}
+      titleMenu={{ items: titleMenu, paneWidth: panes.contentPaneWidth }}
+      subtitle={props.subtitle}
       subtitleAccent={props.subtitleAccent}
       onBackToList={goBack}
       backInSplitView={

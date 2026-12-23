@@ -19,7 +19,6 @@ import {
 } from "@t3tools/client-runtime/host-pressure-dismissals";
 import {
   EnvironmentId,
-  PhoneBackground,
   IssueInvolvement,
   IssueListSort,
   IssueListState,
@@ -29,8 +28,6 @@ import {
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
 import { ToolCallVisibility } from "@t3tools/contracts/settings";
-import type { BotVisualStyle } from "@t3tools/client-runtime/bot-avatar";
-import { BOT_VISUAL_STYLES } from "../features/bots/botVisualStyles";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
@@ -44,7 +41,6 @@ import { MobileStorageDecodeError, MobileStorageEncodeError } from "./mobile-sto
 
 const PREFERENCES_KEY = "t3code.preferences";
 const PREFERENCES_FALLBACK_KEY = "t3code.preferences.fallback";
-const decodePhoneBackground = Schema.decodeUnknownOption(PhoneBackground);
 const encodeJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
 export { PullRequestListControls, PullRequestSavedView };
@@ -80,18 +76,18 @@ const PullRequestListPreferences = Schema.Struct({
 });
 export type PullRequestListPreferences = typeof PullRequestListPreferences.Type;
 
-const ChatSelection = Schema.Struct({
-  environmentId: Schema.String,
-  threadId: Schema.String,
-  key: Schema.optional(Schema.String),
-});
 /**
  * The page each workspace tab last showed, reopened when the tab returns with columns. `key` is
  * that page's route key: reopening under the same key reuses the screen a tab kept mounted.
  */
 const WorkspaceSelections = Schema.Struct({
-  threads: Schema.optional(ChatSelection),
-  bots: Schema.optional(ChatSelection),
+  threads: Schema.optional(
+    Schema.Struct({
+      environmentId: Schema.String,
+      threadId: Schema.String,
+      key: Schema.optional(Schema.String),
+    }),
+  ),
   pullRequests: Schema.optional(
     Schema.Struct({
       environmentId: Schema.String,
@@ -155,8 +151,6 @@ export interface Preferences {
   readonly darkThemeId?: MobileThemeId;
   readonly themeMode?: MobileThemeMode;
   readonly androidNavigationStyle?: AndroidNavigationStyle;
-  /** Avatar finish for every Bot on this device. */
-  readonly botVisualStyle?: BotVisualStyle;
   readonly baseFontSize?: number;
   readonly fontId?: MobileFontId;
   readonly monoFontId?: MobileMonoFontId;
@@ -215,37 +209,15 @@ export interface Preferences {
   readonly threadListSettledShelfExpanded?: boolean;
   readonly threadListSnoozedShelfExpanded?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
-  readonly threadListBotsShelfExpanded?: boolean;
-  /** The phone's own wallpaper for home and threads; its pictures live in app storage. */
-  readonly phoneBackground?: PhoneBackground | null;
-  /** Hides the phone background without discarding it. */
-  readonly phoneBackgroundEnabled?: boolean;
-  /** Shows a button on home and threads that opens the background's look controls. */
-  readonly phoneBackgroundQuickAdjust?: boolean;
-  /** Where the user dragged that button, as fractions of the screen's width and height. */
-  readonly phoneBackgroundQuickAdjustPosition?: PhoneBackgroundQuickAdjustPosition;
   readonly threadListCollapsedProjectFolders?: readonly string[];
   /** Thread groups collapsed or expanded away from how their section starts. */
   readonly threadListToggledGroups?: readonly string[];
-  /** Home list filters, restored on the next launch. */
   readonly threadListFilters?: ThreadListFilters;
   readonly threadSearchHistory?: ReadonlyArray<string>;
   readonly pullRequestListFilters?: PullRequestListPreferences;
   readonly workspaceSelections?: WorkspaceSelections;
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
-}
-
-export interface PhoneBackgroundQuickAdjustPosition {
-  readonly x: number;
-  readonly y: number;
-}
-
-function decodeQuickAdjustPosition(value: unknown): PhoneBackgroundQuickAdjustPosition | null {
-  if (typeof value !== "object" || value === null) return null;
-  const { x, y } = value as { readonly x?: unknown; readonly y?: unknown };
-  const isFraction = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 1;
-  return isFraction(x) && isFraction(y) ? { x, y } : null;
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
@@ -308,7 +280,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     darkThemeId?: MobileThemeId;
     themeMode?: MobileThemeMode;
     androidNavigationStyle?: AndroidNavigationStyle;
-    botVisualStyle?: BotVisualStyle;
     baseFontSize?: number;
     fontId?: MobileFontId;
     monoFontId?: MobileMonoFontId;
@@ -352,11 +323,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListSettledShelfExpanded?: boolean;
     threadListSnoozedShelfExpanded?: boolean;
     threadListWorkingShelfExpanded?: boolean;
-    threadListBotsShelfExpanded?: boolean;
-    phoneBackground?: PhoneBackground;
-    phoneBackgroundEnabled?: boolean;
-    phoneBackgroundQuickAdjust?: boolean;
-    phoneBackgroundQuickAdjustPosition?: PhoneBackgroundQuickAdjustPosition;
     threadListCollapsedProjectFolders?: readonly string[];
     threadListToggledGroups?: readonly string[];
     threadListFilters?: ThreadListFilters;
@@ -435,8 +401,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (parsed.androidNavigationStyle === "one-ui" || parsed.androidNavigationStyle === "material") {
     preferences.androidNavigationStyle = parsed.androidNavigationStyle;
   }
-  const botVisualStyle = BOT_VISUAL_STYLES.find((style) => style.id === parsed.botVisualStyle);
-  if (botVisualStyle) preferences.botVisualStyle = botVisualStyle.id;
   if (typeof parsed.baseFontSize === "number") preferences.baseFontSize = parsed.baseFontSize;
   if (parsed.fontId === "system" || parsed.fontId === "dm-sans") preferences.fontId = parsed.fontId;
   if (parsed.monoFontId === "system" || parsed.monoFontId === "meslo") {
@@ -595,23 +559,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.threadListWorkingShelfExpanded === "boolean") {
     preferences.threadListWorkingShelfExpanded = parsed.threadListWorkingShelfExpanded;
-  }
-  if (typeof parsed.threadListBotsShelfExpanded === "boolean") {
-    preferences.threadListBotsShelfExpanded = parsed.threadListBotsShelfExpanded;
-  }
-  const phoneBackground = decodePhoneBackground(parsed.phoneBackground);
-  if (Option.isSome(phoneBackground)) {
-    preferences.phoneBackground = phoneBackground.value;
-  }
-  if (typeof parsed.phoneBackgroundEnabled === "boolean") {
-    preferences.phoneBackgroundEnabled = parsed.phoneBackgroundEnabled;
-  }
-  if (typeof parsed.phoneBackgroundQuickAdjust === "boolean") {
-    preferences.phoneBackgroundQuickAdjust = parsed.phoneBackgroundQuickAdjust;
-  }
-  const quickAdjustPosition = decodeQuickAdjustPosition(parsed.phoneBackgroundQuickAdjustPosition);
-  if (quickAdjustPosition) {
-    preferences.phoneBackgroundQuickAdjustPosition = quickAdjustPosition;
   }
   const uniqueKeys = (keys: readonly unknown[]) => [
     ...new Set(keys.filter((key): key is string => typeof key === "string" && key.length > 0)),

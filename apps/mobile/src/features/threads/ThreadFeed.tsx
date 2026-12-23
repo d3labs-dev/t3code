@@ -57,11 +57,10 @@ import {
 } from "./thread-handoff-row";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
 import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
-import { threadRequestCard } from "./threadRequestCard";
-import {
-  pendingRuntimeRequestIds,
-  turnItemAwaitsAnswer,
-} from "@t3tools/client-runtime/state/thread-requests";
+import { LinkRequestCard } from "./LinkRequestCard";
+import { FeedbackRequestCard } from "./FeedbackRequestCard";
+import { HandoffRequestCard } from "./HandoffRequestCard";
+import { SecretRequestCard } from "./SecretRequestCard";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import {
   WorktreePreparingHeader,
@@ -75,12 +74,6 @@ import * as Haptics from "expo-haptics";
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { useViewabilityAmount, type LegendListRef } from "@legendapp/list/react-native";
-import {
-  type BotPeerMessage,
-  botHandoffPreviewLine,
-  parseBotHandoffMessage,
-} from "@t3tools/client-runtime/bot-handoff-message";
-import { botMessagePeer } from "@t3tools/client-runtime/state/bots";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { HandoffEndpoints } from "@t3tools/client-runtime/handoff";
 import {
@@ -299,6 +292,10 @@ import {
   threadFeedRunIsUnsettled,
   isContextCompactionActivityGroup,
   isContextHandoffActivityGroup,
+  isLinkRequestActivityGroup,
+  isFeedbackRequestActivityGroup,
+  isHandoffRequestActivityGroup,
+  isSecretRequestActivityGroup,
   type ThreadFeedDisplay,
   type ThreadFeedEntry,
   type ThreadFeedLatestRun,
@@ -377,7 +374,6 @@ import {
 import { useThreadChipIcons } from "./useThreadChipIcons";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { useThreadSelection } from "../../state/use-thread-selection";
-import { useQuietThreadStructure } from "../../state/use-thread-detail";
 import { useEnvironmentQuery } from "../../state/query";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { serverEnvironment } from "../../state/server";
@@ -419,9 +415,6 @@ import { setReviewSelectedSectionIdForThread } from "../review/reviewState";
 import { mediaLibraryKind } from "../../lib/saveToMediaLibrary";
 import { useFileChipShare } from "./useFileChipShare";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
-import { BotAvatar } from "../bots/BotAvatar";
-import { BOT_THEME_COLOR, DEFAULT_BOT_AVATAR_SHAPE } from "@t3tools/client-runtime/bot-avatar";
-import { useBotForThread, useBotsIndex } from "../../state/bots";
 import { useOpenThreadLink } from "./useOpenThreadLink";
 import {
   MarkdownImageAvailableWidthContext,
@@ -1356,7 +1349,7 @@ function ThreadMediaVisibility(props: {
 /** The reply a link sits in; a file it cites may be where the agent worked before writing it. */
 type MarkdownLinkReply = Pick<OrchestrationV2ProjectedTurnItem, "sourceThreadId" | "sourceItemId">;
 
-export interface MarkdownLinkHandlers {
+interface MarkdownLinkHandlers {
   readonly onLinkPress: (href: string, reply?: MarkdownLinkReply) => void;
   /**
    * `checkpoints` are the latest of the thread that owns `reply` (the feed's own without one), for
@@ -2028,160 +2021,6 @@ function ThreadAutomationMessageRow(props: {
   );
 }
 
-/** Peer-Bot messages and coding-thread updates fold to who sent them and their first line. */
-function BotHandoffMessageRow(props: {
-  readonly environmentId: EnvironmentId;
-  readonly handoff: BotPeerMessage;
-  readonly senderThreadId: ThreadId | undefined;
-  readonly timestampLabel: string;
-  readonly expanded: boolean;
-  readonly onToggle: () => void;
-  readonly bubbleColor: ColorValue;
-  readonly bubbleMaxWidth: number | "85%";
-  readonly contentMaxWidth: number;
-  readonly iconSubtleColor: ColorValue;
-  readonly markdownStyles: MarkdownStyleSet;
-  readonly reviewCommentColors: ReviewCommentColors;
-  readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
-  readonly linkHandlers: MarkdownLinkHandlers;
-  readonly renderImage: MarkdownImageRenderer;
-  readonly onCancelPendingWorkRowCopy: () => void;
-}) {
-  const { handoff, environmentId, senderThreadId } = props;
-  const gt = useGT();
-  const index = useBotsIndex();
-  const openLinkedThread = useOpenLinkedThread();
-  const linksThread = handoff.kind === "mention";
-  const peer = botMessagePeer(index, environmentId, handoff, senderThreadId);
-  const heading =
-    handoff.kind === "from_bot"
-      ? gt`From ${{ name: peer.name }}`
-      : handoff.kind === "to_bot"
-        ? gt`To ${{ name: peer.name }}`
-        : gt`Mentioned in ${{ title: handoff.title }}`;
-  const preview = botHandoffPreviewLine(handoff.body);
-  const sent = handoff.kind === "to_bot";
-
-  return (
-    <View className={sent ? "mb-2 items-start" : "mb-2 items-end"}>
-      <View
-        className="min-w-0 rounded-[20px]"
-        style={{
-          backgroundColor: props.bubbleColor,
-          maxWidth: props.bubbleMaxWidth,
-          ...(props.expanded ? { width: props.bubbleMaxWidth } : null),
-        }}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={[heading, preview].filter(Boolean).join(". ")}
-          accessibilityHint={
-            props.expanded
-              ? gt`Double tap to hide the message.`
-              : gt`Double tap to show the message.`
-          }
-          accessibilityState={{ expanded: props.expanded }}
-          hitSlop={4}
-          className="min-h-10 flex-row items-center gap-2 px-3.5 py-2"
-          onPress={() => {
-            void Haptics.selectionAsync();
-            props.onToggle();
-          }}
-        >
-          {linksThread ? (
-            <SymbolView
-              name="text.bubble"
-              size={14}
-              weight="medium"
-              tintColorClassName="accent-user-bubble-foreground-muted"
-              type="monochrome"
-            />
-          ) : (
-            <BotAvatar
-              icon={peer.botEntry?.bot.icon ?? DEFAULT_BOT_AVATAR_SHAPE.id}
-              color={peer.botEntry?.bot.color ?? BOT_THEME_COLOR}
-              owner={peer.botEntry}
-              size="sm"
-            />
-          )}
-          <View className="min-w-0 shrink gap-0.5">
-            <View className="min-w-0 flex-row items-center gap-1.5">
-              <Text
-                numberOfLines={1}
-                className="min-w-0 shrink font-t3-medium text-sm text-user-bubble-foreground"
-              >
-                {heading}
-              </Text>
-            </View>
-            {!props.expanded && preview !== "" ? (
-              <Text numberOfLines={1} className="text-sm text-user-bubble-foreground-muted">
-                {preview}
-              </Text>
-            ) : null}
-          </View>
-          <ThreadDisclosureChevron
-            expanded={props.expanded}
-            collapsedDirection="down"
-            size={11}
-            tintColor={props.iconSubtleColor}
-          />
-        </Pressable>
-        {props.expanded && handoff.body !== "" ? (
-          <View className="px-3.5 pb-2.5">
-            <MarkdownImageAvailableWidthContext value={props.contentMaxWidth}>
-              <UserMessageContent
-                text={handoff.body}
-                environmentId={environmentId}
-                markdownStyles={props.markdownStyles}
-                reviewCommentColors={props.reviewCommentColors}
-                skills={props.skills}
-                linkHandlers={props.linkHandlers}
-                renderImage={props.renderImage}
-                onCancelPendingWorkRowCopy={props.onCancelPendingWorkRowCopy}
-              />
-            </MarkdownImageAvailableWidthContext>
-          </View>
-        ) : null}
-      </View>
-      {props.expanded ? (
-        <View
-          className={
-            sent
-              ? "mt-1 flex-row items-center gap-2 pl-0.5"
-              : "mt-1 flex-row items-center justify-end gap-2 pr-0.5"
-          }
-        >
-          {peer.threadId !== null ? (
-            <Pressable
-              accessibilityRole="link"
-              hitSlop={6}
-              onPress={() =>
-                openLinkedThread({
-                  environmentId: String(environmentId),
-                  threadId: String(peer.threadId),
-                })
-              }
-            >
-              <Text className="font-t3-medium text-xs text-foreground-secondary">
-                {linksThread ? gt`Open thread` : gt`Open ${{ name: peer.name }}`}
-              </Text>
-            </Pressable>
-          ) : null}
-          <Text className="font-t3-medium text-xs tabular-nums text-foreground-secondary">
-            {props.timestampLabel}
-          </Text>
-          <UserMessageCopyButton
-            text={handoff.body}
-            onBeforeCopy={props.onCancelPendingWorkRowCopy}
-            onCopy={undefined}
-            tintColor={props.iconSubtleColor}
-          />
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
 /** Leads with why T3 Code compacted, when it did so without being asked. */
 function compactionLabel(
   label: string,
@@ -2530,33 +2369,6 @@ function renderFeedEntry(
 ) {
   const entry = info.item;
   const { markdownStyles, iconSubtleColor, userBubbleColor, m } = props;
-  const renderBotHandoff = (
-    handoff: BotPeerMessage,
-    senderThreadId: ThreadId | undefined,
-    timestampLabel: string,
-  ) => {
-    const rowId = `agent:${entry.id}`;
-    return (
-      <BotHandoffMessageRow
-        environmentId={props.environmentId}
-        handoff={handoff}
-        senderThreadId={senderThreadId}
-        timestampLabel={timestampLabel}
-        expanded={props.expandedWorkRows[rowId] ?? false}
-        onToggle={() => props.onToggleWorkRow(rowId, entry.id)}
-        bubbleColor={userBubbleColor}
-        bubbleMaxWidth={props.duoColumns ? "85%" : props.userBubbleMaxWidth}
-        contentMaxWidth={props.userBubbleMaxWidth - USER_BUBBLE_HORIZONTAL_PADDING * 2}
-        iconSubtleColor={iconSubtleColor}
-        markdownStyles={markdownStyles.user}
-        reviewCommentColors={props.reviewCommentColors}
-        skills={props.skills}
-        linkHandlers={props.markdownLinkHandlers}
-        renderImage={props.renderMarkdownImage}
-        onCancelPendingWorkRowCopy={props.onCancelPendingWorkRowCopy}
-      />
-    );
-  };
 
   if (entry.type === "guest-pending") {
     return (
@@ -2688,13 +2500,6 @@ function renderFeedEntry(
   if (entry.type === "home-widget") return <ThreadHomeWidgetUnsupported />;
 
   if (entry.type === "sent-message") {
-    if (entry.toBotSlug !== null) {
-      return renderBotHandoff(
-        { kind: "to_bot", botSlug: entry.toBotSlug, body: entry.text },
-        undefined,
-        props.formatMessageTime(entry.createdAt),
-      );
-    }
     return (
       <View className="mb-1 px-1">
         <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
@@ -2801,16 +2606,45 @@ function renderFeedEntry(
     );
   }
 
-  const single = entry.type === "activity-group" && entry.activities.length === 1;
-  const requestCard = single
-    ? threadRequestCard(
-        props.environmentId,
-        entry.activities[0]!.projectedItem,
-        iconSubtleColor,
-        props.markdownLinkHandlers,
-      )
-    : null;
-  if (requestCard !== null) return requestCard;
+  if (entry.type === "activity-group" && isSecretRequestActivityGroup(entry)) {
+    return (
+      <SecretRequestCard
+        environmentId={props.environmentId}
+        projectedItem={entry.activities[0]!.projectedItem}
+        iconColor={iconSubtleColor}
+      />
+    );
+  }
+
+  if (entry.type === "activity-group" && isFeedbackRequestActivityGroup(entry)) {
+    return (
+      <FeedbackRequestCard
+        environmentId={props.environmentId}
+        projectedItem={entry.activities[0]!.projectedItem}
+        iconColor={iconSubtleColor}
+      />
+    );
+  }
+
+  if (entry.type === "activity-group" && isHandoffRequestActivityGroup(entry)) {
+    return (
+      <HandoffRequestCard
+        environmentId={props.environmentId}
+        projectedItem={entry.activities[0]!.projectedItem}
+        iconColor={iconSubtleColor}
+      />
+    );
+  }
+
+  if (entry.type === "activity-group" && isLinkRequestActivityGroup(entry)) {
+    return (
+      <LinkRequestCard
+        environmentId={props.environmentId}
+        projectedItem={entry.activities[0]!.projectedItem}
+        iconColor={iconSubtleColor}
+      />
+    );
+  }
 
   if (entry.type === "activity-group" && isContextCompactionActivityGroup(entry)) {
     const label = entry.activities[0]!.summary;
@@ -2973,14 +2807,6 @@ function renderFeedEntry(
             </>
           }
         />
-      );
-    }
-    const botHandoff = isUser ? parseBotHandoffMessage(message) : null;
-    if (botHandoff !== null) {
-      return renderBotHandoff(
-        botHandoff,
-        message.senderThreadId,
-        props.formatMessageTime(message.createdAt),
       );
     }
     if (isUser) {
@@ -3697,27 +3523,13 @@ function useThreadFeedPresentation(
   expandedTurnIds: ReadonlySet<RunId>,
   expandedWorkGroups: Record<string, boolean>,
   revealedMessageId: MessageId | null,
-  botThread: boolean,
 ) {
-  const runtimeRequests = useQuietThreadStructure(props.detailRef)?.projection.runtimeRequests;
   const [feedCache] = useState(createThreadFeedCache);
   const messages = useMessages();
   const locale = useLocale();
-  const pendingRequestIds = pendingRuntimeRequestIds(runtimeRequests ?? []);
-  // A card waiting on the user shows above the composer instead.
-  const feed = props.feed.filter(
-    (entry) =>
-      !(
-        entry.type === "activity-group" &&
-        entry.activities.every(
-          (activity) =>
-            activity.prominent && turnItemAwaitsAnswer(activity.projectedItem, pendingRequestIds),
-        )
-      ),
-  );
   const presentation = appendPendingThreadMessages(
     deriveThreadFeedPresentation(
-      feed,
+      props.feed,
       props.latestRun,
       expandedTurnIds,
       new Set(
@@ -3732,9 +3544,8 @@ function useThreadFeedPresentation(
         hasSubagents: props.onOpenAgents !== undefined,
         environmentId: props.environmentId,
         childThreadInputs: props.childThreadInputs,
-        toolCallVisibility: botThread ? "showAll" : (props.toolCallVisibility ?? "showAll"),
+        toolCallVisibility: props.toolCallVisibility ?? "showAll",
         revealedMessageId,
-        botThread,
         windowsHost: props.windowsHost ?? false,
       },
       messages,
@@ -3878,7 +3689,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const { listRef, onIsAtEndChange, onHeaderMaterialVisibilityChange } = props;
   const workflowOpening = useWorkflowOpening(props.detailRef);
   const guestShare = useThreadGuestShare(props.detailRef);
-  const bot = useBotForThread(scopeThreadRef(props.environmentId, props.threadId));
   const deviceType = useDeviceType();
   const duoColumns = useNativeWorkspaceColumnsSupported() && isDuoDevice(deviceType);
   const openPullRequest = useOpenPullRequest();
@@ -4830,15 +4640,17 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     expandedTurnIds,
     expandedWorkGroups,
     revealedMessageId,
-    bot !== null,
   );
   // Keep these derivations separate so React Compiler can reuse extraData. A fresh
   // extraData makes LegendList recheck fixed sizes for every row, including offscreen ones.
-  const zen = bot === null && props.toolCallVisibility === "zen";
   const presentedFeed = useMemo(
     () =>
-      appendGuestPendingMessages(appendPendingTurn(basePresentedFeed, { zen }, m), guestShare, m),
-    [appendPendingTurn, basePresentedFeed, zen, m, guestShare],
+      appendGuestPendingMessages(
+        appendPendingTurn(basePresentedFeed, { zen: props.toolCallVisibility === "zen" }, m),
+        guestShare,
+        m,
+      ),
+    [appendPendingTurn, basePresentedFeed, props.toolCallVisibility, m, guestShare],
   );
   const pendingFoldMessageId =
     presentedFeed.findLast((entry) => entry.type === "pending-fold")?.messageId ?? null;
@@ -5010,7 +4822,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const contentTopInsetOffset = usesNativeAutomaticInsets ? anchorTopInset : 0;
   const historyAutoLoadSuppressed =
     settling ||
-    (props.feed.length > 0 && loadedListKey !== feedThreadKey) ||
+    loadedListKey !== feedThreadKey ||
     jumpToMessageId !== null ||
     anchoredEndSpace !== undefined;
   const dispatchHistoryAutoLoad = (
@@ -5728,16 +5540,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             getItemType={(entry) => {
               // Same container as the live fold that replaces it.
               if (entry.type === "pending-fold") return "run-fold";
-              if (entry.type === "sent-message" && entry.toBotSlug !== null) {
-                return "message:bot-handoff";
-              }
               if (entry.type !== "message") return entry.type;
               if (isCompactionCommandFeedEntry(entry)) return "message:compaction";
               if (entry.message.role === "assistant" && !entry.terminalAssistant) {
                 return "message:assistant-progress";
-              }
-              if (entry.message.role === "user" && parseBotHandoffMessage(entry.message) !== null) {
-                return "message:bot-handoff";
               }
               const { attribution } = resolveUserMessagePresentation(entry.message);
               return attribution === "automation" || attribution === "agent"
@@ -5845,7 +5651,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           />
         </View>
         {presentedFeed.length === 0 &&
-        !historyHasMore &&
         !props.worktreeSetup &&
         props.activeWorkStartedAt === null &&
         props.contentPresentation.kind === "ready" ? (
@@ -5855,11 +5660,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           >
             <ThreadFeedPlaceholder
               title={gt`No conversation yet`}
-              detail={
-                bot
-                  ? gt`Say hello to ${{ name: bot.bot.name }}, or ask it to plan work or launch a coding thread.`
-                  : gt`Ask the agent to inspect the repo, run a command, or continue the active thread.`
-              }
+              detail={gt`Ask the agent to inspect the repo, run a command, or continue the active thread.`}
               topInset={topContentInset}
               bottomInset={bottomContentInset}
               horizontalPadding={horizontalPadding}

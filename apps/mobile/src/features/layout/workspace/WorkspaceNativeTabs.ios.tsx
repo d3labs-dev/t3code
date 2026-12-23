@@ -253,21 +253,19 @@ export function WorkspaceNativeTabs(props: {
                   contentReady: mountedSlots.has(slot),
                   icon: settings
                     ? { type: "sfSymbol", name: "gearshape" }
-                    : tab === "bots"
-                      ? { type: "sfSymbol", name: "face.smiling" }
-                      : tab === "pullRequests"
+                    : tab === "pullRequests"
+                      ? {
+                          type: "imageSource",
+                          imageSource: PULL_REQUEST_ICON,
+                          renderingMode: "template",
+                        }
+                      : tab === "issues"
                         ? {
                             type: "imageSource",
-                            imageSource: PULL_REQUEST_ICON,
+                            imageSource: ISSUE_ICON,
                             renderingMode: "template",
                           }
-                        : tab === "issues"
-                          ? {
-                              type: "imageSource",
-                              imageSource: ISSUE_ICON,
-                              renderingMode: "template",
-                            }
-                          : { type: "sfSymbol", name: NAVIGATION_TAB_ICONS[tab] },
+                        : { type: "sfSymbol", name: NAVIGATION_TAB_ICONS[tab] },
                   selectedIcon:
                     !settings && tab === "threads"
                       ? { type: "sfSymbol", name: "text.bubble.fill" }

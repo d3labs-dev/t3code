@@ -18,7 +18,6 @@ export function useThreadListShelfPreferences() {
   const workingShelfEnabled = loaded && preferencesResult.value.workingShelfEnabled !== false;
   const workingShelfExpanded =
     loaded && preferencesResult.value.threadListWorkingShelfExpanded === true;
-  const botsShelfExpanded = loaded && preferencesResult.value.threadListBotsShelfExpanded === true;
   const boringSidebarEnabled = loaded && preferencesResult.value.boringSidebarEnabled === true;
   const collapsedFolders = loaded
     ? preferencesResult.value.threadListCollapsedProjectFolders
@@ -55,15 +54,6 @@ export function useThreadListShelfPreferences() {
       }),
     });
   };
-  const toggleBotsShelf = () => {
-    if (!loaded) return;
-    void savePreferences({
-      transform: (current) => ({
-        threadListBotsShelfExpanded: current.threadListBotsShelfExpanded !== true,
-      }),
-    });
-  };
-
   const toggleProjectFolder = (folderKey: string) => {
     if (!loaded) return;
     void savePreferences({
@@ -90,7 +80,6 @@ export function useThreadListShelfPreferences() {
 
   return {
     loaded,
-    botsShelfExpanded,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
@@ -102,7 +91,6 @@ export function useThreadListShelfPreferences() {
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
-    toggleBotsShelf,
     toggleProjectFolder,
   } as const;
 }

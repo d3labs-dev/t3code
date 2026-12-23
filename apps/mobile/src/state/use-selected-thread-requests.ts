@@ -226,7 +226,7 @@ export function useSelectedThreadRequests() {
     "thread user input response",
   );
   const dismissUserInput = useAtomCommand(
-    threadEnvironment.dismissRequest,
+    threadEnvironment.dismissUserInput,
     "thread user input dismissal",
   );
   const { selectedThread: selectedThreadShell } = useThreadSelection();
@@ -325,10 +325,7 @@ export function useSelectedThreadRequests() {
     // The option replaces the custom answer, which can be attachments alone. Left on the
     // question they would be sent with the option, so they move to the thread's own draft,
     // and the option is not taken while they cannot: still being prepared, or no room.
-    const optionsKeepFiles = activePendingUserInputs.some(
-      (request) => request.requestId === requestId && request.optionsKeepFiles === true,
-    );
-    if (question.allowCustomAnswer !== false && !optionsKeepFiles) {
+    if (question.allowCustomAnswer !== false) {
       const key = questionAttachmentDraftKey(
         selectedThreadShell.environmentId,
         selectedThreadShell.id,

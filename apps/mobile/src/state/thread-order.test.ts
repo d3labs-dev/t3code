@@ -9,11 +9,6 @@ import { appAtomRegistry } from "./atom-registry";
 import { beginPendingThreadOrder, getPendingThreadOrder } from "./thread-order";
 import { steadyNavigationThreadShellsAtom } from "./threads";
 
-vi.mock("./bots", async () => {
-  const { Atom } = await import("effect/reactivity");
-  const { indexBotsAcrossEnvironments } = await import("@t3tools/client-runtime/state/bots");
-  return { botsIndexAtom: Atom.make(indexBotsAcrossEnvironments([])) };
-});
 vi.mock("./atom-registry", async () => {
   const { AtomRegistry } = await import("effect/reactivity");
   return { appAtomRegistry: AtomRegistry.make() };

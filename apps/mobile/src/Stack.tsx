@@ -72,9 +72,6 @@ import { GitOverviewSheet } from "./features/threads/git/GitOverviewSheet";
 import { ThreadPullRequestsSheet } from "./features/threads/ThreadPullRequestsSheet";
 import { ThreadGroupEditSheet } from "./features/threads/ThreadGroupEditSheet";
 import { ThreadAgentsSheet } from "./features/threads/ThreadAgentsSheet";
-import { BotModelSheet } from "./features/bots/BotModelSheet";
-import { BotSettingsSheet } from "./features/bots/BotSettingsSheet";
-import { NewBotSheet } from "./features/bots/NewBotSheet";
 import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
 import { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet";
 import { ThreadWorkspaceSheet } from "./features/threads/ThreadWorkspaceSheet";
@@ -112,7 +109,6 @@ import { NewTaskRouteScreen } from "./features/threads/NewTaskRouteScreen";
 import { SettingsNavigationRouteScreen } from "./features/settings/SettingsNavigationRouteScreen";
 import { SettingsThreadRowsRouteScreen } from "./features/settings/SettingsThreadRowsRouteScreen";
 import { SettingsAppearanceRouteScreen } from "./features/settings/SettingsAppearanceRouteScreen";
-import { PhoneBackgroundRouteScreen } from "./features/phone-background/PhoneBackgroundRouteScreen";
 import { SettingsClientStorageRouteScreen } from "./features/settings/SettingsClientStorageRouteScreen";
 import { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsDiagnosticsRouteScreen";
 import { SettingsProviderAccountsRouteScreen } from "./features/settings/SettingsProviderAccountsRouteScreen";
@@ -206,7 +202,6 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsNavigation: msg("Navigation tabs"),
   SettingsThreadRows: msg("Thread rows"),
   SettingsAppearance: msg("Appearance"),
-  SettingsPhoneBackground: msg({ context: "settings page title, phone wallpaper" })`Background`,
   SettingsProjectGrouping: msg("General"),
   SettingsOrganization: msg("General"),
   SettingsLanguage: msg("Language"),
@@ -359,11 +354,6 @@ const SETTINGS_SCREENS = {
   SettingsAppearance: createNativeStackScreen({
     screen: SettingsAppearanceRouteScreen,
     linking: "settings/appearance",
-    options: settingsPage(),
-  }),
-  SettingsPhoneBackground: createNativeStackScreen({
-    screen: PhoneBackgroundRouteScreen,
-    linking: "settings/appearance/background",
     options: settingsPage(),
   }),
   SettingsProjectGrouping: createNativeStackScreen({
@@ -853,18 +843,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadAgents: createNativeStackScreen({
       screen: ThreadAgentsSheet,
       options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
-    }),
-    NewBot: createNativeStackScreen({
-      screen: NewBotSheet,
-      options: sheetRoute({ detent: 0.9, android: "card" }),
-    }),
-    BotSettings: createNativeStackScreen({
-      screen: BotSettingsSheet,
-      options: sheetRoute({ detent: 0.9, android: "card" }),
-    }),
-    BotModel: createNativeStackScreen({
-      screen: BotModelSheet,
-      options: THREAD_SETTINGS_ROUTE,
     }),
     LinkedThread: createNativeStackScreen({
       screen: LinkedThreadSheet,

@@ -54,11 +54,6 @@ import {
   nextLocalHour,
   scheduleTimeZoneLabel,
 } from "@t3tools/client-runtime/scheduled-task-time-zone";
-import {
-  isFormScheduledTask,
-  mcpEventScheduleLabel,
-  mcpEventSubscriptionLabel,
-} from "@t3tools/client-runtime/scheduled-task-mcp-event";
 import type { MessageResolver } from "../../i18n/messages";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
@@ -84,7 +79,6 @@ import {
   SCHEDULED_TASK_SEND_MODES,
 } from "@t3tools/client-runtime/scheduled-task-send-mode";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { McpPasteBackSignInSheet } from "../threads/McpSignInSheet";
 import { usePreparedConnection } from "../../state/session";
 import { buildModelOptions } from "../../lib/modelOptions";
 import { withImplicitFastModeSelection } from "../../lib/providerOptions";
@@ -147,7 +141,6 @@ function describeSchedule(
   locale: string,
 ): string {
   if (task.schedule.type === "webhook") return resolve(msg("On webhook"));
-  if (task.schedule.type === "mcp_event") return mcpEventScheduleLabel(task.schedule, resolve);
   if (task.schedule.type === "once") {
     const runAt = new Date(task.schedule.runAt);
     return resolve(
@@ -526,7 +519,6 @@ export function SettingsScheduledTasksRouteScreen() {
                       .map((member) => member.project.id) ?? [])
               }
               onEdit={(task) => {
-                if (!isFormScheduledTask(task)) return;
                 startEditor({
                   environmentId: environment.environmentId,
                   environmentLabel: environment.label,
@@ -1709,17 +1701,6 @@ function EnvironmentTasks({
     label: "scheduled task delete",
     reportFailure: false,
   });
-  const startSignIn = useAtomCommand(serverEnvironment.startScheduledTaskMcpEventSignIn, {
-    label: "scheduled task sign-in",
-    reportFailure: false,
-    reportDefect: false,
-  });
-  const completeSignIn = useAtomCommand(serverEnvironment.completeScheduledTaskMcpEventSignIn, {
-    label: "scheduled task sign-in complete",
-    reportFailure: false,
-    reportDefect: false,
-  });
-  const [signingIn, setSigningIn] = useState<ScheduledTask | null>(null);
   const selectDetail = useSelectWorkspaceDetail();
   const failure = (title: string, result: AtomCommandResult<unknown, unknown>) => {
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -1727,11 +1708,6 @@ function EnvironmentTasks({
         Dialog.alert(title, atomCommandFailureMessage(result, resolveMessage));
       });
     }
-  };
-
-  const signIn = (task: ScheduledTask) => {
-    if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
-    setSigningIn(task);
   };
 
   const act = async (task: ScheduledTask, action: "run" | "toggle" | "delete") => {
@@ -1793,7 +1769,6 @@ function EnvironmentTasks({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt`Edit ${{ title: task.title }}`}
-              disabled={!isFormScheduledTask(task)}
               onPress={() => {
                 onEdit(task);
               }}
@@ -1805,17 +1780,10 @@ function EnvironmentTasks({
               <Text className="text-sm text-foreground-muted" numberOfLines={2}>
                 {!task.enabled
                   ? gt`${{ schedule: describeSchedule(task, tasks.data?.timeZone, m, locale) }} · Paused`
-                  : task.subscription
-                    ? gt`${{ schedule: describeSchedule(task, tasks.data?.timeZone, m, locale) }} · ${{ subscription: mcpEventSubscriptionLabel(task.subscription, m) }}`
-                    : task.nextRunAt
-                      ? gt`${{ schedule: describeSchedule(task, tasks.data?.timeZone, m, locale) }} · ${{ nextRun: formatNextScheduledTaskRun(task.nextRunAt, now, m) }}`
-                      : describeSchedule(task, tasks.data?.timeZone, m, locale)}
+                  : task.nextRunAt
+                    ? gt`${{ schedule: describeSchedule(task, tasks.data?.timeZone, m, locale) }} · ${{ nextRun: formatNextScheduledTaskRun(task.nextRunAt, now, m) }}`
+                    : describeSchedule(task, tasks.data?.timeZone, m, locale)}
               </Text>
-              {task.subscription?.lastError ? (
-                <Text className="text-sm text-danger-foreground" numberOfLines={2}>
-                  {task.subscription.lastError}
-                </Text>
-              ) : null}
               {task.blockedByPolicy ? (
                 <Text className="text-sm text-foreground-muted" numberOfLines={2}>
                   {task.blockedByPolicy}
@@ -1831,18 +1799,7 @@ function EnvironmentTasks({
             </Pressable>
             <Menu
               actions={[
-                ...(task.subscription?.needsSignIn === true
-                  ? [{ id: "sign-in", title: gt`Sign in`, attributes: { disabled: !canOperate } }]
-                  : task.subscription?.signedIn === true
-                    ? [
-                        {
-                          id: "sign-in",
-                          title: gt`Sign in again`,
-                          attributes: { disabled: !canOperate },
-                        },
-                      ]
-                    : []),
-                ...(isFormScheduledTask(task) ? [{ id: "edit", title: gt`Edit` }] : []),
+                { id: "edit", title: gt`Edit` },
                 ...(task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread"
                   ? [{ id: "thread", title: gt`Open thread` }]
                   : []),
@@ -1851,7 +1808,7 @@ function EnvironmentTasks({
                   title: task.enabled ? gt`Pause` : gt`Resume`,
                   attributes: { disabled: !canOperate },
                 },
-                ...(task.schedule.type === "webhook" || task.schedule.type === "mcp_event"
+                ...(task.schedule.type === "webhook"
                   ? []
                   : [{ id: "run", title: gt`Run now`, attributes: { disabled: !canOperate } }]),
                 {
@@ -1883,8 +1840,6 @@ function EnvironmentTasks({
                   ]);
                 } else if (action === "toggle" || action === "run") {
                   void act(task, action);
-                } else if (action === "sign-in") {
-                  signIn(task);
                 }
               }}
             >
@@ -1904,18 +1859,6 @@ function EnvironmentTasks({
           </View>
         ))
       )}
-      {signingIn?.schedule.type === "mcp_event" ? (
-        <McpPasteBackSignInSheet
-          environmentId={environmentId}
-          server={signingIn.schedule.server}
-          offerDismiss={false}
-          start={() => startSignIn({ environmentId, input: { id: signingIn.id } })}
-          complete={(callbackUrl) =>
-            completeSignIn({ environmentId, input: { id: signingIn.id, callbackUrl } })
-          }
-          onClose={() => setSigningIn(null)}
-        />
-      ) : null}
     </SettingsSection>
   );
 }
