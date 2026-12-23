@@ -714,6 +714,7 @@ const unreadableSettings = (
   sidebarAutoSettleAfterDays: null,
   sidebarAutoSettleOnMerge: false,
   promptSuggestionsEnabled: false,
+  backgroundCompactionEnabled: false,
   telemetryTier: "off",
 });
 

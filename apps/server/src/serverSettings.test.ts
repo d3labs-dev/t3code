@@ -1973,10 +1973,30 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.isFalse(settings.enablePreviewTunnel);
       assert.isFalse(settings.enableAgentBrowserAccess);
       assert.isFalse(settings.promptSuggestionsEnabled);
+      assert.isFalse(settings.backgroundCompactionEnabled);
       assert.equal(settings.defaultRuntimeMode, "approval-required");
       assert.deepEqual(settings.projectSettingsOverrides, {});
 
       assert.equal(yield* fileSystem.readFileString(serverConfig.settingsPath), broken);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect.each([
+    { label: "never set", saved: "{}", expected: true },
+    { label: "on", saved: '{"backgroundCompactionEnabled":true}', expected: true },
+    { label: "off", saved: '{"backgroundCompactionEnabled":false}', expected: false },
+  ])("reads background compaction saved as $label", ({ saved, expected }) =>
+    Effect.gen(function* () {
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      yield* fs.writeFileString(settingsPath, saved);
+      assert.equal((yield* service.getSettings).backgroundCompactionEnabled, expected);
+
+      // Turning it off must reach the file, or an update would turn it back on.
+      yield* service.updateSettings({ backgroundCompactionEnabled: false });
+      const file: unknown = JSON.parse(yield* fs.readFileString(settingsPath));
+      assert.deepInclude(file, { backgroundCompactionEnabled: false });
     }).pipe(Effect.provide(layerServerSettings())),
   );
 });
