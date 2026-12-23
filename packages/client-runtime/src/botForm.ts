@@ -10,6 +10,7 @@ import {
   type BotRecord,
   type BotUpdateInput,
   type EnvironmentId,
+  type ModelSelection,
   botDocumentFits,
 } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
@@ -197,6 +198,25 @@ export function botSettingsForm(
         ? null
         : updateInput(bot, changes, drafts, dirtyDocuments),
   };
+}
+
+/**
+ * What a new Bot starts on, from the models the environment can run. Bots run best on Claude, so
+ * one of its models wins, and an older model only when nothing newer is there.
+ */
+export function defaultBotModel(
+  options: ReadonlyArray<{
+    readonly driver: string;
+    readonly isDefault: boolean;
+    readonly isLegacy: boolean;
+    readonly selection: ModelSelection;
+  }>,
+): ModelSelection | null {
+  const claude = options.filter((option) => option.driver === "claudeAgent");
+  const pool = claude.length > 0 ? claude : options;
+  const current = pool.filter((option) => !option.isLegacy);
+  const best = current.find((option) => option.isDefault) ?? current[0] ?? pool[0];
+  return best?.selection ?? null;
 }
 
 const SUGGESTED_BOT_GROUPS = ["Engineering", "Operations", "Creative"];

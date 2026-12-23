@@ -3,6 +3,7 @@ import type { IssueCandidatesTarget } from "@t3tools/client-runtime/state/issues
 import type { DefaultBranchConfirmableAction } from "@t3tools/client-runtime/state/vcs";
 import type {
   AssetResource,
+  BotId,
   EnvironmentId,
   MessageId,
   ProjectId,
@@ -58,6 +59,8 @@ export type AddProjectRoutes = {
 
 /** Screens a tab pushes onto its own stack, so the tab bar stays (in the iPhone Duo's rail). */
 export type DetailRoutes = AddProjectRoutes & {
+  NewBot: undefined;
+  BotSettings: { readonly environmentId: EnvironmentId; readonly botId: BotId };
   /** A new-thread draft (`state/newChat.ts`); its first message creates the thread. */
   NewChat: undefined;
   /** The draft's pickers: branch, the worktree's repository checklist, project and environment. */

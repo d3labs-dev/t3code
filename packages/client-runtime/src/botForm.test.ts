@@ -14,6 +14,7 @@ import { BOT_THEME_COLOR } from "./botAvatar.ts";
 import {
   botGroupSuggestions,
   botSettingsForm,
+  defaultBotModel,
   formatIconStepAfter,
   parseIconStepAfter,
   shuffleBotIdentity,
@@ -197,5 +198,28 @@ describe("icon step delays", () => {
     [2880, "2d"],
   ] as const)("shows %j minutes as %j", (minutes, text) => {
     expect(formatIconStepAfter(minutes)).toBe(text);
+  });
+});
+
+describe("defaultBotModel", () => {
+  const option = (driver: string, model: string, flags = {}) => ({
+    driver,
+    isDefault: false,
+    isLegacy: false,
+    ...flags,
+    selection: { instanceId: ProviderInstanceId.make(driver), model },
+  });
+
+  it("starts a new Bot on Claude's default model, ahead of another agent's", () => {
+    const options = [
+      option("codex", "gpt", { isDefault: true }),
+      option("claudeAgent", "claude-old", { isLegacy: true }),
+      option("claudeAgent", "claude-small"),
+      option("claudeAgent", "claude-main", { isDefault: true }),
+    ];
+    expect(defaultBotModel(options)?.model).toBe("claude-main");
+    expect(defaultBotModel(options.slice(0, 2))?.model).toBe("claude-old");
+    expect(defaultBotModel(options.slice(0, 1))?.model).toBe("gpt");
+    expect(defaultBotModel([])).toBeNull();
   });
 });

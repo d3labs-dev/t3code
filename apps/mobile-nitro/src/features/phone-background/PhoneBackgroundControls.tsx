@@ -12,7 +12,7 @@ import { GestureRecognizerState, PanGestureRecognizer, Text, View } from "nitro-
 import { useMessages } from "../../i18n/messages.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
-import { MenuOverlay } from "../../ui/MenuButton.tsx";
+import { MenuRow } from "../../ui/MenuRow.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { editBackground, playlistPicturesAtom, stepPicture } from "./phoneBackground.ts";
@@ -92,38 +92,6 @@ function PercentSlider(props: {
           />
         </View>
       </View>
-    </View>
-  );
-}
-
-/** A row whose value opens a menu of choices. */
-export function MenuRow<Value extends string | number>(props: {
-  readonly title: string;
-  readonly value: Value;
-  readonly choices: ReadonlyArray<{ readonly value: Value; readonly label: string }>;
-  readonly onSelect: (value: Value) => void;
-}) {
-  const theme = useTheme();
-  return (
-    <View>
-      <GroupedRow
-        title={props.title}
-        detail={props.choices.find(({ value }) => value === props.value)?.label ?? ""}
-        accessory={<Icon name="chevron.up.chevron.down" size={12} color={theme.chevron} />}
-      />
-      <MenuOverlay
-        accessibilityTitle={props.title}
-        items={props.choices.map(({ value, label }) => ({
-          id: String(value),
-          title: label,
-          group: "",
-          on: value === props.value,
-        }))}
-        onSelect={(id) => {
-          const choice = props.choices.find(({ value }) => String(value) === id);
-          if (choice !== undefined) props.onSelect(choice.value);
-        }}
-      />
     </View>
   );
 }

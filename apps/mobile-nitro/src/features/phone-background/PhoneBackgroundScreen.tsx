@@ -25,6 +25,7 @@ import { randomUUID } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
+import { MenuRow } from "../../ui/MenuRow.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, confirm, prompt } from "../../ui/uikit.ts";
@@ -36,7 +37,7 @@ import {
   shownBackgroundAtom,
   usePhoneBackground,
 } from "./phoneBackground.ts";
-import { MenuRow, PhoneBackgroundLook, PlaylistMenu } from "./PhoneBackgroundControls.tsx";
+import { PhoneBackgroundLook, PlaylistMenu } from "./PhoneBackgroundControls.tsx";
 import {
   chooseFolder,
   phonePhotos,
