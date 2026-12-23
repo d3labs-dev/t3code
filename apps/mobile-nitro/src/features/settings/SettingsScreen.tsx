@@ -89,6 +89,7 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "Language":
       return "general";
     case "Appearance":
+    case "PhoneBackground":
       return "appearance";
     case "ThreadRows":
       return "thread-rows";
