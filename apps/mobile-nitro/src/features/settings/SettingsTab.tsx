@@ -10,6 +10,7 @@ import { routePresentation } from "../../navigation/routePresentations.ts";
 import { SplitEmptyDetail } from "../../navigation/SplitEmptyDetail.tsx";
 import type { DetailRoutes, SettingsRoutes, UsageRoutes } from "../../routes.ts";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
+import { BotsScreen } from "../bots/BotsScreen.tsx";
 import { HomeScreen } from "../home/HomeScreen.tsx";
 import { IssuesScreen } from "../issues/IssuesScreen.tsx";
 import { PullRequestsScreen } from "../pull-requests/PullRequestsScreen.tsx";
@@ -325,6 +326,14 @@ export function SettingsTab() {
         component={ArchiveScreen}
         getId={() => "Archive"}
         options={{ title: m(msg("Archived threads")) }}
+      />
+      <SettingsStack.Screen
+        name="OverflowBots"
+        component={BotsScreen}
+        getId={() => "OverflowBots"}
+        options={{
+          title: m(msg({ context: "navigation tab, persistent named agents" })`Bots`),
+        }}
       />
       <SettingsStack.Screen
         name="OverflowChats"

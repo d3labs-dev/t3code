@@ -47,6 +47,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
+import { BotChangeCard } from "../bots/BotCards.tsx";
 import { useScreenSize } from "./embedWidth.ts";
 import { MessageMarkdown } from "./MessageMarkdown.tsx";
 
@@ -214,6 +215,25 @@ export function PendingApprovalCard(props: {
   ];
   const warning = options.find((option) => option.warning)?.warning;
   const canRespond = approval.responseCapability === "live";
+  if (approval.botChange) {
+    return (
+      <BotChangeCard
+        environmentId={props.threadRef.environmentId}
+        change={approval.botChange}
+        problem={
+          !canRespond
+            ? m(NO_LONGER_AVAILABLE)
+            : props.canOperate
+              ? null
+              : m(msg("This connection cannot respond to approvals."))
+        }
+        busy={responding}
+        onRespond={(decision) =>
+          void respondToApproval(props.threadRef, approval.requestId, decision)
+        }
+      />
+    );
+  }
   const { pushHooks } = approval;
   const detail = !pushHooks && approval.detail ? approvalTextParts(approval.detail) : null;
   const detailText = (parts: ReadonlyArray<{ readonly text: string }>) =>

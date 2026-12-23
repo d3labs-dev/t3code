@@ -26,6 +26,7 @@ import {
 import { t3Platform } from "../platform/native.ts";
 import { selectForgeList } from "../features/forge/forgeList.tsx";
 import type { TabRoutes } from "../routes.ts";
+import { isBotChat, whenBotsKnown } from "../state/bots.ts";
 import { environmentCatalog, environmentPresentations } from "../state/environments.ts";
 import { beginNewChat } from "../state/newChat.ts";
 import { appAtomRegistry } from "../state/registry.ts";
@@ -117,7 +118,7 @@ export function flushRootNavigation(): void {
   syncComposeTabVisibility();
   // Before the link: its thread is not on a stack yet, so recording would drop its pending prompt.
   recordRootNavigationState();
-  if (link !== null) openAppLink(link);
+  if (link !== null) openIncomingLink(link);
 }
 
 function tabsState(): NavState | undefined {
@@ -127,6 +128,12 @@ function tabsState(): NavState | undefined {
 
 function hasTab(tab: keyof TabRoutes): boolean {
   return tabsState()?.routes.some((route) => route.name === tab) === true;
+}
+
+/** A Bot's chat belongs to the Bots tab, any other thread to Chats. */
+function threadTab(ref: ScopedThreadRef): keyof TabRoutes {
+  const tab = isBotChat(ref) && hasTab("Bots") ? "Bots" : hasTab("Chats") ? "Chats" : "SettingsTab";
+  return tab;
 }
 
 function stackOf(tab: keyof TabRoutes): NavState | undefined {
@@ -257,7 +264,10 @@ export function openScheduledTask(environmentId: EnvironmentId, taskId: Schedule
 /** Pushes a drill-in detail screen onto `tab`'s stack (used by Command Palette and global shortcuts). */
 export function openTabDetail(tab: keyof TabRoutes, name: string, params?: object): void {
   if (container === null || !container.isReady()) return;
-  pushInTab(tab, [{ name, ...(params === undefined ? {} : { params }) }], (route) => {
+  // Shortcuts name Chats for whatever thread is open, which may be a Bot's chat.
+  const ref = threadRefIn(params);
+  const ownTab = ref !== null && threadTab(ref) === "Bots" ? "Bots" : tab;
+  pushInTab(ownTab, [{ name, ...(params === undefined ? {} : { params }) }], (route) => {
     if (route.name !== name) return false;
     return JSON.stringify(route.params ?? {}) === JSON.stringify(params ?? {});
   });
@@ -349,10 +359,17 @@ function threadParams(environmentId: string, threadId: string) {
 const routeParams = (route: { readonly params?: object }) =>
   (route.params ?? {}) as Readonly<Record<string, unknown>>;
 
+function threadRefIn(params: object | undefined): ScopedThreadRef | null {
+  const { environmentId, threadId } = routeParams(params === undefined ? {} : { params });
+  return typeof environmentId === "string" && typeof threadId === "string"
+    ? { environmentId: EnvironmentId.make(environmentId), threadId: ThreadId.make(threadId) }
+    : null;
+}
+
 function isThreadOnActiveStack(ref: ScopedThreadRef): boolean {
-  const chats = stackOf(hasTab("Chats") ? "Chats" : "SettingsTab");
-  if (!chats) return false;
-  return chats.routes.some(
+  const stack = stackOf(threadTab(ref));
+  if (!stack) return false;
+  return stack.routes.some(
     (route) =>
       route.name === "Thread" &&
       routeParams(route).environmentId === ref.environmentId &&
@@ -396,6 +413,20 @@ function resolveScheduledTaskEnvironmentId(preferred?: string): EnvironmentId | 
     (entry) => entry.connection.phase === "connected" && entry.serverConfig !== null,
   );
   return connected?.entry.target.environmentId ?? ordered[0]?.entry.target.environmentId ?? null;
+}
+
+/** Switches to the Bots tab for a Bot's chat linked from another tab; false leaves it to the caller. */
+export function openBotChatInItsTab(ref: ScopedThreadRef): boolean {
+  if (threadTab(ref) !== "Bots" || activeTabEntry()?.name === "Bots") return false;
+  openAppLink({ kind: "thread", ...ref });
+  return true;
+}
+
+/** A link that starts the app arrives before the Bots do, and they decide a thread's tab. */
+function openIncomingLink(link: AppLink): void {
+  const ref = threadRefIn(link);
+  if (ref === null) openAppLink(link);
+  else whenBotsKnown(ref.environmentId, () => openAppLink(link));
 }
 
 /** Opens the screen `link` names, after the navigation tree mounts if it has not yet. */
@@ -519,7 +550,7 @@ export function openAppLink(link: AppLink): void {
         routeParams(route).environmentId === link.environmentId &&
         routeParams(route).threadId === link.threadId;
       // An unmounted tab gets its stack on a later state change, which resolves the prompt then.
-      const tab = hasTab("Chats") ? "Chats" : "SettingsTab";
+      const tab = threadTab(ref);
       const tabMounted = stackOf(tab) !== undefined;
       showDetailInTab(
         tab,
@@ -652,14 +683,7 @@ export function openAppLink(link: AppLink): void {
 /** App's NavigationContainer `onStateChange`: suppresses foreground banners, tracks split selection & resolves prompt links. */
 export function recordRootNavigationState(): void {
   const route = container?.getCurrentRoute();
-  const params = route ? routeParams(route) : {};
-  const threadRef: ScopedThreadRef | null =
-    typeof params.environmentId === "string" && typeof params.threadId === "string"
-      ? {
-          environmentId: EnvironmentId.make(params.environmentId),
-          threadId: ThreadId.make(params.threadId),
-        }
-      : null;
+  const threadRef = threadRefIn(route?.params);
 
   const current = appAtomRegistry.get(activeNavigationRouteAtom);
   const nextName = route?.name ?? null;
@@ -711,10 +735,10 @@ export function installAppLinks(): void {
   const platform = t3Platform();
   platform.setOpenURLListener((url) => {
     const link = parseAppLink(url);
-    if (link !== null) openAppLink(link);
+    if (link !== null) openIncomingLink(link);
   });
   platform.setNotificationResponseListener((body) => {
     const link = notificationLinkFromBody(body);
-    if (link !== null) openAppLink(link);
+    if (link !== null) openIncomingLink(link);
   });
 }

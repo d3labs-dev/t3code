@@ -1729,6 +1729,10 @@ export const Composer = memo(function Composer(props: {
       });
       return;
     }
+    if (record?.kind === "bot") {
+      void showAlert(record.label, [`@${record.slug}`, record.role].filter(Boolean).join(" · "));
+      return;
+    }
     const token = reference ? undefined : collectComposerInlineTokens(`${source} `)[0];
     const path =
       record?.kind === "mention" ? record.path : token?.type === "mention" ? token.value : null;

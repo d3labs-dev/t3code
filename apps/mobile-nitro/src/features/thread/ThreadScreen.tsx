@@ -115,6 +115,7 @@ import {
   unconfirmedEnvironmentAtom,
   visitThread,
 } from "../../state/threads.ts";
+import { isBotChat, useBotForThread } from "../../state/bots.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 import { notifyClipboardWriteStart, subscribeClipboardWriteStart } from "../../platform/native.ts";
@@ -165,6 +166,10 @@ import {
   ThreadInspectorPreviewContext,
   type ThreadInspectorPreviewTarget,
 } from "./threadInspectorContext.ts";
+import { useBotFaceSvg } from "../bots/BotAvatar.tsx";
+import { BotSupervisedBar } from "../bots/BotSupervisedBar.tsx";
+import { botPeerMessage } from "../bots/BotMessageCard.tsx";
+import { useBotChatVisits } from "../bots/useBotChatVisits.ts";
 import { BackgroundWorkLines } from "./ThreadBackgroundWorkScreen.tsx";
 import { ThreadGuestShareBar, useThreadGuestShare } from "./ThreadGuestShareBar.tsx";
 import { useCanShareWithGuest } from "./ThreadGuestShareScreen.tsx";
@@ -224,7 +229,9 @@ function entryCellType(entry: TimelineRow["entry"]): EntryCellType {
   switch (entry.type) {
     case "message":
       if (entry.message.role !== "user") return "assistant-message";
-      return isAutomationMessage(entry.message) ? "automation-message" : "user-message";
+      return isAutomationMessage(entry.message) || botPeerMessage(entry) !== null
+        ? "automation-message"
+        : "user-message";
     case "run-fold":
     case "thinking":
     case "work-toggle":
@@ -373,6 +380,10 @@ function expandedIdsForEntry(
   if (expandedRows.size === 0) return NO_EXPANDED_ROWS;
   if (entry.type === "message") {
     const rowId = automationRowId(entry.message.id);
+    return expandedRows.has(rowId) ? [rowId] : NO_EXPANDED_ROWS;
+  }
+  if (entry.type === "sent-message") {
+    const rowId = automationRowId(entry.id);
     return expandedRows.has(rowId) ? [rowId] : NO_EXPANDED_ROWS;
   }
   if (entry.type !== "activity-group") return NO_EXPANDED_ROWS;
@@ -533,6 +544,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     if (
       project === null ||
       config === null ||
+      isBotChat(threadRef) ||
       isScratchProject(project, config.scratchWorkspaceRoot)
     ) {
       return;
@@ -540,7 +552,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     const last = readPreferences().lastThreadProject;
     if (last?.environmentId === environmentId && last.projectId === projectId) return;
     void savePreferences({ lastThreadProject: { environmentId, projectId } });
-  }, [environmentId, projectId]);
+  }, [environmentId, projectId, threadRef]);
 
   const projection = thread?.projection ?? null;
   const promptSuggestion = usePromptSuggestion(environmentId, shell, projection?.runs ?? []);
@@ -1176,15 +1188,26 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ) ?? null)
       : null;
 
-  const title = shell?.title ?? params.title;
+  const botEntry = useBotForThread(threadRef);
+  useBotChatVisits(threadRef, botEntry !== null);
+  const botImage = useBotFaceSvg({
+    environmentId,
+    bot: botEntry?.bot ?? null,
+    size: 32,
+    status: botEntry?.status ?? null,
+    muted: botEntry?.bot.muted ?? false,
+  });
+  const title = botEntry?.bot.name ?? shell?.title ?? params.title;
   // A running git action shows here, like apps/mobile's progress toast.
   const subtitle =
     gitMenu.busy ??
     (syncingMessages
       ? m(msg("Syncing messages…"))
-      : environmentLabel !== undefined
-        ? `${projectTitle} · ${environmentLabel}`
-        : projectTitle);
+      : botEntry !== null
+        ? botEntry.bot.role.trim() || m(msg("Bot"))
+        : environmentLabel !== undefined
+          ? `${projectTitle} · ${environmentLabel}`
+          : projectTitle);
   const header =
     titleMenu && Platform.OS === "ios" && !posture.startsWith("duo")
       ? iosThreadMenuTitle(
@@ -1248,6 +1271,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             environmentId={environmentId}
           />
         ) : null}
+        <BotSupervisedBar threadRef={threadRef} />
         <ChildThreadApprovals threadRef={threadRef} />
         {guestShare !== null ? (
           <ThreadGuestShareBar threadRef={threadRef} canOperateThread={canOperate} />
@@ -1316,7 +1340,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           title={{
             text: header.title,
             subtitle: header.subtitle,
-            ...(titleMenu ? { menu: titleMenu } : {}),
+            ...(botEntry !== null ? { image: botImage } : titleMenu ? { menu: titleMenu } : {}),
           }}
           {...(inspectorPreview !== undefined
             ? { menu: { title: m(msg("More actions")), items: activityMenuItems } }
@@ -1517,6 +1541,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   const embedWidth = useTimelineEmbedWidth();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
 
+  const bot = useBotForThread(threadRef)?.bot ?? null;
+  const botThread = bot !== null;
   const items = useAtomValue(
     environmentThreadDetails.isolatedTimelineVisibleTurnItemsAtom(threadRef),
   );
@@ -1671,6 +1697,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     const feed = buildThreadFeed(items, {
       ...(projection ? { attempts: projection.attempts, nodes: projection.nodes } : {}),
       cache: feedCache,
+      botThread,
       resolve: m,
       locale,
     });
@@ -1683,7 +1710,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       runlessWorkStartedAt !== null,
       feedCache,
       {
-        toolCallVisibility,
+        toolCallVisibility: botThread ? "showAll" : toolCallVisibility,
+        botThread,
         revealedMessageId: null,
         windowsHost,
         hasSubagents,
@@ -1694,6 +1722,19 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       locale,
     );
     foldExpansion.syncPresentedFolds(presented);
+    // A page of nothing but a Bot's silent turns draws no row to scroll, so keep loading past it.
+    if (
+      botThread &&
+      presented.length === 0 &&
+      hasMoreHistory &&
+      !historyLoading &&
+      historyError === null
+    ) {
+      void runAtomCommand(appAtomRegistry, threadEnvironment.loadEarlierHistory, {
+        environmentId,
+        input: { threadId },
+      });
+    }
     const unsettledRunId = threadFeedRunIsUnsettled(latestRun) ? latestRun.runId : null;
     const failedRunIds = failedFeedRunIds(feed, latestRun, feedCache);
     const lastAnswerByRun = new Map<RunId, string>();
@@ -1925,6 +1966,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     };
   }, [
     activeWorkStartedAt,
+    botThread,
     embedWidth,
     environmentId,
     expandedGroups,
@@ -2053,14 +2095,32 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     <TimelineContext.Provider value={actions}>
       {timeline}
       {showEmptyPlaceholder ? (
-        <EmptyThreadPlaceholder left={contentSidesLeft} right={contentSidesRight} />
+        <EmptyThreadPlaceholder
+          left={contentSidesLeft}
+          right={contentSidesRight}
+          detail={
+            bot === null
+              ? m(
+                  msg(
+                    "Ask the agent to inspect the repo, run a command, or continue the active thread.",
+                  ),
+                )
+              : m(
+                  msg`Say hello to ${{ name: bot.name }}, or ask it to plan work or launch a coding thread.`,
+                )
+          }
+        />
       ) : null}
     </TimelineContext.Provider>
   );
 });
 
 /** Mounted only when the thread is empty, so reading top safe area never runs during timeline scroll. */
-function EmptyThreadPlaceholder(props: { readonly left: number; readonly right: number }) {
+function EmptyThreadPlaceholder(props: {
+  readonly left: number;
+  readonly right: number;
+  readonly detail: string;
+}) {
   const theme = useTheme();
   const m = useMessages();
   const vertical = useSafeArea("top");
@@ -2094,7 +2154,7 @@ function EmptyThreadPlaceholder(props: { readonly left: number; readonly right: 
         numberOfLines={0}
         layout={{ maxWidth: 320 }}
       >
-        {m(msg("Ask the agent to inspect the repo, run a command, or continue the active thread."))}
+        {props.detail}
       </Text>
     </View>
   );
