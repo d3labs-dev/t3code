@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { ProjectIconColor } from "@t3tools/contracts";
+import { seedPalette } from "@t3tools/shared/customBackgroundColors";
 import {
   DEFAULT_MOBILE_THEME_ID,
   PROJECT_ICON_COLORS,
@@ -10,10 +11,11 @@ import {
   themeColorWithAlpha,
   themeColorWithContrast,
 } from "@t3tools/shared/mobileTheme";
-import { useSyncExternalStore } from "react";
+import { createContext, use, useSyncExternalStore } from "react";
 import { Platform } from "nitro-ui-core";
 import { Appearance } from "nitro-ui-renderer";
 
+import { pictureSeedAtom } from "../features/phone-background/phoneBackground.ts";
 import { preferencesAtom } from "../state/preferences.ts";
 import type { ThemeId } from "../state/preferences.logic.ts";
 import {
@@ -158,20 +160,21 @@ function withVisibleSelection(variables: MobileThemeVariables): MobileThemeVaria
 }
 
 /** apps/mobile's theme tokens for a color theme, under the names Nitro's components use. */
-function buildTheme(themeId: ThemeId, appearance: MobileThemeAppearance) {
+function buildTheme(themeId: ThemeId, appearance: MobileThemeAppearance, seed: number | null) {
   const baseVariables = getMobileThemeVariables(
     themeId === "material-you" ? DEFAULT_MOBILE_THEME_ID : themeId,
     appearance,
   );
-  const systemPalettes = themeId === "material-you" ? readSystemColorPalettes() : null;
+  const palette =
+    seed !== null
+      ? seedPalette(seed, appearance)
+      : themeId === "material-you"
+        ? readSystemColorPalettes()?.[appearance]
+        : undefined;
   const resolved =
-    themeId === "material-you" && systemPalettes !== null
-      ? materialYouPaletteToMobileThemeVariables(
-          systemPalettes[appearance],
-          appearance,
-          baseVariables,
-        )
-      : baseVariables;
+    palette === undefined
+      ? baseVariables
+      : materialYouPaletteToMobileThemeVariables(palette, appearance, baseVariables);
   // Material You keeps its palette's own selection roles, as it does in apps/mobile.
   const v =
     Platform.OS !== "android"
@@ -189,11 +192,14 @@ function buildTheme(themeId: ThemeId, appearance: MobileThemeAppearance) {
     clerkForegroundMuted: clerk["--color-foreground-muted"],
     clerkBorder: clerk["--color-border"],
     appearance,
+    /** Set where the phone background shows behind a screen, which leaves `screen` clear. */
+    overPicture: false,
     header: flattenThemeColor(v["--color-header"], v["--color-screen"]),
     headerForeground: v["--color-header-foreground"],
     composerSurface: v["--color-composer-surface"],
     composerBorder: v["--color-composer-border"],
     screen: v["--color-screen"],
+    screenSolid: v["--color-screen"],
     drawer: v["--color-drawer"],
     drawerForeground: v["--color-drawer-foreground"],
     drawerForegroundMuted: v["--color-drawer-foreground-muted"],
@@ -258,15 +264,28 @@ export type Theme = ReturnType<typeof buildTheme>;
 
 const cache = new Map<string, Theme>();
 
-export function themeFor(themeId: ThemeId, appearance: MobileThemeAppearance): Theme {
-  const key = `${themeId}:${appearance}`;
+// A synced folder can seed a theme from each of its photos.
+const MAX_CACHED_THEMES = 60;
+
+export function themeFor(
+  themeId: ThemeId,
+  appearance: MobileThemeAppearance,
+  seed: number | null = null,
+  overPicture = false,
+): Theme {
+  const key = `${themeId}:${appearance}:${seed}:${overPicture}`;
   let theme = cache.get(key);
   if (theme === undefined) {
-    theme = buildTheme(themeId, appearance);
+    if (cache.size >= MAX_CACHED_THEMES) cache.clear();
+    theme = buildTheme(seed === null ? themeId : "material-you", appearance, seed);
+    if (overPicture) theme = { ...theme, screen: theme.screenClear, overPicture };
     cache.set(key, theme);
   }
   return theme;
 }
+
+/** Whether the phone background shows behind the screens inside. */
+export const OverPicture = createContext(false);
 
 const appearanceListeners = new Set<() => void>();
 let observedAppearance: ReturnType<typeof Appearance.getColorScheme> | undefined;
@@ -305,7 +324,7 @@ export function useTheme(): Theme {
   const themeId = useAtomValue(preferencesAtom, (preferences) =>
     appearance === "dark" ? preferences.darkThemeId : preferences.lightThemeId,
   );
-  return themeFor(themeId, appearance);
+  return themeFor(themeId, appearance, useAtomValue(pictureSeedAtom), use(OverPicture));
 }
 
 /** apps/mobile's projectMonogramColor: a stable hue from the project's name. */
@@ -380,15 +399,17 @@ export function buildAndroidChromeConfigJson(input: {
   const subtleBg = flattenThemeColor(v["--color-subtle"], headerBg);
   const borderColor = flattenThemeColor(v["--color-border"], headerBg);
   const docked = androidDockedNavColors(v);
+  // The native header, page cards and tab bar take a clear header color to mean a picture is behind.
+  const chrome = (color: string) => (theme.overPicture ? themeColorWithAlpha(color, 0) : color);
   return JSON.stringify({
     dark: theme.appearance === "dark",
-    headerBg,
+    headerBg: chrome(headerBg),
     headerFg,
     headerMuted,
     screenBg: screen,
     subtleBg,
     borderColor,
-    dockedContainer: docked.containerColor,
+    dockedContainer: chrome(docked.containerColor),
     dockedIndicator: docked.indicatorColor,
     dockedSelected: docked.selectedColor,
     dockedUnselected: docked.unselectedColor,

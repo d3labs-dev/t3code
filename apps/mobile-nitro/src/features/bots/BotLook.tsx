@@ -18,11 +18,11 @@ import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
+import { MenuRow } from "../../ui/MenuRow.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { ActionRow, SETTINGS_SECTION_GAP } from "../settings/controls.tsx";
 import { BotAvatar } from "./BotAvatar.tsx";
 import { pickBotPhoto } from "./botPhoto.ts";
-import { MenuRow } from "./BotProfileFields.tsx";
 
 const BOT_VISUAL_STYLES = ["flat", "glass", "minimal"] as const;
 const FINISHES: Readonly<Record<BotVisualStyle, string | Msg>> = {
@@ -173,18 +173,9 @@ export function BotLook(
         </View>
         <MenuRow
           title={m(msg("Finish"))}
-          value={m(FINISHES[finish])}
-          disabled={false}
-          items={BOT_VISUAL_STYLES.map((style) => ({
-            id: style,
-            title: m(FINISHES[style]),
-            group: "finish",
-            on: style === finish,
-          }))}
-          onSelect={(id) => {
-            const botVisualStyle = BOT_VISUAL_STYLES.find((style) => style === id);
-            if (botVisualStyle !== undefined) void savePreferences({ botVisualStyle });
-          }}
+          value={finish}
+          choices={BOT_VISUAL_STYLES.map((style) => ({ value: style, label: m(FINISHES[style]) }))}
+          onSelect={(botVisualStyle) => void savePreferences({ botVisualStyle })}
         />
       </GroupedSection>
     </View>

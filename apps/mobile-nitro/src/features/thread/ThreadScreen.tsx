@@ -11,6 +11,10 @@ import {
 } from "@t3tools/client-runtime/state/peerLinks";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  askedByBot,
+  pendingRuntimeRequestIds,
+} from "@t3tools/client-runtime/state/thread-requests";
 import { iosThreadMenuTitle } from "@t3tools/client-runtime/mobile-thread-title";
 import { resolveProjectDisplayTitle } from "@t3tools/client-runtime/state/project-grouping";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
@@ -45,6 +49,7 @@ import {
   type ThreadFeedCache,
   deriveThreadFeedPresentation,
   failedFeedRunIds,
+  feedWithoutWaitingCards,
   isAsyncFeedMessage,
   isContextCompactionActivityGroup,
   type ThreadFeedEntry,
@@ -115,7 +120,7 @@ import {
   unconfirmedEnvironmentAtom,
   visitThread,
 } from "../../state/threads.ts";
-import { isBotChat, useBotForThread } from "../../state/bots.ts";
+import { isBotChat, useAskingBotName, useBotForThread } from "../../state/bots.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 import { notifyClipboardWriteStart, subscribeClipboardWriteStart } from "../../platform/native.ts";
@@ -206,6 +211,7 @@ import {
   type WorktreeSetupCardProps,
   worktreeSetupHandedOff,
 } from "./WorktreeSetupCard.tsx";
+import { WaitingRequestCard } from "./WaitingRequestCard.tsx";
 import { resolveWorktreeSetupAnchorIndex } from "./worktreeSetupState.ts";
 
 // UIKit reuses a cell only for items of its type. One type per entry kind hands a scrolled-in
@@ -1203,6 +1209,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ) ?? null)
       : null;
 
+  const askingBotName = useAskingBotName(threadRef);
   useBotChatVisits(threadRef, botEntry !== null);
   const botImage = useBotFaceSvg({
     environmentId,
@@ -1255,7 +1262,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const composerRun = useMemo(
     () => ({
       controls: runControls,
-      userInput: approval === null ? userInput : null,
+      userInput: approval === null && userInput ? askedByBot(userInput, askingBotName) : null,
       approvals: composerApprovals,
       promptSuggestion: approval === null && userInput === null ? promptSuggestion : null,
       onStop: stableStop,
@@ -1263,6 +1270,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     }),
     [
       approval,
+      askingBotName,
       composerApprovals,
       promptSuggestion,
       runControls,
@@ -1320,6 +1328,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             canOperate={canOperate}
           />
         ) : null}
+        {approval || userInput ? null : <WaitingRequestCard threadRef={threadRef} />}
       </>
     ),
     [
@@ -1339,6 +1348,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       sideChatsShown,
       threadRef,
       toggleAgentsInspector,
+      userInput,
     ],
   );
 
@@ -1449,6 +1459,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           >
             <ThreadHandoffCard thread={shell} />
             <ChildThreadApprovals threadRef={threadRef} />
+            <WaitingRequestCard threadRef={threadRef} />
             <ProviderSubagentBar
               provider={providerSubagentProvider}
               modelLabel={
@@ -1493,6 +1504,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             }}
           >
             <ThreadHandoffCard thread={shell} />
+            <WaitingRequestCard threadRef={threadRef} />
           </View>
         ) : (
           <Composer
@@ -1710,13 +1722,17 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
 
   // The native List owns its rows outside React; the feed builder reuses its unchanged prefix.
   useEffect(() => {
-    const feed = buildThreadFeed(items, {
+    const everyEntry = buildThreadFeed(items, {
       ...(projection ? { attempts: projection.attempts, nodes: projection.nodes } : {}),
       cache: feedCache,
       botThread,
       resolve: m,
       locale,
     });
+    const feed = feedWithoutWaitingCards(
+      everyEntry,
+      pendingRuntimeRequestIds(projection?.runtimeRequests ?? []),
+    );
     const presented = deriveThreadFeedPresentation(
       feed,
       latestRun,

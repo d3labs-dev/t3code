@@ -215,6 +215,7 @@ class SheetModalFragment : BottomSheetDialogFragment() {
     AndroidNavigationChrome.addListener(paletteListener)
     val modal = owner ?: return
     val sheetDialog = dialog as? BottomSheetDialog ?: return
+    if (modal.presentation == "undimmedSheet") sheetDialog.window?.setDimAmount(0f)
     val sheet = sheetDialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return
     // Material keeps an expanded sheet below the status bar, so heights are fractions of the space
     // under it; measured from the whole window, the sheet's bottom would hang off the screen.
@@ -267,6 +268,8 @@ class FullScreenModalFragment : DialogFragment() {
     savedInstanceState: Bundle?,
   ): View {
     contentContainer = FragmentContainerView(requireContext()).apply {
+      // The header over a phone background is clear, and no picture shows inside a modal.
+      setBackgroundColor(AndroidNavigationChrome.paletteFor(context).screenBg)
       id = View.generateViewId()
       layoutParams = ViewGroup.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,

@@ -333,6 +333,7 @@ export type SettingsRoutes = {
   General: undefined;
   Language: undefined;
   Appearance: undefined;
+  PhoneBackground: undefined;
   ThreadRows: undefined;
   NavigationTabs: undefined;
   Chat: undefined;

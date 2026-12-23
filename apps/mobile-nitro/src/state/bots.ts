@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  askingBot,
   createBotsEnvironmentAtoms,
   type ScopedBotEntry,
   withoutBotsModeThreads,
@@ -27,6 +28,11 @@ export const botChatsAtom = Atom.make((get) =>
   })),
 ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("nitro:bot-chats"));
 
+/** The Bot that started each coding thread, by scoped thread key. */
+export const supervisorByThreadKeyAtom = Atom.make(
+  (get) => get(botsEnvironment.indexAtom).supervisorByCodingThreadKey,
+).pipe(Atom.withLabel("nitro:supervisor-by-thread-key"));
+
 export const withoutBotChats = (threads: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>) =>
   Atom.make((get) => withoutBotsModeThreads(get(threads), get(botsEnvironment.indexAtom))).pipe(
     Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
@@ -39,6 +45,16 @@ export function isBotChat(ref: ScopedThreadRef): boolean {
 
 export function useBotForThread(ref: ScopedThreadRef | null): ScopedBotEntry | null {
   return useAtomValue(botsEnvironment.botForThreadAtom(ref));
+}
+
+/** The Bot behind a thread's cards and questions: its own, or the one that supervises it. */
+export function useAskingBot(ref: ScopedThreadRef): ScopedBotEntry | null {
+  return useAtomValue(botsEnvironment.indexAtom, (index) => askingBot(index, ref));
+}
+
+/** Its name alone, which holds while any Bot's status changes. */
+export function useAskingBotName(ref: ScopedThreadRef): string | undefined {
+  return useAtomValue(botsEnvironment.indexAtom, (index) => askingBot(index, ref)?.bot.name);
 }
 
 const ROSTER_WAIT_MS = 2_000;

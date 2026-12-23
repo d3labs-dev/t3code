@@ -5,15 +5,12 @@ import type { BotRecord, EnvironmentId, ModelSelection, RuntimeMode } from "@t3t
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
 import { msg } from "gt-i18n";
 import { useState } from "react";
-import { View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { botsEnvironment } from "../../state/bots.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
-import { Icon } from "../../ui/Icon.tsx";
-import { type MenuItem, MenuOverlay } from "../../ui/MenuButton.tsx";
-import { useTheme } from "../../ui/theme.ts";
+import { MenuRow } from "../../ui/MenuRow.tsx";
 import { dismissKeyboard, prompt } from "../../ui/uikit.ts";
 import { openModelPickerForDraft, RUNTIME_MODE_CHOICES } from "../modelPicker/ModelPicker.tsx";
 import {
@@ -91,37 +88,8 @@ export function BotNameFields(props: {
   );
 }
 
-/** A row whose value is chosen from a native menu. */
-export function MenuRow(props: {
-  readonly title: string;
-  readonly value: string;
-  readonly items: ReadonlyArray<MenuItem>;
-  readonly disabled: boolean;
-  readonly onSelect: (id: string) => void;
-}) {
-  const theme = useTheme();
-  return (
-    <View>
-      <GroupedRow
-        title={props.title}
-        detail={props.value}
-        disabled={props.disabled}
-        accessory={<Icon name="chevron.down" size={14} color={theme.chevron} />}
-      />
-      {props.disabled ? null : (
-        <MenuOverlay
-          items={props.items}
-          onSelect={props.onSelect}
-          accessibilityTitle={`${props.title}, ${props.value}`}
-        />
-      )}
-    </View>
-  );
-}
-
-const UNGROUPED = "ungrouped";
-const NEW_GROUP = "new-group";
-const GROUP = "group:";
+/** No group can have an empty name. */
+const NEW_GROUP = "";
 
 export function BotGroupRow(props: {
   readonly environmentId: EnvironmentId;
@@ -134,9 +102,8 @@ export function BotGroupRow(props: {
   const { groupName, onChange } = props;
   const names = new Set(botGroupSuggestions(index, props.environmentId));
   if (groupName !== null) names.add(groupName);
-  const select = async (id: string) => {
-    if (id === UNGROUPED) return onChange(null);
-    if (id !== NEW_GROUP) return onChange(id.slice(GROUP.length));
+  const select = async (chosen: string | null) => {
+    if (chosen !== NEW_GROUP) return onChange(chosen);
     const typed = await prompt({
       title: mNow(msg("New group")),
       placeholder: mNow(msg("Group name")),
@@ -146,21 +113,16 @@ export function BotGroupRow(props: {
     if (typed !== undefined && typed.trim() !== "") onChange(typed.trim());
   };
   return (
-    <MenuRow
+    <MenuRow<string | null>
       title={m(msg({ context: "noun, Bot group name" })`Group`)}
-      value={groupName ?? m(msg("Ungrouped"))}
+      value={groupName}
       disabled={props.disabled}
-      items={[
-        { id: UNGROUPED, title: m(msg("Ungrouped")), group: "group", on: groupName === null },
-        ...[...names].map((name) => ({
-          id: GROUP + name,
-          title: name,
-          group: "group",
-          on: name === groupName,
-        })),
-        { id: NEW_GROUP, title: m(msg("New group…")), group: "group", on: false },
+      choices={[
+        { value: null, label: m(msg("Ungrouped")) },
+        ...[...names].map((name) => ({ value: name, label: name })),
+        { value: NEW_GROUP, label: m(msg("New group…")) },
       ]}
-      onSelect={(id) => void select(id)}
+      onSelect={(chosen) => void select(chosen)}
     />
   );
 }

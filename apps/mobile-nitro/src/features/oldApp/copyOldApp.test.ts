@@ -170,7 +170,7 @@ function oldApp(damagedServers = false) {
           playlists: [playlist],
           activePlaylistId: "playlist",
           dynamicTheme: true,
-          sourceColors: {},
+          sourceColors: { ["a".repeat(64)]: 0xff4285f4, ["b".repeat(64)]: 0xff2f8f93 },
         },
       }),
     readFile: (path: string) => OLD_FILES[path],
@@ -223,7 +223,12 @@ describe("copyOldApp", () => {
       baseFontSize: 18,
       threadListBotsShelfExpanded: true,
       botVisualStyle: "glass",
-      phoneBackground: { playlists: [playlist], activePlaylistId: "playlist" },
+      phoneBackground: {
+        playlists: [playlist],
+        activePlaylistId: "playlist",
+        // The blue the old app gave black-and-white pictures turns gray.
+        sourceColors: { ["a".repeat(64)]: 0xff808080, ["b".repeat(64)]: 0xff2f8f93 },
+      },
     });
     expect(app.files.get("pull-request-drafts.json")).toBe(reviewDrafts);
     expect(app.json("composer-drafts.json").drafts).toMatchObject({

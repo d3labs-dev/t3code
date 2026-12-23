@@ -29,7 +29,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { useTextRoles } from "../../ui/typography.ts";
-import { HomeEmptyState, SHELF_MIN_HEIGHT } from "../home/ThreadListParts.tsx";
+import { FoldHeader, HomeEmptyState } from "../home/ThreadListParts.tsx";
 import { attentionAtom } from "./botActivity.ts";
 import { BotAvatar } from "./BotAvatar.tsx";
 import { runBotCommand } from "./botCommands.ts";
@@ -130,8 +130,10 @@ export function BotsScreen() {
                   <FoldHeader
                     title={group.name ?? m(msg("Ungrouped"))}
                     count={group.bots.length}
-                    open={open}
-                    onPress={() => toggle(key)}
+                    expanded={open}
+                    onToggle={() => toggle(key)}
+                    color={theme.muted}
+                    inset={16}
                   />
                 ) : null}
                 {open && group.bots.length > 0 ? (
@@ -145,8 +147,10 @@ export function BotsScreen() {
               <FoldHeader
                 title={m(msg({ context: "Bots put away" })`Archived`)}
                 count={archived.length}
-                open={showsArchived}
-                onPress={() => setShowsArchived((shown) => !shown)}
+                expanded={showsArchived}
+                onToggle={() => setShowsArchived((shown) => !shown)}
+                color={theme.muted}
+                inset={16}
               />
               {showsArchived ? <GroupedSection>{archived.map(row)}</GroupedSection> : null}
             </View>
@@ -235,43 +239,6 @@ function NoBots(props: {
       loading={props.pending}
       sidebarPane={props.inSidebar}
     />
-  );
-}
-
-/** Folds a section, drawn like the Chats list's ShelfHeader. */
-function FoldHeader(props: {
-  readonly title: string;
-  readonly count: number;
-  readonly open: boolean;
-  readonly onPress: () => void;
-}) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      onPress={props.onPress}
-      layout={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-        minHeight: SHELF_MIN_HEIGHT,
-        paddingLeft: 16,
-        paddingRight: 16,
-      }}
-    >
-      <Text
-        fontSize={13}
-        fontWeight="medium"
-        color={theme.muted}
-        numberOfLines={1}
-        layout={{ flex: 1 }}
-      >
-        {props.title}
-      </Text>
-      <Text fontSize={13} color={theme.muted}>
-        {String(props.count)}
-      </Text>
-      <Icon name={props.open ? "chevron.down" : "chevron.right"} size={12} color={theme.muted} />
-    </Pressable>
   );
 }
 

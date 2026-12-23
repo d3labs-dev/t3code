@@ -19,6 +19,7 @@ import { botsEnvironment } from "../../state/bots.ts";
 import { connectedEnvironmentIdsAtom, workspaceConnections } from "../../state/threadList.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
+import { MenuRow } from "../../ui/MenuRow.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { dismissKeyboard } from "../../ui/uikit.ts";
 import { HomeEmptyState } from "../home/ThreadListParts.tsx";
@@ -30,7 +31,6 @@ import {
   BotGroupRow,
   BotModelRow,
   BotNameFields,
-  MenuRow,
   TextRow,
   useBotModel,
 } from "./BotProfileFields.tsx";
@@ -190,17 +190,10 @@ function NewBotForm(props: {
           {connected.length > 1 ? (
             <MenuRow
               title={m(msg("Environment"))}
-              value={labelOf(environmentId)}
+              value={environmentId}
               disabled={saving}
-              items={connected.map((id) => ({
-                id,
-                title: labelOf(id),
-                group: "environment",
-                on: id === environmentId,
-              }))}
-              onSelect={(selected) => {
-                const next = connected.find((id) => id === selected);
-                if (next === undefined) return;
+              choices={connected.map((id) => ({ value: id, label: labelOf(id) }))}
+              onSelect={(next) => {
                 change({ modelSelection: null, runtimeMode: DEFAULT_RUNTIME_MODE });
                 props.onEnvironment(next);
               }}

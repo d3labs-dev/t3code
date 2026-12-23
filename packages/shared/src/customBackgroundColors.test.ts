@@ -1,7 +1,12 @@
 import { Hct, argbFromHex } from "@material/material-color-utilities";
 import { expect, it } from "vite-plus/test";
 
-import { opaquePixels, seedFromPixels, toneFromPixels } from "./customBackgroundColors.ts";
+import {
+  opaquePixels,
+  seedFromPixels,
+  seedPalette,
+  toneFromPixels,
+} from "./customBackgroundColors.ts";
 
 function picture(colors: Record<string, number>): number[] {
   return Object.entries(colors).flatMap(([hex, count]) =>
@@ -17,8 +22,15 @@ it("seeds from a picture's dominant color", () => {
   );
 });
 
-it("leaves a black-and-white picture without a seed instead of Google blue", () => {
-  expect(seedFromPixels(picture({ "#000000": 700, "#ffffff": 200, "#808080": 100 }))).toBeNull();
+it("gives a black-and-white picture neutral colors instead of Google blue", () => {
+  const seed = seedFromPixels(picture({ "#000000": 700, "#ffffff": 200, "#808080": 100 }))!;
+  for (const appearance of ["light", "dark"] as const) {
+    for (const [role, color] of Object.entries(seedPalette(seed, appearance))) {
+      // Errors stay red.
+      if (/error/i.test(role)) continue;
+      expect(color, `${appearance} ${role}`).toMatch(/^#(..)\1\1$/);
+    }
+  }
 });
 
 it("scores a seed only from opaque pixels", () => {

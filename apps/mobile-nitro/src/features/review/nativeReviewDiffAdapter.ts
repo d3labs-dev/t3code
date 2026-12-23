@@ -206,7 +206,7 @@ function buildReviewCommentsCacheKey(comments: ReadonlyArray<ReviewInlineComment
 
 /** apps/mobile's diff colors over the trial's theme; the add and delete tints are its own. */
 export function createNativeReviewDiffTheme(theme: Theme, dark: boolean): NativeReviewDiffTheme {
-  const screen = opaqueNativeHexColor(theme.screen, dark ? "#000000" : "#ffffff");
+  const screen = opaqueNativeHexColor(theme.screenSolid, dark ? "#000000" : "#ffffff");
   const background = opaqueNativeHexColor(theme.codeBackground, screen);
   const nativeColor = (color: string) => opaqueNativeHexColor(color, background);
   return {

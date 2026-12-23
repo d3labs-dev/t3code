@@ -271,7 +271,7 @@ export function PullRequestGuideStopScreen() {
           layout={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
           style={{ background: theme.foreground, cornerRadius: 22 }}
         >
-          <Icon name={hasNext ? "arrow.right" : "checkmark"} size={20} color={theme.screen} />
+          <Icon name={hasNext ? "arrow.right" : "checkmark"} size={20} color={theme.screenSolid} />
         </View>
       </Pressable>
     </>
