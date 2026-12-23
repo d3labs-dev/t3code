@@ -373,28 +373,25 @@ export const make = Effect.gen(function* () {
    * The open work that makes a Bot's finished turn an "I started it" reply, which stays silent:
    * what the turn itself started, unless it reports other work.
    */
-  const workTurnStarted = (shell: OrchestrationV2ThreadShell, reports: boolean) =>
-    Effect.filter(shell.pendingBackgroundTasks ?? [], (task) => {
-      if (task.kind === "monitor" && shell.latestRunBackgroundWake === true) {
-        return Effect.succeed(true);
-      }
+  const workTurnStarted = (shell: OrchestrationV2ThreadShell, reports: boolean) => {
+    const turnStartedAt = shell.latestRunStartedAt?.epochMilliseconds ?? 0;
+    return Effect.filter(shell.pendingBackgroundTasks ?? [], (task) => {
       if (reports) return Effect.succeed(false);
       const botTaskId = awaitedBotTaskId(task);
       if (botTaskId === null || Option.isNone(botStore)) {
-        return Effect.succeed(task.runId === undefined || task.runId === shell.latestRunId);
-      }
-      return botStore.value
-        .getTask(botTaskId)
-        .pipe(
-          Effect.map(
-            (stored) =>
-              Option.isNone(stored) ||
-              shell.latestRunStartedAt == null ||
-              Date.parse(stored.value.createdAt) >=
-                DateTime.toEpochMillis(shell.latestRunStartedAt),
-          ),
+        return Effect.succeed(
+          task.runId === undefined ||
+            task.runId === shell.latestRunId ||
+            // A monitor's progress line is not a reply.
+            (task.kind === "monitor" && shell.latestRunBackgroundWake === true),
         );
+      }
+      return Effect.map(
+        botStore.value.getTask(botTaskId),
+        (stored) => !Option.exists(stored, (row) => Date.parse(row.createdAt) < turnStartedAt),
+      );
     });
+  };
 
   const resolveThreadState = Effect.fn("ServerPush.resolveThreadState")(function* (
     threadId: ThreadId,
@@ -569,7 +566,6 @@ export const make = Effect.gen(function* () {
           publishedIdentities.clear();
           threadAlerts.clear();
           confirmDeadlines.clear();
-          alertedRuns.clear();
           yield* catchUp;
         }
         return yield* deliver({ changedState: null, deviceIds: [deviceId] });
