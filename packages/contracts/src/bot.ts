@@ -107,8 +107,11 @@ export type BotIconStep = typeof BotIconStep.Type;
 export const BotIconRules = Schema.Record(Schema.String, Schema.Array(BotIconStep));
 export type BotIconRules = typeof BotIconRules.Type;
 
-/** Only `open` is open: `blocked` waits for the target's `bot_done`, the rest are final. */
-export const BotTaskStatus = Schema.Literals(["open", "done", "blocked", "cancelled"]);
+/**
+ * Only `open` is open: `held` waits for its requester to start it, `blocked` for the target's
+ * `bot_done`, and the rest are final. Coding-thread tasks are never held.
+ */
+export const BotTaskStatus = Schema.Literals(["held", "open", "done", "blocked", "cancelled"]);
 
 /** How long a task may stay open or blocked before its owner and requester are woken about it. */
 export const BOT_TASK_DEFAULT_STALE_AFTER_MINUTES = 24 * 60;
@@ -409,6 +412,16 @@ export const BotTaskInput = Schema.Struct({
   }),
 });
 export type BotTaskInput = typeof BotTaskInput.Type;
+
+export type BotHoldTaskInput = Omit<BotTaskInput, "staleAfterMinutes">;
+
+export const BotStartHeldTaskInput = Schema.Struct({
+  ...Struct.pick(BotTaskInput.fields, ["fromBotId", "staleAfterMinutes"]),
+  heldTaskId: BotTaskId,
+  /** Replaces the brief the task was held with. */
+  brief: Schema.optionalKey(BotTaskInput.fields.brief),
+});
+export type BotStartHeldTaskInput = typeof BotStartHeldTaskInput.Type;
 
 export const BotTaskResult = Schema.Struct({
   task: BotTask,

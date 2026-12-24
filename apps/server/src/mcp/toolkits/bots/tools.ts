@@ -16,6 +16,7 @@ import {
   BotMessageInput,
   BotRecord,
   BotSlug,
+  BotStartHeldTaskInput,
   BotStatus,
   BotTask,
   BotTaskInput,
@@ -99,14 +100,25 @@ const BotListTool = Tool.make("bot_list", {
 const BotTaskTool = Tool.make("bot_task", {
   ...shared,
   description:
-    "Hand a peer Bot work, as this Bot. Wakes it with `brief` and opens a task that stays open until it calls `bot_done`. Its result arrives later as a message here, so end your turn. You tell the user, unless that message says they already have it. Pass `parentTaskId` when this serves a task you received. A task still unfinished after `staleAfterMinutes` wakes you both once.",
-  parameters: Schema.Struct(Struct.omit(BotTaskInput.fields, ["fromBotId"])),
+    "Hand a peer Bot work, as this Bot. Wakes it with `brief` and opens a task that stays open until it calls `bot_done`. Its result arrives later as a message here, so end your turn. You tell the user, unless that message says they already have it. Pass `parentTaskId` when this serves a task you received. A task still unfinished after `staleAfterMinutes` wakes you both once. `hold: true` only records it in both Bots' Open tasks; start it later with `heldTaskId`, which takes no `to`.",
+  // One flat struct, since some providers reject a tool whose input is a union.
+  parameters: Schema.Struct({
+    to: Schema.optionalKey(BotTaskInput.fields.to),
+    brief: Schema.optionalKey(BotTaskInput.fields.brief).annotate({
+      description: "Required with `to`. With `heldTaskId`, replaces the brief on record.",
+    }),
+    hold: Schema.optionalKey(Schema.Boolean),
+    heldTaskId: Schema.optionalKey(BotStartHeldTaskInput.fields.heldTaskId),
+    ...Struct.pick(BotTaskInput.fields, ["parentTaskId", "staleAfterMinutes"]),
+  }),
   success: Schema.Struct({
     taskId: BotTask.members[0].fields.id,
+    status: BotTaskStatus,
     targetSlug: BotSlug,
     targetThreadId: ThreadId,
     link: Schema.String,
-    runId: RunId,
+    /** Absent for a held task, which starts no run. */
+    runId: Schema.optionalKey(RunId),
   }),
 })
   .annotate(Tool.Title, "Hand a Bot a task")
@@ -118,7 +130,7 @@ const BotTaskTool = Tool.make("bot_task", {
 const BotDoneTool = Tool.make("bot_done", {
   ...shared,
   description:
-    "Close a task you received, once: with its result, a question that blocks it, or why you stopped. The Bot that asked gets `result` (cut at 1,000 characters) and `link`. With `userFollowedHere: true` your reply gives the user the result; otherwise that Bot tells them.",
+    "Close a task you received, once: with its result, a question that blocks it, or why you stopped. The Bot that asked gets `result` (cut at 1,000 characters) and `link`. With `userFollowedHere: true` your reply gives the user the result; otherwise that Bot tells them. Also drops a task you put on hold, waking nobody.",
   parameters: Schema.Struct(Struct.omit(BotDoneInput.fields, ["fromBotId"])),
   success: Schema.Struct({ taskId: BotDoneInput.fields.taskId, status: BotTaskStatus }),
 })

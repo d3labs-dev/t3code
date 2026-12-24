@@ -68,30 +68,35 @@ function OwnWork({ entry }: { readonly entry: ScopedBotEntry }) {
     ),
     ...peerTaskWork(index.bots, entry, tasks.data?.tasks ?? []),
   ]);
-  const count = work.active.length + work.finished.length;
+  const count = work.active.length + work.held.length + work.finished.length;
   if (count === 0) return null;
   return (
     <WorkDisclosure count={count}>
-      {work.active.length === 0 ? null : (
-        <section aria-label={gt`Active`}>
-          <h4 className={WORK_HEADING_CLASS}>
-            {gt`Active`} · {work.active.length}
-          </h4>
-          <WorkRows items={work.active} />
-        </section>
-      )}
+      <OpenWork title={gt`Active`} items={work.active} />
+      <OpenWork title={gt`On hold`} items={work.held} />
       <FinishedWork title={gt`Finished`} items={work.finished} />
     </WorkDisclosure>
   );
 }
 
-function FinishedWork({
-  title,
-  items,
-}: {
+interface WorkGroupProps {
   readonly title: string;
   readonly items: ReadonlyArray<BotWorkItem | OwnedBotWorkItem>;
-}) {
+}
+
+function OpenWork({ title, items }: WorkGroupProps) {
+  if (items.length === 0) return null;
+  return (
+    <section aria-label={title}>
+      <h4 className={WORK_HEADING_CLASS}>
+        {title} · {items.length}
+      </h4>
+      <WorkRows items={items} />
+    </section>
+  );
+}
+
+function FinishedWork({ title, items }: WorkGroupProps) {
   const [open, setOpen] = useState(false);
   if (items.length === 0) return null;
   return (
@@ -123,11 +128,13 @@ function EveryBotWork({ entry }: { readonly entry: ScopedBotEntry }) {
   const openThread = useOpenThreadInMode();
   const nowMs = Date.parse(`${useNowMinute()}:00Z`);
   const work = botWorkToday(index, entry.environmentId, tasks.data?.tasks ?? [], running, nowMs);
-  if (work.busy.length === 0 && work.finishedToday.length === 0) return null;
+  const count = work.busy.reduce(
+    (sum, group) => sum + group.active.length,
+    work.held.length + work.finishedToday.length,
+  );
+  if (count === 0) return null;
   return (
-    <WorkDisclosure
-      count={work.busy.reduce((sum, group) => sum + group.active.length, work.finishedToday.length)}
-    >
+    <WorkDisclosure count={count}>
       {work.busy.map(({ entry: worker, active }) => (
         <section key={worker.bot.id} aria-label={worker.bot.name} className="mt-2 first:mt-0.5">
           <button
@@ -150,6 +157,7 @@ function EveryBotWork({ entry }: { readonly entry: ScopedBotEntry }) {
           <WorkRows items={active} />
         </section>
       ))}
+      <OpenWork title={gt`On hold`} items={work.held} />
       <FinishedWork title={gt`Finished today`} items={work.finishedToday} />
     </WorkDisclosure>
   );
