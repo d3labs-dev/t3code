@@ -14,6 +14,7 @@ import { layerBotFolderSkills, layerBotHarnessResolver } from "./bots/BotHarness
 import { retireBotFeatures } from "./bots/BotFeatureRetirement.ts";
 import * as Scheduler from "./scheduling/Scheduler.ts";
 import * as BotService from "./bots/BotService.ts";
+import * as BotNoteReviews from "./bots/BotNoteReviews.ts";
 import * as BotStore from "./bots/BotStore.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
@@ -773,6 +774,10 @@ const layerBotService = BotService.layer.pipe(
   Layer.provide(ProjectionStoreV2.layer),
 );
 
+const layerBotNoteReviewWorker = Layer.effectDiscard(
+  BotNoteReviews.make.pipe(Effect.flatMap((service) => service.start())),
+).pipe(Layer.provide(layerBotStorage), Layer.provide(ProjectionStoreV2.layer));
+
 const layerBotFeatureRetirement = Layer.effectDiscard(retireBotFeatures).pipe(
   Layer.provide(layerBotStorage),
 );
@@ -842,6 +847,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,
   layerIdleCompactionWorker,
+  layerBotNoteReviewWorker,
   layerBotFeatureRetirement,
   StorageCleanup.layer.pipe(
     Layer.provide(Layer.merge(ProjectionStoreV2.layer, ThreadCommandExecutor.layer)),

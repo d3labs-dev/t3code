@@ -1,4 +1,10 @@
 {
+  "5e8e73e215a5e323": "Could not undo the changes",
+  "691ca29eaa529422": "Old text",
+  "54fb553b302320a9": "Copy old text",
+  "ab38abde055d459c": "Checks of NOW and MEMORY",
+  "f510356291976f4f": "Undo",
+  "6789c62137462fad": "The notes have changed since, so this can't be undone. You can copy the old text.",
   "e583ceb50ad7d9b7": [
     [
       "count",
@@ -64,6 +70,18 @@
   "29cf3ed0329700ab": "Active threads, open commitments, and next actions (kept concise).",
   "5050358bce590eea": "What should this Bot remember between conversations?",
   "23f92dcd9ad3c89e": "Rules every Bot follows, such as how they hand off work.",
+  "66c22368e83b6275": "Undone",
+  "9be7fc7d0c7c2a50": "Nothing to change",
+  "1cb1cf8b38bd72f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " line changed"],
+        "other": [["count"], " lines changed"]
+      }
+    ]
+  ],
   "055e5bc30d81c1f4": "Working",
   "6cb009a6001f4057": "Time since it started working. Breaks under 15 minutes don't reset it.",
   "209a61263fbffd32": "Needs you",

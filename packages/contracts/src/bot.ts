@@ -252,6 +252,32 @@ export const botDocumentFits = (name: BotDocumentName, saved: string, next: stri
   return budget === null || chars <= budget || chars < botDocumentChars(saved);
 };
 
+/** The notes a Bot keeps for itself, which a notes check may correct. */
+export const BotNotes = Schema.Struct(Struct.pick(BotDocuments.fields, ["now", "memory"]));
+export type BotNotes = typeof BotNotes.Type;
+
+/** One correction a notes check made. An empty `old` added `new` as a line at the end. */
+export const NoteEdit = Schema.Struct({
+  note: Schema.Literals(["now", "memory"]),
+  old: Schema.String,
+  new: Schema.String,
+  /** The passage of the Bot's chat or tasks that shows it. */
+  proof: Schema.String,
+  why: Schema.String,
+});
+export type NoteEdit = typeof NoteEdit.Type;
+
+/** A check of a Bot's NOW and MEMORY with the edits it applied. `at` tells a Bot's checks apart. */
+export const BotNoteReview = Schema.Struct({
+  botId: BotId,
+  at: IsoDateTime,
+  edits: Schema.Array(NoteEdit),
+  undoneAt: Schema.NullOr(IsoDateTime),
+  /** False once a note it changed reads differently, since undo puts whole notes back. */
+  canUndo: Schema.Boolean,
+});
+export type BotNoteReview = typeof BotNoteReview.Type;
+
 export class BotError extends Schema.TaggedError<BotError>()("BotError", {
   code: Schema.Literals([
     "bot_not_found",
@@ -316,6 +342,8 @@ export type BotGetInput = typeof BotGetInput.Type;
 export const BotDetailResult = Schema.Struct({
   ...BotRosterEntry.fields,
   documents: BotDocuments,
+  /** Newest first. Older servers omit it. */
+  noteReviews: Schema.Array(BotNoteReview).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 });
 export type BotDetailResult = typeof BotDetailResult.Type;
 
@@ -397,6 +425,11 @@ export const BotDeleteResult = Schema.Struct({
   botId: BotId,
 });
 export type BotDeleteResult = typeof BotDeleteResult.Type;
+
+export const BotUndoNoteReviewInput = Schema.Struct(
+  Struct.pick(BotNoteReview.fields, ["botId", "at"]),
+);
+export type BotUndoNoteReviewInput = typeof BotUndoNoteReviewInput.Type;
 
 const BotDelivery = Schema.Struct({ botId: BotId, threadId: ThreadId, runId: RunId });
 

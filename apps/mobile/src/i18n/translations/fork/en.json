@@ -1,4 +1,12 @@
 {
+  "780adc890e85eac4": "Checks of NOW and MEMORY",
+  "2c6975d322e1d722": ["Checked ", ["time"]],
+  "5e8e73e215a5e323": "Could not undo the changes",
+  "16bdf7677be05a33": "Undo",
+  "db0a2cf3f073aa1b": "The notes have changed since, so this can't be undone. You can copy the old text.",
+  "ea5134f3cd6830d7": ["Old: ", ["text"]],
+  "19811c8558a8396a": ["New: ", ["text"]],
+  "54fb553b302320a9": "Copy old text",
   "a3bbbf319e38df99": "Choose an option above",
   "f0974c4ebb196184": "Type your answer",
   "8de7a40d851b1df9": "Type your own answer",
@@ -127,6 +135,18 @@
   "29cf3ed0329700ab": "Active threads, open commitments, and next actions (kept concise).",
   "5050358bce590eea": "What should this Bot remember between conversations?",
   "23f92dcd9ad3c89e": "Rules every Bot follows, such as how they hand off work.",
+  "66c22368e83b6275": "Undone",
+  "9be7fc7d0c7c2a50": "Nothing to change",
+  "1cb1cf8b38bd72f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " line changed"],
+        "other": [["count"], " lines changed"]
+      }
+    ]
+  ],
   "055e5bc30d81c1f4": "Working",
   "6cb009a6001f4057": "Time since it started working. Breaks under 15 minutes don't reset it.",
   "209a61263fbffd32": "Needs you",

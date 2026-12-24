@@ -512,6 +512,7 @@ import {
   BotListTasksResult,
   BotListInput,
   BotListResult,
+  BotUndoNoteReviewInput,
   BotUpdateInput,
 } from "./bot.ts";
 import {
@@ -769,6 +770,7 @@ export const WS_METHODS = {
   botsArrange: "bots.arrange",
   botsListTasks: "bots.listTasks",
   botsIconRules: "bots.iconRules",
+  botsUndoNoteReview: "bots.undoNoteReview",
 
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
   cloudInstallRelayClient: "cloud.installRelayClient",
@@ -2878,6 +2880,12 @@ const WsBotsIconRulesRpc = Rpc.make(WS_METHODS.botsIconRules, {
   error: BotRpcError,
 });
 
+const WsBotsUndoNoteReviewRpc = Rpc.make(WS_METHODS.botsUndoNoteReview, {
+  payload: BotUndoNoteReviewInput,
+  success: Schema.Void,
+  error: BotRpcError,
+});
+
 const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   payload: Schema.Struct({}),
   success: AuthAccessStreamEvent,
@@ -3023,6 +3031,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsArrangeRpc,
   WsBotsListTasksRpc,
   WsBotsIconRulesRpc,
+  WsBotsUndoNoteReviewRpc,
   WsServerReportClientActivityRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,

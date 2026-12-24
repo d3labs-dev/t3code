@@ -2,6 +2,7 @@ import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { NoteEdit } from "@t3tools/contracts/bot";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { TextGenerationError } from "@t3tools/contracts/git";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -20,6 +21,7 @@ import {
   sanitizeCommitSubject,
   sanitizePrTitle,
   sanitizeThreadTitle,
+  toJsonSchemaObject,
 } from "./textGenerationUtils.ts";
 
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
@@ -28,6 +30,11 @@ export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: 
 // a JSON object makes some models put a JSON string inside the "transcription" field.
 const TRANSCRIPTION_JSON_REPLY_INSTRUCTION =
   'Return only a JSON object with a single "transcription" string containing the cleaned transcript. This response format overrides any output-format instructions above. Do not include Markdown fences or commentary.';
+
+const NoteEditsOutput = Schema.Struct({
+  edits: Schema.Array(NoteEdit).check(Schema.isMaxLength(12)),
+});
+const NOTE_EDITS_JSON_REPLY_INSTRUCTION = `Return only one JSON object that matches this JSON schema, with no other text:\n${JSON.stringify(toJsonSchemaObject(NoteEditsOutput))}`;
 
 export type Operation = keyof ProviderTextGeneration;
 
@@ -234,6 +241,20 @@ export function fromRunner(
       });
     });
 
+  const generateNoteEdits: ProviderTextGeneration["generateNoteEdits"] = Effect.fn(
+    `${name}.generateNoteEdits`,
+  )(function* (input) {
+    return yield* run({
+      operation: "generateNoteEdits",
+      cwd: input.cwd,
+      prompt: options?.enforcesOutputSchema
+        ? input.prompt
+        : `${input.prompt}\n\n${NOTE_EDITS_JSON_REPLY_INSTRUCTION}`,
+      outputSchema: NoteEditsOutput,
+      modelSelection: input.modelSelection,
+    });
+  });
+
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = Effect.fn(
     `${name}.generateReviewGuide`,
   )(function* (input) {
@@ -253,5 +274,6 @@ export function fromRunner(
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateNoteEdits,
   } satisfies ProviderTextGeneration;
 }
