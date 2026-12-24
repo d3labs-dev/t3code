@@ -85,4 +85,6 @@ export const compactsBeforeMessage = Effect.fn("CompactBeforeMessage.compactsBef
       }) !== null
     );
   },
+  // A thread its own first message creates is not stored yet and has nothing to compact.
+  Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(false) }),
 );
