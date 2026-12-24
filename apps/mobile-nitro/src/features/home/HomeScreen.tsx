@@ -159,6 +159,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
 import * as Actions from "./threadListActions.ts";
+import { filteringGroups } from "./threadListFilterChips.ts";
 import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
 import { ThreadSearchRecents } from "./ThreadSearchRecents.tsx";
 import {
@@ -1487,8 +1488,9 @@ function ChatsContent() {
   // a microtask, so they draw in the same frame instead of a scheduler turn later.
   useLayoutEffect(() => {
     if (!focused || !hasAnyThreads) return;
-    // Android keeps Environment/Project filters in the header's funnel menu like apps/mobile.
-    const shownChips = Platform.OS === "android" ? [] : rowChips;
+    // Android keeps the filters in the header's funnel menu. One that is on is also a chip, or the
+    // list would look like threads are missing.
+    const shownChips = Platform.OS === "android" ? filteringGroups(chipGroups) : rowChips;
     const chips =
       environmentCount > 0 && shownChips.length > 0
         ? [
@@ -1674,6 +1676,7 @@ function ChatsContent() {
     focused,
     hasAnyThreads,
     environmentCount,
+    chipGroups,
     rowChipsKey,
     rowChips,
     gap,
