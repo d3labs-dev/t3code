@@ -1,4 +1,12 @@
 {
+  "780adc890e85eac4": "Prüfungen von NOW und MEMORY",
+  "2c6975d322e1d722": ["Geprüft ", ["time"]],
+  "5e8e73e215a5e323": "Die Änderungen konnten nicht rückgängig gemacht werden",
+  "16bdf7677be05a33": "Rückgängig machen",
+  "db0a2cf3f073aa1b": "Die Notizen haben sich seitdem geändert, daher lässt sich das nicht rückgängig machen. Du kannst den alten Text kopieren.",
+  "ea5134f3cd6830d7": ["Alt: ", ["text"]],
+  "19811c8558a8396a": ["Neu: ", ["text"]],
+  "54fb553b302320a9": "Alten Text kopieren",
   "a3bbbf319e38df99": "Wähle oben eine Option",
   "f0974c4ebb196184": "Gib deine Antwort ein",
   "8de7a40d851b1df9": "Gib deine eigene Antwort ein",
@@ -128,6 +136,18 @@
   "29cf3ed0329700ab": "Aktive Threads, offene Zusagen und nächste Schritte (knapp gehalten).",
   "5050358bce590eea": "Was soll sich dieser Bot zwischen Gesprächen merken?",
   "23f92dcd9ad3c89e": "Regeln, die jeder Bot befolgt, etwa wie Bots Arbeit übergeben.",
+  "66c22368e83b6275": "Rückgängig gemacht",
+  "9be7fc7d0c7c2a50": "Nichts zu ändern",
+  "1cb1cf8b38bd72f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Zeile geändert"],
+        "other": [["count"], " Zeilen geändert"]
+      }
+    ]
+  ],
   "055e5bc30d81c1f4": "Arbeitet",
   "6cb009a6001f4057": "Zeit, seit er arbeitet. Pausen unter 15 Minuten setzen sie nicht zurück.",
   "209a61263fbffd32": "Braucht dich",

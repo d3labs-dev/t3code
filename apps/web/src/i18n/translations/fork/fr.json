@@ -1,5 +1,11 @@
 {
   "b1ce6149856a7fd3": "En attente de vous",
+  "5e8e73e215a5e323": "Impossible d'annuler les modifications",
+  "691ca29eaa529422": "Ancien texte",
+  "54fb553b302320a9": "Copier l'ancien texte",
+  "ab38abde055d459c": "Vérifications de NOW et MEMORY",
+  "f510356291976f4f": "Annuler les modifications",
+  "6789c62137462fad": "Les notes ont changé depuis, l'annulation n'est donc plus possible. Vous pouvez copier l'ancien texte.",
   "e583ceb50ad7d9b7": [
     [
       "count",
@@ -65,6 +71,18 @@
   "29cf3ed0329700ab": "Fils actifs, engagements en cours et prochaines actions (de façon concise).",
   "5050358bce590eea": "Que doit retenir ce Bot d’une conversation à l’autre ?",
   "23f92dcd9ad3c89e": "Règles que suit chaque Bot, par exemple comment ils se passent le travail.",
+  "66c22368e83b6275": "Annulé",
+  "9be7fc7d0c7c2a50": "Rien à modifier",
+  "1cb1cf8b38bd72f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ligne modifiée"],
+        "other": [["count"], " lignes modifiées"]
+      }
+    ]
+  ],
   "055e5bc30d81c1f4": "En cours",
   "6cb009a6001f4057": "Temps écoulé depuis qu’il a commencé à travailler. Les pauses de moins de 15 minutes ne le remettent pas à zéro.",
   "209a61263fbffd32": "A besoin de vous",

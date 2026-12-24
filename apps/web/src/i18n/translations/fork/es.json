@@ -1,5 +1,11 @@
 {
   "b1ce6149856a7fd3": "Esperando tu respuesta",
+  "5e8e73e215a5e323": "No se pudieron deshacer los cambios",
+  "691ca29eaa529422": "Texto anterior",
+  "54fb553b302320a9": "Copiar texto anterior",
+  "ab38abde055d459c": "Revisiones de NOW y MEMORY",
+  "f510356291976f4f": "Deshacer",
+  "6789c62137462fad": "Las notas han cambiado desde entonces, así que esto no se puede deshacer. Puedes copiar el texto anterior.",
   "e583ceb50ad7d9b7": [
     [
       "count",
@@ -65,6 +71,18 @@
   "29cf3ed0329700ab": "Hilos activos, compromisos abiertos y próximos pasos (de forma concisa).",
   "5050358bce590eea": "¿Qué debería recordar este Bot entre conversaciones?",
   "23f92dcd9ad3c89e": "Reglas que sigue cada Bot, como cómo se pasan el trabajo.",
+  "66c22368e83b6275": "Deshecho",
+  "9be7fc7d0c7c2a50": "Nada que cambiar",
+  "1cb1cf8b38bd72f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " línea cambiada"],
+        "other": [["count"], " líneas cambiadas"]
+      }
+    ]
+  ],
   "055e5bc30d81c1f4": "Trabajando",
   "6cb009a6001f4057": "Tiempo desde que empezó a trabajar. Las pausas de menos de 15 minutos no lo reinician.",
   "209a61263fbffd32": "Te necesita",

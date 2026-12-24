@@ -30,6 +30,7 @@ import { BotAvatar } from "./BotAvatar.tsx";
 import { runBotCommand } from "./botCommands.ts";
 import { BotIconRulesFields } from "./BotIconRules.tsx";
 import { BotLook } from "./BotLook.tsx";
+import { BotNoteReviews } from "./BotNoteReviews.tsx";
 import {
   BotGroupRow,
   BotModelRow,
@@ -70,7 +71,8 @@ function BotSettings({ entry }: { readonly entry: ScopedBotEntry }) {
   const canDelete = useAtomValue(botsEnvironment.deleteBot.permissionAtom(environmentId));
   const detailAtom = botsEnvironment.botDetail({ environmentId, input: { botId: bot.id } });
   const detail = useAtomValue(detailAtom);
-  const savedDocuments = AsyncResult.getOrElse(detail, () => null)?.documents ?? null;
+  const { documents: savedDocuments = null, noteReviews = [] } =
+    AsyncResult.getOrElse(detail, () => null) ?? {};
   const allIconRules = AsyncResult.getOrElse(
     useAtomValue(botsEnvironment.iconRulesOf(environmentId)),
     () => null,
@@ -323,12 +325,12 @@ function BotSettings({ entry }: { readonly entry: ScopedBotEntry }) {
                   ]
                 : [
                     <Note key="folder">{bot.folderPath}</Note>,
-                    ...BOT_DOCUMENT_FIELDS.map((document) => {
+                    ...BOT_DOCUMENT_FIELDS.flatMap((document) => {
                       const saved = savedDocuments[document.id];
                       const text = drafts[document.id] ?? saved;
                       const used = botDocumentChars(text);
                       const limit = document.charBudget;
-                      return (
+                      const section = (
                         <GroupedSection
                           key={document.id}
                           title={[
@@ -358,6 +360,16 @@ function BotSettings({ entry }: { readonly entry: ScopedBotEntry }) {
                           />
                         </GroupedSection>
                       );
+                      return document.id === "memory" && noteReviews.length > 0
+                        ? [
+                            section,
+                            <BotNoteReviews
+                              key="note-reviews"
+                              environmentId={environmentId}
+                              reviews={noteReviews}
+                            />,
+                          ]
+                        : [section];
                     }),
                   ]),
         ]}

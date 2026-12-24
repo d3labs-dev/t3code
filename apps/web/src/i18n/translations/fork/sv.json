@@ -1,4 +1,10 @@
 {
+  "5e8e73e215a5e323": "Det gick inte att ångra ändringarna",
+  "691ca29eaa529422": "Gammal text",
+  "54fb553b302320a9": "Kopiera gammal text",
+  "ab38abde055d459c": "Kontroller av NOW och MEMORY",
+  "f510356291976f4f": "Ångra",
+  "6789c62137462fad": "Anteckningarna har ändrats sedan dess, så detta kan inte ångras. Du kan kopiera den gamla texten.",
   "e583ceb50ad7d9b7": [
     [
       "count",
@@ -64,6 +70,18 @@
   "29cf3ed0329700ab": "Aktiva trådar, öppna åtaganden och nästa steg (kortfattat).",
   "5050358bce590eea": "Vad ska den här botten komma ihåg mellan samtal?",
   "23f92dcd9ad3c89e": "Regler som varje bot följer, till exempel hur de lämnar över arbete.",
+  "66c22368e83b6275": "Ångrad",
+  "9be7fc7d0c7c2a50": "Inget att ändra",
+  "1cb1cf8b38bd72f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " rad ändrad"],
+        "other": [["count"], " rader ändrade"]
+      }
+    ]
+  ],
   "055e5bc30d81c1f4": "Arbetar",
   "6cb009a6001f4057": "Tid sedan den började arbeta. Pauser under 15 minuter nollställer den inte.",
   "209a61263fbffd32": "Behöver dig",

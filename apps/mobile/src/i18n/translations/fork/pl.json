@@ -1,4 +1,12 @@
 {
+  "780adc890e85eac4": "Kontrole NOW i MEMORY",
+  "2c6975d322e1d722": ["Sprawdzono ", ["time"]],
+  "5e8e73e215a5e323": "Nie udało się cofnąć zmian",
+  "16bdf7677be05a33": "Cofnij",
+  "db0a2cf3f073aa1b": "Notatki zmieniły się od tego czasu, więc nie można tego cofnąć. Możesz skopiować stary tekst.",
+  "ea5134f3cd6830d7": ["Stare: ", ["text"]],
+  "19811c8558a8396a": ["Nowe: ", ["text"]],
+  "54fb553b302320a9": "Kopiuj stary tekst",
   "a3bbbf319e38df99": "Wybierz opcję powyżej",
   "f0974c4ebb196184": "Wpisz swoją odpowiedź",
   "8de7a40d851b1df9": "Wpisz własną odpowiedź",
@@ -128,6 +136,20 @@
   "29cf3ed0329700ab": "Aktywne wątki, otwarte zobowiązania i kolejne kroki (zwięźle).",
   "5050358bce590eea": "Co ten Bot powinien pamiętać między rozmowami?",
   "23f92dcd9ad3c89e": "Zasady, których przestrzega każdy Bot, np. jak przekazują sobie pracę.",
+  "66c22368e83b6275": "Cofnięto",
+  "9be7fc7d0c7c2a50": "Nic do zmiany",
+  "1cb1cf8b38bd72f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zmieniono ", ["count"], " wiersz"],
+        "few": ["Zmieniono ", ["count"], " wiersze"],
+        "many": ["Zmieniono ", ["count"], " wierszy"],
+        "other": ["Zmieniono ", ["count"], " wiersza"]
+      }
+    ]
+  ],
   "055e5bc30d81c1f4": "Pracuje",
   "6cb009a6001f4057": "Czas od rozpoczęcia pracy. Przerwy krótsze niż 15 minut go nie zerują.",
   "209a61263fbffd32": "Potrzebuje ciebie",

@@ -200,6 +200,12 @@ export function createBotsEnvironmentAtoms<R, E>(
           }
         }),
     }),
+    undoNoteReview: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:bots:undo-note-review",
+      tag: WS_METHODS.botsUndoNoteReview,
+      onSuccess: ({ environmentId, input: { botId } }, registry) =>
+        Effect.sync(() => registry.refresh(botDetail({ environmentId, input: { botId } }))),
+    }),
     deleteBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:bots:delete",
       tag: WS_METHODS.botsDelete,
