@@ -10322,6 +10322,59 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
       assert.equal(h.claude.openedInputs()[1]?.options.resume, NATIVE_SESSION);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
+
+  it.effect.each([
+    { name: "no limit set", autoCompactWindow: "", ordinary: undefined, bot: "233000" },
+    { name: "a higher limit", autoCompactWindow: "500000", ordinary: "500000", bot: "233000" },
+    { name: "a lower limit", autoCompactWindow: "150000", ordinary: "150000", bot: "150000" },
+    {
+      name: "compaction off",
+      autoCompactWindow: "",
+      environment: { DISABLE_AUTO_COMPACT: "1" },
+      ordinary: undefined,
+      bot: undefined,
+    },
+  ])(
+    "compacts a Bot's thread near 200K and leaves an ordinary thread's window alone ($name)",
+    ({ autoCompactWindow, environment, ordinary, bot }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const homePath = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-bot-" });
+        const openedWindow = (isBot: boolean) =>
+          Effect.gen(function* () {
+            const h = yield* makeClaudeHarness({
+              settings: { ...DEFAULT_CLAUDE_SETTINGS, autoCompactWindow, homePath },
+              ...(environment === undefined ? {} : { environment }),
+              runtimePolicy: { cwd: homePath },
+            }).pipe(
+              Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+                resolve: () =>
+                  Effect.succeed(
+                    isBot
+                      ? Option.some({
+                          botId: BotId.make("bot-long-chat"),
+                          slug: BotSlug.make("long-chat"),
+                          name: "Long Chat",
+                          systemPromptMode: "custom" as const,
+                          staticInstructions: "",
+                          dynamicContext: "",
+                          additionalDirectories: [],
+                        })
+                      : Option.none(),
+                  ),
+                pendingUpdate: () => Effect.succeedNone,
+              }),
+            );
+            yield* h.startTurn("Carry on.");
+            const settings = h.claude.latestOptions()?.settings;
+            return typeof settings === "object"
+              ? settings.env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW
+              : undefined;
+          }).pipe(Effect.scoped);
+        assert.equal(yield* openedWindow(false), ordinary);
+        assert.equal(yield* openedWindow(true), bot);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
 });
 
 describe("ClaudeAdapter subagents, workflows & native goals", () => {

@@ -1694,9 +1694,9 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Claude and Codex predict the next prompt after completed turns. On unless stored false; see `ServerSettingsFullWire`. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  /** Beta: harnesses compact a thread's context beside the turn. Codex threads follow a change at their next turn. */
+  /** Beta: harnesses compact a thread's context beside the turn. On unless stored false; see `ServerSettingsFullWire`. Codex threads follow a change at their next turn. */
   backgroundCompactionEnabled: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
+    Schema.withDecodingDefault(Effect.succeed(true)),
   ),
   /** T3 Code's command servers that start with every Claude session; its others start on first use. */
   eagerMcpServers: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -1849,12 +1849,16 @@ export type ServerSettings = typeof ServerSettings.Type;
 export const DEFAULT_SERVER_SETTINGS: ServerSettings = Schema.decodeSync(ServerSettings)({});
 
 /**
- * Full settings as a server sends them. Servers older than prompt suggestions omit that key and
- * lack its RPC, so a missing key stays off. Sparse settings keep the `ServerSettings` default.
+ * Full settings as a server sends them. Servers older than prompt suggestions or background
+ * compaction omit that key and lack the feature, so a missing key stays off. Sparse settings keep
+ * the `ServerSettings` default.
  */
 export const ServerSettingsFullWire = ServerSettings.mapFields((fields) => ({
   ...fields,
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  backgroundCompactionEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
 }));
 
 export const SparseServerSettings = Schema.Record(Schema.String, Schema.Unknown);
@@ -2004,6 +2008,7 @@ function hydrateSparseEncodedServerSettings(sparse: SparseServerSettings): Recor
   // Sparse replies decode through `ServerSettingsFullWire`, whose missing key means an old server.
   const hydrated: Record<string, unknown> = {
     promptSuggestionsEnabled: DEFAULT_SERVER_SETTINGS.promptSuggestionsEnabled,
+    backgroundCompactionEnabled: DEFAULT_SERVER_SETTINGS.backgroundCompactionEnabled,
     ...sparse,
   };
   for (const key of LEGACY_PROJECT_OVERRIDE_KEYS) {

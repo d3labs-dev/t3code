@@ -107,6 +107,21 @@ function antigravityBotSessionSystemPromptAppend(profile: BotHarnessProfile): st
     .join("\n\n");
 }
 
+// `agy acp` applies it from 1.5.32, up to the model's context window; older releases ignore it.
+const COMPACT_OVERRIDE_ENV = "AGY_CLI_AUTO_COMPACT_OVERRIDE";
+
+/** The Bot limit, or the lower token count already set. A percentage has no count to compare. */
+function antigravityBotCompactOverride(configured: string | undefined): string {
+  const [, count, unit = ""] = /^(\d+(?:\.\d+)?)([km]?)$/i.exec(configured?.trim() ?? "") ?? [];
+  const scale = unit === "" ? 1 : unit.toLowerCase() === "k" ? 1_000 : 1_000_000;
+  const tokens = Number(count) * scale;
+  return String(
+    tokens > 0
+      ? Math.min(tokens, BotHarnessResolver.BOT_COMPACT_TOKENS)
+      : BotHarnessResolver.BOT_COMPACT_TOKENS,
+  );
+}
+
 /** Thread variables reach the driver here; `makeAntigravityAcpRuntime` never reads them. */
 export type AntigravityAdapterRuntimeInput = Omit<
   AntigravityAcpRuntimeInput,
@@ -142,6 +157,8 @@ function subagentModelSelection(
 export interface AntigravityAdapterOptions {
   readonly instanceId: ProviderInstanceId;
   readonly selfInvocation: SelfInvocation;
+  /** What the agent starts with, before a thread's own variables. */
+  readonly environment?: NodeJS.ProcessEnv;
   readonly makeRuntime: (
     input: AntigravityAdapterRuntimeInput,
   ) => Effect.Effect<
@@ -252,6 +269,16 @@ export function makeAntigravityAcpAdapterFlavor(
             ...(profileMcpLogFile === undefined ? {} : { profileMcpLogFile }),
             clientFileReads: true,
             sessionSystemPromptAppend,
+            ...(Option.isNone(botProfile)
+              ? {}
+              : {
+                  processEnvironment: {
+                    ...input.processEnvironment,
+                    [COMPACT_OVERRIDE_ENV]: antigravityBotCompactOverride(
+                      { ...options.environment, ...input.processEnvironment }[COMPACT_OVERRIDE_ENV],
+                    ),
+                  },
+                }),
             ...(botAdditionalDirectories.length === 0
               ? {}
               : { additionalDirectories: botAdditionalDirectories }),

@@ -1874,16 +1874,16 @@ interface CodexMcpServerNames {
   /** Every server, the ones a per-name override can reach. */
   readonly all: ReadonlyArray<string>;
   /**
-   * The config was read and leaves `model_auto_compact_token_limit` unset. Codex stops the turn
-   * to compact at that limit, so a background start above it would never run.
+   * The config's `model_auto_compact_token_limit`: null when it sets none, undefined when it was
+   * not read. Codex stops the turn to compact at that limit, so a background start above it would
+   * never run.
    */
-  readonly defaultCompactLimit: boolean;
+  readonly compactLimit?: number | null;
 }
 
 const NO_CODEX_MCP_SERVER_NAMES: CodexMcpServerNames = {
   stdio: [],
   all: [],
-  defaultCompactLimit: false,
 };
 
 /** Names of the MCP servers in a `config/read` config. */
@@ -1891,10 +1891,10 @@ function codexMcpServerNames(config: {
   readonly mcp_servers?: unknown;
   readonly model_auto_compact_token_limit?: number | null;
 }): CodexMcpServerNames {
-  const defaultCompactLimit = config.model_auto_compact_token_limit == null;
+  const compactLimit = config.model_auto_compact_token_limit ?? null;
   const mcpServers = config.mcp_servers;
   if (mcpServers === null || typeof mcpServers !== "object")
-    return { ...NO_CODEX_MCP_SERVER_NAMES, defaultCompactLimit };
+    return { ...NO_CODEX_MCP_SERVER_NAMES, compactLimit };
   // Codex splits config override keys on every dot.
   const entries = Object.entries(mcpServers).filter(
     ([name, server]) => !name.includes(".") && server !== null && typeof server === "object",
@@ -1913,7 +1913,7 @@ function codexMcpServerNames(config: {
         ]),
     ),
     all: entries.map(([name]) => name),
-    defaultCompactLimit,
+    compactLimit,
   };
 }
 
@@ -1971,7 +1971,7 @@ function codexThreadRuntimeParams(input: {
       ...CODEX_THREAD_CONFIG,
       ...(!input.backgroundCompaction
         ? {}
-        : input.lateBackgroundCompaction && input.mcpServerNames?.defaultCompactLimit === true
+        : input.lateBackgroundCompaction && input.mcpServerNames?.compactLimit === null
           ? CODEX_LATE_BACKGROUND_COMPACTION_CONFIG
           : CODEX_BACKGROUND_COMPACTION_CONFIG),
       ...(input.reasoningEffort === undefined
@@ -2027,6 +2027,32 @@ function codexThreadRuntimeParams(input: {
               config: tools.disabledSkills.map((name) => ({ name, enabled: false })),
             },
           }),
+    },
+  };
+}
+
+/**
+ * A Bot's thread also carries its instructions and compaction limit. Codex keeps developer
+ * instructions only as a message in history and rebuilds context from the resume's value after
+ * compaction, so every resume resends them; an unchanged resend adds none.
+ */
+function withCodexBotParams<P extends ReturnType<typeof codexThreadRuntimeParams>>(
+  params: P,
+  botInstructions: string,
+  { compactLimit }: CodexMcpServerNames,
+) {
+  if (botInstructions === "") return params;
+  return {
+    ...params,
+    developerInstructions: botInstructions,
+    config: {
+      ...params.config,
+      // The later background start is above this limit in Codex's usual window.
+      ...("features.async_compaction" in params.config ? CODEX_BACKGROUND_COMPACTION_CONFIG : {}),
+      model_auto_compact_token_limit: Math.min(
+        compactLimit ?? BotHarnessResolver.BOT_COMPACT_TOKENS,
+        BotHarnessResolver.BOT_COMPACT_TOKENS,
+      ),
     },
   };
 }
@@ -2505,19 +2531,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
   const readMcpSession = (threadId: ThreadId | null) =>
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
   const botHarness = yield* BotHarnessResolver.BotHarnessResolver;
-  // Codex keeps developer instructions only as a message in history and rebuilds context from
-  // the resume's value after compaction, so every resume resends them; an unchanged resend adds none.
   const readBotInstructions = (threadId: ThreadId | null, cwd: string | null | undefined) =>
     threadId === null
-      ? Effect.succeed({})
+      ? Effect.succeed("")
       : BotHarnessResolver.readBotInstructions(botHarness, CODEX_DRIVER_KIND, {
           threadId,
           cwd: cwd ?? null,
-        }).pipe(
-          Effect.map((instructions) =>
-            instructions === "" ? {} : { developerInstructions: instructions },
-          ),
-        );
+        });
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
   const continuationRequests = adapterOptions.continuationRequests;
   const skillNamesByCwd = adapterOptions.skillNamesByCwd ?? new Map<string, ReadonlySet<string>>();
@@ -9209,7 +9229,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           const botInstructions = yield* readBotInstructions(appThread.threadId, appThread.cwd);
           const resume = Effect.acquireUseRelease(
             Effect.sync(() => nativeResumesInFlight++),
-            () => client.raw.request("thread/resume", { threadId, ...params, ...botInstructions }),
+            () =>
+              client.raw.request("thread/resume", {
+                threadId,
+                ...withCodexBotParams(params, botInstructions, mcpServerNames),
+              }),
             () =>
               Effect.suspend(() => {
                 nativeResumesInFlight--;
@@ -10033,17 +10057,20 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ([mcpSession, mcpServerNames, models, botInstructions, backgroundCompaction]) =>
                   client
                     .request("thread/start", {
-                      ...codexThreadRuntimeParams({
-                        backgroundCompaction,
-                        lateBackgroundCompaction: supportsCompactionThreshold,
-                        threadId: threadInput.threadId,
-                        mcpSession,
+                      ...withCodexBotParams(
+                        codexThreadRuntimeParams({
+                          backgroundCompaction,
+                          lateBackgroundCompaction: supportsCompactionThreshold,
+                          threadId: threadInput.threadId,
+                          mcpSession,
+                          mcpServerNames,
+                          modelSelection: threadInput.modelSelection,
+                          runtimePolicy: threadInput.runtimePolicy,
+                          reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
+                        }),
+                        botInstructions,
                         mcpServerNames,
-                        modelSelection: threadInput.modelSelection,
-                        runtimePolicy: threadInput.runtimePolicy,
-                        reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
-                      }),
-                      ...botInstructions,
+                      ),
                       threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
                         ? "subagent"
                         : "user",
