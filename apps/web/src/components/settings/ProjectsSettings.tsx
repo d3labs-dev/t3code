@@ -1,3 +1,4 @@
+import { projectKey } from "@t3tools/client-runtime/state/bots";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link } from "@tanstack/react-router";
@@ -6,6 +7,7 @@ import { FolderOpenIcon, FolderPlusIcon, LayersIcon, Trash2Icon } from "lucide-r
 
 import { openCommandPalette } from "../../commandPaletteBus";
 import { useRemoveProjectMembers } from "../../hooks/useRemoveProjectMembers";
+import { useBotsIndex } from "../../state/bots";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { PageEmptyState } from "../PageEmptyState";
 import { Button } from "../ui/button";
@@ -97,6 +99,7 @@ function ProjectList() {
   const gt = useGT();
   const { search, groups } = useSettingsScope();
   const removeProjectMembers = useRemoveProjectMembers();
+  const { backingProjectKeys } = useBotsIndex();
   const editableIds = useEnvironmentsWithScope(
     groups.flatMap((group) => group.memberProjects),
     AuthOrchestrationOperateScope,
@@ -109,7 +112,15 @@ function ProjectList() {
         const members = group.memberProjects.filter(
           (member) => search.machine === undefined || member.environmentId === search.machine,
         );
-        if (!members.every((member) => editableIds.has(member.environmentId))) return null;
+        // Removing the project behind the Bots deletes every Bot's chat, so its row offers no shortcut.
+        if (
+          !members.every(
+            (member) =>
+              editableIds.has(member.environmentId) &&
+              !backingProjectKeys.has(projectKey(member.environmentId, member.id)),
+          )
+        )
+          return null;
         const scopedGroup = scopeProjectSettingsGroup(group, members);
         return (
           <SharedTooltipTrigger

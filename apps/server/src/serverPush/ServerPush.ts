@@ -515,8 +515,16 @@ export const make = Effect.gen(function* () {
     }
     // A removed thread and a first-state completion both appear transiently
     // while the projector is mid-write; hold them until they persist.
+    // A side chat has no state while it runs, so its old result clears at once: a quick next
+    // answer would otherwise look like the same result and stay silent.
+    const sideChatResumed =
+      Option.isSome(thread) &&
+      thread.value.lineage.sideChat === true &&
+      thread.value.activeRunId !== null;
     const requiresConfirmation =
-      announced === null || (announced.phase === "completed" && previous === undefined);
+      announced === null
+        ? !sideChatResumed
+        : announced.phase === "completed" && previous === undefined;
     if (requiresConfirmation) {
       const nowMs = yield* Clock.currentTimeMillis;
       const deadline = confirmDeadlines.get(threadId);

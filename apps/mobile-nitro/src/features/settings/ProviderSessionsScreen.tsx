@@ -6,6 +6,7 @@ import {
   createAcpSessionList,
   needsAcpSessionImport,
 } from "@t3tools/client-runtime/acp-sessions";
+import { projectKey } from "@t3tools/client-runtime/state/bots";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AcpRegistrySession } from "@t3tools/contracts/acpRegistry";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
@@ -29,6 +30,7 @@ import type { SettingsRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
+import { botsEnvironment } from "../../state/bots.ts";
 import { environmentProjects } from "../../state/threads.ts";
 import { ContextMenu } from "../../ui/ContextMenu.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
@@ -49,8 +51,12 @@ export function ProviderSessionsScreen() {
   const provider = useAtomValue(serverEnvironment.providersValueAtom(environmentId))?.find(
     (entry) => entry.instanceId === instanceId,
   );
+  // Chats never lists a thread in the project behind the Bots.
+  const { backingProjectKeys } = useAtomValue(botsEnvironment.indexAtom);
   const projects = useAtomValue(environmentProjects.projectsAtom).filter(
-    (project) => project.environmentId === environmentId,
+    (project) =>
+      project.environmentId === environmentId &&
+      !backingProjectKeys.has(projectKey(environmentId, project.id)),
   );
   const [projectId, setProjectId] = useState(params.projectId);
   const project = projects.find(({ id }) => id === projectId) ?? projects[0];

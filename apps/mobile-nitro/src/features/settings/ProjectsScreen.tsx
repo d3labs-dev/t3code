@@ -16,6 +16,7 @@ import {
   type EnvironmentThreadShell,
   shellSnapshotSequence,
 } from "@t3tools/client-runtime/state/shell";
+import { projectKey } from "@t3tools/client-runtime/state/bots";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import * as Atom from "effect/reactivity/Atom";
 import { msg, plural, part } from "gt-i18n";
@@ -26,6 +27,7 @@ import type { StackNavigationProp } from "nitro-ui-navigation";
 import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import type { AddProjectRoutes, SettingsRoutes } from "../../routes.ts";
 import { environmentPresentations, environmentShell } from "../../state/environments.ts";
+import { botsEnvironment } from "../../state/bots.ts";
 import { projectEnvironment, projectGroupsAtom } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, sessionHasScope } from "../../state/server.ts";
@@ -163,6 +165,7 @@ export function ProjectsScreen() {
   const theme = useTheme();
   const groups = useAtomValue(projectGroupsAtom);
   const removableEnvironmentIds = useAtomValue(removableEnvironmentIdsAtom);
+  const { backingProjectKeys } = useAtomValue(botsEnvironment.indexAtom);
   const open = pickableProjectGroups(groups);
   const archived = groups.filter((group) => group.archived);
   const row = (group: ProjectGroup<EnvironmentProject>) => {
@@ -176,7 +179,14 @@ export function ProjectsScreen() {
         onPress={() => navigation.push("Project", { groupKey: group.key })}
       />
     );
-    if (!group.members.every(({ project }) => removableEnvironmentIds.has(project.environmentId))) {
+    // Removing the project behind the Bots deletes every Bot's chat, so its row offers no shortcut.
+    if (
+      !group.members.every(
+        ({ project }) =>
+          removableEnvironmentIds.has(project.environmentId) &&
+          !backingProjectKeys.has(projectKey(project.environmentId, project.id)),
+      )
+    ) {
       return content;
     }
     const action = { id: "remove", systemImage: "trash" };

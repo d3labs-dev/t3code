@@ -36,7 +36,7 @@ import { installIncomingShareRuntime } from "./features/sharing/incomingShareRun
 import { installAgentThreadRowLayout } from "./features/home/agentThreadRowLayout.ts";
 import { installAppShortcuts } from "./features/shortcuts/appShortcutsRuntime.ts";
 import { installAppIntents } from "./features/intents/intentsRuntime.ts";
-import { installApkUpdateChecks } from "./features/updates/apkUpdates.ts";
+import { apkUpdatesEnabled, installApkUpdateChecks } from "./features/updates/apkUpdates.ts";
 import { GlobalVoiceInputControl } from "./features/voice/GlobalVoiceInputControl.tsx";
 import { UsageAccountScreen } from "./features/usage/UsageAccountScreen.tsx";
 import { UsageScreen } from "./features/usage/UsageScreen.tsx";
@@ -210,11 +210,12 @@ export function App() {
     const stopAgentRowLayout = installAgentThreadRowLayout();
     const stopMovedThreadDrafts = installMovedThreadDrafts();
     const stopIdleThreadPages = installIdleThreadPages();
-    const stopStoreUpdateChecks = installStoreUpdateChecks();
+    // D3 Code is not in a store; it checks its own releases above.
+    const stopStoreUpdateChecks = apkUpdatesEnabled ? undefined : installStoreUpdateChecks();
     return () => {
       stopMovedThreadDrafts();
       stopIdleThreadPages();
-      stopStoreUpdateChecks();
+      stopStoreUpdateChecks?.();
       stopDraftFlush();
       stopAgentRowLayout();
       stopShortcuts();
