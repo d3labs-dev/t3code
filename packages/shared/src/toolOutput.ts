@@ -342,7 +342,7 @@ const BOT_SENDING_TOOL_NAMES: ReadonlySet<keyof typeof BOT_SENT_TEXT_FIELD> = ne
 
 /**
  * What an agent sent with a tool and to whom: a peer Bot (`bot_message` or `bot_task`, shown from
- * the call's start unless it fails) or the user (`send_to_user`, once it completes; `toBotSlug` is
+ * the call's start unless it fails or only holds the task) or the user (`send_to_user`, once it completes; `toBotSlug` is
  * null).
  */
 export function messageSentByToolItem(item: {
@@ -358,6 +358,7 @@ export function messageSentByToolItem(item: {
     return Predicate.isObject(input) &&
       typeof input.to === "string" &&
       typeof text === "string" &&
+      input.hold !== true &&
       !endedWithoutSuccess(item)
       ? { text, toBotSlug: input.to }
       : undefined;

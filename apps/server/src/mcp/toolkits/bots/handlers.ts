@@ -5,6 +5,7 @@ import {
   type BotId,
   type BotRecord,
   type BotSlug,
+  type BotTask,
   type ProviderApprovalBotChange,
   BotUpdateInput,
 } from "@t3tools/contracts/bot";
@@ -401,21 +402,61 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
       };
     }),
   ),
-  bot_task: McpToolAccess.writesEnvironment((input) =>
-    Effect.gen(function* () {
-      const { scope, bot: requester } = yield* callingBot("bot_task");
-      const bots = yield* BotService.BotService;
-      const { task, delivery } = yield* bots
-        .createTask({ ...input, fromBotId: requester.id })
-        .pipe(Effect.mapError(toMcpFailure));
-      return {
-        taskId: task.id,
-        targetSlug: input.to,
-        targetThreadId: delivery.threadId,
-        link: McpInvocationContext.threadLinkFor(scope, delivery.threadId),
-        runId: delivery.runId,
-      };
-    }),
+  bot_task: McpToolAccess.writesEnvironment(
+    ({ to, brief, hold, heldTaskId, parentTaskId, staleAfterMinutes }) =>
+      Effect.gen(function* () {
+        const { scope, bot: requester } = yield* callingBot("bot_task");
+        const bots = yield* BotService.BotService;
+        const fromBotId = requester.id;
+        const stale = staleAfterMinutes === undefined ? {} : { staleAfterMinutes };
+        const describe = (task: BotTask, targetSlug: BotSlug) => ({
+          taskId: task.id,
+          status: task.status,
+          targetSlug,
+          targetThreadId: task.targetThreadId,
+          link: McpInvocationContext.threadLinkFor(scope, task.targetThreadId),
+        });
+        if (heldTaskId !== undefined) {
+          if (to !== undefined || hold !== undefined || parentTaskId !== undefined) {
+            return yield* invalidRequest(
+              "With `heldTaskId`, pass only `brief` and `staleAfterMinutes`.",
+            );
+          }
+          const { task, delivery } = yield* bots
+            .startHeldTask({
+              fromBotId,
+              heldTaskId,
+              ...(brief === undefined ? {} : { brief }),
+              ...stale,
+            })
+            .pipe(Effect.mapError(toMcpFailure));
+          const target = yield* bots
+            .get({ botId: delivery.botId })
+            .pipe(Effect.mapError(toMcpFailure));
+          return { ...describe(task, target.bot.slug), runId: delivery.runId };
+        }
+        if (to === undefined || brief === undefined) {
+          return yield* invalidRequest("Pass `to` and `brief`, or a `heldTaskId` to start.");
+        }
+        const work = {
+          fromBotId,
+          to,
+          brief,
+          ...(parentTaskId === undefined ? {} : { parentTaskId }),
+        };
+        if (hold === true) {
+          if (staleAfterMinutes !== undefined) {
+            return yield* invalidRequest(
+              "A held task can't go stale. Pass `staleAfterMinutes` when you start it.",
+            );
+          }
+          return describe(yield* bots.holdTask(work).pipe(Effect.mapError(toMcpFailure)), to);
+        }
+        const { task, delivery } = yield* bots
+          .createTask({ ...work, ...stale })
+          .pipe(Effect.mapError(toMcpFailure));
+        return { ...describe(task, to), runId: delivery.runId };
+      }),
   ),
   bot_done: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {

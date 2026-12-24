@@ -43,6 +43,7 @@ import {
 } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ClaudeSettings } from "@t3tools/contracts/settings";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   botContextRecord,
@@ -129,6 +130,7 @@ interface FakeThread {
   runtimeMode: OrchestrationV2ThreadShell["runtimeMode"];
   readonly messages: Array<OrchestrationV2ConversationMessage>;
   pullRequestUrl: string | null;
+  pullRequests: ReadonlyArray<ThreadPullRequestLink>;
   /** Shell fields a test sets beyond the ones above. */
   shell: Partial<OrchestrationV2ThreadShell>;
   shownReplyRunCompletedAt: DateTime.Utc | null;
@@ -350,6 +352,7 @@ const makeHarness = Effect.gen(function* () {
       runtimeMode,
       messages: [],
       pullRequestUrl: null,
+      pullRequests: [],
       shell: {},
       shownReplyRunCompletedAt: null,
       replies: null,
@@ -404,6 +407,7 @@ const makeHarness = Effect.gen(function* () {
             title: thread.title,
             linkedPullRequest:
               thread.pullRequestUrl === null ? null : { url: thread.pullRequestUrl },
+            pullRequests: thread.pullRequests,
           },
           messages: thread.messages.filter(
             (candidate) =>
@@ -1707,7 +1711,7 @@ it.effect(
 );
 
 it.effect(
-  "tells a Bot's session the TEAM or NOW someone else changed, in full, but not its own NOW edits, and its documents again after its conversation compacts",
+  "tells a Bot's session the TEAM or NOW someone else changed, in full, but not its own NOW edits, and its documents and Open tasks again after its conversation compacts",
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
@@ -1752,6 +1756,7 @@ it.effect(
           ),
         );
         const afterCompact = yield* turn(Effect.void);
+        assert.include(afterCompact, "## Open tasks\n\n(none)");
         assert.include(afterCompact, "## SOUL");
         assert.include(afterCompact, "## TEAM [18/2,048 chars]\n\n- Pair on reviews.");
         assert.include(afterCompact, "## NOW [11/2,048 chars]\n\n- Ship 2.1.");
@@ -4043,6 +4048,158 @@ it.effect("shows the user work that finishes after the task it served closed", (
       assert.strictEqual(late!.threadId, beta!.threadId);
       assert.isFalse(late!.messageId.startsWith("bot-help:"));
       assert.include(late!.text, "Text the user now");
+    }),
+  ),
+);
+
+const watchedPullRequest = (checksPending: boolean): ThreadPullRequestLink => ({
+  host: "github.com",
+  repository: "acme/shop",
+  number: 7,
+  url: "https://github.com/acme/shop/pull/7",
+  source: "agent",
+  linkedAt: "2026-11-26T00:00:00.000Z",
+  snapshot: null,
+  stack: null,
+  watch: {
+    startedAt: "2026-11-26T00:00:00.000Z",
+    headSha: null,
+    failedChecks: [],
+    passed: !checksPending,
+    passedChecks: [],
+    remarksThrough: "2026-11-26T00:00:00.000Z",
+    remarkIds: [],
+    conflicting: false,
+    wakes: 0,
+    checksPending,
+  },
+});
+
+/** `bot` sends a new coding thread work; `report` ends a run there with a final message. */
+const sendCodingThread = Effect.fn("sendCodingThread")(function* (
+  harness: Harness,
+  bot: BotRecord,
+  title: string,
+) {
+  const threadId = harness.addThread(title);
+  const thread = harness.threads.get(threadId)!;
+  const firstRunId = RunId.make(harness.nextId("run"));
+  yield* Queue.offer(
+    harness.events,
+    messageUpdated(
+      message({
+        id: harness.nextId("message"),
+        threadId,
+        runId: firstRunId,
+        role: "user",
+        text: "Fix the checkout total.",
+        createdBy: "agent",
+        senderThreadId: bot.threadId,
+      }),
+    ),
+  );
+  const report = (text: string, runId = RunId.make(harness.nextId("run"))) => {
+    thread.messages.push(
+      message({
+        id: harness.nextId("message"),
+        threadId,
+        runId,
+        role: "assistant",
+        text,
+        createdBy: "agent",
+      }),
+    );
+    return Queue.offer(harness.events, runUpdated(threadId, runId, "completed"));
+  };
+  return { thread, threadId, firstRunId, report };
+});
+
+it.effect("keeps a coding thread's task open while its pull request's checks still run", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      yield* bots.start();
+      const [engineer, scribe] = yield* createBots(bots, ["Engineer", "Scribe"]);
+      const work = yield* sendCodingThread(harness, engineer!, "Fix checkout");
+      work.thread.pullRequests = [watchedPullRequest(true)];
+      yield* work.report("Pushed. The checks are still running.", work.firstRunId);
+      yield* harness.flushReactor(scribe!);
+      const { tasks } = yield* bots.listTasks({ botId: engineer!.id });
+      assert.deepStrictEqual(
+        tasks.map(({ status }) => status),
+        ["open"],
+      );
+
+      work.thread.pullRequests = [watchedPullRequest(false)];
+      yield* work.report("The checks passed.");
+      const [wake, ...others] = yield* harness.sentUntilFlushed(scribe!);
+      assert.deepStrictEqual(others, []);
+      assert.strictEqual(wake!.threadId, engineer!.threadId);
+      assert.include(wake!.text, "The checks passed.");
+    }),
+  ),
+);
+
+it.effect("tells a Bot what its coding thread reported after the task closed, once, unwoken", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      yield* bots.start();
+      const [engineer, scribe] = yield* createBots(bots, ["Engineer", "Scribe"]);
+      const work = yield* sendCodingThread(harness, engineer!, "Fix checkout");
+      yield* work.report("The total is fixed.", work.firstRunId);
+      yield* harness.sentUntilFlushed(scribe!);
+      assert.notInclude(yield* nextPrompt(engineer!), "The total is fixed.");
+
+      yield* work.report("Rounded the tax too.");
+      yield* work.report("Rounded the tax and added a test.");
+      yield* harness.flushReactor(scribe!);
+
+      const told = yield* nextPrompt(engineer!);
+      assert.include(told, `Coding thread "Fix checkout"`);
+      assert.include(told, "Rounded the tax and added a test.");
+      assert.notInclude(told, "Rounded the tax too.");
+      assert.notInclude(yield* nextPrompt(engineer!), "Rounded the tax and added a test.");
+    }).pipe(Effect.provide(layerBotHarnessResolver)),
+  ),
+);
+
+it.effect("holds a task both Bots see without waking either, until its requester starts it", () =>
+  withBots((harness, bots) =>
+    Effect.gen(function* () {
+      yield* bots.start();
+      const [lead, engineer, scribe] = yield* createBots(bots, ["Lead", "Engineer", "Scribe"]);
+      const hold = (brief: string) =>
+        bots.holdTask({ fromBotId: lead!.id, to: engineer!.slug, brief });
+      const redesign = yield* hold("Redesign the cart page.");
+      const invoices = yield* hold("Export the invoices.");
+      yield* TestClock.adjust("25 hours");
+      yield* harness.staleTaskPass;
+      yield* harness.flushReactor(scribe!);
+      for (const bot of [lead!, engineer!]) {
+        const profile = Option.getOrThrow(yield* resolveBotHarnessProfile(bot.threadId));
+        const openTasks = promptSection(profile.dynamicContext, "Open tasks");
+        assert.include(openTasks, "on hold since");
+        assert.include(openTasks, "Redesign the cart page.");
+      }
+
+      const start = { heldTaskId: redesign.id, brief: "Redesign the cart page in blue." };
+      const refused = yield* bots
+        .startHeldTask({ ...start, fromBotId: engineer!.id })
+        .pipe(Effect.flip);
+      assert.strictEqual(refused.code, "invalid_request");
+      const { task } = yield* bots.startHeldTask({ ...start, fromBotId: lead!.id });
+      assert.strictEqual(task.status, "open");
+      const [brief, ...others] = yield* harness.sentUntilFlushed(scribe!);
+      assert.deepStrictEqual(others, []);
+      assert.strictEqual(brief!.threadId, engineer!.threadId);
+      assert.include(brief!.text, "Redesign the cart page in blue.");
+
+      const { task: closed } = yield* bots.done({
+        fromBotId: engineer!.id,
+        taskId: invoices.id,
+        result: "Exported.",
+        userFollowedHere: false,
+      });
+      assert.strictEqual(closed.status, "done");
     }),
   ),
 );
