@@ -157,7 +157,6 @@ function subagentModelSelection(
 export interface AntigravityAdapterOptions {
   readonly instanceId: ProviderInstanceId;
   readonly selfInvocation: SelfInvocation;
-  /** What the agent starts with, before a thread's own variables. */
   readonly environment?: NodeJS.ProcessEnv;
   readonly makeRuntime: (
     input: AntigravityAdapterRuntimeInput,
@@ -645,6 +644,7 @@ export const makeAntigravityAdapter = Effect.fn("makeAntigravityAdapter")(functi
     instanceId: options.instanceId,
     flavor: makeAntigravityAcpAdapterFlavor({ ...options, ...services }),
     selfInvocation: options.selfInvocation,
+    ...(options.environment === undefined ? {} : { environment: options.environment }),
     ...(options.nativeLogging === undefined ? {} : { nativeLogging: options.nativeLogging }),
     ...(options.continuationRequests === undefined
       ? {}

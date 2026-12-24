@@ -22,6 +22,7 @@ import squircleDotFillIcon from "./ui/icons/pierre/squircle-dot-fill.svg";
 import squircleDotIcon from "./ui/icons/pierre/squircle-dot.svg";
 import robotIcon from "./ui/icons/tabler-robot.svg";
 import { BotsScreen } from "./features/bots/BotsScreen.tsx";
+import { installStoreUpdateChecks } from "./features/appStore/storeUpdate.ts";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator.tsx";
 import { WelcomeCoordinator } from "./features/connection/WelcomeCoordinator.tsx";
 import { HomeScreen } from "./features/home/HomeScreen.tsx";
@@ -209,9 +210,11 @@ export function App() {
     const stopAgentRowLayout = installAgentThreadRowLayout();
     const stopMovedThreadDrafts = installMovedThreadDrafts();
     const stopIdleThreadPages = installIdleThreadPages();
+    const stopStoreUpdateChecks = installStoreUpdateChecks();
     return () => {
       stopMovedThreadDrafts();
       stopIdleThreadPages();
+      stopStoreUpdateChecks();
       stopDraftFlush();
       stopAgentRowLayout();
       stopShortcuts();

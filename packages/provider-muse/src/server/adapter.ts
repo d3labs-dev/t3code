@@ -2163,6 +2163,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                     threadId: turnInput.threadId,
                     cwd: turnInput.runtimePolicy.cwd,
                   });
+            yield* turnInput.onPromptOffer ?? Effect.void;
             const result = yield* request(
               "turn/start",
               {

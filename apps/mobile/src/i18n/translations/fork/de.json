@@ -1,6 +1,5 @@
 {
   "a3bbbf319e38df99": "Wähle oben eine Option",
-  "f0974c4ebb196184": "Gib deine Antwort ein",
   "8de7a40d851b1df9": "Gib deine eigene Antwort ein",
   "5df4ae7aee07f400": "Nächste Frage",
   "b81daff902d87761": "Vorherige Frage",
@@ -54,7 +53,6 @@
   "090e7070ddac5217": "Suche nach Updates…",
   "f8e216c54534bd9a": "Update installieren",
   "ff98238d55935e08": "Suche nach Updates fehlgeschlagen",
-  "bc180ba81f137d59": "Update verfügbar",
   "5db7e8d4da665805": [
     "Version ",
     ["version"],
@@ -62,7 +60,6 @@
     ["size"],
     "). Das Android-Installationsprogramm öffnet sich, sobald der Download fertig ist."
   ],
-  "7c16da895b8f6c2a": "Aktualisieren",
   "e583ceb50ad7d9b7": [
     [
       "count",
