@@ -38,6 +38,33 @@ function gtGenerate(app: string, args: ReadonlyArray<string>): boolean {
   return gt.status === 0;
 }
 
+const isRunning = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+
+// gt keys its extraction cache (gt-lock.json) on the config's path, so the scratch folder keeps
+// one path. A run that overlaps another in this checkout takes its own folder and no cache.
+function claimScratch(app: string): { scratch: string; cached: boolean } {
+  const scratch = NodePath.join(root, app, "node_modules/.cache/i18n-overlay");
+  const claim = `${scratch}.pid`;
+  NodeFS.mkdirSync(NodePath.dirname(scratch), { recursive: true });
+  if (NodeFS.existsSync(claim) && !isRunning(Number(NodeFS.readFileSync(claim, "utf8")))) {
+    NodeFS.rmSync(claim, { force: true });
+  }
+  try {
+    NodeFS.writeFileSync(claim, String(process.pid), { flag: "wx" });
+  } catch {
+    const own = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-i18n-overlay-"));
+    return { scratch: own, cached: false };
+  }
+  NodeFS.mkdirSync(scratch, { recursive: true });
+  return { scratch, cached: true };
+}
+
 for (const app of selected(PLAIN_APPS)) {
   if (!gtGenerate(app, check ? ["--check"] : [])) failed = true;
 }
@@ -47,7 +74,7 @@ for (const app of selected(OVERLAY_APPS)) {
   const locales = [config.defaultLocale, ...(config.locales as Array<string>)] as Array<string>;
   const upstreamDir = NodePath.join(root, app, "src/i18n/translations");
   const overlayDir = NodePath.join(upstreamDir, "fork");
-  const scratch = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-i18n-overlay-"));
+  const { scratch, cached } = claimScratch(app);
   try {
     for (const locale of locales) {
       writeCatalog(NodePath.join(scratch, `${locale}.json`), {
@@ -60,7 +87,7 @@ for (const app of selected(OVERLAY_APPS)) {
       ...config,
       files: { gt: { output: NodePath.join(scratch, "[locale].json") } },
     });
-    if (!gtGenerate(app, ["--config", scratchConfig])) {
+    if (!gtGenerate(app, ["--config", scratchConfig, ...(cached ? ["--extraction-cache"] : [])])) {
       failed = true;
       continue;
     }
@@ -87,6 +114,7 @@ for (const app of selected(OVERLAY_APPS)) {
     }
   } finally {
     NodeFS.rmSync(scratch, { recursive: true, force: true });
+    if (cached) NodeFS.rmSync(`${scratch}.pid`, { force: true });
   }
 }
 
