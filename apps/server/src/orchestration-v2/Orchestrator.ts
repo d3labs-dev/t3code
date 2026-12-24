@@ -69,6 +69,7 @@ import {
   sameThreadGroup,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+  IDLE_COMPACTION_TEXT,
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
   isDelegatedAppThread,
@@ -201,6 +202,11 @@ import {
   unattendedSteerAllowed,
 } from "./CommandPolicy.ts";
 import { CommandReceiptStoreV2, type CommandReceiptV2 } from "./CommandReceiptStore.ts";
+import {
+  compactionMessageIdFor,
+  compactsBeforeMessage,
+  serverMayCompactBefore,
+} from "./CompactBeforeMessage.ts";
 import { idleCompactionWindow } from "./IdleCompaction.ts";
 import {
   ContextHandoffServiceV2,
@@ -304,6 +310,7 @@ import {
 import { canShareGroup, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
@@ -2112,6 +2119,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const backgroundCompactions = yield* BackgroundCompactions;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
   const runtimePolicy = yield* RuntimePolicyV2;
   // Dispatch records the checkpoint root. ProviderTurnStartService discovers the live folders after commit.
   const resolveCheckpointCwd = (thread: OrchestrationV2AppThread, modelSelection: ModelSelection) =>
@@ -3191,8 +3199,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         modelSelection,
         providerInstanceId: modelSelection.instanceId,
       };
+      const failedRun = latestExecutedRun(projection.runs);
+      // Nobody watches a message an agent sent, so its own failed compaction never holds it.
+      const compactedForQueuedRun =
+        failedRun?.userMessageId === compactionMessageIdFor(queuedRun.userMessageId);
       // A limited provider would fail and consume every waiting message.
       if (
+        !compactedForQueuedRun &&
         usageLimitHoldsQueue(
           projection,
           queuedRun.providerInstanceId,
@@ -3206,7 +3219,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return;
       }
       // Failed worktree creation would run queued work in the project checkout; wait for the user.
-      const failedRun = latestExecutedRun(projection.runs);
       const endedRunId = options?.latestRunEnded === true ? failedRun?.id : options?.endedRunId;
       const failedRunId =
         options?.latestRunEnded === true && failedRun?.status === "failed"
@@ -3229,6 +3241,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuedRun.providerInstanceId,
       );
       const providerFailed =
+        !compactedForQueuedRun &&
         failureClass !== undefined &&
         failureClass !== "validation_error" &&
         failedRun?.providerInstanceId === queuedRun.providerInstanceId;
@@ -8808,7 +8821,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       readonly preserveQueueHold: boolean;
       readonly askingProviderThreadId?: ProviderThreadId | undefined;
     },
-  ) {
+  ): Effect.fn.Return<
+    Effect.Success<ReturnType<typeof stopRunForQueuedCommand>> | undefined,
+    OrchestratorV2Error
+  > {
     yield* ensureWithinTurnInputLimit(command, command.text);
     const keepRunIds = [
       command.manualContinuationOfRunId,
@@ -9140,7 +9156,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const automaticWake =
       command.notification !== undefined ||
       command.delegatedCompletion !== undefined ||
-      command.scheduledTaskId !== undefined;
+      command.scheduledTaskId !== undefined ||
+      (command.idleCompaction !== undefined && command.createdBy === "agent");
     if (projection.thread.snoozedUntil != null && !automaticWake) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
@@ -9723,7 +9740,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       askingProviderThreadId === undefined
         ? dispatchProviderThread(projection, { ...command, delegatedCompletion }, freshContext)
         : projection.providerThreads.find((candidate) => candidate.id === askingProviderThreadId);
-    const activeRun = projection.runs.find(isActiveRun);
+    let activeRun = projection.runs.find(isActiveRun);
     // Messages after failed or stopped worktree setup must wait for a worktree,
     // rather than start in the project checkout.
     const latestRun = latestExecutedRun(projection.runs);
@@ -9750,6 +9767,45 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause: `Thread ${command.threadId} is still preparing its worktree. Send the message once its worktree is set up.`,
       });
+    }
+    if (
+      activeRun === undefined &&
+      worktreeMissingRun === undefined &&
+      (dispatchMode.type === "queue_after_active" || dispatchMode.type === "start_immediately") &&
+      serverMayCompactBefore(command) &&
+      // A pending merge-back belongs to the message, not to the compaction.
+      pendingMergeBackTransfersForThread(projection).length === 0 &&
+      Option.isSome(providerRegistry) &&
+      (yield* compactsBeforeMessage({
+        store: projectionStore,
+        command,
+        selection: modelSelection,
+        providers: yield* providerRegistry.value.getProviders,
+        settings: yield* serverSettings.getSettings.pipe(Effect.orDie),
+      }).pipe(mapDispatchError(command)))
+    ) {
+      // One command commits both, so the message always queues behind its compaction.
+      yield* dispatchMessage(
+        {
+          type: "message.dispatch",
+          commandId: command.commandId,
+          messageId: compactionMessageIdFor(command.messageId),
+          threadId: command.threadId,
+          ...(command.modelSelection === undefined
+            ? {}
+            : { modelSelection: command.modelSelection }),
+          text: IDLE_COMPACTION_TEXT,
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "server",
+          idleCompaction: "onReturn",
+          dispatchMode: { type: "start_immediately" },
+        },
+        events,
+        effects,
+      );
+      projection = yield* getProjectionWithPendingEvents(command.threadId, events);
+      activeRun = projection.runs.find(isActiveRun);
     }
     // A steer whose run already ended still keeps its place in the queue.
     const steerFollowUpSource =

@@ -13,6 +13,7 @@ import {
   RunId,
   ScheduledTaskId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import {
   IDLE_COMPACTION_TEXT,
@@ -20,6 +21,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -31,6 +33,7 @@ import * as Tracer from "effect/Tracer";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -814,6 +817,174 @@ describe("IdleCompactionService", () => {
         expect(after.runs.map((run) => run.id)).toEqual([runId]);
         if (test.label === "snoozed") expect(after.thread.snoozedUntil).not.toBeNull();
         else expect(after.thread.settledOverride).toBe("settled");
+      }).pipe(Effect.provide(runtimeLayer));
+    }),
+  );
+
+  // The conditions themselves are covered where the apps share them, in contextWindow.test.ts.
+  it.effect.each([
+    { label: "compacts first, then runs the message once", compacts: true },
+    {
+      label: "runs the message once when the compaction fails",
+      compacts: true,
+      failure: "provider_error",
+    },
+    {
+      label: "runs the message once when the compaction hits a usage limit",
+      compacts: true,
+      failure: "usage_limit",
+    },
+    { label: "sends as is with a warm cache", idleMinutes: 10 },
+    { label: "sends as is with few tokens", usedTokens: 199_999 },
+    { label: "sends as is with the setting off", mode: "off" },
+    { label: "leaves a message from the app to the app", createdBy: "user" },
+  ] as const)("a message to an idle thread: $label", (scenario) =>
+    Effect.gen(function* () {
+      const test = {
+        idleMinutes: 90,
+        usedTokens: 250_000,
+        mode: "onReturn",
+        createdBy: "agent",
+        compacts: false,
+        failure: null,
+        ...scenario,
+      } as const;
+      yield* TestClock.setTime(NOW_MS + test.idleMinutes * MINUTE_MS);
+      const settings = { idleCompaction: test.mode };
+      const driver = ProviderDriverKind.make("claudeAgent");
+      const adapter = {
+        instanceId,
+        driver,
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+        openSession: () => Effect.die("no provider session expected"),
+      } as unknown as Parameters<typeof ProviderAdapterRegistry.layerFromAdapters>[0][number];
+      const claude = {
+        instanceId,
+        driver,
+        slashCommands: [{ name: "compact" }],
+      } as unknown as ServerProvider;
+      const runtimeLayer = ProviderReplayHarness.layerWithRegistry(
+        { name: "compact-before-agent-message" },
+        ProviderAdapterRegistry.layerFromAdapters([adapter]),
+        { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false, settings },
+      ).pipe(
+        Layer.provide(
+          Layer.effect(
+            ProviderRegistry.ProviderRegistry,
+            Effect.map(ProviderRegistry.ProviderRegistry, (registry) => ({
+              ...registry,
+              getProviders: Effect.succeed([claude]),
+            })),
+          ).pipe(Layer.provide(ProviderRegistry.layerEmpty)),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* sink.write({
+          events: seedEventsFromRecords(records({ usedTokens: test.usedTokens }), "agent-message"),
+        });
+        const message = {
+          type: "message.dispatch",
+          commandId: CommandId.make("agent-message"),
+          messageId: MessageId.make("agent-message"),
+          threadId,
+          text: "The build is green, continue",
+          attachments: [],
+          createdBy: test.createdBy,
+          creationSource: test.createdBy === "agent" ? "mcp" : "web",
+          dispatchMode: { type: "start_immediately" },
+        } as const;
+        yield* orchestrator.dispatch(message);
+        yield* orchestrator.dispatch(message);
+
+        const sentRuns = Effect.map(orchestrator.getThreadProjection(threadId), (projection) =>
+          projection.runs
+            .filter((run) => run.id !== runId)
+            .map((run) => ({
+              text: projection.messages.find((sent) => sent.id === run.userMessageId)?.text,
+              status: run.status,
+            })),
+        );
+        if (!test.compacts) {
+          expect(yield* sentRuns).toEqual([{ text: message.text, status: "starting" }]);
+          return;
+        }
+        expect(yield* sentRuns).toEqual([
+          { text: IDLE_COMPACTION_TEXT, status: "starting" },
+          { text: message.text, status: "queued" },
+        ]);
+
+        const compaction = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.status === "starting",
+        )!;
+        const now = yield* DateTime.now;
+        const compactionStatus = test.failure === null ? "completed" : "failed";
+        yield* sink.write({
+          events: [
+            ...(test.failure === null
+              ? []
+              : [
+                  {
+                    id: EventId.make("compaction-error"),
+                    type: "turn-item.updated" as const,
+                    threadId,
+                    runId: compaction.id,
+                    occurredAt: now,
+                    payload: {
+                      id: TurnItemId.make("compaction-error"),
+                      threadId,
+                      runId: compaction.id,
+                      nodeId: compaction.rootNodeId,
+                      providerThreadId,
+                      providerTurnId: null,
+                      nativeItemRef: null,
+                      parentItemId: null,
+                      ordinal: 100,
+                      status: "failed" as const,
+                      title: null,
+                      startedAt: now,
+                      completedAt: now,
+                      updatedAt: now,
+                      type: "error" as const,
+                      failure: {
+                        class: test.failure,
+                        message: "The provider failed",
+                        code: null,
+                        retryable: null,
+                      },
+                    },
+                  },
+                ]),
+            {
+              id: EventId.make("compaction-ended"),
+              type: "run.updated",
+              threadId,
+              runId: compaction.id,
+              occurredAt: now,
+              payload: {
+                ...compaction,
+                status: compactionStatus,
+                startedAt: now,
+                completedAt: now,
+              },
+            },
+          ],
+        });
+        yield* orchestrator.streamStoredEventsFrom({ threadId }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.payload.userMessageId === message.messageId &&
+              event.payload.status === "starting",
+          ),
+          Stream.runHead,
+        );
+        expect(yield* sentRuns).toEqual([
+          { text: IDLE_COMPACTION_TEXT, status: compactionStatus },
+          { text: message.text, status: "starting" },
+        ]);
       }).pipe(Effect.provide(runtimeLayer));
     }),
   );
