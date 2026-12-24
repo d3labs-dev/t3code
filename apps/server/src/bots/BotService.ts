@@ -46,6 +46,7 @@ import {
   type BotTaskResult,
   type BotListTasksInput,
   type BotListTasksResult,
+  type BotUndoNoteReviewInput,
   type BotUpdateInput,
   isBotAvatarReference,
   isBotAvatarState,
@@ -206,6 +207,8 @@ export class BotService extends Context.Service<
     readonly done: (input: BotDoneInput) => Effect.Effect<BotDoneResult, BotError>;
     /** Plain talk: opens and closes nothing. */
     readonly sendMessage: (input: BotMessageInput) => Effect.Effect<BotMessageResult, BotError>;
+    /** Puts NOW and MEMORY back as they were before a notes check. */
+    readonly undoNoteReview: (input: BotUndoNoteReviewInput) => Effect.Effect<void, BotError>;
     readonly listTasks: (input: BotListTasksInput) => Effect.Effect<BotListTasksResult, BotError>;
     /** Searches the Bot's own thread and, unless excluded, the coding threads it supervises. */
     readonly searchHistory: (input: {
@@ -809,8 +812,24 @@ const make = Effect.gen(function* () {
     store.readDocuments(botId).pipe(Effect.mapError(failed("Couldn't read the Bot's documents.")));
 
   const detail = (bot: BotRecord): Effect.Effect<BotDetailResult, BotError> =>
-    Effect.all([rosterEntry(bot), readDocuments(bot.id)], { concurrency: 2 }).pipe(
-      Effect.map(([entry, documents]) => ({ ...entry, documents })),
+    Effect.all(
+      [
+        rosterEntry(bot),
+        readDocuments(bot.id),
+        store
+          .listNoteReviews(bot.id)
+          .pipe(Effect.mapError(failed("Couldn't read the Bot's notes checks."))),
+      ],
+      { concurrency: 3 },
+    ).pipe(
+      Effect.map(([entry, documents, noteReviews]) => ({
+        ...entry,
+        documents,
+        noteReviews: noteReviews.map(({ before, after, ...review }) => ({
+          ...review,
+          canUndo: BotStore.canUndoNoteReview({ before, after, ...review }, documents),
+        })),
+      })),
     );
 
   const backingProjectId = projects.getByWorkspaceRoot(folders.root).pipe(
@@ -1847,6 +1866,22 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const undoNoteReview: BotService["Service"]["undoNoteReview"] = Effect.fn(
+    "BotService.undoNoteReview",
+  )(function* (input) {
+    const bot = yield* requireBot(input.botId);
+    // A turn's end marks the notes as the Bot's own text, so it would never read the undone ones.
+    if ((yield* currentTurn(bot)).runId !== null) {
+      return yield* invalidRequest(`${bot.name} is in a turn. Undo this once it finishes.`);
+    }
+    const undone = yield* store
+      .undoNoteReview({ ...input, undoneAt: yield* nowIso })
+      .pipe(Effect.mapError(failed("Couldn't undo the notes check.")));
+    if (!undone) {
+      return yield* invalidRequest("The notes changed since this check, so nothing was undone.");
+    }
+  });
+
   const listTasks: BotService["Service"]["listTasks"] = Effect.fn("BotService.listTasks")(
     function* (input) {
       const listed =
@@ -2611,6 +2646,7 @@ const make = Effect.gen(function* () {
     createTask,
     done,
     sendMessage,
+    undoNoteReview,
     listTasks,
     searchHistory,
     start,

@@ -1,4 +1,10 @@
-import { type EnvironmentId, IsoDateTime, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  type EnvironmentId,
+  IsoDateTime,
+  type MessageId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import {
   BOT_TASK_DEFAULT_STALE_AFTER_MINUTES,
   type BotArrangeInput,
@@ -13,6 +19,9 @@ import {
   BotTask,
   BotTaskId,
   type BotTaskStatus,
+  BotNoteReview,
+  BotNotes,
+  type BotUndoNoteReviewInput,
 } from "@t3tools/contracts/bot";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -50,6 +59,25 @@ export interface BotSeenSetup {
   /** How many compactions the thread had finished when the session last received its setup. */
   readonly compactions: number;
 }
+
+/** Undo restores `before`, so the notes on both sides of a check are kept with it. */
+const NoteReview = Schema.Struct({
+  ...Struct.omit(BotNoteReview.fields, ["canUndo"]),
+  before: BotNotes,
+  after: BotNotes,
+});
+export type NoteReview = typeof NoteReview.Type;
+
+export const canUndoNoteReview = (review: NoteReview, notes: BotNotes) =>
+  review.undoneAt === null &&
+  review.edits.length > 0 &&
+  (["now", "memory"] as const).every(
+    (note) => review.before[note] === review.after[note] || notes[note] === review.after[note],
+  );
+
+const NoteReviewRow = Schema.Struct({ review: Schema.fromJsonString(NoteReview) });
+const encodeNoteReview = Schema.encodeEffect(Schema.fromJsonString(NoteReview));
+const NOTE_REVIEWS_KEPT = 20;
 
 const BotIconRulesJson = Schema.fromJsonString(BotIconRules);
 const encodeIconRules = Schema.encodeEffect(BotIconRulesJson);
@@ -381,6 +409,24 @@ export class BotStore extends Context.Service<
     readonly recordSeenSetup: (
       input: BotSeenSetup & { readonly botId: BotId; readonly nativeThreadId: string },
     ) => Effect.Effect<void, BotStoreError>;
+    /** Counts a turn the user started, once however often it is seen, toward the next notes check. */
+    readonly recordNoteTurn: (input: {
+      readonly botId: BotId;
+      readonly messageId: MessageId;
+      readonly requestedAt: IsoDateTime;
+    }) => Effect.Effect<void, BotStoreError>;
+    /** Turns the user started since the Bot's last notes check. */
+    readonly countNoteTurns: (botId: BotId) => Effect.Effect<number, BotStoreError>;
+    /** The Bot's latest notes checks, newest first. */
+    readonly listNoteReviews: (
+      botId: BotId,
+    ) => Effect.Effect<ReadonlyArray<NoteReview>, BotStoreError>;
+    /** Saves a check with the notes it leaves. False when the notes no longer read as `before`. */
+    readonly saveNoteReview: (review: NoteReview) => Effect.Effect<boolean, BotStoreError>;
+    /** Puts back the notes from before a check. False when they changed since, or it was undone. */
+    readonly undoNoteReview: (
+      input: BotUndoNoteReviewInput & { readonly undoneAt: IsoDateTime },
+    ) => Effect.Effect<boolean, BotStoreError>;
   }
 >()("t3/bots/BotStore") {}
 
@@ -667,6 +713,22 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
       digests_json TEXT NOT NULL,
       compactions INTEGER NOT NULL DEFAULT 0
+    )
+  `;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS bot_note_turns (
+      message_id TEXT PRIMARY KEY,
+      bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
+      requested_at TEXT NOT NULL
+    )
+  `;
+  yield* sql`CREATE INDEX IF NOT EXISTS bot_note_turns_bot ON bot_note_turns (bot_id)`;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS bot_note_reviews (
+      bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
+      at TEXT NOT NULL,
+      review_json TEXT NOT NULL,
+      PRIMARY KEY (bot_id, at)
     )
   `;
   if (!(yield* hasColumn(sql, "bot_session_setup", "compactions"))) {
@@ -1608,6 +1670,103 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     `;
   }, mapError("recordSeenSetup"));
 
+  const recordNoteTurn: BotStore["Service"]["recordNoteTurn"] = Effect.fn(
+    "BotStore.recordNoteTurn",
+  )(function* (input) {
+    yield* sql`
+      INSERT OR IGNORE INTO bot_note_turns ${sql.insert({
+        message_id: input.messageId,
+        bot_id: input.botId,
+        requested_at: input.requestedAt,
+      })}
+    `;
+  }, mapError("recordNoteTurn"));
+
+  // A turn's late updates can record it again after the check that covered it.
+  const countNoteTurns: BotStore["Service"]["countNoteTurns"] = Effect.fn(
+    "BotStore.countNoteTurns",
+  )(function* (botId) {
+    const [row] = yield* sql<{ readonly turns: number }>`
+      SELECT COUNT(*) AS "turns" FROM bot_note_turns
+      WHERE bot_id = ${botId} AND requested_at > COALESCE(
+        (SELECT MAX(at) FROM bot_note_reviews WHERE bot_id = ${botId}), ''
+      )
+    `.pipe(NodeSqliteClient.readOnly);
+    return row?.turns ?? 0;
+  }, mapError("countNoteTurns"));
+
+  const selectNoteReviews = SqlSchema.findAll({
+    Request: BotId,
+    Result: NoteReviewRow,
+    execute: (botId) => sql`
+      SELECT review_json AS "review" FROM bot_note_reviews
+      WHERE bot_id = ${botId} ORDER BY at DESC
+    `,
+  });
+
+  const listNoteReviews: BotStore["Service"]["listNoteReviews"] = Effect.fn(
+    "BotStore.listNoteReviews",
+  )(function* (botId) {
+    const rows = yield* selectNoteReviews(botId).pipe(NodeSqliteClient.readOnly);
+    return rows.map(({ review }) => review);
+  }, mapError("listNoteReviews"));
+
+  const saveNoteReview: BotStore["Service"]["saveNoteReview"] = Effect.fn(
+    "BotStore.saveNoteReview",
+  )(function* (review) {
+    const { botId, at, before, after } = review;
+    const json = yield* encodeNoteReview(review);
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const written = yield* sql`
+          UPDATE bot_documents SET ${sql.update(after)}
+          WHERE bot_id = ${botId} AND now = ${before.now} AND memory = ${before.memory}
+          RETURNING bot_id
+        `;
+        if (written.length === 0) return false;
+        yield* sql`
+          INSERT INTO bot_note_reviews ${sql.insert({ bot_id: botId, at, review_json: json })}
+        `;
+        yield* sql`DELETE FROM bot_note_turns WHERE bot_id = ${botId} AND requested_at <= ${at}`;
+        yield* sql`
+          DELETE FROM bot_note_reviews WHERE bot_id = ${botId} AND at NOT IN (
+            SELECT at FROM bot_note_reviews WHERE bot_id = ${botId}
+            ORDER BY at DESC LIMIT ${NOTE_REVIEWS_KEPT}
+          )
+        `;
+        return true;
+      }),
+    );
+  }, mapError("saveNoteReview"));
+
+  const undoNoteReview: BotStore["Service"]["undoNoteReview"] = Effect.fn(
+    "BotStore.undoNoteReview",
+  )(function* ({ botId, at, undoneAt }) {
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const review = (yield* selectNoteReviews(botId)).find(
+          (row) => row.review.at === at,
+        )?.review;
+        const [notes] = yield* sql<BotOwnDocuments>`
+          SELECT soul, now, memory FROM bot_documents WHERE bot_id = ${botId}
+        `;
+        if (review === undefined || notes === undefined || !canUndoNoteReview(review, notes)) {
+          return false;
+        }
+        const { before, after } = review;
+        yield* writeDocuments(botId, {
+          ...(before.now === after.now ? {} : { now: before.now }),
+          ...(before.memory === after.memory ? {} : { memory: before.memory }),
+        });
+        yield* sql`
+          UPDATE bot_note_reviews SET review_json = ${yield* encodeNoteReview({ ...review, undoneAt })}
+          WHERE bot_id = ${botId} AND at = ${at}
+        `;
+        return true;
+      }),
+    );
+  }, mapError("undoNoteReview"));
+
   return BotStore.of({
     insert,
     readDocuments,
@@ -1651,6 +1810,11 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     listCodingThreadLinks,
     getSeenSetup,
     recordSeenSetup,
+    recordNoteTurn,
+    countNoteTurns,
+    listNoteReviews,
+    saveNoteReview,
+    undoNoteReview,
   });
 });
 

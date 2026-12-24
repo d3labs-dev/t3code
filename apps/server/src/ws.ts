@@ -4177,6 +4177,10 @@ const layerWsRpc = (
               Effect.andThen(bots.listTasks(input)),
             ),
           [WS_METHODS.botsIconRules]: (input) => bots.listIconRules(input),
+          [WS_METHODS.botsUndoNoteReview]: (input) =>
+            Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(
+              Effect.andThen(bots.undoNoteReview(input)),
+            ),
           [WS_METHODS.serverSearchAcpRegistry]: (input) =>
             acpRegistryCatalog
               .search(input)

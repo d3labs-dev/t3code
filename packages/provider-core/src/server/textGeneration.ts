@@ -1,4 +1,5 @@
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { NoteEdit } from "@t3tools/contracts/bot";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { TextGenerationError } from "@t3tools/contracts/git";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -119,6 +120,16 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface NoteEditsGenerationInput {
+  cwd: string;
+  prompt: string;
+  modelSelection: ModelSelection;
+}
+
+export interface NoteEditsGenerationResult {
+  edits: ReadonlyArray<NoteEdit>;
+}
+
 export interface ProviderTextGeneration {
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
@@ -143,4 +154,8 @@ export interface ProviderTextGeneration {
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
+
+  readonly generateNoteEdits: (
+    input: NoteEditsGenerationInput,
+  ) => Effect.Effect<NoteEditsGenerationResult, TextGenerationError>;
 }
