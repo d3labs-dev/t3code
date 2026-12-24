@@ -1,4 +1,12 @@
 {
+  "780adc890e85eac4": "Verificações de NOW e MEMORY",
+  "2c6975d322e1d722": ["Verificado ", ["time"]],
+  "5e8e73e215a5e323": "Não foi possível desfazer as alterações",
+  "16bdf7677be05a33": "Desfazer",
+  "db0a2cf3f073aa1b": "As notas mudaram desde então, por isso não é possível desfazer. Você pode copiar o texto antigo.",
+  "ea5134f3cd6830d7": ["Antigo: ", ["text"]],
+  "19811c8558a8396a": ["Novo: ", ["text"]],
+  "54fb553b302320a9": "Copiar texto antigo",
   "a3bbbf319e38df99": "Escolha uma opção acima",
   "8de7a40d851b1df9": "Digite sua própria resposta",
   "5df4ae7aee07f400": "Próxima pergunta",
@@ -125,6 +133,18 @@
   "29cf3ed0329700ab": "Threads ativas, compromissos em aberto e próximas ações (de forma concisa).",
   "5050358bce590eea": "O que este Bot deve lembrar entre conversas?",
   "23f92dcd9ad3c89e": "Regras que todo Bot segue, como a forma de passar trabalho adiante.",
+  "66c22368e83b6275": "Desfeito",
+  "9be7fc7d0c7c2a50": "Nada a alterar",
+  "1cb1cf8b38bd72f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " linha alterada"],
+        "other": [["count"], " linhas alteradas"]
+      }
+    ]
+  ],
   "055e5bc30d81c1f4": "Trabalhando",
   "6cb009a6001f4057": "Tempo desde que começou a trabalhar. Pausas de menos de 15 minutos não o zeram.",
   "209a61263fbffd32": "Precisa de você",

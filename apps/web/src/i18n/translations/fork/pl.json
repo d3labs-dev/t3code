@@ -1,5 +1,11 @@
 {
   "b1ce6149856a7fd3": "Czeka na Ciebie",
+  "5e8e73e215a5e323": "Nie udało się cofnąć zmian",
+  "691ca29eaa529422": "Stary tekst",
+  "54fb553b302320a9": "Kopiuj stary tekst",
+  "ab38abde055d459c": "Kontrole NOW i MEMORY",
+  "f510356291976f4f": "Cofnij",
+  "6789c62137462fad": "Notatki zmieniły się od tego czasu, więc nie można tego cofnąć. Możesz skopiować stary tekst.",
   "e583ceb50ad7d9b7": [
     [
       "count",
@@ -65,6 +71,20 @@
   "29cf3ed0329700ab": "Aktywne wątki, otwarte zobowiązania i kolejne kroki (zwięźle).",
   "5050358bce590eea": "Co ten Bot powinien pamiętać między rozmowami?",
   "23f92dcd9ad3c89e": "Zasady, których przestrzega każdy Bot, np. jak przekazują sobie pracę.",
+  "66c22368e83b6275": "Cofnięto",
+  "9be7fc7d0c7c2a50": "Nic do zmiany",
+  "1cb1cf8b38bd72f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zmieniono ", ["count"], " wiersz"],
+        "few": ["Zmieniono ", ["count"], " wiersze"],
+        "many": ["Zmieniono ", ["count"], " wierszy"],
+        "other": ["Zmieniono ", ["count"], " wiersza"]
+      }
+    ]
+  ],
   "055e5bc30d81c1f4": "Pracuje",
   "6cb009a6001f4057": "Czas od rozpoczęcia pracy. Przerwy krótsze niż 15 minut go nie zerują.",
   "209a61263fbffd32": "Potrzebuje ciebie",

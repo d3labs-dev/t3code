@@ -25,7 +25,7 @@ import {
   FolderIcon,
   Trash2Icon,
 } from "lucide-react";
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { namedClipboardTarget, useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -53,6 +53,7 @@ import { reportBotFailure, useOpenThreadInMode, useUpdateBot } from "./botAction
 import { BotModelPicker, useBotModelChoice } from "./botFormControls";
 import { BotIconRulesSection } from "./BotIconRulesSection";
 import { BotIdentityPicker } from "./BotIdentityPicker";
+import { BotNoteReviews } from "./BotNoteReviews";
 import { type BotSettingsTab, useBotsUiStore } from "./botsUiStore";
 
 const TABS = [
@@ -217,6 +218,12 @@ function BotSettingsDialogBody(props: {
           ) : (
             <SoulSection
               folderPath={bot.folderPath}
+              noteReviews={
+                <BotNoteReviews
+                  environmentId={environmentId}
+                  reviews={detail.data?.noteReviews ?? []}
+                />
+              }
               saved={savedDocuments}
               loadError={savedDocuments === null ? detail.error : null}
               drafts={documentDrafts}
@@ -576,6 +583,7 @@ function BotDangerZone({ entry }: { readonly entry: ScopedBotEntry }) {
 
 function SoulSection(props: {
   readonly folderPath: string;
+  readonly noteReviews: ReactNode;
   readonly saved: BotDocuments | null;
   readonly loadError: string | null;
   readonly drafts: BotDocumentDrafts;
@@ -641,6 +649,7 @@ function SoulSection(props: {
                 onChange={(event) => props.onChange(document.id, event.currentTarget.value)}
               />
             )}
+            {document.id === "memory" ? props.noteReviews : null}
           </div>
         );
       })}

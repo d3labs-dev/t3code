@@ -8,6 +8,7 @@ import {
   type BotDocuments,
   type BotIconRules,
   type BotIconStep,
+  type BotNoteReview,
   type BotRecord,
   type BotUpdateInput,
   botDocumentFits,
@@ -15,7 +16,7 @@ import {
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Equal from "effect/Equal";
 import * as Record from "effect/Record";
-import { msg, type Msg } from "gt-i18n";
+import { msg, type Msg, part, plural } from "gt-i18n";
 
 import { BOT_AVATAR_COLORS, BOT_AVATAR_SHAPES, BOT_THEME_COLOR } from "./botAvatar.ts";
 import type { BotsIndex } from "./state/bots.ts";
@@ -40,6 +41,17 @@ export const BOT_DOCUMENT_FIELDS = Record.toEntries(BOT_DOCUMENTS).map(([id, doc
   placeholder: DOCUMENT_PLACEHOLDERS[id],
   shared: id === "team",
 }));
+
+/** The newest notes check, then the earlier ones that changed a line. */
+export const shownNoteReviews = (reviews: ReadonlyArray<BotNoteReview>) =>
+  reviews.filter((review, index) => index === 0 || review.edits.length > 0);
+
+export const noteReviewOutcome = ({ edits, undoneAt }: BotNoteReview): string | Msg =>
+  undoneAt !== null
+    ? msg({ context: "a notes check whose changes were undone" })`Undone`
+    : edits.length === 0
+      ? msg("Nothing to change")
+      : msg`${plural({ count: edits.length }, { one: part`${{ count: edits.length }} line changed`, other: part`${{ count: edits.length }} lines changed` })}`;
 
 function changedFields(saved: BotSettings, patch: BotSettingsPatch): BotSettingsPatch {
   const changes: { [field: string]: unknown } = {};
