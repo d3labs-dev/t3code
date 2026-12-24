@@ -45,7 +45,9 @@ import { runBotCommand } from "./botCommands.ts";
 const NEW_BOT_SIZE = 56;
 /** Puts the avatar 20 from the edge, past the page inset and the panel border. */
 const ROW_INSET = 11;
-const PANEL_ROWS = { paddingBottom: 6 } as const;
+/** Lines a label up with the avatars, which also sit inside the panel's border. */
+const LABEL_INSET = ROW_INSET + 1;
+const PANEL_ROWS = { paddingTop: 6, paddingBottom: 6 } as const;
 /** Android's compose button makes a Bot here instead. */
 const DRAWS_NEW_BOT = Platform.OS === "ios";
 
@@ -83,7 +85,7 @@ export function BotsScreen() {
   );
   const named = groups.some((group) => group.name !== null);
   const background = inSidebar ? theme.drawer : theme.screen;
-  const panels = usePanelLooks();
+  const look = usePanelLook();
 
   const toggle = (group: string) =>
     setFolded((current) => {
@@ -137,52 +139,62 @@ export function BotsScreen() {
           background={background}
         >
           {waiting.length === 0 ? null : (
-            <Panel look={panels.group}>
-              <Text
-                fontSize={size("footnote")}
-                fontWeight="medium"
-                color={roleColor(theme)}
-                layout={{ paddingLeft: ROW_INSET, paddingTop: 12, paddingBottom: 10 }}
-              >
-                {m(msg("Waiting on you"))}
-              </Text>
-              <View layout={PANEL_ROWS}>{waiting.map(row)}</View>
-            </Panel>
+            <LabelledPanel
+              look={look}
+              label={
+                <Text
+                  fontSize={size("footnote")}
+                  fontWeight="medium"
+                  color={theme.foreground}
+                  layout={{ paddingLeft: LABEL_INSET, paddingTop: 12, paddingBottom: 10 }}
+                >
+                  {m(msg("Waiting on you"))}
+                </Text>
+              }
+              rows={waiting.map(row)}
+            />
           )}
-          {primary === null ? null : <Panel look={panels.first}>{row(primary)}</Panel>}
+          {primary === null ? null : <Panel look={look}>{row(primary)}</Panel>}
           {groups.map((group) => {
             const key = group.name ?? "";
             const open = !named || !folded.has(key);
             return (
-              <Panel key={key} look={panels.group}>
-                {named ? (
-                  <FoldHeader
-                    title={group.name ?? m(msg("Ungrouped"))}
-                    count={group.bots.length}
-                    expanded={open}
-                    onToggle={() => toggle(key)}
-                    color={roleColor(theme)}
-                    inset={ROW_INSET}
-                    minHeight={48}
-                  />
-                ) : null}
-                {open ? <View layout={PANEL_ROWS}>{group.bots.map(row)}</View> : null}
-              </Panel>
+              <LabelledPanel
+                key={key}
+                look={look}
+                label={
+                  named ? (
+                    <FoldHeader
+                      title={group.name ?? m(msg("Ungrouped"))}
+                      count={group.bots.length}
+                      expanded={open}
+                      onToggle={() => toggle(key)}
+                      color={theme.foreground}
+                      inset={LABEL_INSET}
+                      minHeight={48}
+                    />
+                  ) : null
+                }
+                rows={open ? group.bots.map(row) : []}
+              />
             );
           })}
           {archived.length === 0 ? null : (
-            <Panel look={panels.group}>
-              <FoldHeader
-                title={m(msg({ context: "Bots put away" })`Archived`)}
-                count={archived.length}
-                expanded={showsArchived}
-                onToggle={() => setShowsArchived((shown) => !shown)}
-                color={roleColor(theme)}
-                inset={ROW_INSET}
-                minHeight={48}
-              />
-              {showsArchived ? <View layout={PANEL_ROWS}>{archived.map(row)}</View> : null}
-            </Panel>
+            <LabelledPanel
+              look={look}
+              label={
+                <FoldHeader
+                  title={m(msg({ context: "Bots put away" })`Archived`)}
+                  count={archived.length}
+                  expanded={showsArchived}
+                  onToggle={() => setShowsArchived((shown) => !shown)}
+                  color={theme.foreground}
+                  inset={LABEL_INSET}
+                  minHeight={48}
+                />
+              }
+              rows={showsArchived ? archived.map(row) : []}
+            />
           )}
         </ScrollPage>
       )}
@@ -196,14 +208,14 @@ export function BotsScreen() {
   );
 }
 
-/** Roles and headings: quieter than names, and readable on a panel over a picture. */
+/** Roles: quieter than names, and readable on a panel over a picture. */
 const roleColor = (theme: Theme) => themeColorWithAlpha(theme.foreground, 0.9);
 
 /**
- * See-through tints of the page. They get stronger, and the first Bot's darker, only as far as
- * roles need on the patches of the picture nearest their own color.
+ * A see-through tint of the page. It gets stronger only as far as roles need on the patches of the
+ * picture nearest their own color, checked on a lighter tint to leave room for brighter patches.
  */
-function usePanelLooks() {
+function usePanelLook() {
   const theme = useTheme();
   const shown = useAtomValue(shownBackgroundAtom);
   const tone = useAtomValue(currentMeasureAtom)?.tone;
@@ -214,26 +226,41 @@ function usePanelLooks() {
     const { opacity } = lookOf(showingPlaylist(shown), tone, theme.appearance);
     patch = flattenThemeColor(`rgba(${gray}, ${gray}, ${gray}, ${opacity / 100})`, page);
   }
-  const look = (tint: string, alpha: number, border: number) => ({
-    background: themeColorWithAlpha(tint, alpha),
-    borderColor: themeColorWithAlpha(theme.foreground, border),
-  });
-  const looks = (strength: number, blend: number) => {
-    const lighter = flattenThemeColor(themeColorWithAlpha(theme.secondaryFill, blend), page);
-    return { group: look(page, strength, 0.1), first: look(lighter, strength, 0.14) };
-  };
-  const strongest = looks(0.7, 0.4);
-  const readable = [looks(0.48, 1), looks(0.58, 0.7)].find(({ first }) => {
-    const surface = flattenThemeColor(first.background, patch);
+  const readable = [
+    { strength: 0.48, lift: 1 },
+    { strength: 0.58, lift: 0.7 },
+  ].find(({ strength, lift }) => {
+    const lighter = flattenThemeColor(themeColorWithAlpha(theme.secondaryFill, lift), page);
+    const surface = flattenThemeColor(themeColorWithAlpha(lighter, strength), patch);
     return themeColorContrastRatio(flattenThemeColor(roleColor(theme), surface), surface) >= 4.5;
   });
-  return readable ?? strongest;
+  return {
+    background: themeColorWithAlpha(page, readable?.strength ?? 0.7),
+    borderColor: themeColorWithAlpha(theme.foreground, 0.1),
+  };
 }
 
-function Panel(props: {
-  readonly look: ReturnType<typeof usePanelLooks>["group"];
-  readonly children: ReactNode;
+type PanelLook = ReturnType<typeof usePanelLook>;
+
+/** A label on the page itself, over a panel of rows. With no rows, it is the label alone. */
+function LabelledPanel(props: {
+  readonly look: PanelLook;
+  readonly label: ReactNode;
+  readonly rows: ReadonlyArray<ReactNode>;
 }) {
+  return (
+    <View>
+      {props.label}
+      {props.rows.length === 0 ? null : (
+        <Panel look={props.look}>
+          <View layout={PANEL_ROWS}>{props.rows}</View>
+        </Panel>
+      )}
+    </View>
+  );
+}
+
+function Panel(props: { readonly look: PanelLook; readonly children: ReactNode }) {
   return (
     <View
       layout={{ borderWidth: 1, overflow: "hidden" }}
