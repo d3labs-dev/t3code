@@ -65,6 +65,14 @@ internal object ServerPushAlerts {
     )
   }
 
+  /** A clear takes the thread's alert time, so a late push never undoes a newer one. */
+  fun clearAnswered(context: Context, prefs: SharedPreferences, data: Map<String, String>) {
+    val group = data["alert_clear"] ?: return
+    if (T3AgentNotifications.advanceThreadAlert(prefs, data + ("alert_group" to group))) {
+      T3AgentNotifications.dismissAlert(context, group)
+    }
+  }
+
   // The group rides in the data URI, which keeps each thread's PendingIntent distinct.
   private fun markReadAction(context: Context, group: String, readAt: Long) =
     NotificationCompat.Action.Builder(
