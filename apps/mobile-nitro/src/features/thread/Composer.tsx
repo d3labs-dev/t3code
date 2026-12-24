@@ -14,9 +14,11 @@ import {
   composerRunsDraftLocally,
   FORK_UNAVAILABLE,
 } from "@t3tools/client-runtime/state/composer-dispatch";
+import { buildPendingUserInputAnswers } from "@t3tools/client-runtime/state/pending-user-input";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
+  ThreadUserInputQuestion,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
 import {
@@ -27,6 +29,7 @@ import {
 } from "@t3tools/client-runtime/text-paste";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import {
   type ChatAttachment,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
@@ -137,7 +140,16 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { getNativeVoice } from "../../state/voice.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
-import { declineForSend } from "../../state/threadRequests.ts";
+import {
+  declineForSend,
+  keepUserInputCustomAnswer,
+  respondingRequestsAtom,
+  selectUserInputOption,
+  setUserInputCustomAnswer,
+  submitUserInput,
+  userInputDrafts,
+  userInputDraftsAtom,
+} from "../../state/threadRequests.ts";
 import {
   armLiveActivityForThread,
   composerDraftKey,
@@ -546,11 +558,26 @@ const citationInserters = new Map<string, (citation: AssistantCitation) => void>
 const draftKeyOf = (ref: ScopedThreadRef) => `${ref.environmentId}:${ref.threadId}`;
 
 /** Puts `text` in the thread's composer if that shows the draft now, else in the saved draft. */
-function writeDraft(composerKey: string, draftKey: string, text: string) {
+function writeDraft(
+  composerKey: string,
+  draftKey: string,
+  text: string,
+  save = (unshown: string) => setComposerDraftText(draftKey, unshown),
+) {
   const loader = draftLoaders.get(composerKey);
   if (loader?.draftKey === draftKey) loader.replace(text);
-  else setComposerDraftText(draftKey, text);
+  else save(text);
 }
+
+/** The open question card. Folded, it leaves the composer to the thread's messages. */
+type QuestionCard = {
+  readonly requestId: RuntimeRequestId;
+  readonly questionIndex: number;
+  readonly folded: boolean;
+};
+
+const answerDraftKey = (composerKey: string, requestId: string, questionId: string) =>
+  `${composerKey}~answer~${JSON.stringify([requestId, questionId])}`;
 
 function hasQueuedDictationSend(key: string) {
   return globalVoiceSession.getSnapshot().pendingSend?.ownerKey === key;
@@ -586,6 +613,10 @@ export function insertComposerCitation(ref: ScopedThreadRef, citation: Assistant
     inserter(citation);
     return;
   }
+  saveCitation(key, citation);
+}
+
+function saveCitation(key: string, citation: AssistantCitation) {
   const current = readComposerDraft(key).text;
   const prefix = current.length > 0 && !/\s$/.test(current) ? " " : "";
   const next = `${current}${prefix}${serializeAssistantCitation(citation)} `;
@@ -660,11 +691,42 @@ export const Composer = memo(function Composer(props: {
   const editor = useRef<ComposerEditorHandle | null>(null);
   const pillRow = useRef<ViewRef | null>(null);
   const composerKey = draftKeyOf(props.threadRef);
-  const queuedEdit = useQueuedRunEdit(props.run ? props.threadRef : null);
+  const openQueuedEdit = useQueuedRunEdit(props.run ? props.threadRef : null);
+  const userInput = props.run?.userInput ?? null;
+  const [questionCard, setQuestionCard] = useState<QuestionCard | null>(null);
+  const answerDrafts = useAtomValue(userInputDraftsAtom);
+  const answerInFlight = useAtomValue(respondingRequestsAtom);
+  const question =
+    userInput !== null &&
+    questionCard?.requestId === userInput.requestId &&
+    !questionCard.folded &&
+    userInput.responseCapability !== "not_resumable"
+      ? userInput.questions[questionCard.questionIndex]
+      : undefined;
+  // An open card takes the composer's text as its answer, in a draft apart from the message's.
+  const answering =
+    userInput !== null && question !== undefined ? { request: userInput, question } : null;
+  const isLastQuestion = userInput?.questions.at(-1) === question;
+  const queuedEdit = answering === null ? openQueuedEdit : null;
   // A queued message is edited in a draft of its own, so the thread's unsent one comes back after.
   const draftKey =
-    queuedEdit === null ? composerKey : queuedEditDraftKey(composerKey, queuedEdit.runId);
-  const [draft, setDraft] = useState(() => readComposerDraft(draftKey).text);
+    answering !== null
+      ? answerDraftKey(composerKey, answering.request.requestId, answering.question.id)
+      : queuedEdit === null
+        ? composerKey
+        : queuedEditDraftKey(composerKey, queuedEdit.runId);
+  const readAnswer = (request: ThreadPendingUserInput, asked: ThreadUserInputQuestion) =>
+    userInputDrafts(appAtomRegistry.get(userInputDraftsAtom), props.threadRef, request)[asked.id]
+      ?.customAnswer ?? "";
+  const readDraftText = () =>
+    answering === null
+      ? readComposerDraft(draftKey).text
+      : readAnswer(answering.request, answering.question);
+  const saveDraftText = (text: string) => {
+    if (answering === null) setComposerDraftText(draftKey, text);
+    else setUserInputCustomAnswer(props.threadRef, answering.request, answering.question, text);
+  };
+  const [draft, setDraft] = useState(readDraftText);
   const draftRef = useRef(draft);
   // Null once this composer unmounts, so a save that finishes later leaves the draft alone.
   const latestDraftKey = useRef<string | null>(draftKey);
@@ -766,19 +828,26 @@ export const Composer = memo(function Composer(props: {
     setTrigger((current) => (sameTrigger(current, next) ? current : next));
   };
 
-  const showDraft = (text: string, selectionStart = text.length, selectionEnd = selectionStart) => {
+  const displayDraft = (
+    text: string,
+    selectionStart = text.length,
+    selectionEnd = selectionStart,
+  ) => {
     draftRef.current = text;
     track(text, { start: selectionStart, end: selectionEnd });
     setDraft(text);
-    setComposerDraftText(draftKey, text);
     if (text === "") setTextSize((size) => ({ ...size, expanded: false }));
     editor.current?.setDocument({ text, selectionStart, selectionEnd }, chipsFor(text));
+  };
+  const showDraft: typeof displayDraft = (text, ...range) => {
+    saveDraftText(text);
+    displayDraft(text, ...range);
   };
   // A send can end after this composer closed, or while it shows another draft, such as a queued
   // message being edited. Then the text goes where the draft is now.
   const replaceDraft: typeof showDraft = (text, ...range) => {
     if (latestDraftKey.current === draftKey) showDraft(text, ...range);
-    else writeDraft(composerKey, draftKey, text);
+    else writeDraft(composerKey, draftKey, text, saveDraftText);
   };
   // The text and the mention records it named both leave with a send.
   const clearDraft = () => {
@@ -840,12 +909,17 @@ export const Composer = memo(function Composer(props: {
     const saved = readComposerDraft(draftKey).text;
     if (saved !== "") latestReplaceDraft.current(saved);
   }, [draftsReady, draftKey]);
-  // The native editor holds its own text, so it takes the other draft's when an edit opens or ends.
+  const latestShowSavedDraft = useRef(() => {});
+  useLayoutEffect(() => {
+    latestShowSavedDraft.current = () => displayDraft(readDraftText());
+  });
+  // The native editor holds its own text, so it takes the other draft's when an edit or a question
+  // opens or ends.
   const shownDraftKey = useRef(draftKey);
   useLayoutEffect(() => {
     if (shownDraftKey.current === draftKey) return;
     shownDraftKey.current = draftKey;
-    latestReplaceDraft.current(readComposerDraft(draftKey).text);
+    latestShowSavedDraft.current();
   }, [draftKey]);
   const environmentId = props.threadRef.environmentId;
   const freshSession = useAtomValue(freshSessionAtom(composerKey));
@@ -971,11 +1045,25 @@ export const Composer = memo(function Composer(props: {
         )
       : picks.current;
   const acceptsAudio =
-    dictationEnabled && maxAudioBytes !== undefined && audioModel?.supportsAudioInput === true;
+    answering === null &&
+    dictationEnabled &&
+    maxAudioBytes !== undefined &&
+    audioModel?.supportsAudioInput === true;
   const canEdit = !uploading && !savingEdit && !handingOff;
+  const answerSending = answering !== null && answerInFlight[answering.request.requestId] === true;
+  const answerOpen = answering !== null && canOperate && !answerSending;
+  const typingOpen =
+    answering === null || (answerOpen && answering.question.allowCustomAnswer !== false);
+  // An answer dictated before its card folded still lands in that answer.
+  const dictationKey = answering === null ? composerKey : draftKey;
+  const dictatedDraft = () => {
+    const key = answering === null ? composerDraftKey(props.threadRef) : draftKey;
+    const loader = draftLoaders.get(composerKey);
+    return { key, loader: loader?.draftKey === key ? loader : undefined };
+  };
   const dictation = useDictation({
-    disabled: !canEdit,
-    ownerKey: composerKey,
+    disabled: !canEdit || !typingOpen,
+    ownerKey: dictationKey,
     recordingHandler:
       acceptsAudio && rawAudioEnabled
         ? (path, { signal, durationMillis }) =>
@@ -995,11 +1083,12 @@ export const Composer = memo(function Composer(props: {
         : null,
     label: props.run !== undefined ? m(msg("Thread")) : m(msg("New thread")),
     readDraft: () => {
-      const loader = draftLoaders.get(composerKey);
+      const { key, loader } = dictatedDraft();
       const live = loader?.editor.current?.readDocument();
-      const text = live?.text ?? readComposerDraft(composerDraftKey(props.threadRef)).text;
+      const text =
+        live?.text ?? (answering === null ? readComposerDraft(key).text : readDraftText());
       return {
-        ownerKey: composerKey,
+        ownerKey: dictationKey,
         text,
         selection: live
           ? { start: live.selectionStart, end: live.selectionEnd }
@@ -1010,15 +1099,17 @@ export const Composer = memo(function Composer(props: {
       };
     },
     commitDraft: (text, nextSelection) => {
-      const loader = draftLoaders.get(composerKey);
+      const { key, loader } = dictatedDraft();
       if (loader) {
         loader.replace(text, nextSelection.start, nextSelection.end);
+      } else if (answering === null) {
+        setComposerDraftText(key, text);
       } else {
-        setComposerDraftText(composerDraftKey(props.threadRef), text);
+        keepUserInputCustomAnswer(props.threadRef, answering.request, answering.question, text);
       }
     },
   });
-  const editable = canEdit && !dictation.sendQueued && !savingPaste;
+  const editable = canEdit && typingOpen && !dictation.sendQueued && !savingPaste;
 
   const latestSkillExpand = useRef<ComposerSkillExpand>(() => {});
   const latestSkillInsert = useRef<
@@ -1129,6 +1220,26 @@ export const Composer = memo(function Composer(props: {
   const transcribing = phase === "transcribing" || phase === "post-processing";
   const dictating = phase === "preparing" || phase === "recording" || transcribing;
   const dictationBusy = phase === "preparing" || transcribing;
+  // A question that arrives, or an edit that opens, must not turn a message being written into an
+  // answer: the card then waits folded.
+  const [focused, setFocused] = useState(false);
+  const writingMessage =
+    (questionCard === null || questionCard.folded) &&
+    (openQueuedEdit !== null || dictating || (focused && draft.trim() !== ""));
+  if (userInput?.requestId !== questionCard?.requestId) {
+    setQuestionCard(
+      userInput === null
+        ? null
+        : { requestId: userInput.requestId, questionIndex: 0, folded: writingMessage },
+    );
+  }
+  const [seenEditRunId, setSeenEditRunId] = useState(openQueuedEdit?.runId);
+  if (seenEditRunId !== openQueuedEdit?.runId) {
+    setSeenEditRunId(openQueuedEdit?.runId);
+    if (openQueuedEdit !== null) {
+      setQuestionCard((card) => (card === null ? null : { ...card, folded: true }));
+    }
+  }
   const attachmentBlock = attachmentSendBlockReason(
     environmentId,
     [...keptAttachments.map(({ id }) => ({ id })), ...attachments],
@@ -1138,13 +1249,20 @@ export const Composer = memo(function Composer(props: {
     props.run === undefined ? 0 : comments.length,
   );
   const hasContent =
-    draft.trim() !== "" ||
-    attachments.length > 0 ||
-    keptAttachments.length > 0 ||
-    (queuedEdit === null && reviewCommentCount > 0);
+    answering !== null
+      ? buildPendingUserInputAnswers(
+          isLastQuestion ? answering.request.questions : [answering.question],
+          userInputDrafts(answerDrafts, props.threadRef, answering.request),
+        ) !== null
+      : draft.trim() !== "" ||
+        attachments.length > 0 ||
+        keptAttachments.length > 0 ||
+        (queuedEdit === null && reviewCommentCount > 0);
   const workspaceBlocked = props.workspaceMissing === true && queuedEdit === null;
   const sendBlocked =
-    workspaceBlocked || attachmentBlock !== null || operateDenied || modelUnavailable;
+    answering !== null
+      ? !answerOpen
+      : workspaceBlocked || attachmentBlock !== null || operateDenied || modelUnavailable;
   const sendOpen = !sendBlocked && !importsPending && canEdit && !sendInFlight && !savingPaste;
   const canSend = hasContent && sendOpen && !dictating;
   // Send stops the microphone. Check the draft again once the recording or transcript lands.
@@ -1162,27 +1280,41 @@ export const Composer = memo(function Composer(props: {
     fork: local.handlesFork,
     freshSession: local.offersFreshSession && !redirectsApproval,
   });
-  const presentation = resolveComposerSendPresentation(
-    {
-      editingQueuedMessage: queuedEdit !== null,
-      running: controls?.busy === true && !draftRunsLocally,
-      canSteer: controls?.canSteer === true,
-      followUpBehavior: redirectsApproval ? "steer" : followUpBehavior,
-      deliveryDeferred: !draftRunsLocally && (!connected || (controls?.queuedCount ?? 0) > 0),
-    },
-    m,
-  );
+  const presentation: ComposerSendPresentation =
+    answering !== null
+      ? {
+          label: isLastQuestion ? m(msg("Submit answers")) : m(msg("Next question")),
+          icon: isLastQuestion ? "arrow.up" : "arrow.right",
+          action: null,
+          alternate: null,
+        }
+      : resolveComposerSendPresentation(
+          {
+            editingQueuedMessage: queuedEdit !== null,
+            running: controls?.busy === true && !draftRunsLocally,
+            canSteer: controls?.canSteer === true,
+            followUpBehavior: redirectsApproval ? "steer" : followUpBehavior,
+            deliveryDeferred: !draftRunsLocally && (!connected || (controls?.queuedCount ?? 0) > 0),
+          },
+          m,
+        );
   const empty = !hasContent;
   const onStop = props.run?.controls.interruptibleRunId != null ? props.run.onStop : null;
   const showStop = empty && onStop !== null && queuedEdit === null && !dictating;
   const showResume =
-    empty && !showStop && !workspaceBlocked && queuedEdit === null && controls?.canResume === true;
+    answering === null &&
+    empty &&
+    !showStop &&
+    !workspaceBlocked &&
+    queuedEdit === null &&
+    controls?.canResume === true;
   const compaction = useCompactBeforeSend(props.threadRef, composerKey, {
     enabled:
       props.run !== undefined &&
       props.onSend === undefined &&
       connected &&
       queuedEdit === null &&
+      answering === null &&
       !showResume &&
       !(freshSession && local.offersFreshSession),
     selection: picks.selection,
@@ -1453,8 +1585,30 @@ export const Composer = memo(function Composer(props: {
     }
     settle(failure, failure !== null ? reviewComments.restore : undefined);
   };
+  const sendAnswer = async (request: ThreadPendingUserInput) => {
+    setError(null);
+    if (!isLastQuestion) {
+      // From this render's card, so a double tap does not skip a question.
+      if (questionCard !== null) {
+        setQuestionCard({ ...questionCard, questionIndex: questionCard.questionIndex + 1 });
+      }
+      return;
+    }
+    editor.current?.blur();
+    const result = await submitUserInput(props.threadRef, request);
+    if (result?._tag === "Failure") setError(failureText(result.cause));
+  };
+  const selectAnswerOption = (asked: ThreadUserInputQuestion, value: string) => {
+    if (answering === null) return;
+    selectUserInputOption(props.threadRef, answering.request, asked, value);
+    displayDraft("");
+  };
   const send = async (followUp?: ActiveTurnComposerAction) => {
     if (!canSend || sendInFlightRef.current || !attachmentsCurrent()) return;
+    if (answering !== null) {
+      await sendAnswer(answering.request);
+      return;
+    }
     const sending = attachments;
     const typed = draftRef.current;
     const text = trimMessageText(typed);
@@ -1500,9 +1654,9 @@ export const Composer = memo(function Composer(props: {
   useEffect(() => {
     if (dictation.sendQueued && sendBlocked) {
       queuedFollowUp.current = null;
-      globalVoiceSession.cancelPendingSend(composerKey);
+      globalVoiceSession.cancelPendingSend(dictationKey);
     }
-  }, [dictation.sendQueued, sendBlocked, composerKey]);
+  }, [dictation.sendQueued, sendBlocked, dictationKey]);
   const sendAfterDictation = useEffectEvent(() => {
     if (!sendOpen || sendInFlightRef.current || !attachmentsCurrent()) return;
     const queued = queuedFollowUp.current;
@@ -1530,11 +1684,20 @@ export const Composer = memo(function Composer(props: {
     setResuming(false);
   };
 
-  const placeholder = redirectsApproval
-    ? props.run?.approvals[0]?.supportsFeedback
-      ? m(msg("Send feedback to decline this request"))
-      : m(msg("Send a message to decline and redirect the agent"))
-    : (props.placeholder ?? m(msg("Ask anything")));
+  const answerPlaceholder = ({ allowCustomAnswer, options }: ThreadUserInputQuestion) =>
+    allowCustomAnswer === false
+      ? m(msg("Choose an option above"))
+      : options.length === 0
+        ? m(msg("Type your answer"))
+        : m(msg("Type your own answer"));
+  const placeholder =
+    answering !== null
+      ? answerPlaceholder(answering.question)
+      : redirectsApproval
+        ? props.run?.approvals[0]?.supportsFeedback
+          ? m(msg("Send feedback to decline this request"))
+          : m(msg("Send a message to decline and redirect the agent"))
+        : (props.placeholder ?? m(msg("Ask anything")));
   const message = error ?? attachmentBlock;
   const compatibility = local.provider?.compatibilityAdvisory;
   const advisory =
@@ -1605,7 +1768,8 @@ export const Composer = memo(function Composer(props: {
       textLength: text.length,
       maxLength: PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
     });
-    if (pastedTextDisposition({ text, canAttach: true, wouldExceedInputLimit }) === "inline") {
+    const canAttach = answering === null;
+    if (pastedTextDisposition({ text, canAttach, wouldExceedInputLimit }) === "inline") {
       insert();
       return;
     }
@@ -1629,6 +1793,12 @@ export const Composer = memo(function Composer(props: {
   };
 
   const insertCitation = (citation: AssistantCitation) => {
+    // A quote belongs to a message, so the card folds to show the draft that takes it.
+    if (answering !== null) {
+      saveCitation(composerKey, citation);
+      setQuestionCard((card) => (card === null ? null : { ...card, folded: true }));
+      return;
+    }
     if (!editable) return;
     const current = draftRef.current;
     const range = selection.current ?? { start: current.length, end: current.length };
@@ -1668,7 +1838,7 @@ export const Composer = memo(function Composer(props: {
       const liveRange = () => {
         if (
           !editable ||
-          hasQueuedDictationSend(composerKey) ||
+          hasQueuedDictationSend(dictationKey) ||
           draftLoaders.get(composerKey)?.selection !== selection
         )
           return null;
@@ -1746,7 +1916,7 @@ export const Composer = memo(function Composer(props: {
   const attachButton = (
     <AttachButton
       size={BUTTON}
-      enabled={editable}
+      enabled={editable && answering === null}
       supportsFiles={supportsFiles}
       {...(canAddSecret ? { onAddSecret: addSecret } : {})}
       onPick={(source) =>
@@ -1772,7 +1942,7 @@ export const Composer = memo(function Composer(props: {
     <>
       {compactControl}
       {/* The expanded row spells out the model, as apps/mobile's expanded toolbar does. */}
-      <ModelChip threadRef={props.threadRef} compact={!expanded} />
+      {answering === null ? <ModelChip threadRef={props.threadRef} compact={!expanded} /> : null}
       {expanded ? <View layout={{ flex: 1 }} /> : null}
       {dictation.isAvailable || dictating ? (
         <RoundButton
@@ -1815,7 +1985,7 @@ export const Composer = memo(function Composer(props: {
           presentation={presentation}
           large={usesLargeControls}
           enabled={canSend}
-          busy={dictation.sendQueued || sendInFlight}
+          busy={dictation.sendQueued || sendInFlight || answerSending}
           onSend={(followUp) => void send(followUp)}
         />
       )}
@@ -1871,7 +2041,7 @@ export const Composer = memo(function Composer(props: {
       <ComposerCommandMenu
         threadRef={props.threadRef}
         draftKey={draftKey}
-        trigger={editable ? trigger : null}
+        trigger={editable && answering === null ? trigger : null}
         atPromptStart={trigger !== null && isTriggerAtPromptStart(draft, trigger)}
         expandsSkillText={trigger?.kind === "skill" && draft[trigger.rangeStart] === ":"}
         hasThread={props.run !== undefined}
@@ -1885,14 +2055,20 @@ export const Composer = memo(function Composer(props: {
       />
       {recording || transcribing ? <DictationLevelPill levels={dictation.levels} /> : null}
       {props.accessory}
-      {props.run?.userInput ? (
+      {userInput !== null && questionCard !== null ? (
         <PendingUserInputCard
-          key={props.run.userInput.requestId}
+          key={userInput.requestId}
           threadRef={props.threadRef}
-          request={props.run.userInput}
+          request={userInput}
+          questionIndex={questionCard.questionIndex}
+          folded={questionCard.folded}
           canOperate={canOperate}
-          onStop={onStop}
-          composerShowsStop={showStop}
+          optionsDisabled={!answerOpen || dictation.sendQueued}
+          onFoldedChange={(folded) => setQuestionCard({ ...questionCard, folded })}
+          onPreviousQuestion={() =>
+            setQuestionCard({ ...questionCard, questionIndex: questionCard.questionIndex - 1 })
+          }
+          onSelectOption={selectAnswerOption}
         />
       ) : null}
       {queuedEdit === null ? null : (
@@ -1952,7 +2128,11 @@ export const Composer = memo(function Composer(props: {
           </Text>
         </Pressable>
       ) : null}
-      {freshSession && local.offersFreshSession && queuedEdit === null && !redirectsApproval ? (
+      {freshSession &&
+      local.offersFreshSession &&
+      queuedEdit === null &&
+      answering === null &&
+      !redirectsApproval ? (
         <ComposerNotice
           icon="arrow.clockwise"
           text={m(
@@ -2039,11 +2219,14 @@ export const Composer = memo(function Composer(props: {
                     ? presentation.label
                     : m(FOLLOW_UP_ACTION_LABEL[presentation.alternate])
                 }
-                textPasteThresholdBytes={PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES}
+                textPasteThresholdBytes={
+                  answering === null ? PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES : 0
+                }
                 maxInputChars={PROVIDER_SEND_TURN_MAX_INPUT_CHARS}
-                {...(props.onFocusChange === undefined
-                  ? {}
-                  : { onFocusChange: props.onFocusChange })}
+                onFocusChange={(next) => {
+                  setFocused(next);
+                  props.onFocusChange?.(next);
+                }}
                 onAttach={(handle) => {
                   editor.current = handle;
                   const text = draftRef.current;
@@ -2057,6 +2240,7 @@ export const Composer = memo(function Composer(props: {
                   );
                   return () => {
                     if (editor.current === handle) editor.current = null;
+                    setFocused(false);
                     props.onFocusChange?.(false);
                   };
                 }}
@@ -2075,7 +2259,7 @@ export const Composer = memo(function Composer(props: {
                   const previous = draftRef.current;
                   draftRef.current = state.text;
                   setDraft(state.text);
-                  setComposerDraftText(draftKey, state.text);
+                  saveDraftText(state.text);
                   track(state.text, { start: state.selectionStart, end: state.selectionEnd });
                   editor.current?.setChips(state.text, chipsFor(state.text));
                   offerToSecurePastedKeys(previous, state.text);
@@ -2091,6 +2275,7 @@ export const Composer = memo(function Composer(props: {
                   )
                 }
                 onPasteImages={(fileURLs, loading, providerFailed) => {
+                  if (answering !== null) return;
                   if (
                     (editable || dictation.sendQueued) &&
                     (fileURLs.length > 0 || providerFailed)
@@ -2101,7 +2286,7 @@ export const Composer = memo(function Composer(props: {
                       existingCount: keptAttachments.length,
                       fileURLs,
                       providerFailed,
-                      onFailure: () => globalVoiceSession.cancelPendingSend(composerKey),
+                      onFailure: () => globalVoiceSession.cancelPendingSend(dictationKey),
                     });
                   }
                   loadingPasteRef.current = loading;
