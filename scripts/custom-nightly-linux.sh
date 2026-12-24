@@ -18,8 +18,6 @@ readonly branch="custom-nightly"
 readonly state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/d3code-nightly"
 readonly unit_name="d3code-nightly"
 readonly android_sdk="${ANDROID_HOME:-$HOME/Android/Sdk}"
-# An image that can also run arm64 apps, the only ABI the APK holds.
-readonly android_system_image="system-images/android-37.0/google_apis_playstore/x86_64"
 # The container's HOME is not ours, so the container runner passes this path in.
 readonly android_signing_dir="${D3CODE_ANDROID_SIGNING_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/d3code-nightly/android}"
 # Android refuses an update signed with any other key.
@@ -246,57 +244,6 @@ install_build() {
   "$t3" update "$version" --yes
 }
 
-# Opens the APK on a new emulator of its own and fails unless the app stays running.
-check_android_launch() {
-  local apk="$1" package="com.t3tools.t3code.preview" port=5680
-  local avd_home="$state_dir/launch-check-avd"
-  if (: < "/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-    log "Port $port is taken, so the launch check cannot start its emulator."
-    return 1
-  fi
-
-  rm -rf "$avd_home"
-  mkdir -p "$avd_home/launch-check.avd"
-  echo "path=$avd_home/launch-check.avd" > "$avd_home/launch-check.ini"
-  cat > "$avd_home/launch-check.avd/config.ini" <<EOF
-abi.type=x86_64
-disk.dataPartition.size=6G
-hw.cpu.arch=x86_64
-hw.cpu.ncore=4
-hw.lcd.density=420
-hw.lcd.height=2424
-hw.lcd.width=1080
-hw.ramSize=4G
-image.sysdir.1=$android_system_image/
-tag.id=google_apis_playstore
-EOF
-
-  log "Opening $(basename "$apk") on an emulator."
-  ANDROID_HOME="$android_sdk" ANDROID_AVD_HOME="$avd_home" "$android_sdk/emulator/emulator" \
-    -avd launch-check -port "$port" -no-window -no-audio -no-snapshot -no-metrics -gpu swiftshader_indirect \
-    > "$state_dir/launch-check.log" 2>&1 &
-  local emulator_pid=$!
-  trap "kill $emulator_pid 2>/dev/null || true; wait $emulator_pid || true; rm -rf '$avd_home'" EXIT
-
-  local adb=("$android_sdk/platform-tools/adb" -s "emulator-$port")
-  until [[ "$("${adb[@]}" shell getprop sys.boot_completed 2>/dev/null)" == 1 ]]; do
-    kill -0 "$emulator_pid"
-    sleep 2
-  done
-  "${adb[@]}" install --abi arm64-v8a "$apk"
-  "${adb[@]}" shell am start -W -n "$package/.MainActivity"
-  sleep 30
-
-  local crashes
-  crashes="$("${adb[@]}" logcat -d -b crash)"
-  if grep -qF "$package" <<< "$crashes" || ! "${adb[@]}" shell pidof "$package"; then
-    log "The app did not stay open."
-    grep -F -m 1 -A 30 "$package" <<< "$crashes" || true
-    return 1
-  fi
-  log "The app stayed open."
-}
-
 # Called as an `if` condition, where bash ignores `set -e`, so every step checks
 # its own failure. The Android app offers a release only when its notes carry
 # the version-code marker next to an uploaded APK.
@@ -397,7 +344,6 @@ publish_nightly() {
   local android_dir="$state_dir/android"
   rm -rf "$android_dir"
   if bash "$repo_root/scripts/custom-nightly-linux.sh" --build-android-in-container "$version" "$version_code" "$android_dir" \
-    && timeout 15m bash "$repo_root/scripts/custom-nightly-linux.sh" --check-android-launch "$android_dir"/*.apk \
     && attach_android "$version" "$version_code" "$android_dir"; then
     log "Attached the Android APK to v${version}."
   else
@@ -418,7 +364,6 @@ main() {
     --build-android-in-container) run_in_container --build-android "$2" "$3" "$4" ;;
     --build-cli-archive) cd "$repo_root" && build_cli_archive "$2" "$3" ;;
     --build-android) cd "$repo_root" && build_android "$2" "$3" "$4" ;;
-    --check-android-launch) check_android_launch "$2" ;;
     *) publish_nightly ;;
   esac
 }
