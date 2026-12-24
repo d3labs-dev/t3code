@@ -875,7 +875,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           ? Ref.update(synchronizedRoutes, (count) => count + 1)
           : Effect.void
         ).pipe(Effect.andThen(reportProgress(attempt, nextGeneration, lastFailure, progress))),
-      { ...plan.options, silentRouteOffset: Math.max(0, attempt - 1) },
+      {
+        ...plan.options,
+        silentRouteOffset: Math.max(0, attempt - 1),
+        // A wake restarts the count, so failures from a suspension do not slow the return.
+        afterFailedConnect: attempt > 1 && lastFailure !== null,
+      },
     );
   });
 
@@ -1020,8 +1025,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
   });
-  const connectReplacement = Effect.fnUntraced(function* (lease: ConnectedLease) {
-    yield* Effect.raceAll(
+  const checkHostBeforeReplacement = (lease: ConnectedLease) =>
+    Effect.raceAll(
       Array.from({ length: RESUME_HOST_CHECKS }, (_, turn) =>
         Effect.sleep(Duration.times(RESUME_HOST_CHECK_EVERY, turn)).pipe(
           Effect.andThen(driver.checkHost(lease.prepared)),
@@ -1029,6 +1034,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         ),
       ),
     ).pipe(Effect.ignore, Effect.timeoutOption(RESUME_HOST_CHECK_LIMIT));
+  const connectReplacement = Effect.fnUntraced(function* (lease: ConnectedLease) {
+    if (!lease.reconnectsWithoutHttp) yield* checkHostBeforeReplacement(lease);
     const plan = yield* planFrom(Option.some(connectionRouteId(lease.prepared.target)));
     return yield* connectBeside(lease, plan.entry, plan.options, (progress) =>
       progress.stage === "synchronizing"

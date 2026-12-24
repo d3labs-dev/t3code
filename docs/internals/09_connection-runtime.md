@@ -18,7 +18,13 @@ consume the runtime. Keeping retry and session ownership here prevents competing
   reports are often wrong, especially for loopback). Only a failed probe replaces the socket, with
   one exception: a socket that died during suspension can give no close event. On mobile resume
   or desktop system wake, a slow probe races a replacement connection. A successful probe keeps
-  the existing subscriptions because the socket has delivered all earlier updates. Desktop uses
+  the existing subscriptions because the socket has delivered all earlier updates. The pooled HTTP
+  connections usually died with the socket, and a request on one stalls for seconds, so a client
+  that can set socket headers reconnects to a DPoP host it just used without any HTTP request
+  first. The attempt after a failed one does send a ticket request: only its answer can tell a
+  refused token, which must be replaced, from a lost network. A return to the app starts over
+  without one, because attempts in the background fail whenever the system blocks its network.
+  Desktop uses
   Electron's resume event because the window can stay visible across sleep. Ordinary visibility
   changes still give a busy host time to answer.
 - Android stops JS timers while the app is in the background (iOS runs them only during its short

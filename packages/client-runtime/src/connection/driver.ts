@@ -47,6 +47,8 @@ export type ConnectionDriverProgress =
 export interface RouteConnection {
   readonly prepared: PreparedConnection;
   readonly session: RpcSession.RpcSession;
+  /** The next connect to this host opens its socket with no HTTP request before it. */
+  readonly reconnectsWithoutHttp: boolean;
 }
 
 export interface EnvironmentConnectionLease extends RouteConnection {
@@ -91,6 +93,8 @@ export interface ConnectionConnectOptions {
   readonly prioritizedRouteId?: string;
   /** Dials this route alone; the others stay in the entry for a credential it borrows. */
   readonly onlyRouteId?: string;
+  /** The connect before this one failed, and no return to the app came since. */
+  readonly afterFailedConnect?: boolean;
 }
 
 export class ConnectionDriver extends Context.Service<
@@ -465,7 +469,14 @@ export const make = Effect.gen(function* () {
       (route) => checkRoute(entry, route),
       Effect.fnUntraced(function* (route) {
         yield* reportProgress({ stage: "preparing" });
-        const prepared = yield* resolver.prepare(routeEntry(entry, route));
+        const prepared = yield* resolver
+          .prepare(routeEntry(entry, route))
+          .pipe(
+            Effect.provideService(
+              RemoteEnvironmentAuthorization.RequiresSocketTicket,
+              options?.afterFailedConnect === true,
+            ),
+          );
         const directBearerToken =
           prepared.socketHeaders !== undefined && prepared.httpAuthorization?._tag === "Bearer"
             ? prepared.httpAuthorization.token
@@ -486,6 +497,12 @@ export const make = Effect.gen(function* () {
               probeDirectBearerHandshakeFailure(prepared, directBearerToken!, transportError),
           ),
         );
+        const reconnectsWithoutHttp =
+          prepared.httpAuthorization?._tag === "Dpop" &&
+          (yield* remote.rememberReadyHost(
+            prepared.httpBaseUrl,
+            (yield* session.initialConfig).environment,
+          ));
         // The server closes a socket when its session expires, unless the same key renewed it.
         if (prepared.httpAuthorization?._tag === "Dpop") {
           yield* remote
@@ -505,7 +522,7 @@ export const make = Effect.gen(function* () {
               Effect.forkScoped,
             );
         }
-        return { prepared, session } satisfies RouteConnection;
+        return { prepared, session, reconnectsWithoutHttp } satisfies RouteConnection;
       }),
       routeOrder,
       options,
