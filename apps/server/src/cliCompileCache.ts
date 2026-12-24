@@ -6,6 +6,14 @@ import { enableRuntimeCompileCache } from "../../../scripts/lib/compile-cache.ts
 
 export function enableCliCompileCache(): void {
   try {
+    if (import.meta.filename?.endsWith(".ts")) {
+      // Entries are keyed by absolute path, so another checkout can never reuse these. Kept here,
+      // they go away with the checkout instead of piling up in the home directory.
+      enableRuntimeCompileCache(
+        NodePath.join(import.meta.dirname, "../../../node_modules/.cache/compile-cache"),
+      );
+      return;
+    }
     const cacheRoot =
       process.env.XDG_CACHE_HOME ||
       // oxlint-disable-next-line t3code/no-global-process-runtime -- Runs before the CLI's Effect runtime loads.
