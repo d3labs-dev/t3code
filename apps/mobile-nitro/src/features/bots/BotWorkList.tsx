@@ -56,7 +56,7 @@ export function BotWorkList(props: {
   )?.tasks;
   if (bot.isPrimary) {
     const work = botWorkToday(index, environmentId, tasks ?? [], running, nowMs);
-    if (work.busy.length + work.finishedToday.length === 0) {
+    if (work.busy.length + work.held.length + work.finishedToday.length === 0) {
       return <Note>{m(msg("No work today."))}</Note>;
     }
     return (
@@ -75,6 +75,7 @@ export function BotWorkList(props: {
             <WorkRows items={active} nowMs={nowMs} onOpen={onOpen} />
           </GroupedSection>
         ))}
+        <OpenWork title={m(msg("On hold"))} items={work.held} nowMs={nowMs} onOpen={onOpen} />
         <FinishedWork
           title={m(msg("Finished today"))}
           items={work.finishedToday}
@@ -91,16 +92,13 @@ export function BotWorkList(props: {
     ),
     ...peerTaskWork(index.bots, entry, tasks ?? []),
   ]);
-  if (work.active.length + work.finished.length === 0) {
+  if (work.active.length + work.held.length + work.finished.length === 0) {
     return <Note>{m(msg("No work yet."))}</Note>;
   }
   return (
     <View layout={{ gap: SETTINGS_SECTION_GAP }}>
-      {work.active.length === 0 ? null : (
-        <GroupedSection title={`${m(msg("Active"))} · ${work.active.length}`}>
-          <WorkRows items={work.active} nowMs={nowMs} onOpen={onOpen} />
-        </GroupedSection>
-      )}
+      <OpenWork title={m(msg("Active"))} items={work.active} nowMs={nowMs} onOpen={onOpen} />
+      <OpenWork title={m(msg("On hold"))} items={work.held} nowMs={nowMs} onOpen={onOpen} />
       <FinishedWork
         title={m(msg("Finished"))}
         items={work.finished}
@@ -115,6 +113,15 @@ interface WorkRowsProps {
   readonly items: ReadonlyArray<BotWorkItem | OwnedBotWorkItem>;
   readonly nowMs: number;
   readonly onOpen: OpenThread;
+}
+
+function OpenWork({ title, ...rows }: WorkRowsProps & { readonly title: string }) {
+  if (rows.items.length === 0) return null;
+  return (
+    <GroupedSection title={`${title} · ${rows.items.length}`}>
+      <WorkRows {...rows} />
+    </GroupedSection>
+  );
 }
 
 function FinishedWork(props: WorkRowsProps & { readonly title: string }) {
@@ -163,11 +170,13 @@ function WorkRow(
   const exception = workExceptionLabel(item);
   const [icon, color] = merged
     ? (["arrow.triangle.merge", theme.merged] as const)
-    : active
-      ? (["clock", theme.primaryText] as const)
-      : exception === null
-        ? (["checkmark.circle", theme.iconMuted] as const)
-        : (["exclamationmark.triangle", theme.warningForeground] as const);
+    : item.status === "held"
+      ? (["pause", theme.iconMuted] as const)
+      : active
+        ? (["clock", theme.primaryText] as const)
+        : exception === null
+          ? (["checkmark.circle", theme.iconMuted] as const)
+          : (["exclamationmark.triangle", theme.warningForeground] as const);
   const owner = "owner" in item ? item.owner : null;
   return (
     <GroupedRow

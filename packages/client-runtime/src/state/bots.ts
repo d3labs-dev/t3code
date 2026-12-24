@@ -258,12 +258,14 @@ export const BOT_TASK_STATUS_LABEL: {
   readonly [Kind in BotTask["kind"]]: { readonly [Status in BotTaskStatus]: string | Msg };
 } = {
   bot: {
+    held: msg("On hold"),
     open: msg({ context: "a task still in progress" })`Open`,
     done: msg({ context: "a finished task" })`Done`,
     blocked: msg({ context: "a task that cannot go on" })`Blocked`,
     cancelled: msg({ context: "a task called off" })`Cancelled`,
   },
   thread: {
+    held: msg("On hold"),
     open: msg("Watching"),
     done: msg("Finished"),
     blocked: msg({ context: "a watched coding thread that stopped" })`Stopped`,
@@ -291,9 +293,14 @@ export interface BotWorkItem {
 
 const FINISHED_WORK_SHOWN = 12;
 
-/** A blocked peer task still waits on its target; every other status but `open` is final. */
+/** A blocked peer task still waits on its target. A held one has not started. */
 export const isActiveWork = (item: Pick<BotWorkItem, "kind" | "status">): boolean =>
   item.status === "open" || (item.kind === "peer" && item.status === "blocked");
+
+const isHeldWork = (item: Pick<BotWorkItem, "status">) => item.status === "held";
+
+const isFinishedWork = (item: Pick<BotWorkItem, "kind" | "status">) =>
+  !isActiveWork(item) && !isHeldWork(item);
 
 /** Only exceptions get words; running and done read from the row's mark. */
 export const workExceptionLabel = ({ kind, status }: BotWorkItem): string | Msg | null =>
@@ -387,7 +394,8 @@ export function splitBotWork(items: ReadonlyArray<BotWorkItem>) {
   const sorted = [...items].sort(newestWorkFirst);
   return {
     active: sorted.filter(isActiveWork),
-    finished: sorted.filter((item) => !isActiveWork(item)).slice(0, FINISHED_WORK_SHOWN),
+    held: sorted.filter(isHeldWork),
+    finished: sorted.filter(isFinishedWork).slice(0, FINISHED_WORK_SHOWN),
   };
 }
 
@@ -395,7 +403,7 @@ export type OwnedBotWorkItem = BotWorkItem & { readonly owner: ScopedBotEntry };
 
 /**
  * The primary Bot's view of its environment today: each Bot with active work, in roster order, and
- * everything any Bot finished today, newest first. A Bot's work is its coding threads and the peer
+ * everything any Bot has on hold or finished today, newest first. A Bot's work is its coding threads and the peer
  * tasks it was given.
  */
 export function botWorkToday(
@@ -422,18 +430,19 @@ export function botWorkToday(
     ].sort(newestWorkFirst);
     return [{ entry, items }];
   });
+  const ownedWork = (shown: (item: BotWorkItem) => boolean) =>
+    workByBot
+      .flatMap(({ entry, items }) =>
+        items.filter(shown).map((item): OwnedBotWorkItem => ({ ...item, owner: entry })),
+      )
+      .sort(newestWorkFirst);
   return {
     busy: workByBot.flatMap(({ entry, items }) => {
       const active = items.filter(isActiveWork);
       return active.length === 0 ? [] : [{ entry, active }];
     }),
-    finishedToday: workByBot
-      .flatMap(({ entry, items }) =>
-        items
-          .filter((item) => !isActiveWork(item) && Date.parse(item.at) >= dayStartMs)
-          .map((item): OwnedBotWorkItem => ({ ...item, owner: entry })),
-      )
-      .sort(newestWorkFirst),
+    held: ownedWork(isHeldWork),
+    finishedToday: ownedWork((item) => isFinishedWork(item) && Date.parse(item.at) >= dayStartMs),
   };
 }
 
