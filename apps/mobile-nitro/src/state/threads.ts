@@ -506,11 +506,11 @@ export const installIdleThreadPages = () =>
   startIdleThreadPageSaver({
     registry: appAtomRegistry,
     threadsAtom: allThreadShells.liveNavigationThreadShellsAtom,
-    save: ({ environmentId, threadId }) =>
+    save: ({ environmentId, threadId, waiting }) =>
       void runAtomCommand(
         appAtomRegistry,
         threadEnvironment.saveLatestPage,
-        { environmentId, input: { threadId } },
+        { environmentId, input: { threadId, waiting } },
         { reportFailure: false },
       ),
   });
