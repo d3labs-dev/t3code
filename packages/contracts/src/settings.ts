@@ -1569,10 +1569,6 @@ export const ServerSettings = Schema.Struct({
   previousWorktreesDirectories: Schema.Array(TrimmedString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
-  /** Bots whose notes get checked, by id. No screen shows it: it is for trying the check on one Bot. */
-  botNoteReviewBotIds: Schema.Array(TrimmedString).pipe(
-    Schema.withDecodingDefault(Effect.succeed([])),
-  ),
   responseStreamingMode: ResponseStreamingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("paragraph" as const)),
   ),

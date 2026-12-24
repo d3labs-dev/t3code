@@ -39,12 +39,11 @@ import {
 } from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { noteReviewEvidence, noteReviewPrompt } from "./BotNoteReviewPrompt.ts";
 import * as BotStore from "./BotStore.ts";
 
-const TURNS_BETWEEN_REVIEWS = 10;
+const TURNS_BETWEEN_REVIEWS = 12;
 const FIRST_REVIEW_RUNS = 20;
 const MAX_REVIEW_RUNS = 60;
 const MAX_MESSAGE_CHARS = 4_000;
@@ -255,7 +254,6 @@ export const make = Effect.gen(function* () {
   const store = yield* BotStore.BotStore;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const settings = yield* ServerSettings.ServerSettingsService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const textGeneration = yield* TextGeneration.TextGeneration;
 
@@ -409,10 +407,8 @@ export const make = Effect.gen(function* () {
     const reviews = yield* FiberMap.make<BotId>();
     const onRunEnded = Effect.fnUntraced(
       function* (run: OrchestrationV2Run) {
-        const { botNoteReviewBotIds } = yield* settings.getSettings;
-        if (botNoteReviewBotIds.length === 0) return;
         const bot = Option.getOrUndefined(yield* store.findByThreadId(run.threadId));
-        if (bot === undefined || !botNoteReviewBotIds.includes(bot.id)) return;
+        if (bot === undefined) return;
         const message = (yield* projections.getMessagesById(run.threadId, [run.userMessageId])).get(
           run.userMessageId,
         );

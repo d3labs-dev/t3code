@@ -28,7 +28,6 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { primaryBot } from "./Bot.testFixtures.ts";
 import * as BotNoteReviews from "./BotNoteReviews.ts";
@@ -149,7 +148,7 @@ const threadCreated: OrchestrationV2DomainEvent = {
   },
 };
 
-it.effect("checks after 10 turns the user started, across a restart", () =>
+it.effect("checks any Bot at the 12th turn the user started, across a restart", () =>
   Effect.gen(function* () {
     const sink = yield* EventSink.EventSinkV2;
     const store = yield* BotStore.BotStore;
@@ -207,11 +206,11 @@ it.effect("checks after 10 turns the user started, across a restart", () =>
 
     yield* serve(
       Effect.gen(function* () {
-        for (let minute = 1; minute <= 9; minute += 1) yield* endTurn(minute);
-        assert.strictEqual(yield* endTurn(10, peer), 9);
+        for (let minute = 1; minute <= 11; minute += 1) yield* endTurn(minute);
+        assert.strictEqual(yield* endTurn(12, peer), 11);
         assert.strictEqual(
-          yield* endTurn(11, { scheduledTaskId: ScheduledTaskId.make("daily") }),
-          9,
+          yield* endTurn(13, { scheduledTaskId: ScheduledTaskId.make("daily") }),
+          11,
         );
       }),
     );
@@ -220,21 +219,21 @@ it.effect("checks after 10 turns the user started, across a restart", () =>
     yield* serve(
       Effect.gen(function* () {
         // The Bot starts another turn before the model answers, so this check saves nothing.
-        whileModelWorks = turn(13, "running", peer);
+        whileModelWorks = turn(15, "running", peer);
         const cardAnswer: Sender = { id: MessageId.make("card-answer:1"), createdBy: "agent" };
-        assert.strictEqual(yield* endTurn(12, cardAnswer), 10);
+        assert.strictEqual(yield* endTurn(14, cardAnswer), 12);
         yield* Queue.take(ended);
         assert.lengthOf(yield* reviews, 0);
 
         whileModelWorks = [];
-        assert.strictEqual(yield* endTurn(13, peer), 10);
+        assert.strictEqual(yield* endTurn(15, peer), 12);
         yield* Queue.take(ended);
         assert.lengthOf(yield* reviews, 1);
-        assert.include(prompts.at(-1), "USER: Message 9");
-        assert.include(prompts.at(-1), "T3 OR ANOTHER BOT: Message 10");
+        assert.include(prompts.at(-1), "USER: Message 11");
+        assert.include(prompts.at(-1), "T3 OR ANOTHER BOT: Message 12");
 
-        assert.strictEqual(yield* endTurn(9), 0);
-        assert.strictEqual(yield* endTurn(14), 1);
+        assert.strictEqual(yield* endTurn(11), 0);
+        assert.strictEqual(yield* endTurn(16), 1);
       }),
     );
     assert.lengthOf(prompts, 2);
@@ -247,7 +246,6 @@ it.effect("checks after 10 turns the user started, across a restart", () =>
           { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
         ),
         BotStore.layerMemory,
-        ServerSettings.layerTest({ botNoteReviewBotIds: [primaryBot.id] }),
         Layer.effect(
           ProviderRegistry.ProviderRegistry,
           Effect.map(ProviderRegistry.ProviderRegistry, (registry) => ({
