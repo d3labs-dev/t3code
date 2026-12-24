@@ -79,6 +79,7 @@ export function FoldHeader(props: {
   readonly onToggle: () => void;
   readonly color: string;
   readonly inset: number;
+  readonly minHeight?: number;
 }) {
   const theme = useTheme();
   const { color } = props;
@@ -89,7 +90,7 @@ export function FoldHeader(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
-        minHeight: SHELF_MIN_HEIGHT,
+        minHeight: props.minHeight ?? SHELF_MIN_HEIGHT,
         paddingLeft: props.inset,
         paddingRight: props.inset,
       }}

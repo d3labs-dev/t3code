@@ -8,9 +8,15 @@ import {
   matchesBotSearch,
   type ScopedBotEntry,
 } from "@t3tools/client-runtime/state/bots";
-import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
+import {
+  flattenThemeColor,
+  themeColorContrastRatio,
+  themeColorWithAlpha,
+} from "@t3tools/shared/mobileTheme";
+import { lookOf, showingPlaylist } from "@t3tools/shared/phoneBackground";
 import { msg } from "gt-i18n";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
+import { Platform } from "nitro-ui-core";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -27,15 +33,21 @@ import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
-import { useTheme } from "../../ui/theme.ts";
+import { type Theme, useTheme } from "../../ui/theme.ts";
 import { useTextRoles } from "../../ui/typography.ts";
 import { impactHaptic, setLongPressAction } from "../../ui/uikit.ts";
 import { FoldHeader, HomeEmptyState } from "../home/ThreadListParts.tsx";
+import { currentMeasureAtom, shownBackgroundAtom } from "../phone-background/phoneBackground.ts";
 import { attentionAtom } from "./botActivity.ts";
 import { BotAvatar } from "./BotAvatar.tsx";
 import { runBotCommand } from "./botCommands.ts";
 
 const NEW_BOT_SIZE = 56;
+/** Puts the avatar 20 from the edge, past the page inset and the panel border. */
+const ROW_INSET = 11;
+const PANEL_ROWS = { paddingBottom: 6 } as const;
+/** Android's compose button makes a Bot here instead. */
+const DRAWS_NEW_BOT = Platform.OS === "ios";
 
 const keyOf = ({ environmentId, bot }: ScopedBotEntry) => botKey(environmentId, bot.id);
 
@@ -49,7 +61,10 @@ export function BotsScreen() {
   const inSidebar = splitRole === "sidebar" && splitExpanded;
   const openChat = useSelectedSplitDetail("Bots")?.params.threadId;
   const newBotBottom = useFloatingBottom(16);
-  const bottomPadding = useListBottomPadding(16, newBotBottom + NEW_BOT_SIZE + 16);
+  const bottomPadding = useListBottomPadding(
+    16,
+    DRAWS_NEW_BOT ? newBotBottom + NEW_BOT_SIZE + 16 : 0,
+  );
   const environments = useAtomValue(workspaceConnections.environmentsAtom);
   const index = useAtomValue(botsEnvironment.indexAtom);
   const pending = useAtomValue(botsEnvironment.rosterPendingAtom);
@@ -68,6 +83,7 @@ export function BotsScreen() {
   );
   const named = groups.some((group) => group.name !== null);
   const background = inSidebar ? theme.drawer : theme.screen;
+  const panels = usePanelLooks();
 
   const toggle = (group: string) =>
     setFolded((current) => {
@@ -114,66 +130,116 @@ export function BotsScreen() {
         />
       ) : (
         <ScrollPage
-          gap={16}
+          gap={10}
           paddingTop={12}
           paddingBottom={bottomPadding}
-          paddingHorizontal={16}
+          paddingHorizontal={8}
           background={background}
         >
           {waiting.length === 0 ? null : (
-            <View layout={{ gap: 8 }}>
+            <Panel look={panels.group}>
               <Text
                 fontSize={size("footnote")}
                 fontWeight="medium"
-                color={theme.muted}
-                layout={{ paddingLeft: 16 }}
+                color={roleColor(theme)}
+                layout={{ paddingLeft: ROW_INSET, paddingTop: 12, paddingBottom: 10 }}
               >
                 {m(msg("Waiting on you"))}
               </Text>
-              <View>{waiting.map(row)}</View>
-            </View>
+              <View layout={PANEL_ROWS}>{waiting.map(row)}</View>
+            </Panel>
           )}
-          {primary === null ? null : row(primary)}
+          {primary === null ? null : <Panel look={panels.first}>{row(primary)}</Panel>}
           {groups.map((group) => {
             const key = group.name ?? "";
             const open = !named || !folded.has(key);
             return (
-              <View key={key}>
+              <Panel key={key} look={panels.group}>
                 {named ? (
                   <FoldHeader
                     title={group.name ?? m(msg("Ungrouped"))}
                     count={group.bots.length}
                     expanded={open}
                     onToggle={() => toggle(key)}
-                    color={theme.muted}
-                    inset={16}
+                    color={roleColor(theme)}
+                    inset={ROW_INSET}
+                    minHeight={48}
                   />
                 ) : null}
-                {open ? group.bots.map(row) : null}
-              </View>
+                {open ? <View layout={PANEL_ROWS}>{group.bots.map(row)}</View> : null}
+              </Panel>
             );
           })}
           {archived.length === 0 ? null : (
-            <View>
+            <Panel look={panels.group}>
               <FoldHeader
                 title={m(msg({ context: "Bots put away" })`Archived`)}
                 count={archived.length}
                 expanded={showsArchived}
                 onToggle={() => setShowsArchived((shown) => !shown)}
-                color={theme.muted}
-                inset={16}
+                color={roleColor(theme)}
+                inset={ROW_INSET}
+                minHeight={48}
               />
-              {showsArchived ? archived.map(row) : null}
-            </View>
+              {showsArchived ? <View layout={PANEL_ROWS}>{archived.map(row)}</View> : null}
+            </Panel>
           )}
         </ScrollPage>
       )}
-      {environments.length === 0 ? null : (
+      {!DRAWS_NEW_BOT || environments.length === 0 ? null : (
         <NewBotButton
           bottom={newBotBottom}
           onPress={() => selectSplitDetail(navigation, splitRole, "NewBot", undefined)}
         />
       )}
+    </View>
+  );
+}
+
+/** Roles and headings: quieter than names, and readable on a panel over a picture. */
+const roleColor = (theme: Theme) => themeColorWithAlpha(theme.foreground, 0.9);
+
+/**
+ * See-through tints of the page. They get stronger, and the first Bot's darker, only as far as
+ * roles need on the patches of the picture nearest their own color.
+ */
+function usePanelLooks() {
+  const theme = useTheme();
+  const shown = useAtomValue(shownBackgroundAtom);
+  const tone = useAtomValue(currentMeasureAtom)?.tone;
+  const page = theme.screenSolid;
+  let patch = page;
+  if (shown && tone) {
+    const gray = Math.round(255 * (theme.appearance === "dark" ? tone.highlights : tone.shadows));
+    const { opacity } = lookOf(showingPlaylist(shown), tone, theme.appearance);
+    patch = flattenThemeColor(`rgba(${gray}, ${gray}, ${gray}, ${opacity / 100})`, page);
+  }
+  const look = (tint: string, alpha: number, border: number) => ({
+    background: themeColorWithAlpha(tint, alpha),
+    borderColor: themeColorWithAlpha(theme.foreground, border),
+  });
+  const looks = (strength: number, blend: number) => {
+    const lighter = flattenThemeColor(themeColorWithAlpha(theme.secondaryFill, blend), page);
+    return { group: look(page, strength, 0.1), first: look(lighter, strength, 0.14) };
+  };
+  const strongest = looks(0.7, 0.4);
+  const readable = [looks(0.48, 1), looks(0.58, 0.7)].find(({ first }) => {
+    const surface = flattenThemeColor(first.background, patch);
+    return themeColorContrastRatio(flattenThemeColor(roleColor(theme), surface), surface) >= 4.5;
+  });
+  return readable ?? strongest;
+}
+
+function Panel(props: {
+  readonly look: ReturnType<typeof usePanelLooks>["group"];
+  readonly children: ReactNode;
+}) {
+  return (
+    <View
+      layout={{ borderWidth: 1, overflow: "hidden" }}
+      style={{ ...props.look, cornerRadius: 24 }}
+    >
+      {props.children}
     </View>
   );
 }
@@ -281,19 +347,15 @@ function BotRow(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: 12,
-        minHeight: 64,
-        paddingLeft: 16,
-        paddingRight: 16,
+        minHeight: props.featured ? 70 : 64,
+        paddingLeft: ROW_INSET,
+        paddingRight: 13,
         paddingTop: 10,
         paddingBottom: 10,
       }}
       style={{
         cornerRadius: 16,
-        background: props.selected
-          ? theme.splitSelection
-          : props.featured
-            ? themeColorWithAlpha(theme.foreground, 0.05)
-            : theme.screenClear,
+        background: props.selected ? theme.splitSelection : theme.screenClear,
       }}
     >
       <BotAvatar
@@ -308,7 +370,7 @@ function BotRow(props: {
           <Text
             fontSize={size("body")}
             fontWeight={bot.isPrimary ? "bold" : "medium"}
-            color={archived ? theme.muted : theme.foreground}
+            color={archived ? roleColor(theme) : theme.foreground}
             numberOfLines={1}
             layout={{ flexShrink: 1 }}
           >
@@ -317,7 +379,7 @@ function BotRow(props: {
           {bot.muted ? <Icon name="eye.slash" size={13} color={theme.iconMuted} /> : null}
         </View>
         {archived || subtitle === null ? null : (
-          <Text fontSize={size("footnote")} color={theme.muted} numberOfLines={1}>
+          <Text fontSize={size("footnote")} color={roleColor(theme)} numberOfLines={1}>
             {subtitle}
           </Text>
         )}

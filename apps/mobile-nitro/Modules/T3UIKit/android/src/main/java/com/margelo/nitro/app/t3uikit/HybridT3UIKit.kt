@@ -435,6 +435,9 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
     onPress: Callback<() -> Unit>,
   ) {
     composeTabCallback = onPress
+    val context = AndroidHost.context
+    val icon = if (systemImage == "plus") "ic_t3_plus" else "ic_t3_compose"
+    AndroidNavigationChrome.composeIcon = context.resources.getIdentifier(icon, "drawable", context.packageName)
     AndroidNavigationChrome.setComposeAction(title) { onPress.callAndForget() }
   }
 
