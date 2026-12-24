@@ -25,13 +25,12 @@ cd "$repo_root"
 vp run --filter @t3tools/mobile-nitro prepare:native
 
 cd apps/mobile-nitro/android
-# Incremental Kotlin drops classes once pnpm moves a patched package, so nothing compiled
-# earlier may survive. The slow part, the C++ in .nitro/android/cxx, is safe to reuse.
-rm -rf app/build ../.nitro/android/runtime-build ../node_modules/nitro-ui-cli/android/gradle-plugin/build
 # Release lint gates nothing the fork's checks miss. d3code.gradle builds without
 # notifications when both of the last two properties are empty, and fails when one is.
+# Incremental Kotlin drops a package's unchanged classes once pnpm moves it to a new patch folder.
 ./gradlew :app:assembleRelease \
-  --no-build-cache \
+  --build-cache \
+  -Pkotlin.incremental=false \
   -x lintVitalRelease \
   -PnitroUIAbis=arm64-v8a \
   "-PnitroVersionName=$1" \
