@@ -212,7 +212,8 @@ export class BotService extends Context.Service<
     ) => Effect.Effect<BotTaskResult, BotError>;
     /**
      * Closes a task the calling Bot received; only its target may close it, once. A retry with the
-     * same result gets the closed task.
+     * same result gets the closed task. The Bot that put a task on hold may also drop it, which
+     * wakes nobody.
      */
     readonly done: (input: BotDoneInput) => Effect.Effect<BotDoneResult, BotError>;
     /** Plain talk: opens and closes nothing. */
@@ -1815,6 +1816,22 @@ const make = Effect.gen(function* () {
     const task = Option.getOrUndefined(
       yield* store.getTask(input.taskId).pipe(Effect.mapError(failed("Couldn't read the task."))),
     );
+    if (task?.status === "held" && task.requesterBotId === target.id) {
+      const dropped = yield* store
+        .closeTask({
+          taskId: task.id,
+          from: ["held"],
+          status: "cancelled",
+          result: input.result,
+          closedAt: yield* nowIso,
+        })
+        .pipe(Effect.mapError(failed("Couldn't drop the task.")));
+      if (Option.isNone(dropped)) {
+        return yield* invalidRequest(`Task ${task.id} is no longer on hold.`);
+      }
+      yield* notifyChanged;
+      return { task: dropped.value };
+    }
     if (task?.kind !== "bot" || task.targetBotId !== target.id) {
       return yield* invalidRequest(`Task ${input.taskId} isn't one you received.`);
     }

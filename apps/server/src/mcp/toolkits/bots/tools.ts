@@ -130,7 +130,7 @@ const BotTaskTool = Tool.make("bot_task", {
 const BotDoneTool = Tool.make("bot_done", {
   ...shared,
   description:
-    "Close a task you received, once: with its result, a question that blocks it, or why you stopped. The Bot that asked gets `result` (cut at 1,000 characters) and `link`. With `userFollowedHere: true` your reply gives the user the result; otherwise that Bot tells them.",
+    "Close a task you received, once: with its result, a question that blocks it, or why you stopped. The Bot that asked gets `result` (cut at 1,000 characters) and `link`. With `userFollowedHere: true` your reply gives the user the result; otherwise that Bot tells them. Also drops a task you put on hold, waking nobody.",
   parameters: Schema.Struct(Struct.omit(BotDoneInput.fields, ["fromBotId"])),
   success: Schema.Struct({ taskId: BotDoneInput.fields.taskId, status: BotTaskStatus }),
 })

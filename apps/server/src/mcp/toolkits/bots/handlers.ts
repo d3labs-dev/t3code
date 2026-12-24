@@ -462,8 +462,11 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
     Effect.gen(function* () {
       const { bot } = yield* callingBot("bot_done");
       const bots = yield* BotService.BotService;
-      yield* bots.done({ ...input, fromBotId: bot.id }).pipe(Effect.mapError(toMcpFailure));
-      return { taskId: input.taskId, status: "done" };
+      const { task } = yield* bots
+        .done({ ...input, fromBotId: bot.id })
+        .pipe(Effect.mapError(toMcpFailure));
+      const dropped = task.requesterBotId === bot.id;
+      return { taskId: task.id, status: dropped ? "cancelled" : "done" };
     }),
   ),
   bot_message: McpToolAccess.writesEnvironment((input) =>

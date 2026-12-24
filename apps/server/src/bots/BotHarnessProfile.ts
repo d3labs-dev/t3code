@@ -216,7 +216,7 @@ const openTasksSection = (
               const brief = cut(task.brief.trim().replace(/\s+/g, " "), MAX_HELD_BRIEF_LENGTH);
               const next =
                 task.requesterBotId === bot.id
-                  ? "Start it with `bot_task` and `heldTaskId` when the user says go."
+                  ? "Start it with `bot_task` and `heldTaskId` when the user says go, or drop it with `bot_done`."
                   : "If the user has you do it, close it with `bot_done`.";
               return `- Task ${task.id} ${peer}, on hold since ${task.createdAt}: ${brief}\n  Not started. ${next}`;
             }

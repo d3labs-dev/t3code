@@ -4146,7 +4146,32 @@ it.effect("tells a Bot what its coding thread reported after the task closed, on
       const [engineer, scribe] = yield* createBots(bots, ["Engineer", "Scribe"]);
       const work = yield* sendCodingThread(harness, engineer!, "Fix checkout");
       yield* work.report("The total is fixed.", work.firstRunId);
+      const old = yield* sendCodingThread(harness, scribe!, "Old work");
+      yield* old.report("Reported weeks ago.", old.firstRunId);
       yield* harness.sentUntilFlushed(scribe!);
+      const store = yield* BotStore.BotStore;
+      // Closed before T3 recorded which run closed a task.
+      yield* store.insertTask({
+        kind: "thread",
+        id: BotTaskId.make("task:old"),
+        requesterBotId: engineer!.id,
+        targetThreadId: old.threadId,
+        watchedEnvironmentId: null,
+        watchedRunId: old.firstRunId,
+        parentTaskId: null,
+        brief: "Old work.",
+        status: "done",
+        result: "Reported weeks ago.",
+        createdAt: "2026-11-01T00:00:00.000Z",
+        closedAt: "2026-11-01T01:00:00.000Z",
+      });
+      yield* Queue.offer(harness.events, {
+        id: EventId.make("event"),
+        threadId: old.threadId,
+        occurredAt: at,
+        type: "thread.pull-request-link-updated",
+        payload: watchedPullRequest(false),
+      });
       assert.notInclude(yield* nextPrompt(engineer!), "The total is fixed.");
 
       yield* work.report("Rounded the tax too.");
@@ -4154,6 +4179,7 @@ it.effect("tells a Bot what its coding thread reported after the task closed, on
       yield* harness.flushReactor(scribe!);
 
       const told = yield* nextPrompt(engineer!);
+      assert.notInclude(told, "Reported weeks ago.");
       assert.include(told, `Coding thread "Fix checkout"`);
       assert.include(told, "Rounded the tax and added a test.");
       assert.notInclude(told, "Rounded the tax too.");
@@ -4200,6 +4226,20 @@ it.effect("holds a task both Bots see without waking either, until its requester
         userFollowedHere: false,
       });
       assert.strictEqual(closed.status, "done");
+      yield* harness.sentUntilFlushed(scribe!);
+
+      const banner = yield* hold("Add a sale banner.");
+      yield* bots.done({
+        fromBotId: lead!.id,
+        taskId: banner.id,
+        result: "The user dropped it.",
+        userFollowedHere: true,
+      });
+      yield* harness.flushReactor(scribe!);
+      for (const bot of [lead!, engineer!]) {
+        const profile = Option.getOrThrow(yield* resolveBotHarnessProfile(bot.threadId));
+        assert.notInclude(profile.dynamicContext, "Add a sale banner.");
+      }
     }),
   ),
 );

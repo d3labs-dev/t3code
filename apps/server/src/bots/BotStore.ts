@@ -305,7 +305,8 @@ export class BotStore extends Context.Service<
     }) => Effect.Effect<boolean, BotStoreError>;
     /**
      * Keeps what a coding thread reported after its task closed, for the Bot's inbox. False when
-     * the task is open, or `runId` already closed it or reported late.
+     * the task is open, `runId` already closed it or reported late, or no recorded outcome closed
+     * it, so what its thread last said may be old news.
      */
     readonly recordLateReport: (input: {
       readonly taskId: BotTaskId;
@@ -1340,7 +1341,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
       SET status = ${input.status}, result = ${input.report}, late_report_at = ${input.at},
         late_run_id = ${input.runId}
       WHERE task_id = ${input.taskId} AND kind = 'thread' AND status <> 'open'
-        AND outcome_key IS NOT ${input.outcomeKey} AND late_run_id IS NOT ${input.runId}
+        AND outcome_key <> ${input.outcomeKey} AND late_run_id IS NOT ${input.runId}
       RETURNING task_id
     `;
     return recorded.length > 0;
