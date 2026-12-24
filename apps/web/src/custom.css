@@ -397,8 +397,8 @@ html[data-theme-id="t3-chat"] {
     backdrop-filter: blur(4px) saturate(var(--glass-saturation));
   }
 
-  /* Upstream's draft tint is 4% amber, which the glass swallows. */
-  & [data-app-sidebar] .bg-warning\/4 {
+  /* Upstream's draft tint is 4% or 8% amber, which the glass swallows. */
+  & [data-app-sidebar] :is(.bg-warning\/4, .bg-warning\/8) {
     background-color: color-mix(in srgb, var(--warning) 20%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 15%, transparent);
 

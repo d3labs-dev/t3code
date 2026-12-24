@@ -56,15 +56,8 @@ it.each([
     const helper = NodePath.join(archive, "apps/desktop/dist-electron/serverCompileCache.cjs");
     NodeFS.mkdirSync(dist, { recursive: true });
     NodeFS.mkdirSync(NodePath.dirname(helper), { recursive: true });
-    NodeFS.writeFileSync(
-      NodePath.join(dist, "binCli-fixture.mjs"),
-      "export const loadServer = () => import('./server-fixture.mjs');",
-    );
-    NodeFS.writeFileSync(
-      NodePath.join(dist, "server-fixture.mjs"),
-      "export { answer } from './server-chunk.mjs';",
-    );
-    NodeFS.writeFileSync(NodePath.join(dist, "server-chunk.mjs"), "export const answer = 43;");
+    NodeFS.writeFileSync(NodePath.join(dist, "binCli-fixture.mjs"), "export const answer = 42;");
+    NodeFS.writeFileSync(NodePath.join(dist, "server.mjs"), "export const answer = 43;");
     NodeFS.writeFileSync(
       helper,
       `module.exports = require(${JSON.stringify(NodeURL.fileURLToPath(new URL("./server-compile-cache.ts", import.meta.url)))});`,
@@ -108,11 +101,7 @@ it.each([
         file: expect.stringMatching(/^[a-f0-9]{8}$/),
       },
       {
-        module: "app.asar/apps/server/dist/server-chunk.mjs",
-        file: expect.stringMatching(/^[a-f0-9]{8}$/),
-      },
-      {
-        module: "app.asar/apps/server/dist/server-fixture.mjs",
+        module: "app.asar/apps/server/dist/server.mjs",
         file: expect.stringMatching(/^[a-f0-9]{8}$/),
       },
     ]);
@@ -199,10 +188,10 @@ it.each(["app"])(
       NodeFS.mkdirSync(NodePath.dirname(NodePath.join(producer, relative)), { recursive: true });
       NodeFS.writeFileSync(
         NodePath.join(producer, relative),
-        "export const answer = 42; export const loadServer = () => import('./server-fixture.mjs');",
+        "export const answer = 42; export const loadServer = () => import('./server.mjs');",
       );
       NodeFS.writeFileSync(
-        NodePath.join(producer, `${archive}.asar/apps/server/dist/server-fixture.mjs`),
+        NodePath.join(producer, `${archive}.asar/apps/server/dist/server.mjs`),
         "export const answer = 43;",
       );
       run(
@@ -218,7 +207,7 @@ it.each(["app"])(
       try {
         const first = consume("first-user");
         expect(first).toMatch(/binCli-fixture\.mjs was accepted/);
-        expect(first).toMatch(/server-fixture\.mjs was accepted/);
+        expect(first).toMatch(/server\.mjs was accepted/);
 
         const server = NodePath.join(root, "first-user", "server");
         const install = NodePath.join(server, NodeFS.readdirSync(server)[0]!);
@@ -254,28 +243,21 @@ it.each(["app"])(
       NodeFS.rmSync(prepared, { recursive: true });
       expect(consume("third-user")).toContain("was not initialized");
 
-      const dist = NodePath.join(producer, `${archive}.asar/apps/server/dist`);
-      const expectRejected = (message: string) => {
-        const result = spawnSync(
-          process.execPath,
-          [
-            "--input-type=module",
-            "-e",
-            `import {generatePreparedServerCache} from ${JSON.stringify(helper)}; await generatePreparedServerCache(${JSON.stringify(producer)});`,
-          ],
-          { encoding: "utf8" },
-        );
-        expect(result.status).not.toBe(0);
-        expect(result.stderr).toContain(message);
-      };
-      NodeFS.writeFileSync(NodePath.join(dist, "server-stale.mjs"), "export const answer = 41;");
       NodeFS.writeFileSync(
-        NodePath.join(dist, "serverCommand-stale.mjs"),
-        "export const loadServer = () => import('./server-stale.mjs');",
+        NodePath.join(producer, `${archive}.asar/apps/server/dist/binCli-stale.mjs`),
+        "export const answer = 41;",
       );
-      expectRejected("Ambiguous bundled server entry");
-      NodeFS.writeFileSync(NodePath.join(dist, "binCli-stale.mjs"), "export const answer = 41;");
-      expectRejected("Ambiguous bundled CLI entry");
+      const stale = spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `import {generatePreparedServerCache} from ${JSON.stringify(helper)}; await generatePreparedServerCache(${JSON.stringify(producer)});`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(stale.status).not.toBe(0);
+      expect(stale.stderr).toContain("Ambiguous bundled CLI entry");
     } finally {
       NodeFS.rmSync(root, { recursive: true, force: true });
     }

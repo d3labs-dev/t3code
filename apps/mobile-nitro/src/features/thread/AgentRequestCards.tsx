@@ -49,11 +49,11 @@ import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
+import { Switch } from "../../ui/Switch.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, confirmAlert, promptSecrets } from "../../ui/uikit.ts";
 import { BotProposalCard } from "../bots/BotCards.tsx";
 import { RequestAsker } from "../bots/RequestAsker.tsx";
-import { Switch } from "../settings/controls.tsx";
 import { CardRequestCard } from "./CardRequestCard.tsx";
 import { HandoffRequestCard } from "./HandoffRequestCard.tsx";
 import { LinkRequestCard } from "./LinkRequestCard.tsx";
@@ -120,7 +120,8 @@ export function AgentRequestCard(props: {
       <LinkRequestCard {...card} item={item} />
     ) : null;
   return (
-    <View layout={layout}>
+    // The timeline reuses its rows, and what one card was set to must not carry over to the next.
+    <View key={item.id} layout={layout}>
       <CardSourceContext.Provider value={source}>{content}</CardSourceContext.Provider>
     </View>
   );
@@ -543,6 +544,7 @@ function PendingFeedbackRequest(props: {
           <Switch
             value={includeConversation}
             disabled={disabled}
+            accessibilityTitle={m(msg("Include the conversation"))}
             onChange={setIncludeConversation}
           />
         </View>

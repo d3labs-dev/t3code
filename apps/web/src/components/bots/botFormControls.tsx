@@ -84,6 +84,7 @@ export function useBotModelChoice(
     providers,
     selection?.instanceId ?? null,
     selection?.model ?? null,
+    { keepHiddenSelection: true },
   );
   const label =
     selection === null

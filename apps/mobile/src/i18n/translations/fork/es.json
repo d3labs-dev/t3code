@@ -8,7 +8,6 @@
   "19811c8558a8396a": ["Ahora: ", ["text"]],
   "54fb553b302320a9": "Copiar texto anterior",
   "a3bbbf319e38df99": "Elige una opción de arriba",
-  "f0974c4ebb196184": "Escribe tu respuesta",
   "8de7a40d851b1df9": "Escribe tu propia respuesta",
   "5df4ae7aee07f400": "Siguiente pregunta",
   "b81daff902d87761": "Pregunta anterior",
@@ -62,14 +61,12 @@
   "090e7070ddac5217": "Buscando actualizaciones…",
   "f8e216c54534bd9a": "Instalar actualización",
   "ff98238d55935e08": "No se pudo buscar actualizaciones",
-  "bc180ba81f137d59": "Actualización disponible",
   "5db7e8d4da665805": [
     ["version"],
     " está lista para descargar (",
     ["size"],
     "). El instalador de Android se abre cuando termina la descarga."
   ],
-  "7c16da895b8f6c2a": "Actualizar",
   "e583ceb50ad7d9b7": [
     [
       "count",

@@ -8,7 +8,6 @@
   "19811c8558a8396a": ["Novo: ", ["text"]],
   "54fb553b302320a9": "Copiar texto antigo",
   "a3bbbf319e38df99": "Escolha uma opção acima",
-  "f0974c4ebb196184": "Digite sua resposta",
   "8de7a40d851b1df9": "Digite sua própria resposta",
   "5df4ae7aee07f400": "Próxima pergunta",
   "b81daff902d87761": "Pergunta anterior",
@@ -62,7 +61,6 @@
   "090e7070ddac5217": "Verificando atualizações…",
   "f8e216c54534bd9a": "Instalar atualização",
   "ff98238d55935e08": "Falha ao verificar atualizações",
-  "bc180ba81f137d59": "Atualização disponível",
   "5db7e8d4da665805": [
     "A versão ",
     ["version"],
@@ -70,7 +68,6 @@
     ["size"],
     "). O instalador do Android abre quando o download termina."
   ],
-  "7c16da895b8f6c2a": "Atualizar",
   "e583ceb50ad7d9b7": [
     [
       "count",
