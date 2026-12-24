@@ -13,17 +13,28 @@ const MAX_IDLE_PAGES_PER_UPDATE = 8;
 
 type ListedThread = Pick<EnvironmentThreadShell, "environmentId" | "id" | "settledOverride"> &
   Parameters<typeof isThreadRunWorking>[0] &
-  Parameters<typeof effectiveSnoozed>[0];
+  Parameters<typeof effectiveSnoozed>[0] & {
+    readonly source: Pick<EnvironmentThreadShell["source"], "pendingRequests">;
+  };
+
+interface IdleThread extends ScopedThreadRef {
+  /** It stopped to ask the user something, rather than finished. */
+  readonly waiting: boolean;
+}
 
 interface SeenThread {
   readonly environmentId: EnvironmentId;
   readonly working: boolean;
   readonly runId: string | null;
   readonly finished: boolean;
+  readonly requestId: string | null;
 }
 
+const newestRequestId = (thread: ListedThread) => thread.source.pendingRequests.at(-1)?.id ?? null;
+
 /**
- * The listed threads that stopped working since `seen`, newest first, and the next `seen`.
+ * The listed threads that stopped working or asked something new since `seen`, and the next
+ * `seen`. Threads waiting on the user come first, then the newest.
  * An environment's first rows are never returned: at launch that is every row. A finished row that
  * joins them later started and finished since, and one that leaves the list keeps its last state.
  */
@@ -33,7 +44,7 @@ export function threadsThatWentIdle(
   now: string,
 ): {
   readonly seen: ReadonlyMap<string, SeenThread>;
-  readonly idle: ReadonlyArray<ScopedThreadRef>;
+  readonly idle: ReadonlyArray<IdleThread>;
 } {
   const next = new Map(seen);
   const listed = new Set(Array.from(seen.values(), (thread) => thread.environmentId));
@@ -44,14 +55,18 @@ export function threadsThatWentIdle(
     const working = isThreadRunWorking(thread);
     const runId = thread.latestRun?.runId ?? null;
     const finished = (thread.latestRun?.completedAt ?? null) !== null;
+    const requestId = newestRequestId(thread);
     const previous = seen.get(key);
-    next.set(key, { environmentId: thread.environmentId, working, runId, finished });
+    next.set(key, { environmentId: thread.environmentId, working, runId, finished, requestId });
     if (working) continue;
     // A run can start, or resume from a pause, and finish between two updates.
     const unchanged =
       previous === undefined
         ? !finished || !listed.has(thread.environmentId)
-        : !previous.working && previous.runId === runId && previous.finished === finished;
+        : !previous.working &&
+          previous.runId === runId &&
+          previous.finished === finished &&
+          (requestId === null || previous.requestId === requestId);
     if (unchanged) continue;
     if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now })) continue;
     idle.push(thread);
@@ -60,21 +75,30 @@ export function threadsThatWentIdle(
   return {
     seen: next,
     idle: idle
-      .sort((left, right) => finishedAt(right).localeCompare(finishedAt(left)))
+      .map((thread) => ({ thread, waiting: newestRequestId(thread) !== null }))
+      .sort(
+        (left, right) =>
+          Number(right.waiting) - Number(left.waiting) ||
+          finishedAt(right.thread).localeCompare(finishedAt(left.thread)),
+      )
       .slice(0, MAX_IDLE_PAGES_PER_UPDATE)
-      .map((thread) => ({ environmentId: thread.environmentId, threadId: thread.id })),
+      .map(({ thread, waiting }) => ({
+        environmentId: thread.environmentId,
+        threadId: thread.id,
+        waiting,
+      })),
   };
 }
 
 /**
- * Calls `save` for each listed thread as it stops working, whatever screen shows, so its latest
- * page is on the device before the user opens it. Returns the stop.
+ * Calls `save` for each listed thread as it stops working or asks the user something, whatever
+ * screen shows, so its latest page is on the device before the user opens it. Returns the stop.
  */
 export function startIdleThreadPageSaver(input: {
   readonly registry: AtomRegistry.AtomRegistry;
   /** The rows a thread list can show: no archived rows and no subagents shown under a parent. */
   readonly threadsAtom: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>;
-  readonly save: (ref: ScopedThreadRef) => void;
+  readonly save: (thread: IdleThread) => void;
 }): () => void {
   let seen: ReadonlyMap<string, SeenThread> = new Map();
   const update = (threads: ReadonlyArray<EnvironmentThreadShell>) => {

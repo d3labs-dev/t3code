@@ -438,6 +438,24 @@ const PROJECTION_WITH_QUESTION = {
   turnItems: [QUESTION_CARD],
 };
 
+const RUNNING_RUN: OrchestrationV2ThreadProjection["runs"][number] = {
+  id: RunId.make("run-running"),
+  threadId: THREAD_ID,
+  ordinal: 1,
+  providerInstanceId: BASE_PROJECTION.thread.providerInstanceId,
+  modelSelection: BASE_PROJECTION.thread.modelSelection,
+  providerThreadId: null,
+  userMessageId: MessageId.make("message-running"),
+  rootNodeId: null,
+  activeAttemptId: null,
+  status: "running",
+  requestedAt: v2Now,
+  startedAt: v2Now,
+  completedAt: null,
+  checkpointId: null,
+  contextHandoffId: null,
+};
+
 const questionResolved = (sequence: number): OrchestrationV2ThreadStreamItem => ({
   kind: "event",
   sequence,
@@ -2296,6 +2314,41 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
+  it.effect("shows the question a chat asked after the user left it as soon as it reopens", () =>
+    Effect.gen(function* () {
+      const page = (
+        snapshotSequence: number,
+        projection: OrchestrationV2ThreadProjection,
+      ): ThreadSnapshotLoadResult => ({
+        _tag: "present",
+        snapshot: { snapshotSequence, projection },
+        history: { historyCursor: "opaque-cursor", hasMoreHistory: true },
+      });
+      const harness = yield* makeHarness({
+        socketSnapshots: true,
+        httpSnapshots: [
+          page(1, BASE_PROJECTION),
+          page(11, { ...PROJECTION_WITH_QUESTION, runs: [RUNNING_RUN] }),
+        ],
+      });
+      const ref = { environmentId: TARGET.environmentId, threadId: THREAD_ID };
+      const threads = yield* harness.threads;
+      yield* threads.changes(ref).pipe(
+        Stream.filter((value) => value.status === "live"),
+        Stream.runHead,
+      );
+
+      yield* threads.saveLatestPage(ref, { waiting: true });
+
+      const reopened = yield* threads.changes(ref).pipe(Stream.runHead);
+      expect(Option.getOrThrow(Option.getOrThrow(reopened).data)).toMatchObject({
+        runtimeRequests: [PENDING_QUESTION],
+        turnItems: [QUESTION_CARD],
+      });
+      expect(yield* Ref.get(harness.backgroundSaves)).toMatchObject([{ snapshotSequence: 11 }]);
+    }),
+  );
+
   it.effect("falls back to the socket when the HTTP snapshot is only unavailable", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
@@ -2428,25 +2481,7 @@ describe("EnvironmentThreads", () => {
       const harness = yield* makeHarness().pipe(Effect.provideService(Scope.Scope, scope));
       const running: OrchestrationV2ThreadProjection = {
         ...BASE_PROJECTION,
-        runs: [
-          {
-            id: RunId.make("run-running"),
-            threadId: THREAD_ID,
-            ordinal: 1,
-            providerInstanceId: BASE_PROJECTION.thread.providerInstanceId,
-            modelSelection: BASE_PROJECTION.thread.modelSelection,
-            providerThreadId: null,
-            userMessageId: MessageId.make("message-running"),
-            rootNodeId: null,
-            activeAttemptId: null,
-            status: "running",
-            requestedAt: v2Now,
-            startedAt: v2Now,
-            completedAt: null,
-            checkpointId: null,
-            contextHandoffId: null,
-          },
-        ],
+        runs: [RUNNING_RUN],
       };
       yield* Queue.offer(harness.inputs, snapshot(running, 4));
       yield* Queue.offer(harness.inputs, titleUpdated("Streaming update", 5));
