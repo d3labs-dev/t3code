@@ -86,17 +86,15 @@ export interface QueuedPeerMessage {
 const [BotPeerTask, BotThreadTask] = BotTask.members;
 
 /** A task as the reactor reads it: a coding-thread task also names the latest run it was sent. */
-const StoredTask = Schema.Union([
-  BotPeerTask,
-  Schema.Struct({
-    ...BotThreadTask.fields,
-    watchedRunId: RunId,
-    /** The help task the Bot was serving when it sent the thread work, if any. */
-    parentTaskId: Schema.NullOr(BotTaskId),
-  }),
-]);
+const StoredThreadTask = Schema.Struct({
+  ...BotThreadTask.fields,
+  watchedRunId: RunId,
+  /** The help task the Bot was serving when it sent the thread work, if any. */
+  parentTaskId: Schema.NullOr(BotTaskId),
+});
+const StoredTask = Schema.Union([BotPeerTask, StoredThreadTask]);
 export type StoredTask = typeof StoredTask.Type;
-export type ThreadTask = Extract<StoredTask, { readonly kind: "thread" }>;
+export type ThreadTask = typeof StoredThreadTask.Type;
 
 /**
  * An outcome the user hasn't heard about: `owedRunId` is the run in the owner Bot's thread that
@@ -119,12 +117,22 @@ const QuietMessageRow = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
-/** A message a peer Bot sent without waking this one. */
-export interface BotInboxItem {
-  readonly at: IsoDateTime;
-  readonly fromBotId: BotId;
-  readonly text: string;
-}
+/** The latest report of a coding thread that went on after its task closed. */
+const LateReportRow = Schema.Struct({
+  threadId: ThreadId,
+  text: Schema.String,
+  at: IsoDateTime,
+});
+
+/** What reached a Bot without waking it: a peer's message, or a coding thread's late report. */
+export type BotInboxItem =
+  | {
+      readonly kind: "message";
+      readonly at: IsoDateTime;
+      readonly fromBotId: BotId;
+      readonly text: string;
+    }
+  | ({ readonly kind: "lateReport" } & typeof LateReportRow.Type);
 
 const BOT_COLUMNS = `
   bot_id AS "id",
@@ -162,7 +170,11 @@ const TASK_COLUMNS = `
 `;
 
 // A blocked Bot task still waits on its target's `bot_done`; a blocked coding-thread task is final.
-const UNFINISHED_TASK = "(status = 'open' OR (status = 'blocked' AND kind = 'bot'))";
+const UNFINISHED_TASK = "(status IN ('held', 'open') OR (status = 'blocked' AND kind = 'bot'))";
+
+/** Leaves out a task whose result its target is still telling the user. */
+const AWAITS_RESULT =
+  "((status = 'open' AND result IS NULL) OR (status = 'blocked' AND kind = 'bot'))";
 
 const STORED_TASK_COLUMNS = `${TASK_COLUMNS}, watched_run_id AS "watchedRunId"`;
 
@@ -226,7 +238,7 @@ export class BotStore extends Context.Service<
     readonly listIconRules: (options: {
       readonly includeArchived: boolean;
     }) => Effect.Effect<BotIconRulesResult, BotStoreError>;
-    /** Cancels the open and blocked tasks sent to the bot, then removes it with the tasks it sent. */
+    /** Cancels the unfinished tasks sent to the bot, then removes it with the tasks it sent. */
     readonly delete: (botId: BotId, closedAt: IsoDateTime) => Effect.Effect<void, BotStoreError>;
     readonly get: (botId: BotId) => Effect.Effect<Option.Option<BotRecord>, BotStoreError>;
     readonly findBySlug: (slug: BotSlug) => Effect.Effect<Option.Option<BotRecord>, BotStoreError>;
@@ -258,6 +270,14 @@ export class BotStore extends Context.Service<
     readonly listStaleTasks: (
       now: IsoDateTime,
     ) => Effect.Effect<ReadonlyArray<BotTask>, BotStoreError>;
+    /**
+     * Opens a held task as `task`, a new round from its `createdAt`. False when it isn't held, so
+     * it starts once.
+     */
+    readonly startHeldTask: (
+      task: Extract<StoredTask, { readonly kind: "bot" }>,
+      staleAfterMinutes?: number,
+    ) => Effect.Effect<boolean, BotStoreError>;
     /** Records that a stale task woke its Bots; false when an earlier pass already did. */
     readonly markStaleWoken: (input: {
       readonly taskId: BotTaskId;
@@ -282,6 +302,19 @@ export class BotStore extends Context.Service<
       readonly status: Extract<BotTaskStatus, "done" | "blocked">;
       readonly result: string | null;
       readonly closedAt: IsoDateTime;
+    }) => Effect.Effect<boolean, BotStoreError>;
+    /**
+     * Keeps what a coding thread reported after its task closed, for the Bot's inbox. False when
+     * the task is open, `runId` already closed it or reported late, or no recorded outcome closed
+     * it, so what its thread last said may be old news.
+     */
+    readonly recordLateReport: (input: {
+      readonly taskId: BotTaskId;
+      readonly outcomeKey: string;
+      readonly runId: RunId;
+      readonly status: Extract<BotTaskStatus, "done" | "blocked">;
+      readonly report: string;
+      readonly at: IsoDateTime;
     }) => Effect.Effect<boolean, BotStoreError>;
     /** Records the run in the Bot's thread that now owes the user a text about the task's outcome. */
     readonly recordOwedRun: (input: {
@@ -317,7 +350,7 @@ export class BotStore extends Context.Service<
       readonly from: ReadonlyArray<BotTaskStatus>;
       readonly status: BotTaskStatus;
       readonly result: string | null;
-      readonly closedAt: IsoDateTime;
+      readonly closedAt: IsoDateTime | null;
     }) => Effect.Effect<Option.Option<BotTask>, BotStoreError>;
     /** Tasks the Bot requested or received, newest first. */
     readonly listTasksForBot: (
@@ -334,6 +367,10 @@ export class BotStore extends Context.Service<
     readonly findOpenTasksByTargetThread: (
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<StoredTask>, BotStoreError>;
+    /** Every Bot's task on a coding thread here, open or closed. */
+    readonly listThreadTasks: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<ThreadTask>, BotStoreError>;
     /** Open tasks whose runs end here. */
     readonly listOpenTasks: () => Effect.Effect<ReadonlyArray<StoredTask>, BotStoreError>;
     /**
@@ -345,7 +382,8 @@ export class BotStore extends Context.Service<
       requesterBotId: BotId,
     ) => Effect.Effect<ReadonlyArray<BotTask>, BotStoreError>;
     /**
-     * The newest open tasks the Bot requested or received, oldest first, and how many older ones.
+     * The newest open and held tasks the Bot requested or received, oldest first, and how many
+     * older ones.
      * A blocked Bot task still waits on its target's `bot_done`; a blocked coding-thread task is
      * final.
      */
@@ -425,6 +463,10 @@ const migrateColumns = Effect.fn("BotStore.migrateColumns")(function* (sql: SqlC
       }
       if (!(yield* hasColumn(sql, "bot_tasks", "outcome_key"))) {
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN outcome_key TEXT`;
+      }
+      if (!(yield* hasColumn(sql, "bot_tasks", "late_report_at"))) {
+        yield* sql`ALTER TABLE bot_tasks ADD COLUMN late_report_at TEXT`;
+        yield* sql`ALTER TABLE bot_tasks ADD COLUMN late_run_id TEXT`;
       }
       if (!(yield* hasColumn(sql, "bot_tasks", "outcome_run_id"))) {
         yield* sql`ALTER TABLE bot_tasks ADD COLUMN outcome_run_id TEXT`;
@@ -562,6 +604,8 @@ const setup = Effect.fn("BotStore.setup")(function* () {
       outcome_key TEXT,
       outcome_run_id TEXT,
       reasked_key TEXT,
+      late_report_at TEXT,
+      late_run_id TEXT,
       created_at TEXT NOT NULL,
       closed_at TEXT,
       stale_at TEXT,
@@ -829,6 +873,17 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     `,
   });
 
+  const selectThreadTasks = SqlSchema.findAll({
+    Request: ThreadId,
+    Result: StoredThreadTask,
+    execute: (threadId) => sql`
+      SELECT ${sql.literal(STORED_TASK_COLUMNS)}
+      FROM bot_tasks
+      WHERE target_thread_id = ${threadId} AND kind = 'thread' AND watched_environment_id IS NULL
+      ORDER BY created_at ASC, rowid ASC
+    `,
+  });
+
   const selectOpenTasks = SqlSchema.findAll({
     Request: Schema.Void,
     Result: StoredTask,
@@ -842,7 +897,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
 
   const openForBot = (botId: string) => sql`
     (requester_bot_id = ${botId} OR target_bot_id = ${botId})
-    AND ${sql.literal(UNFINISHED_TASK)} AND (status = 'blocked' OR result IS NULL)
+    AND (status = 'held' OR ${sql.literal(AWAITS_RESULT)})
   `;
 
   const selectOpenLinkedThreadTasks = SqlSchema.findAll({
@@ -898,12 +953,28 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     `,
   });
 
+  const selectLateReports = SqlSchema.findAll({
+    Request: Schema.Struct({ botId: BotId, seenAt: Schema.String }),
+    Result: LateReportRow,
+    execute: ({ botId, seenAt }) => sql`
+      SELECT target_thread_id AS "threadId", result AS "text", late_report_at AS "at"
+      FROM bot_tasks
+      WHERE requester_bot_id = ${botId} AND late_report_at > ${seenAt}
+      ORDER BY late_report_at DESC, rowid DESC
+      LIMIT ${INBOX_LIMIT}
+    `,
+  });
+
   const selectInboxCount = SqlSchema.findOne({
     Request: Schema.Struct({ botId: BotId, seenAt: Schema.String }),
     Result: Schema.Struct({ count: Schema.Number }),
     execute: ({ botId, seenAt }) => sql`
-      SELECT COUNT(*) AS "count" FROM bot_messages
-      WHERE to_bot_id = ${botId} AND created_at > ${seenAt}
+      SELECT (
+        SELECT COUNT(*) FROM bot_messages WHERE to_bot_id = ${botId} AND created_at > ${seenAt}
+      ) + (
+        SELECT COUNT(*) FROM bot_tasks
+        WHERE requester_bot_id = ${botId} AND late_report_at > ${seenAt}
+      ) AS "count"
     `,
   });
 
@@ -1153,7 +1224,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
         sql`
           UPDATE bot_tasks
           SET status = 'cancelled', closed_at = ${closedAt}
-          WHERE status IN ('open', 'blocked') AND target_bot_id = ${botId}
+          WHERE status IN ('held', 'open', 'blocked') AND target_bot_id = ${botId}
         `,
         sql`DELETE FROM bots WHERE bot_id = ${botId}`,
       ]),
@@ -1188,6 +1259,20 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     return inserted.length > 0;
   }, mapError("insertTask"));
 
+  const startHeldTask: BotStore["Service"]["startHeldTask"] = Effect.fn("BotStore.startHeldTask")(
+    function* (task, staleAfterMinutes = BOT_TASK_DEFAULT_STALE_AFTER_MINUTES) {
+      const started = yield* sql`
+        UPDATE bot_tasks
+        SET status = 'open', parent_task_id = ${task.parentTaskId}, brief = ${task.brief},
+          created_at = ${task.createdAt}, stale_at = ${staleAtFor(task.createdAt, staleAfterMinutes)}
+        WHERE task_id = ${task.id} AND status = 'held'
+        RETURNING task_id
+      `;
+      return started.length > 0;
+    },
+    mapError("startHeldTask"),
+  );
+
   const decodeStoredTasks = Schema.decodeUnknownEffect(Schema.Array(StoredTask));
 
   const openThreadTask: BotStore["Service"]["openThreadTask"] = Effect.fn(
@@ -1218,6 +1303,8 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
         closed_at = NULL,
         outcome_key = NULL,
         outcome_run_id = NULL,
+        late_report_at = NULL,
+        late_run_id = NULL,
         stale_at = excluded.stale_at,
         stale_woken_at = NULL
       WHERE bot_tasks.watched_run_id IS NOT excluded.watched_run_id
@@ -1245,6 +1332,20 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     `;
     return claimed.length > 0;
   }, mapError("claimThreadOutcome"));
+
+  const recordLateReport: BotStore["Service"]["recordLateReport"] = Effect.fn(
+    "BotStore.recordLateReport",
+  )(function* (input) {
+    const recorded = yield* sql`
+      UPDATE bot_tasks
+      SET status = ${input.status}, result = ${input.report}, late_report_at = ${input.at},
+        late_run_id = ${input.runId}
+      WHERE task_id = ${input.taskId} AND kind = 'thread' AND status <> 'open'
+        AND outcome_key <> ${input.outcomeKey} AND late_run_id IS NOT ${input.runId}
+      RETURNING task_id
+    `;
+    return recorded.length > 0;
+  }, mapError("recordLateReport"));
 
   const recordOwedRun: BotStore["Service"]["recordOwedRun"] = Effect.fn("BotStore.recordOwedRun")(
     function* (input) {
@@ -1309,7 +1410,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     execute: (now) => sql`
       SELECT ${sql.literal(TASK_COLUMNS)} FROM bot_tasks
       WHERE stale_woken_at IS NULL AND stale_at <= ${now}
-        AND ${sql.literal(UNFINISHED_TASK)}
+        AND ${sql.literal(AWAITS_RESULT)}
       ORDER BY stale_at ASC
     `,
   });
@@ -1367,6 +1468,12 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     return yield* selectOpenTasksByTargetThread(threadId).pipe(NodeSqliteClient.readOnly);
   }, mapError("findOpenTasksByTargetThread"));
 
+  const listThreadTasks: BotStore["Service"]["listThreadTasks"] = Effect.fn(
+    "BotStore.listThreadTasks",
+  )(function* (threadId) {
+    return yield* selectThreadTasks(threadId).pipe(NodeSqliteClient.readOnly);
+  }, mapError("listThreadTasks"));
+
   const listOpenTasks: BotStore["Service"]["listOpenTasks"] = Effect.fn("BotStore.listOpenTasks")(
     function* () {
       return yield* selectOpenTasks(undefined).pipe(NodeSqliteClient.readOnly);
@@ -1397,12 +1504,21 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
         SELECT inbox_seen_at AS "seenAt" FROM bots WHERE bot_id = ${botId}
       `.pipe(NodeSqliteClient.readOnly);
     const request = { botId, seenAt: row?.seenAt ?? "" };
-    const [messages, total] = yield* Effect.all([
+    const [messages, lateReports, total] = yield* Effect.all([
       selectQuietMessages(request),
+      selectLateReports(request),
       selectInboxCount(request),
     ]).pipe(NodeSqliteClient.readOnly);
-    const items = messages
-      .map(({ createdAt, ...message }): BotInboxItem => ({ at: createdAt, ...message }))
+    const items = [
+      ...messages.map(({ createdAt, ...message }): BotInboxItem => ({
+        kind: "message",
+        at: createdAt,
+        ...message,
+      })),
+      ...lateReports.map((report): BotInboxItem => ({ kind: "lateReport", ...report })),
+    ]
+      .sort((left, right) => right.at.localeCompare(left.at))
+      .slice(0, INBOX_LIMIT)
       .toReversed();
     return { items, olderCount: total.count - items.length };
   }, mapError("readInbox"));
@@ -1624,8 +1740,10 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     arrange,
     listGroups,
     insertTask,
+    startHeldTask,
     openThreadTask,
     claimThreadOutcome,
+    recordLateReport,
     recordOwedRun,
     findOwedByRun,
     moveOwedToReask,
@@ -1641,6 +1759,7 @@ const make = Effect.fn("BotStore.make")(function* (documentFiles: DocumentFiles 
     listTasksForBot,
     listPeerTasks,
     findOpenTasksByTargetThread,
+    listThreadTasks,
     listOpenLinkedThreadTasks,
     listOpenTasks,
     listAwaitedTasks,
