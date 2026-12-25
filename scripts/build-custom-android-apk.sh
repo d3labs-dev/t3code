@@ -27,8 +27,10 @@ vp run --filter @t3tools/mobile-nitro prepare:native
 cd apps/mobile-nitro/android
 # Release lint gates nothing the fork's checks miss. d3code.gradle builds without
 # notifications when both of the last two properties are empty, and fails when one is.
+# Incremental Kotlin drops a package's unchanged classes once pnpm moves it to a new patch folder.
 ./gradlew :app:assembleRelease \
   --build-cache \
+  -Pkotlin.incremental=false \
   -x lintVitalRelease \
   -PnitroUIAbis=arm64-v8a \
   "-PnitroVersionName=$1" \
