@@ -187,8 +187,13 @@ run_in_container() {
     --build-arg "VITE_PLUS_VERSION=$(sed -nE 's/^  vite-plus: ([0-9][^ ]*)$/\1/p' "$repo_root/pnpm-workspace.yaml")" \
     --build-arg "PNPM_VERSION=$(jq -r '.packageManager | sub("^pnpm@"; "")' "$repo_root/package.json")" \
     --file "$repo_root/scripts/custom-nightly-linux.Dockerfile" "$repo_root/scripts"
+  # Docker starts containers in system.slice, where the unit's Nice doesn't reach and a build gets as
+  # much CPU as the whole user session. In the user's slice these low weights rank it below the session.
   # The APK build peaks near 7 GiB; the cap keeps it from pushing the T3 server and agents into OOM.
   docker run --rm \
+    --cgroup-parent "user-$(id -u).slice" \
+    --cpu-shares 102 \
+    --blkio-weight 10 \
     --memory 12g \
     --user "$(id -u):$(id -g)" \
     --env HOME="$state_dir/home" \
