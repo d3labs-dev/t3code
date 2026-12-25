@@ -235,14 +235,16 @@ function launcherFixture() {
     root,
     source,
     write,
+    git,
     run(
       failStep = "",
       extraArgs: ReadonlyArray<string> = [],
       extraEnv: Record<string, string> = {},
+      ref: ReadonlyArray<string> = ["HEAD"],
     ) {
       return NodeChildProcess.spawnSync(
         process.execPath,
-        ["scripts/check-changed.ts", ...extraArgs, "HEAD"],
+        ["scripts/check-changed.ts", ...extraArgs, ...ref],
         {
           cwd: root,
           encoding: "utf8",
@@ -265,6 +267,23 @@ function launcherFixture() {
     },
   };
 }
+
+it("compares with the remote's default branch when that is closer than its main", () => {
+  using project = launcherFixture();
+  const { git } = project;
+  git("remote", "add", "origin", "https://example.invalid/fork.git");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  project.write("packages/example/already-on-default.ts", "export const merged = 1;\n");
+  git("add", ".");
+  git("commit", "-m", "fork change");
+  git("update-ref", "refs/remotes/origin/fork-default", "HEAD");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/fork-default");
+  project.write(project.source, "export const value = 2;\n");
+
+  const result = project.run("", [], {}, []);
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+  expect(result.stdout).toMatch(/check:changed: 1 files since \w+ \(origin\/HEAD\)/);
+});
 
 it("invalidates cached checks for same-size tracked binary edits", () => {
   using project = launcherFixture();
