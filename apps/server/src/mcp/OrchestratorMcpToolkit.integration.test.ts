@@ -160,7 +160,7 @@ describe("orchestrator MCP toolkit", () => {
       const layerConfig = ServerConfig.layerTest(process.cwd(), {
         prefix: "t3-orchestrator-mcp-toolkit-",
       }).pipe(Layer.provide(NodeServices.layer));
-      const layerSettings = ServerSettings.layerTest();
+      const layerSettings = ServerSettings.layerTest({ backgroundCompactionEnabled: false });
       const environmentId = EnvironmentId.make("environment:mcp-replay");
       const layerEnvironment = Layer.succeed(
         ServerEnvironment.ServerEnvironment,

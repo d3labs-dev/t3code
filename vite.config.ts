@@ -387,6 +387,8 @@ export default defineConfig({
                         ...TEST_EXCLUDE,
                         ...TEST_CONFIG_PACKAGES.map((dir) => `${dir}/**`),
                         "native/kde-snap-shot/**",
+                        // Fork-only: these run with `node --test`.
+                        ".github/**",
                       ],
                     },
                   },

@@ -15211,8 +15211,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.isAtMost(fullSteps, trimmedSteps * 1.25);
       }),
   );
+});
 
-  // Fork-only tests stay below so upstream syncs merge cleanly.
+// Fork-only tests stay below so upstream syncs merge cleanly. They read every thread, so they need a
+// database without the malformed rows the tests above leave behind.
+it.layer(layerTest)("ProjectionStoreV2 in the fork", (it) => {
   const MENTION_NOTICE = `${BOT_MENTION_NOTICE_PREFIX} Fix login (thread-source). This is a notice, not a task.]\n\nAsk Kelsier to review this.`;
 
   it.effect.each([

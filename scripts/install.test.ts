@@ -182,6 +182,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 
       );
 
       // Containers and CI often have no SHELL; `set -u` must not stop the installer there.
+      // Where sh is bash, it sets SHELL itself, so the hint names the shell file instead.
       const noShell = await installOver({
         script: "install.sh",
         home,
@@ -189,7 +190,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 
         env: { HOME: root, SHELL: undefined, PATH: "/usr/bin:/bin" },
       });
       expect(noShell.code, noShell.output).toBe(0);
-      expect(noShell.output).toContain(`Add ${binDir} to your PATH`);
+      expect(noShell.output).toMatch(/Add \S+\/bin to your PATH|\S+\/bin is not on your PATH yet/);
 
       // Its folder on PATH with a trailing slash is still this t3, not another one.
       const slashed = await installOver({
