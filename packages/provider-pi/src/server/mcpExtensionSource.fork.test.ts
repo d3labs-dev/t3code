@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
+import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
@@ -17,7 +17,9 @@ describe("Pi orchestration prompt section", () => {
       { systemPrompt: "base", systemPromptOptions: { sections } },
       { ui: { notify: assert.fail } },
     );
-    const plain = `${T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim()}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
+    const plain = [...t3CodeOrchestrationSections(false), PULL_REQUEST_LINKING_INSTRUCTIONS].join(
+      "\n\n",
+    );
     const expected = botInstructions === undefined ? plain : `${plain}\n\n${botInstructions}`;
     assert.equal(appended?.systemPrompt, `base\n\n${expected}`);
     assert.equal(sections.t3_code_orchestration, expected);

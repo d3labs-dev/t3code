@@ -1,0 +1,41 @@
+{
+  "apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts": {
+    "CodexAdapter compaction, hooks, audio, effort & thread resume > keeps a WAV whose base64 data URL exceeds 50 MiB out of native audio": "duplicate of the url-limit.wav row"
+  },
+  "apps/server/src/provider/acp/AntigravityAcpSupport.test.ts": {
+    "Antigravity Auto > asks about the execute requests agy's Auto sends": "duplicate of the auto rows of \"runs only server-qualified T3 MCP calls unasked\""
+  },
+  "apps/server/stories/ProviderSwitch.story.ts": {
+    "Spec: Turn Lifecycle, Runtime Requests & Provider Switch > routes the next turn to the new provider after provider.switch": "duplicate of \"hands conversation context to the new provider and back again across switches\""
+  },
+  "apps/web/src/onboarding/firstRun.logic.test.ts": {
+    "resolveFirstRunDecision > opens the wizard for an authoritative fresh workspace": "duplicate of \"waits when the initial welcome is pending and opens the wizard after completion\""
+  },
+  "apps/web/src/providerInstances.test.ts": {
+    "resolveProviderInstanceInitials > tells same-logo siblings apart by the words that differ": "duplicate of the case after it, which adds a second pair",
+    "resolveSelectableProviderInstance > does not invent an errored instance as a new-user default": "duplicate of the error-only case of its one caller"
+  },
+  "apps/web/src/rightPanelStore.test.ts": {
+    "rightPanelStore > keeps an active side chat in front when subagents are offered proactively": "duplicate of the first half of the case after it"
+  },
+  "apps/web/src/session-logic.test.ts": {
+    "findLatestTaskList > keeps the running step while its run is active": "duplicate of the live reporter case"
+  },
+  "packages/shared/src/codexMarkdownDirectives.test.ts": {
+    "remarkCodexDirectives > resolves a sandbox drive citation written with backslashes": "duplicate of the C:\\src\\C# row"
+  },
+  "packages/shared/src/composerInlineTokens.test.ts": {
+    "collectComposerInlineTokens > keeps scoped package reference @expo/ui as plain text": "duplicate of the case with a trailing comma"
+  },
+  "packages/shared/src/composerTrigger.test.ts": {
+    "detectComposerTrigger > detects a path right after full-width punctuation": "duplicate of the second mention in the case after it",
+    "detectComposerTrigger > detects the inline slash token in \"Use /review\"": "duplicate of the U+3000 case",
+    "detectComposerTrigger > keeps brackets outside the PR range after \"Compare \"": "duplicate of the U+3000 case; its only row has no bracket"
+  },
+  "packages/shared/src/usageLimits.test.ts": {
+    "new thread model fallback > treats an unknown reset as exhausted: undefined": "duplicate of the monthly spend cap row"
+  },
+  "packages/source-control-gitlab/src/server/GitLabPullRequestProvider.test.ts": {
+    "merge request reads > reads a merge request again after runAction": "duplicate of the sibling checkout case"
+  }
+}

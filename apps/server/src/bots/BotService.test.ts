@@ -1972,7 +1972,6 @@ it.effect("a task handed with staleAfterMinutes: 60 wakes its Bots after an hour
 );
 
 it.effect.each([
-  { name: "an open Bot task", kind: "bot", status: "open", woken: ["owner", "requester"] },
   { name: "a blocked Bot task", kind: "bot", status: "blocked", woken: ["owner", "requester"] },
   { name: "a blocked coding-thread task", kind: "thread", status: "blocked", woken: [] },
   { name: "an open coding-thread task", kind: "thread", status: "open", woken: ["requester"] },

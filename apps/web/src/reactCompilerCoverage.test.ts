@@ -18,8 +18,8 @@ const webSourceFiles = NodeFS.readdirSync(NodePath.join(repoRoot, "apps/web/src"
   .filter((file) => !file.endsWith(".gen.ts"))
   .map((file) => `apps/web/src/${file}`);
 
-// ChatView is ~9k lines. Compiling it takes ~9s on a fast machine and can pass the
-// 15s project limit on loaded CI runners, so slow files get a 60s limit below.
+// Compiling ChatView takes 9-30s and passed a 60s limit on a loaded machine, far over the
+// 15s project limit, so slow files get their own limit below.
 const slowFiles = new Set(["apps/web/src/components/ChatView.tsx"]);
 
 const compile = async (file: string) => {
@@ -37,5 +37,5 @@ const compile = async (file: string) => {
 describe("React Compiler coverage", () => {
   it.each(webSourceFiles.filter((file) => !slowFiles.has(file)))("compiles %s", compile);
   // oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- CPU-bound compile of a huge file, not a hidden wait.
-  it.each([...slowFiles])("compiles %s", compile, 60_000);
+  it.each([...slowFiles])("compiles %s", compile, 240_000);
 });

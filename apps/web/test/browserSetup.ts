@@ -17,6 +17,10 @@ declare module "vite-plus/test/browser" {
 // Setup runs before those imports.
 localStorage.clear();
 sessionStorage.clear();
+// The language is kept in a cookie, so a file that renders in Spanish would switch the next one.
+for (const cookie of document.cookie.split("; ")) {
+  document.cookie = `${cookie.split("=")[0]}=; path=/; max-age=0`;
+}
 await Promise.all(
   (await indexedDB.databases()).map(
     ({ name }) =>

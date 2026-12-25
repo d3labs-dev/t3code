@@ -59,7 +59,8 @@ const makePiSpawner = Effect.fnUntraced(function* (
       assert.isTrue(ChildProcess.isStandardCommand(command));
       if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die("Unexpected pipeline");
       launches.push(command);
-      const version = command.args.includes("--version");
+      // Everything but Pi's RPC mode exits: a host with mise is also asked where Pi lives.
+      const version = !command.args.includes("--mode");
       const stdout = yield* Queue.unbounded<Uint8Array>();
       const cwd = command.options.cwd;
       return ChildProcessSpawner.makeHandle({

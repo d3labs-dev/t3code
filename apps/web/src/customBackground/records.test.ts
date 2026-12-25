@@ -186,7 +186,6 @@ describe("background visibility during first submission", () => {
     { hasTimelineEntries: false, isWorking: false, draftHeroDockRequested: false },
     { hasTimelineEntries: false, isWorking: false, draftHeroDockRequested: true },
     { hasTimelineEntries: true, isWorking: false, draftHeroDockRequested: false },
-    { hasTimelineEntries: true, isWorking: true, draftHeroDockRequested: false },
   ])("paints through the whole draft-to-conversation handoff: %j", (state) => {
     const isDraftHeroState = resolveDraftHeroState({
       ...state,

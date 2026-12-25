@@ -208,6 +208,8 @@ describe("ElectronProtocol", () => {
           const path = new URL(url).pathname;
           const watch = path === DESKTOP_FRONTEND_WATCH_PATH;
           signals.push(init.signal!);
+          // Like net.fetch. Node can drop a combined signal's sources when nothing listens to it.
+          init.signal!.addEventListener("abort", () => {}, { once: true });
           const body = 'new URL(import.meta.url); const directSocketHost = "127.0.0.1:5733/";';
           const digest = NodeCrypto.createHash("sha256").update(body).digest("hex");
           const proof = watch

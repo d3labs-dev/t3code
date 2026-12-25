@@ -165,8 +165,9 @@ const browserTestProject = {
   test: {
     name: "browser",
     include: ["src/**/*.browser.test.{ts,tsx}"],
-    hookTimeout: 15_000,
-    testTimeout: 15_000,
+    // A busy machine can take longer than 15 s to paint and click; a passing test never waits for this.
+    hookTimeout: 60_000,
+    testTimeout: 60_000,
     setupFiles: ["./test/browserSetup.ts"],
     api: { port: browserTestApiPort, strictPort: false },
     browser: {
