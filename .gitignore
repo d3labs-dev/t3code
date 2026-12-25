@@ -34,6 +34,8 @@ dist-electron/
 apps/mobile/.showcase/
 apps/mobile/.generated/
 apps/mobile/.android-cache/
+# The extraction cache of the i18n scripts.
+apps/*/gt-lock.json
 /.generated/
 artifacts/app-store/screenshots/
 artifacts/mobile-e2e/
