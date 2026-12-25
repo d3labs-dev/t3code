@@ -199,6 +199,59 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
   );
 
   it.effect(
+    "a client that sends socket headers resumes over T3 Connect while its HTTP requests still hang",
+    () => {
+      const relayBox = Story.Host.define("env-relay-resume", {
+        label: "Relay Resume",
+        httpBaseUrl: "https://relay-resume.example.test",
+        dpopEnabled: true,
+      });
+
+      return Story.make({
+        name: "relay-resume-without-http",
+        initialCloudAccount: { accountId: "account-1" },
+        connection: { directWebSocketHeaders: true },
+        hosts: [relayBox],
+      })(
+        Story.Relay.linkHost(relayBox, { httpBaseUrl: "https://relay-resume.example.test" }),
+        Story.Client.registerRelay(relayBox),
+        Story.Client.awaitConnected(relayBox, { minGeneration: 1 }),
+
+        // Suspension killed the socket and the pooled HTTP connections; a new socket still opens.
+        Story.Host.setProbeBehavior(relayBox, { mode: "silent" }),
+        Connection.setEndpoint(relayBox, { httpSilent: true }),
+        Story.Network.wakeup("application-active-long"),
+        Story.settle(),
+        Story.advance("500 millis"),
+        Story.Client.expectConnected(relayBox, { generation: 2 }),
+
+        // Attempts that fail while the system blocks a background app do not change that.
+        Connection.setEndpoint(relayBox, { httpSilent: false, failSocketOpen: true }),
+        Story.Host.dropSockets(relayBox),
+        Story.advance("20 seconds"),
+        Connection.setEndpoint(relayBox, { httpSilent: true, failSocketOpen: false }),
+        Story.Network.wakeup("application-active-long"),
+        Story.settle(),
+        Story.advance("500 millis"),
+        Story.Client.expectConnected(relayBox, { generation: 3 }),
+
+        // A refused socket falls back to the ticket request, which can replace a refused token.
+        Connection.setEndpoint(relayBox, { httpSilent: false, failSocketOpen: true }),
+        Connection.remember(relayBox),
+        Story.Network.wakeup("application-active-long"),
+        Story.advance("2 seconds"),
+        Story.advance("3 seconds"),
+        Connection.expectTransport(relayBox, {
+          httpRequests: { pathname: "/api/auth/websocket-ticket/rpc", increased: true },
+        }),
+        Connection.setEndpoint(relayBox, { failSocketOpen: false }),
+        Story.advance("10 seconds"),
+        Story.Client.awaitConnected(relayBox, { minGeneration: 4 }),
+      );
+    },
+  );
+
+  it.effect(
     "switches from silent LAN HTTP origin to answering tailnet route on checkHttpOrigin",
     () => {
       const box = Story.Host.define("env-http-switch", {

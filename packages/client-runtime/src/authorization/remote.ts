@@ -347,6 +347,36 @@ export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
   return url.toString();
 });
 
+const socketUpgradeUrl = (url: URL) =>
+  `${url.protocol === "wss:" ? "https:" : "http:"}//${url.host}${url.pathname}`;
+
+/** Authorizes the upgrade in its headers, for a client that can set them: no ticket request. */
+export const resolveDirectDpopWebSocketConnection = Effect.fn(
+  "clientRuntime.authorization.resolveDirectDpopWebSocketConnection",
+)(function* <E>(input: {
+  readonly wsBaseUrl: string;
+  readonly accessToken: string;
+  readonly createProof: (input: {
+    readonly method: "GET";
+    readonly url: string;
+    readonly accessToken: string;
+  }) => Effect.Effect<string, E>;
+  readonly clientMetadata?: AuthClientPresentationMetadata;
+  readonly connectionMethod?: ClientConnectionMethod;
+}) {
+  const url = rpcSocketUrl(input.wsBaseUrl);
+  const dpop = yield* input.createProof({
+    method: "GET",
+    url: socketUpgradeUrl(url),
+    accessToken: input.accessToken,
+  });
+  yield* appendClientAnalyticsParams(url, input.clientMetadata, input.connectionMethod);
+  return {
+    socketUrl: url.toString(),
+    socketHeaders: { authorization: `DPoP ${input.accessToken}`, dpop },
+  };
+});
+
 /**
  * A DPoP client's RPC ticket is bound to its key, so the upgrade carries a
  * proof too. A WebSocket cannot set headers, so it rides in the `dpop` query
@@ -389,7 +419,7 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
   const url = rpcSocketUrl(input.wsBaseUrl);
   const upgradeProof = yield* input.createProof({
     method: "GET",
-    url: `${url.protocol === "wss:" ? "https:" : "http:"}//${url.host}${url.pathname}`,
+    url: socketUpgradeUrl(url),
     accessToken: Redacted.value(issued.ticket),
   });
   url.searchParams.set("wsTicket", Redacted.value(issued.ticket));

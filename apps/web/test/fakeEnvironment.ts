@@ -698,6 +698,7 @@ export const fakeDriver = {
         },
         session,
         refusedRouteIds: [],
+        reconnectsWithoutHttp: false,
       }),
     ),
   preflight: () => Effect.succeed(true),
