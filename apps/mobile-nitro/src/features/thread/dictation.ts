@@ -22,7 +22,8 @@ export type Dictation = {
   readonly isAvailable: boolean;
   readonly rawAudio: boolean;
   readonly levels: ReadonlyArray<number>;
-  readonly start: () => void;
+  /** Settles once the recording started or was refused. */
+  readonly start: () => Promise<void>;
   readonly stop: () => void;
   readonly cancel: () => void;
   /** A send tapped while dictating waits for the transcript. */
@@ -68,7 +69,7 @@ export function useDictation(draft: VoiceInputTarget & { readonly disabled: bool
     isAvailable,
     rawAudio: isOwner && global.rawAudio,
     levels: isOwner ? global.levels : EMPTY_LEVELS,
-    start: () => {
+    start: async () => {
       const captured = draftRef.current;
       const snapshot = globalVoiceSession.getSnapshot();
       if (
@@ -78,7 +79,7 @@ export function useDictation(draft: VoiceInputTarget & { readonly disabled: bool
         voiceInputBlocksSubmission(snapshot.state)
       )
         return;
-      void globalVoiceSession.start(captured);
+      await globalVoiceSession.start(captured);
     },
     stop: () => globalVoiceSession.stop(),
     cancel: () => globalVoiceSession.cancel(draft.ownerKey),

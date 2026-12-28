@@ -156,6 +156,11 @@ class HybridT3Voice : HybridT3VoiceSpec() {
     }
   }
 
+  override fun isInCall(): Boolean {
+    val manager = AndroidHost.context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    return manager != null && manager.mode != AudioManager.MODE_NORMAL
+  }
+
   override fun prepareRecording(): Promise<String> = Promise.async {
     val activity = currentActivity() ?: throw IllegalStateException("No active Android activity")
     val file = File(activity.cacheDir, "dictation-${UUID.randomUUID()}.pcm")

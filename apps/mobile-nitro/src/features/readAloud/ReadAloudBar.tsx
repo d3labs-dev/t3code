@@ -14,6 +14,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { useVoiceTalk } from "../voiceMode/useComposerVoiceMode.ts";
 import { readAloudController } from "./playback.ts";
 import { readAloudIdPrefix, reportReadAloudError } from "./ReadAloudButton.tsx";
 
@@ -32,6 +33,7 @@ export function ReadAloudBar({ threadRef }: { readonly threadRef: ScopedThreadRe
   );
   const focused = useIsFocused();
   const prefix = readAloudIdPrefix(threadRef);
+  const voiceTalk = useVoiceTalk(threadRef);
 
   useEffect(() => {
     const { id } = readAloudController.getSnapshot();
@@ -44,6 +46,8 @@ export function ReadAloudBar({ threadRef }: { readonly threadRef: ScopedThreadRe
     [prefix],
   );
 
+  // The voice bar has its own way to stop the voice.
+  if (voiceTalk !== null) return null;
   if (!state.id?.startsWith(prefix) || state.status === "idle" || state.status === "error") {
     return null;
   }

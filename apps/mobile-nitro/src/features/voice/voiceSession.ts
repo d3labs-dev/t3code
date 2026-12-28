@@ -22,6 +22,7 @@ import { useSyncExternalStore } from "react";
 import { translatableMessage } from "@t3tools/client-runtime/errors";
 import { useMessages } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
+import { holdScreenAwake } from "../../platform/keepAwake.ts";
 import { onFirstThreadRowsLoaded } from "../../platform/startupTrace.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -177,6 +178,7 @@ class GlobalVoiceSession {
   private target: VoiceInputTarget | null = null;
   private snapshot: VoiceInputSnapshot = EMPTY_SNAPSHOT;
   private readonly listeners = new Set<() => void>();
+  private readonly meterListeners = new Set<(decibels: number) => void>();
   private meteringTimer: ReturnType<typeof setInterval> | null = null;
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribeRoute: (() => void) | null = null;
@@ -198,6 +200,12 @@ class GlobalVoiceSession {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+
+  /** Reports the recording's loudness in dBFS, once per meter reading after sound first arrives. */
+  subscribeMeter(listener: (decibels: number) => void): () => void {
+    this.meterListeners.add(listener);
+    return () => this.meterListeners.delete(listener);
+  }
 
   readonly getSnapshot = (): VoiceInputSnapshot => this.snapshot;
 
@@ -390,7 +398,7 @@ class GlobalVoiceSession {
   }
 
   private startRecordingActivity(): void {
-    getNativeVoice().setKeepAwake(true);
+    holdScreenAwake("recording", true);
     this.sampleRecording();
     this.meteringTimer = setInterval(() => this.sampleRecording(), METERING_INTERVAL_MS);
   }
@@ -400,7 +408,7 @@ class GlobalVoiceSession {
       clearInterval(this.meteringTimer);
       this.meteringTimer = null;
     }
-    getNativeVoice().setKeepAwake(false);
+    holdScreenAwake("recording", false);
   }
 
   private sampleRecording(): void {
@@ -415,6 +423,9 @@ class GlobalVoiceSession {
         url: this.recorder.uri,
       });
       return;
+    }
+    if (sample.durationMillis > 0) {
+      for (const listener of this.meterListeners) listener(sample.metering);
     }
     const nextLevel = normalizeDecibels(sample.metering);
     const levelsChanged =

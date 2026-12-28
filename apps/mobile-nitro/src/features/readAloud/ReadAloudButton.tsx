@@ -25,13 +25,17 @@ const LABELS = {
 
 export const readAloudIdPrefix = (ref: ScopedThreadRef) => `${ref.environmentId}:${ref.threadId}:`;
 
-async function offerVoiceSettings(title: string, message: string): Promise<void> {
+export async function offerVoiceSettings(
+  title: string,
+  message: string,
+  screen: "ReadAloud" | "Voice" = "ReadAloud",
+): Promise<void> {
   const open = await confirmAlert({
     title,
     message,
     confirmTitle: mNow(msg("Voice settings")),
   });
-  if (open) openAppLink({ kind: "settings", screen: { name: "ReadAloud" } });
+  if (open) openAppLink({ kind: "settings", screen: { name: screen } });
 }
 
 /** Shows why reading message `id` failed, if it did. */

@@ -32,8 +32,10 @@ export declare class T3Voice extends HybridObject {
   availableInputs(): VoiceAudioInput[];
   /** Routes recording to `uid` (empty string resets to system default). */
   setPreferredInput(uid: string): Promise<void>;
-  /** Keeps the display awake while recording. */
+  /** Keeps the display awake. */
   setKeepAwake(enabled: boolean): void;
+  /** Whether a call rings or is on, in the phone app or one that makes calls over the internet. */
+  isInCall(): boolean;
 
   /** Prepares a new recording file; resolves its path. */
   prepareRecording(): Promise<string>;
