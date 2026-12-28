@@ -29,7 +29,12 @@ import { readAloudController } from "../speech/readAloud";
 import { useBotForThread } from "../state/bots";
 import { rememberMicMode } from "./micMode";
 import { pressToTalk, releaseToSend } from "./useVoiceBar";
-import { disableVoiceMode, dispatch, toggleVoiceMode } from "./voiceModeStore";
+import {
+  disableVoiceMode,
+  dispatch,
+  toggleVoiceMode,
+  voiceModeTakesEscape,
+} from "./voiceModeStore";
 
 function statusText(
   gt: ReturnType<typeof useGT>,
@@ -273,7 +278,9 @@ export function VoiceBar(props: {
             label={gt`Stop the voice. The work goes on.`}
             text={gt({ context: "verb, stops the voice" })`Interrupt`}
             disabled={reading === null}
-            onClick={() => readAloudController.stop()}
+            onClick={() => {
+              if (!voiceModeTakesEscape(props.threadRef)) readAloudController.stop();
+            }}
           >
             <SquareIcon className="fill-current" />
           </BarAction>

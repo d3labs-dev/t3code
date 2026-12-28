@@ -7,6 +7,7 @@ import {
   type VoiceModeState,
   type VoiceModeView,
 } from "../voice-mode/index.ts";
+import type { VoiceMessage } from "./messages.ts";
 
 /** Who ends a sentence: the finger that lets go, or a moment of silence. */
 export type MicMode = "hold" | "open";
@@ -21,15 +22,43 @@ export type VoiceMic =
  */
 type Press = "up" | "starting" | "talking" | "released";
 
-/** Upstream's talk loop, plus who opens its microphone. */
+/** Reads the agent's messages one at a time while its run goes on, the answer included. */
+type Narration = {
+  /** Null until the thread's messages are first known. */
+  readonly messages: ReadonlyArray<VoiceMessage> | null;
+  /** The last message read or passed over. Only messages after it are read. */
+  readonly heard: string | null;
+  readonly reading: { readonly readId: string; readonly started: boolean } | null;
+  /** The microphone is open, so what arrives waits until it closes. */
+  readonly recording: boolean;
+  /** The finished run's reply, which lets the loop listen again once every message is read. */
+  readonly reply: Extract<VoiceModeEvent, { type: "reply" }> | null;
+};
+
+const SILENT: Narration = {
+  messages: null,
+  heard: null,
+  reading: null,
+  recording: false,
+  reply: null,
+};
+
+/** Upstream's talk loop, plus who opens its microphone and what is read before the run ends. */
 export type VoiceTalk = {
   readonly mode: VoiceModeState;
   readonly mic: VoiceMic;
   readonly press: Press;
+  readonly narration: Narration;
 };
 
 export type VoiceTalkEvent =
   | VoiceModeEvent
+  /** The thread's finished messages: once after `enable`, then whenever they change. */
+  | {
+      readonly type: "messages";
+      readonly at: number;
+      readonly messages: ReadonlyArray<VoiceMessage>;
+    }
   | { readonly type: "press"; readonly at: number }
   | { readonly type: "release"; readonly at: number }
   | { readonly type: "mic"; readonly at: number; readonly mic: VoiceMic };
@@ -46,6 +75,7 @@ export const VOICE_TALK_OFF: VoiceTalk = {
   mode: VOICE_MODE_OFF,
   mic: { mode: "hold" },
   press: "up",
+  narration: SILENT,
 };
 
 type Listening = Extract<VoiceModeState, { phase: "listening" }>;
@@ -197,10 +227,115 @@ function onModeEvent(talk: VoiceTalk, event: VoiceModeEvent): VoiceTalkTransitio
   };
 }
 
-export function transitionVoiceTalk(talk: VoiceTalk, event: VoiceTalkEvent): VoiceTalkTransition {
+function onMessages(
+  { messages: known, heard, ...narration }: Narration,
+  messages: ReadonlyArray<VoiceMessage>,
+): Narration {
+  // What was there when voice mode began is not read, nor what a rewind left behind.
+  const kept =
+    known !== null && (heard === null || messages.some(({ readId }) => readId === heard));
+  return { ...narration, messages, heard: kept ? heard : (messages.at(-1)?.readId ?? null) };
+}
+
+/** Passes over every message so far; the ones still to come are read. */
+const quiet = (narration: Narration): Narration => ({
+  ...narration,
+  heard: narration.messages?.at(-1)?.readId ?? null,
+  reading: null,
+});
+
+const STOP_SPEAKING: ReadonlyArray<VoiceModeEffect> = [{ type: "stop-speaking" }];
+
+/** Stops the message being read and passes over those waiting behind it. */
+const hush = (talk: VoiceTalk): VoiceTalkTransition =>
+  talk.narration.reading === null
+    ? stay(talk)
+    : { talk: { ...talk, narration: quiet(talk.narration) }, effects: STOP_SPEAKING };
+
+function after(first: VoiceTalkTransition, second: VoiceTalkTransition): VoiceTalkTransition {
+  return { talk: second.talk, effects: [...first.effects, ...second.effects] };
+}
+
+/** Hands the held reply to upstream's loop, which reads it only if nothing here did. */
+function settle(talk: VoiceTalk): VoiceTalkTransition {
+  const { reply, messages } = talk.narration;
+  if (reply === null) return stay(talk);
+  const read = reply.voice && messages?.some(({ readId }) => readId === reply.reply?.readId);
+  return onModeEvent(
+    { ...talk, narration: { ...talk.narration, reply: null } },
+    read ? { ...reply, reply: null } : reply,
+  );
+}
+
+function onReading(
+  talk: VoiceTalk,
+  event: Extract<VoiceModeEvent, { type: "reading" | "speak-settled" }>,
+): VoiceTalkTransition {
+  const { narration, mode } = talk;
+  const { reading } = event;
+  const set = (next: Narration["reading"]) => ({
+    ...talk,
+    narration: { ...narration, reading: next },
+  });
+  const ended = reading.status === "idle" || reading.status === "error";
+  if (narration.reading === null) {
+    // A message read by hand while the agent works: the next ones wait for it.
+    return mode.phase === "working" && event.type === "reading" && reading.id !== null && !ended
+      ? stay(set({ readId: reading.id, started: true }))
+      : onModeEvent(talk, event);
+  }
+  if (event.type === "speak-settled") {
+    // Nothing in the message was speakable, so Read Aloud never started.
+    if (event.readId !== narration.reading.readId || narration.reading.started || !ended)
+      return stay(talk);
+  } else if (!ended) {
+    return stay(set({ ...narration.reading, started: true }));
+  } else if (reading.status === "idle" && !narration.reading.started) return stay(talk);
+  return {
+    talk: set(null),
+    effects:
+      reading.status === "error"
+        ? [
+            {
+              type: "notice",
+              notice: { kind: "read-error", message: reading.error ?? null },
+            },
+          ]
+        : [],
+  };
+}
+
+function onEvent(talk: VoiceTalk, event: VoiceTalkEvent): VoiceTalkTransition {
   switch (event.type) {
-    case "press":
-      return onPress(talk, event.at);
+    case "messages":
+      return stay({ ...talk, narration: onMessages(talk.narration, event.messages) });
+    case "reply":
+      return stay({ ...talk, narration: { ...talk.narration, reply: event } });
+    case "reading":
+    case "speak-settled":
+      return onReading(talk, event);
+    case "toggle":
+    case "escape":
+      return talk.narration.reading === null ? onModeEvent(talk, event) : hush(talk);
+    case "dictation":
+    case "listen-settled": {
+      const { phase } = event.dictation;
+      const recording = phase === "preparing" || phase === "recording";
+      const heard = recording ? hush(talk) : stay(talk);
+      const narration = { ...heard.talk.narration, recording };
+      return after(heard, onModeEvent({ ...heard.talk, narration }, event));
+    }
+    case "press": {
+      if (talk.press !== "up") return stay(talk);
+      const hushed = hush(talk);
+      return after(
+        hushed,
+        // The run is over, so this press starts the next message at once.
+        talk.narration.reply === null
+          ? onPress(hushed.talk, event.at)
+          : settle({ ...hushed.talk, press: "starting" }),
+      );
+    }
     case "release":
       return onRelease(talk, event.at);
     case "mic":
@@ -208,6 +343,50 @@ export function transitionVoiceTalk(talk: VoiceTalk, event: VoiceTalkEvent): Voi
     default:
       return onModeEvent(talk, event);
   }
+}
+
+/** Reads the next message, or lets the loop go on once there is none. */
+function narrate(talk: VoiceTalk): VoiceTalkTransition {
+  const { mode, narration } = talk;
+  switch (mode.phase) {
+    case "off":
+      return {
+        talk: { ...talk, narration: SILENT },
+        effects: narration.reading === null ? [] : STOP_SPEAKING,
+      };
+    case "sending":
+      return stay(talk);
+    case "listening":
+    case "speaking":
+      // Upstream's loop has the voice and the microphone here.
+      return stay({ ...talk, narration: { ...quiet(narration), reply: null } });
+    case "working":
+    case "paused": {
+      if (mode.phase === "paused" && mode.reason === "interrupted")
+        return {
+          talk: { ...talk, narration: quiet(narration) },
+          effects: narration.reading === null ? [] : STOP_SPEAKING,
+        };
+      if (narration.reading !== null) return stay(talk);
+      const messages = narration.messages ?? [];
+      const next = messages[messages.findIndex(({ readId }) => readId === narration.heard) + 1];
+      if (next === undefined) return settle(talk);
+      if (talk.press !== "up" || narration.recording) return stay(talk);
+      const { readId, markdown } = next;
+      return {
+        talk: {
+          ...talk,
+          narration: { ...narration, heard: readId, reading: { readId, started: false } },
+        },
+        effects: [{ type: "speak", readId, markdown }],
+      };
+    }
+  }
+}
+
+export function transitionVoiceTalk(talk: VoiceTalk, event: VoiceTalkEvent): VoiceTalkTransition {
+  const next = onEvent(talk, event);
+  return after(next, narrate(next.talk));
 }
 
 /** What the voice bar shows of the loop; it changes only when the bar does. */
@@ -218,7 +397,9 @@ export type VoiceTalkView = VoiceModeView & {
 };
 
 export const voiceTalkView = (talk: VoiceTalk): VoiceTalkView => ({
-  ...voiceModeView(talk.mode),
+  ...(talk.mode.phase !== "off" && talk.narration.reading !== null
+    ? { phase: "speaking", threadKey: talk.mode.threadKey }
+    : voiceModeView(talk.mode)),
   mic: talk.mic,
   held: talk.press === "starting" || talk.press === "talking",
 });

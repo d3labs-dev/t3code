@@ -53,6 +53,7 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
+import { voiceMessageContext } from "@t3tools/client-runtime/voice-bar";
 import { createModelSelection } from "@t3tools/shared/model";
 import { type SetStateAction, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -488,6 +489,7 @@ export function useComposerSend(input: ComposerSendInput) {
       readonly prompt: string;
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
     },
+    voiceMode = false,
   ) => {
     e?.preventDefault();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -1733,6 +1735,9 @@ export function useComposerSend(input: ComposerSendInput) {
         baseBranchForWorktree === undefined && !sendQueuesBehindSetup && isCurrentRouteThread()
           ? beginWorktreeSetup({ environmentId, threadId: threadIdForSend }, true)
           : undefined;
+      const turnMessageContext = buildOutgoingMessageContext(
+        boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
+      );
       const launch = startThreadTurn({
         environmentId,
         input: {
@@ -1743,9 +1748,7 @@ export function useComposerSend(input: ComposerSendInput) {
             attachments: turnAttachmentsResult.value,
             ...withMessageContext({
               text: outgoingMessageText,
-              context: buildOutgoingMessageContext(
-                boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
-              ),
+              context: voiceMode ? voiceMessageContext(turnMessageContext) : turnMessageContext,
             }),
           },
           modelSelection: ctxSelectedModelSelection,

@@ -2,8 +2,11 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import {
   transitionVoiceTalk,
   VOICE_TALK_OFF,
+  voiceMessages,
   voiceMic,
+  voiceReply,
   voiceTalkView,
+  type VoiceMessage,
   type VoiceTalk,
   type VoiceTalkEvent,
   type VoiceTalkView,
@@ -49,7 +52,7 @@ export type VoiceModeHost = {
 const TICK_MS = 250;
 // Shorter than the shortest idle unload of either model.
 const WARM_MS = 60_000;
-// The completed run's reply can reach the thread detail a moment after its status.
+// The completed run's last message can reach the thread detail a moment after its status.
 const REPLY_WAIT_MS = 10_000;
 // Browsers fill the system voice list shortly after load, not on the first call.
 const VOICES_WAIT_MS = 1_500;
@@ -167,6 +170,9 @@ function followDictation(session: VoiceInputSession, ownerKey: string) {
   };
 }
 
+const dispatchMessages = (ref: ScopedThreadRef) =>
+  dispatch({ type: "messages", at: Date.now(), messages: readMessages(ref) });
+
 function stopWatching() {
   releaseWatchers?.();
   releaseWatchers = null;
@@ -183,6 +189,10 @@ function startWatching(current: VoiceModeHost) {
   const shellAtom = environmentThreadShells.quietThreadShellAtom(current.threadRef);
   const offShell = appAtomRegistry.subscribe(shellAtom, (shell) =>
     dispatch({ type: "turn", at: Date.now(), turn: turnOf(shell) }),
+  );
+  const offMessages = appAtomRegistry.subscribe(
+    environmentThreadDetails.timelineVisibleTurnItemsAtom(current.threadRef),
+    () => dispatchMessages(current.threadRef),
   );
   // A reading restarted from a clicked word or a new speed passes through idle within one task,
   // so the state is read once that task has settled.
@@ -204,46 +214,36 @@ function startWatching(current: VoiceModeHost) {
   releaseWatchers = () => {
     clearInterval(warming);
     offShell();
+    offMessages();
     offReading();
     window.removeEventListener("pagehide", onPageHide);
   };
 }
 
-/**
- * The reply voice mode reads: the run's last finished assistant message that is not commentary.
- * With `orCommentary`, a run that ended on commentary alone gives that instead.
- */
-function findReply(ref: ScopedThreadRef, runId: string, orCommentary = false) {
-  const rows = appAtomRegistry.get(environmentThreadDetails.timelineVisibleTurnItemsAtom(ref));
-  let fallback: { readonly messageId: string; readonly text: string } | null = null;
-  for (let index = rows.length - 1; index >= 0; index--) {
-    const item = rows[index]?.item;
-    if (item?.type !== "assistant_message" || item.runId !== runId) continue;
-    if (item.streaming) return undefined;
-    if (!item.text.trim()) continue;
-    if (item.phase !== "commentary" && item.delivery !== "async")
-      return { messageId: item.messageId, text: item.text };
-    fallback ??= { messageId: item.messageId, text: item.text };
-  }
-  return orCommentary ? (fallback ?? undefined) : undefined;
-}
+/** The finished messages, under the timeline's Read Aloud ids, so its highlight follows them. */
+const readMessages = (ref: ScopedThreadRef) =>
+  voiceMessages(
+    appAtomRegistry.get(environmentThreadDetails.timelineVisibleTurnItemsAtom(ref)),
+    (messageId) => `${hostKey(ref)}:${messageId}`,
+  );
 
 function waitForReply(ref: ScopedThreadRef, runId: string) {
-  const found = findReply(ref, runId);
-  if (found) return Promise.resolve(found);
-  return new Promise<{ readonly messageId: string; readonly text: string } | null>((resolve) => {
-    const atom = environmentThreadDetails.timelineVisibleTurnItemsAtom(ref);
-    const finish = (value: { readonly messageId: string; readonly text: string } | null) => {
+  const thread = environmentThreadDetails.quietThreadAtom(ref);
+  const find = () =>
+    voiceReply(readMessages(ref), appAtomRegistry.get(thread)?.projection.runs ?? [], runId);
+  const found = find();
+  if (found !== undefined) return Promise.resolve(found);
+  return new Promise<VoiceMessage | null>((resolve) => {
+    const finish = (reply: VoiceMessage | null) => {
       clearTimeout(timer);
       off();
-      resolve(value);
+      resolve(reply);
     };
-    const off = appAtomRegistry.subscribe(atom, () => {
-      const reply = findReply(ref, runId);
-      if (reply) finish(reply);
+    const off = appAtomRegistry.subscribe(thread, () => {
+      const reply = find();
+      if (reply !== undefined) finish(reply);
     });
-    // The final answer can trail its commentary, so commentary is read only once the wait is over.
-    const timer = setTimeout(() => finish(findReply(ref, runId, true) ?? null), REPLY_WAIT_MS);
+    const timer = setTimeout(() => finish(null), REPLY_WAIT_MS);
   });
 }
 
@@ -271,23 +271,17 @@ export async function readingSettings(): Promise<ReadAloudSettings | null> {
   return (await systemVoicesReady()) ? { ...settings, provider: "system", voice: "" } : null;
 }
 
-let speakSettings: ReadAloudSettings | null = null;
-
 async function resolveReply(current: VoiceModeHost, runId: string) {
   const [reply, settings] = await Promise.all([
     waitForReply(current.threadRef, runId),
     readingSettings(),
   ]);
   if (!liveHost(current)) return;
-  speakSettings = settings;
   dispatch({
     type: "reply",
     at: Date.now(),
     runId,
-    // The timeline's Read Aloud id, so its highlight and the reading bar follow this reading.
-    reply: reply
-      ? { readId: `${hostKey(current.threadRef)}:${reply.messageId}`, markdown: reply.text }
-      : null,
+    reply,
     voice: settings !== null,
   });
 }
@@ -337,6 +331,34 @@ async function showNotice(notice: VoiceModeNotice, current: VoiceModeHost | null
   }
 }
 
+// Counts readings and stops, so a reading still waiting for its voice knows it was stopped.
+let speakRequests = 0;
+
+async function speak(current: VoiceModeHost, readId: string, markdown: string) {
+  const request = ++speakRequests;
+  const settings = await readingSettings();
+  if (request !== speakRequests || !liveHost(current)) return;
+  // A recording begun by hand is not read over; the machine takes it as the next utterance.
+  const session = current.session();
+  if (session) {
+    listeningOwner = current.ownerKey();
+    followDictation(session, listeningOwner);
+    const dictation = readDictation(session, listeningOwner);
+    if (dictation.phase === "preparing" || dictation.phase === "recording") {
+      dispatch({ type: "dictation", at: Date.now(), dictation });
+      return;
+    }
+  }
+  if (settings) await readAloudController.start(readId, markdown, settings);
+  if (liveHost(current))
+    dispatch({
+      type: "speak-settled",
+      at: Date.now(),
+      readId,
+      reading: readAloudController.getSnapshot(),
+    });
+}
+
 function runEffect(effect: VoiceModeEffect, current: VoiceModeHost) {
   switch (effect.type) {
     case "start-listening": {
@@ -382,32 +404,11 @@ function runEffect(effect: VoiceModeEffect, current: VoiceModeHost) {
     case "find-reply":
       void resolveReply(current, effect.runId);
       return;
-    case "speak": {
-      const settings = speakSettings;
-      if (!settings) return;
-      // A recording begun by hand is not read over; the machine takes it as the next utterance.
-      const session = current.session();
-      if (session) {
-        listeningOwner = current.ownerKey();
-        followDictation(session, listeningOwner);
-        const dictation = readDictation(session, listeningOwner);
-        if (dictation.phase === "preparing" || dictation.phase === "recording") {
-          dispatch({ type: "dictation", at: Date.now(), dictation });
-          return;
-        }
-      }
-      void readAloudController.start(effect.readId, effect.markdown, settings).then(() => {
-        if (liveHost(current))
-          dispatch({
-            type: "speak-settled",
-            at: Date.now(),
-            readId: effect.readId,
-            reading: readAloudController.getSnapshot(),
-          });
-      });
+    case "speak":
+      void speak(current, effect.readId, effect.markdown);
       return;
-    }
     case "stop-speaking":
+      speakRequests++;
       // Also cancels a reading still loading its words, which reports idle until it starts.
       readAloudController.stop();
       return;
@@ -445,6 +446,7 @@ export function enableVoiceMode(ref: ScopedThreadRef) {
   talk = { ...VOICE_TALK_OFF, mic: voiceMic(readMicMode()) };
   const shell = appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(ref));
   dispatch({ type: "enable", threadKey: hostKey(ref), at: Date.now(), turn: turnOf(shell) });
+  dispatchMessages(ref);
 }
 
 export function disableVoiceMode(ref?: ScopedThreadRef) {
@@ -460,7 +462,7 @@ export function toggleVoiceMode(ref: ScopedThreadRef) {
 
 /** Escape stops a reading and returns to listening; false when voice mode has no use for it. */
 export function voiceModeTakesEscape(ref: ScopedThreadRef): boolean {
-  if (state.phase !== "speaking" || state.threadKey !== hostKey(ref)) return false;
+  if (view.phase !== "speaking" || view.threadKey !== hostKey(ref)) return false;
   dispatch({ type: "escape", at: Date.now() });
   return true;
 }
