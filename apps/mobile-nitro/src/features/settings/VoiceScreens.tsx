@@ -875,6 +875,13 @@ export function VoiceScreen() {
 
       <GroupedSection>
         <GroupedRow
+          icon="speaker.wave.2"
+          title={m(msg("Read aloud"))}
+          subtitle={m(msg("The voice that reads replies to you"))}
+          chevron
+          onPress={() => navigation.push("ReadAloud")}
+        />
+        <GroupedRow
           icon="slider.horizontal.3"
           title={m(msg("Advanced"))}
           subtitle={m(msg("Models, cloud providers, and microphones"))}

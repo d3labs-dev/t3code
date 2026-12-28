@@ -348,6 +348,7 @@ export type SettingsRoutes = {
   Keyboard: undefined;
   Voice: undefined;
   VoiceAdvanced: undefined;
+  ReadAloud: undefined;
   VoiceModels: { readonly environmentId: EnvironmentId };
   CloudVoice: { readonly environmentId: EnvironmentId };
   Providers: undefined;

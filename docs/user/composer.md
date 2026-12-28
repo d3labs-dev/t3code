@@ -126,6 +126,11 @@ and brings you back to the word being read after you scroll away. Click or tap a
 reply to continue reading from it. You can also select text in a reply and choose **Read from
 here**.
 
+In the D3 Code phone app, one of your connected computers makes the voice. Pick the computer and
+download a voice in **Settings → Voice → Read aloud**. Supertonic 3 speaks English, Spanish and
+Portuguese without switching. The phone app doesn't highlight or jump to words. A phone call or
+leaving the app pauses the reading, and you can resume it from the same place.
+
 System voices run on your device. Grok TTS, OpenRouter, and ElevenLabs send the reply text
 through your selected environment and use API billing. They share the API keys saved for dictation. Choose a model and
 voice, then use the preview to try it. For OpenRouter, you can choose **Sign in with OpenRouter**

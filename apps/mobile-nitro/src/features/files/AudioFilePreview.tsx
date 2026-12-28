@@ -63,7 +63,7 @@ function AudioFilePreviewSession(props: {
     const player = createAudioPlayer();
     playerRef.current = player;
     player.setOnStatus((next) => handleStatus(next));
-    player.load(props.url);
+    player.load(props.url, 1);
     return () => {
       player.setOnStatus(undefined);
       player.pause();
@@ -87,7 +87,7 @@ function AudioFilePreviewSession(props: {
       if (status.didJustFinish || (status.duration > 0 && status.currentTime >= status.duration)) {
         player.seek(0);
       }
-      player.play();
+      void player.play();
     }
   };
 

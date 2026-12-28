@@ -1,4 +1,12 @@
 {
+  "d1c184cf910d2aa6": "Rösten som läser upp svaren",
+  "ee062ba16c570642": "Skapa rösten på",
+  "3135425ce0b2921f": "Datorn du väljer skapar rösten. Dina svar skickas ingen annanstans.",
+  "d213940ff75c2b8a": "Välj en röst först",
+  "87257526f0384a4b": "En av dina datorer skapar rösten. Välj den och ladda sedan ner en röst till den.",
+  "f9b0c42ae59ffbef": "Det gick inte att spela upp det genererade talet.",
+  "5873514285a50d56": "Avsluta inspelningen innan du läser upp.",
+  "127016d7c2bdd24d": "Ett samtal eller en annan app använder ljudet. Försök igen när det är klart.",
   "780adc890e85eac4": "Kontroller av NOW och MEMORY",
   "2c6975d322e1d722": ["Kontrollerad ", ["time"]],
   "5e8e73e215a5e323": "Det gick inte att ångra ändringarna",

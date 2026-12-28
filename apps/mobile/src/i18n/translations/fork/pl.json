@@ -1,4 +1,12 @@
 {
+  "d1c184cf910d2aa6": "Głos, który czyta Ci odpowiedzi",
+  "ee062ba16c570642": "Twórz głos na",
+  "3135425ce0b2921f": "Głos tworzy wybrany komputer. Odpowiedzi nie są wysyłane nigdzie indziej.",
+  "d213940ff75c2b8a": "Najpierw wybierz głos",
+  "87257526f0384a4b": "Głos tworzy jeden z Twoich komputerów. Wybierz go, a potem pobierz na niego głos.",
+  "f9b0c42ae59ffbef": "Nie udało się odtworzyć wygenerowanej mowy.",
+  "5873514285a50d56": "Zakończ nagrywanie, zanim włączysz czytanie na głos.",
+  "127016d7c2bdd24d": "Dźwięku używa połączenie lub inna aplikacja. Spróbuj ponownie, gdy się zakończy.",
   "780adc890e85eac4": "Kontrole NOW i MEMORY",
   "2c6975d322e1d722": ["Sprawdzono ", ["time"]],
   "5e8e73e215a5e323": "Nie udało się cofnąć zmian",

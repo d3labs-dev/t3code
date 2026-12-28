@@ -1,101 +1,118 @@
 package com.margelo.nitro.app.t3uikit
 
+import android.content.Context
 import android.media.AudioAttributes
-import android.media.MediaPlayer
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.margelo.nitro.core.Callback
+import com.margelo.nitro.core.Promise
 import com.margelo.nitro.core.callAndForget
+import com.margelo.nitro.renderer.AndroidHost
+import kotlin.coroutines.resume
 import kotlin.math.max
+import kotlinx.coroutines.suspendCancellableCoroutine
 
-class HybridAudioPlayer : HybridAudioPlayerSpec() {
+class HybridAudioPlayer : HybridAudioPlayerSpec(), Player.Listener {
   private val mainHandler = Handler(Looper.getMainLooper())
-  private var player: MediaPlayer? = null
-  private var isLoaded = false
-  private var didJustFinish = false
+  private var player: ExoPlayer? = null
   private var errorMessage = ""
   private var listener: Callback<(status: AudioPlayerStatus) -> Unit>? = null
 
-  private val ticker = object : Runnable {
-    override fun run() {
-      emitStatus()
-      if (player?.isPlaying == true) {
+  private val audioManager by lazy {
+    AndroidHost.context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+  }
+
+  // ExoPlayer's own focus handling asks for a permanent gain, after which other apps stay paused.
+  private val focusRequest =
+    AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+      .setAudioAttributes(
+        AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_MEDIA)
+          .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+          .build(),
+      )
+      .setOnAudioFocusChangeListener(
+        { change ->
+          if (
+            change == AudioManager.AUDIOFOCUS_LOSS ||
+              change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+          ) {
+            player?.pause()
+          }
+        },
+        mainHandler,
+      )
+      .build()
+
+  private val ticker =
+    object : Runnable {
+      override fun run() {
+        emitStatus()
         mainHandler.postDelayed(this, 250L)
       }
     }
-  }
 
-  override fun load(url: String) {
+  @OptIn(UnstableApi::class)
+  override fun load(url: String, rate: Double) {
     mainHandler.post {
       cleanup()
       if (url.isBlank()) return@post
-      try {
-        val mp = MediaPlayer().apply {
-          setAudioAttributes(
-            AudioAttributes.Builder()
-              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-              .setUsage(AudioAttributes.USAGE_MEDIA)
-              .build(),
+      val context = AndroidHost.context
+      val http = DefaultHttpDataSource.Factory().setReadTimeoutMs(LIVE_READ_TIMEOUT_MS)
+      player =
+        ExoPlayer.Builder(context)
+          .setMediaSourceFactory(
+            DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)),
           )
-          setDataSource(url)
-          setOnPreparedListener {
-            isLoaded = true
-            emitStatus()
+          .setHandleAudioBecomingNoisy(true)
+          .build()
+          .also {
+            it.addListener(this)
+            it.setPlaybackSpeed(rate.toFloat())
+            it.setMediaItem(MediaItem.fromUri(url))
+            it.prepare()
           }
-          setOnCompletionListener {
-            didJustFinish = true
-            mainHandler.removeCallbacks(ticker)
-            emitStatus()
-          }
-          setOnErrorListener { _, _, _ ->
-            errorMessage = "This audio could not be played."
-            isLoaded = false
-            mainHandler.removeCallbacks(ticker)
-            emitStatus()
-            true
-          }
-          prepareAsync()
-        }
-        player = mp
-        emitStatus()
-      } catch (error: Throwable) {
-        errorMessage = error.message ?: "This audio could not be played."
-        emitStatus()
-      }
-    }
-  }
-
-  override fun play() {
-    mainHandler.post {
-      val mp = player ?: return@post
-      if (!isLoaded) return@post
-      didJustFinish = false
-      runCatching { mp.start() }
-      mainHandler.removeCallbacks(ticker)
-      mainHandler.postDelayed(ticker, 250L)
       emitStatus()
     }
   }
+
+  override fun play(): Promise<Boolean> =
+    Promise.async {
+      suspendCancellableCoroutine { continuation ->
+        mainHandler.post {
+          val current = player
+          val granted =
+            current != null &&
+              audioManager.requestAudioFocus(focusRequest) ==
+                AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+          if (granted) current?.play()
+          continuation.resume(granted)
+        }
+      }
+    }
 
   override fun pause() {
-    mainHandler.post {
-      val mp = player ?: return@post
-      if (isLoaded && mp.isPlaying) {
-        runCatching { mp.pause() }
-      }
-      mainHandler.removeCallbacks(ticker)
-      emitStatus()
-    }
+    mainHandler.post { player?.pause() }
   }
 
   override fun seek(seconds: Double) {
-    mainHandler.post {
-      val mp = player ?: return@post
-      if (!isLoaded) return@post
-      didJustFinish = false
-      runCatching { mp.seekTo(max(0, (seconds * 1000.0).toInt())) }
-      emitStatus()
-    }
+    mainHandler.post { player?.seekTo(max(0L, (seconds * 1000.0).toLong())) }
+  }
+
+  override fun setRate(rate: Double) {
+    mainHandler.post { player?.setPlaybackSpeed(rate.toFloat()) }
   }
 
   override fun release() {
@@ -109,19 +126,37 @@ class HybridAudioPlayer : HybridAudioPlayerSpec() {
     }
   }
 
+  override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+    mainHandler.removeCallbacks(ticker)
+    if (playWhenReady) mainHandler.postDelayed(ticker, 250L)
+    else audioManager.abandonAudioFocusRequest(focusRequest)
+  }
+
+  override fun onPlaybackStateChanged(playbackState: Int) {
+    if (playbackState == Player.STATE_ENDED) player?.pause()
+  }
+
+  override fun onPlayerError(error: PlaybackException) {
+    errorMessage = "This audio could not be played."
+    player?.pause()
+  }
+
+  override fun onEvents(player: Player, events: Player.Events) {
+    emitStatus()
+  }
+
   private fun emitStatus() {
     val active = listener ?: return
-    val mp = player
-    val playing = if (isLoaded && mp != null) runCatching { mp.isPlaying }.getOrDefault(false) else false
-    val current = if (isLoaded && mp != null) runCatching { mp.currentPosition / 1000.0 }.getOrDefault(0.0) else 0.0
-    val duration = if (isLoaded && mp != null) runCatching { max(0, mp.duration) / 1000.0 }.getOrDefault(0.0) else 0.0
+    val current = player
+    val state = current?.playbackState ?: Player.STATE_IDLE
+    val duration = current?.duration ?: C.TIME_UNSET
     active.callAndForget(
       AudioPlayerStatus(
-        isLoaded = isLoaded,
-        playing = playing,
-        currentTime = current,
-        duration = duration,
-        didJustFinish = didJustFinish,
+        isLoaded = state == Player.STATE_READY || state == Player.STATE_ENDED,
+        playing = current?.playWhenReady == true,
+        currentTime = (current?.currentPosition ?: 0L) / 1000.0,
+        duration = if (duration == C.TIME_UNSET) 0.0 else duration / 1000.0,
+        didJustFinish = state == Player.STATE_ENDED,
         error = errorMessage,
       ),
     )
@@ -129,15 +164,16 @@ class HybridAudioPlayer : HybridAudioPlayerSpec() {
 
   private fun cleanup() {
     mainHandler.removeCallbacks(ticker)
-    runCatching { player?.stop() }
-    runCatching { player?.release() }
+    audioManager.abandonAudioFocusRequest(focusRequest)
+    player?.release()
     player = null
-    isLoaded = false
-    didJustFinish = false
     errorMessage = ""
   }
 
   companion object : HybridAudioPlayerSpec.Companion {
+    // A live stream is silent while the next sentence is being made.
+    private const val LIVE_READ_TIMEOUT_MS = 60_000
+
     override fun constructor() = HybridAudioPlayer()
   }
 }
