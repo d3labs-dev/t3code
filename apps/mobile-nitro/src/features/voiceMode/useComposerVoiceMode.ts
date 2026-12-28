@@ -114,7 +114,7 @@ export function useOpenVoiceMode(input: {
         owner = latest.current.ownerKey;
         return latest.current.dictation.start();
       },
-      submit: () => void globalVoiceSession.queueSend(owner),
+      submit: () => void globalVoiceSession.queueSend(owner, { voiceMode: true }),
       cancelDictation: () => globalVoiceSession.cancel(owner),
     };
     dismissVoiceNotice();

@@ -1,5 +1,4 @@
 // oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- plain callbacks a phone app runs outside an Effect runtime
-import type { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import type { ReadAloudSettings } from "@t3tools/contracts/readAloud";
@@ -16,6 +15,7 @@ import {
   type VoiceModeNotice,
   type VoiceModeTurn,
 } from "../voice-mode/index.ts";
+import { voiceMessages, voiceReply, type VoiceMessage } from "./messages.ts";
 import {
   transitionVoiceTalk,
   VOICE_TALK_OFF,
@@ -32,7 +32,7 @@ type TurnItems = OrchestrationV2ThreadProjection["visibleTurnItems"];
 const TICK_MS = 250;
 // Shorter than the shortest idle unload of either model.
 const WARM_MS = 60_000;
-// The completed run's reply can reach the thread detail a moment after its status.
+// The completed run's last message can reach the thread detail a moment after its status.
 const REPLY_WAIT_MS = 10_000;
 
 /** The message box voice mode listens and sends through. */
@@ -50,6 +50,10 @@ export type VoiceTalkHost = {
 export type VoiceTalkPlatform = {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
+  /** The thread's own record, null until it is loaded. */
+  readonly threadAtom: (
+    ref: ScopedThreadRef,
+  ) => Atom.Atom<{ readonly projection: Pick<OrchestrationV2ThreadProjection, "runs"> } | null>;
   readonly turnItemsAtom: (ref: ScopedThreadRef) => Atom.Atom<TurnItems>;
   readonly readAloud: ReturnType<typeof createReadAloudController>;
   readonly readingSettings: () => ReadAloudSettings;
@@ -75,23 +79,6 @@ const sameView = (a: VoiceTalkView, b: VoiceTalkView) =>
   a.phase === b.phase &&
   (a.phase === "off" || (b.phase !== "off" && a.threadKey === b.threadKey)) &&
   (a.phase !== "paused" || (b.phase === "paused" && a.reason === b.reason));
-
-type Reply = { readonly messageId: MessageId; readonly text: string };
-
-/** The run's last finished message that is not commentary, with its last commentary as `fallback`. */
-function findReply(rows: TurnItems, runId: string) {
-  let fallback: Reply | null = null;
-  for (const { item } of [...rows].reverse()) {
-    if (item.type !== "assistant_message" || item.runId !== runId) continue;
-    if (item.streaming) return { reply: null, fallback: null };
-    if (!item.text.trim()) continue;
-    const found = { messageId: item.messageId, text: item.text };
-    if (item.phase !== "commentary" && item.delivery !== "async")
-      return { reply: found, fallback: null };
-    fallback ??= found;
-  }
-  return { reply: null, fallback };
-}
 
 /**
  * Runs the voice bar's talk loop for the one message box it is open in. The web app has upstream's
@@ -135,26 +122,47 @@ export function createVoiceTalkSession(platform: VoiceTalkPlatform) {
     }
   };
 
-  const waitForReply = (current: VoiceTalkHost, runId: string) =>
-    new Promise<Reply | null>((resolve) => {
-      const atom = platform.turnItemsAtom(current.threadRef);
-      const finish = (reply: Reply | null) => {
+  const dispatchMessages = (ref: ScopedThreadRef) => {
+    // While the thread is not loaded its messages are unknown, not gone.
+    if (registry.get(platform.threadAtom(ref)) !== null)
+      dispatch({ type: "messages", at: Date.now(), messages: readMessages(ref) });
+  };
+
+  const readMessages = (ref: ScopedThreadRef) =>
+    voiceMessages(
+      registry.get(platform.turnItemsAtom(ref)),
+      (messageId) => `${scopedThreadKey(ref)}:${messageId}`,
+    );
+
+  const waitForReply = ({ threadRef }: VoiceTalkHost, runId: string) =>
+    new Promise<VoiceMessage | null>((resolve) => {
+      const thread = platform.threadAtom(threadRef);
+      const finish = (reply: VoiceMessage | null) => {
         clearTimeout(timer);
         off();
         resolve(reply);
       };
       const check = () => {
-        const { reply } = findReply(registry.get(atom), runId);
-        if (reply) finish(reply);
+        const runs = registry.get(thread)?.projection.runs ?? [];
+        const reply = voiceReply(readMessages(threadRef), runs, runId);
+        if (reply !== undefined) finish(reply);
       };
-      const off = registry.subscribe(atom, check);
-      // The answer can trail its commentary, so commentary is read only once the wait is over.
-      const timer = setTimeout(
-        () => finish(findReply(registry.get(atom), runId).fallback),
-        REPLY_WAIT_MS,
-      );
+      const off = registry.subscribe(thread, check);
+      const timer = setTimeout(() => finish(null), REPLY_WAIT_MS);
       check();
     });
+
+  const speak = async (current: VoiceTalkHost, readId: string, markdown: string) => {
+    const settings = platform.readingSettings();
+    if (settings.provider !== "off") await readAloud.start(readId, markdown, settings);
+    if (host === current)
+      dispatch({
+        type: "speak-settled",
+        at: Date.now(),
+        readId,
+        reading: readAloud.getSnapshot(),
+      });
+  };
 
   const run = (effect: VoiceModeEffect, current: VoiceTalkHost): void => {
     switch (effect.type) {
@@ -196,10 +204,7 @@ export function createVoiceTalkSession(platform: VoiceTalkPlatform) {
             type: "reply",
             at: Date.now(),
             runId: effect.runId,
-            reply: reply && {
-              readId: `${scopedThreadKey(current.threadRef)}:${reply.messageId}`,
-              markdown: reply.text,
-            },
+            reply,
             voice: platform.readingSettings().provider !== "off",
           });
         });
@@ -211,17 +216,7 @@ export function createVoiceTalkSession(platform: VoiceTalkPlatform) {
           dispatch({ type: "dictation", at: Date.now(), dictation });
           return;
         }
-        void readAloud
-          .start(effect.readId, effect.markdown, platform.readingSettings())
-          .then(() => {
-            if (host !== current) return;
-            dispatch({
-              type: "speak-settled",
-              at: Date.now(),
-              readId: effect.readId,
-              reading: readAloud.getSnapshot(),
-            });
-          });
+        void speak(current, effect.readId, effect.markdown);
         return;
       }
       case "stop-speaking":
@@ -253,6 +248,9 @@ export function createVoiceTalkSession(platform: VoiceTalkPlatform) {
     const offShell = registry.subscribe(platform.threadShellAtom(current.threadRef), (shell) =>
       dispatch({ type: "turn", at: Date.now(), turn: turnOf(shell) }),
     );
+    const offMessages = registry.subscribe(platform.turnItemsAtom(current.threadRef), () =>
+      dispatchMessages(current.threadRef),
+    );
     // A new speed can pass through idle within one task, so the state is read once it has settled.
     let readingQueued = false;
     const offReading = readAloud.subscribe(() => {
@@ -274,6 +272,7 @@ export function createVoiceTalkSession(platform: VoiceTalkPlatform) {
       offDictation();
       offLevel();
       offShell();
+      offMessages();
       offReading();
       clearInterval(warming);
       offPlatform();
@@ -299,6 +298,7 @@ export function createVoiceTalkSession(platform: VoiceTalkPlatform) {
         at: Date.now(),
         turn: turnOf(registry.get(platform.threadShellAtom(next.threadRef))),
       });
+      dispatchMessages(next.threadRef);
     },
     close,
     press: () => dispatch({ type: "press", at: Date.now() }),
@@ -306,6 +306,11 @@ export function createVoiceTalkSession(platform: VoiceTalkPlatform) {
     /** Lets go without sending what was said. */
     drop: () => dispatch({ type: "drop", at: Date.now() }),
     setMic: (mic: VoiceMic) => dispatch({ type: "mic", at: Date.now(), mic }),
+    /** Stops the voice and passes over what waits behind it. The agent's work goes on. */
+    interrupt: () => {
+      if (view.phase === "speaking") dispatch({ type: "escape", at: Date.now() });
+      else readAloud.stop();
+    },
     /** Talks again after a turn that failed or was stopped. */
     resume: () => dispatch({ type: "toggle", at: Date.now() }),
     getView: () => view,

@@ -187,6 +187,7 @@ import {
   pastedSecretsInEdit,
   secretRequestPrivacyNote,
 } from "@t3tools/client-runtime/secret-request";
+import { voiceMessageContext } from "@t3tools/client-runtime/voice-bar";
 import {
   assistantCitationDraftWithinLimit,
   openAssistantCitationSheet,
@@ -1396,6 +1397,7 @@ export const Composer = memo(function Composer(props: {
     text: string,
     records: ReturnType<typeof composerDraftContext>,
     sendingReviewCommentIds: NonNullable<Parameters<typeof takeReviewComments>[2]>,
+    voiceMode: boolean,
   ) => {
     setError(null);
     const approvals = props.run?.approvals ?? [];
@@ -1618,11 +1620,14 @@ export const Composer = memo(function Composer(props: {
       followUp === undefined &&
       compaction.compactsOnSend(reviewComments.text, keptFullHistory);
     setSentOverSuggestion(composerKey, props.run?.promptSuggestion?.runId ?? null);
+    const sentContext: OrchestrationMessageContext | undefined =
+      mergedRecords.length > 0 ? { version: 1, records: mergedRecords } : undefined;
+    const messageContext = voiceMode ? voiceMessageContext(sentContext) : sentContext;
     const result = await sendMessage({
       ...props.threadRef,
       text: reviewComments.text,
       attachments: references,
-      ...(mergedRecords.length > 0 ? { context: { version: 1, records: mergedRecords } } : {}),
+      ...(messageContext ? { context: messageContext } : {}),
       ...(approvals.length > 0 ? { followUp: "steer" as const } : followUp ? { followUp } : {}),
       ...(controls ? { canSteer: controls.canSteer } : {}),
       ...(freshContext ? { freshContext: true } : {}),
@@ -1668,7 +1673,7 @@ export const Composer = memo(function Composer(props: {
     selectUserInputOption(props.threadRef, answering.request, asked, value);
     displayDraft("");
   };
-  const send = async (followUp?: ActiveTurnComposerAction) => {
+  const send = async (followUp?: ActiveTurnComposerAction, voiceMode = false) => {
     if (!canSend || sendInFlightRef.current || !attachmentsCurrent()) return;
     if (answering !== null) {
       await sendAnswer(answering.request);
@@ -1696,8 +1701,15 @@ export const Composer = memo(function Composer(props: {
     let handOffSucceeded = false;
     try {
       handOffSucceeded =
-        (await performSend(followUp, sending, typed, text, records, sendingReviewCommentIds)) ===
-        true;
+        (await performSend(
+          followUp,
+          sending,
+          typed,
+          text,
+          records,
+          sendingReviewCommentIds,
+          voiceMode,
+        )) === true;
     } finally {
       if (!handOffSucceeded) {
         sendInFlightRef.current = false;
@@ -1725,10 +1737,11 @@ export const Composer = memo(function Composer(props: {
   const sendAfterDictation = useEffectEvent(() => {
     if (!sendOpen || sendInFlightRef.current || !attachmentsCurrent()) return;
     const queued = queuedFollowUp.current;
-    if (!dictation.takeQueuedSend()) return;
+    const spoken = dictation.takeQueuedSend();
+    if (spoken === null) return;
     queuedFollowUp.current = null;
     if (queued !== null && queued.draftKey !== draftKey) return;
-    void send(queued?.followUp);
+    void send(queued?.followUp, spoken.voiceMode);
   });
   // Wait until the render includes both the voice result and any late imports.
   useEffect(() => {

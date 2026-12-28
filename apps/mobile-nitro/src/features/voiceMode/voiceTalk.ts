@@ -33,6 +33,7 @@ export const voiceNoticeAtom = Atom.make<{
 export const voiceTalk = createVoiceTalkSession({
   registry: appAtomRegistry,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+  threadAtom: environmentThreadDetails.quietThreadAtom,
   turnItemsAtom: environmentThreadDetails.timelineVisibleTurnItemsAtom,
   readAloud: readAloudController,
   readingSettings: () => readPreferences().readAloud,

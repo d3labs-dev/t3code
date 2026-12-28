@@ -382,7 +382,7 @@ export function VoiceBar(props: {
           label={m(msg({ context: "verb, stops the voice" })`Interrupt`)}
           title={m(msg("Stop the voice. The work goes on."))}
           disabled={reading === null}
-          onPress={readAloudController.stop}
+          onPress={voiceTalk.interrupt}
         />
       </View>
       {props.answer ? (

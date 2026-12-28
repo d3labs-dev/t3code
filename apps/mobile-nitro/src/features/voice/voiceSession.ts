@@ -133,6 +133,13 @@ export type VoiceInputTarget = {
   readonly recordingHandler: VoiceRecordingHandler | null;
 };
 
+export type PendingVoiceSend = {
+  readonly ownerKey: string;
+  readonly committed: boolean;
+  /** Voice mode sends it, so the agent is asked to answer for the ear. */
+  readonly voiceMode: boolean;
+};
+
 export type VoiceInputSnapshot = {
   readonly state: VoiceInputState;
   readonly ownerKey: string | null;
@@ -141,7 +148,7 @@ export type VoiceInputSnapshot = {
   readonly levels: ReadonlyArray<number>;
   readonly focusedOwners: ReadonlySet<string>;
   /** A send waits until the recording or transcript is in the owner's draft. */
-  readonly pendingSend: { readonly ownerKey: string; readonly committed: boolean } | null;
+  readonly pendingSend: PendingVoiceSend | null;
   readonly rawAudio: boolean;
 };
 
@@ -238,7 +245,7 @@ class GlobalVoiceSession {
   }
 
   /** Finish recording and hold the send until the audio or transcript reaches the draft. */
-  queueSend(ownerKey: string): boolean {
+  queueSend(ownerKey: string, { voiceMode = false } = {}): boolean {
     const phase = this.controller?.currentState.phase;
     if (
       this.target?.ownerKey !== ownerKey ||
@@ -247,22 +254,22 @@ class GlobalVoiceSession {
     ) {
       return false;
     }
-    this.setPendingSend({ ownerKey, committed: false });
+    this.setPendingSend({ ownerKey, committed: false, voiceMode });
     if (phase === "recording") void this.controller?.stop();
     return true;
   }
 
   /** Claims the owner's queued send once it may fire; the caller then sends the draft. */
-  takePendingSend(ownerKey: string): boolean {
+  takePendingSend(ownerKey: string): PendingVoiceSend | null {
     const pending = this.snapshot.pendingSend;
     if (
       pending?.ownerKey !== ownerKey ||
       resolvePendingVoiceSend(this.snapshot.state.phase, pending.committed) !== "fire"
     ) {
-      return false;
+      return null;
     }
     this.setPendingSend(null);
-    return true;
+    return pending;
   }
 
   cancelPendingSend(ownerKey: string): void {

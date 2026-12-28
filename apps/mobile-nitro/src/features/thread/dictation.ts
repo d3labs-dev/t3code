@@ -11,6 +11,7 @@ import { prewarmVoiceDestination, voicePrewarmConnectionAtom } from "../../state
 import {
   globalVoiceSession,
   useGlobalVoiceInput,
+  type PendingVoiceSend,
   type VoiceInputTarget,
 } from "../voice/voiceSession.ts";
 
@@ -32,7 +33,7 @@ export type Dictation = {
   readonly sendReady: boolean;
   /** Stops recording and sends once the transcript is committed; false when it cannot queue. */
   readonly queueSend: () => boolean;
-  readonly takeQueuedSend: () => boolean;
+  readonly takeQueuedSend: () => PendingVoiceSend | null;
 };
 
 /**
