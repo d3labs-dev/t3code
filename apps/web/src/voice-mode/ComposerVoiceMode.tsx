@@ -3,21 +3,20 @@ import type { VoiceModeView } from "@t3tools/client-runtime/voice-mode";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { AudioLinesIcon, XIcon } from "lucide-react";
+import { AudioLinesIcon } from "lucide-react";
 import { useEffect, useSyncExternalStore, type PointerEvent } from "react";
 
 import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
-import { VOICE_LEVEL_PILL_SURFACE } from "../components/chat/VoiceInputPill";
 import { isSideChatShortcutTarget } from "../components/chat/useChatShortcuts";
+import { getClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useOwnerWindow } from "../lib/ownerWindow";
-import { cn } from "../lib/utils";
 import { registerCommands } from "../shortcuts/dispatcher";
+import { warmReadAloud } from "../speech/readAloud";
 import { useVoiceTranscriptionDestination } from "../speech/useEnvironmentSpeechInput";
 import type { VoiceInputSession } from "../speech/voiceInputSession";
 import {
-  disableVoiceMode,
   getVoiceModeView,
   registerVoiceModeHost,
   subscribeVoiceMode,
@@ -36,6 +35,7 @@ type ComposerSpeech = {
   readonly busyElsewhere: boolean;
   start(): Promise<void>;
   cancel(): void;
+  prewarm(): void;
   readSession(): VoiceInputSession | null;
 };
 
@@ -67,6 +67,10 @@ export function useVoiceModeHost(input: {
   });
   const submit = useStableCallback(() => input.submit());
   const cancelDictation = useStableCallback(() => input.speech.cancel());
+  const warmModels = useStableCallback(() => {
+    input.speech.prewarm();
+    warmReadAloud(getClientSettings().readAloud);
+  });
   const openVoiceSettings = useStableCallback((section: "transcription" | "read-aloud") => {
     void navigate({
       to: "/settings/voice",
@@ -89,6 +93,7 @@ export function useVoiceModeHost(input: {
       startDictation,
       submit,
       cancelDictation,
+      warmModels,
       openVoiceSettings,
     });
     const unbind = registerCommands(
@@ -119,6 +124,7 @@ export function useVoiceModeHost(input: {
     startDictation,
     submit,
     cancelDictation,
+    warmModels,
     openVoiceSettings,
   ]);
 }
@@ -184,82 +190,5 @@ export function ComposerVoiceModeButton(props: {
     >
       <AudioLinesIcon />
     </SharedTooltipTrigger>
-  );
-}
-
-function statusText(gt: ReturnType<typeof useGT>, view: VoiceModeView) {
-  switch (view.phase) {
-    case "listening":
-      return gt({ context: "voice mode status" })`Listening`;
-    case "sending":
-      return gt({ context: "voice mode status" })`Sending`;
-    case "working":
-      return gt({ context: "voice mode status, the agent is working" })`Working`;
-    case "speaking":
-      return gt({ context: "voice mode status" })`Reading the reply`;
-    case "paused":
-      switch (view.reason) {
-        case "approval":
-          return gt`Voice mode paused for an approval`;
-        case "input":
-          return gt`Voice mode paused for your answer`;
-        case "failed":
-          return gt`Voice mode paused: the turn failed`;
-        case "interrupted":
-          return gt`Voice mode paused: the turn stopped`;
-      }
-  }
-}
-
-/** Where voice mode is in its loop, beside the dictation meter above the composer, with a way out. */
-export function ComposerVoiceModeStatus(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly voiceMode: VoiceModeView;
-}) {
-  const gt = useGT();
-  if (props.voiceMode.phase === "off") return null;
-  const resumable =
-    props.voiceMode.phase === "paused" &&
-    (props.voiceMode.reason === "failed" || props.voiceMode.reason === "interrupted");
-  return (
-    <div
-      className={cn(
-        VOICE_LEVEL_PILL_SURFACE,
-        "pointer-events-auto flex min-h-9 min-w-0 max-w-full items-center gap-1.5 rounded-full p-0.5 sm:min-h-8",
-      )}
-    >
-      <span role="status" className="flex min-w-0 items-center gap-2 ps-3">
-        <AudioLinesIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 py-1 text-sm text-balance text-muted-foreground">
-          {statusText(gt, props.voiceMode)}
-        </span>
-      </span>
-      {resumable ? (
-        <Button
-          type="button"
-          size="sm-pill"
-          variant="ghost"
-          onPointerDown={keepFocus}
-          onClick={() => toggleVoiceMode(props.threadRef)}
-        >
-          {gt({ context: "verb, resumes voice mode" })`Resume`}
-        </Button>
-      ) : null}
-      <SharedTooltipTrigger
-        render={
-          <Button
-            type="button"
-            size="icon-sm-pill"
-            variant="ghost"
-            aria-label={gt`End voice mode`}
-            onPointerDown={keepFocus}
-            onClick={() => disableVoiceMode(props.threadRef)}
-          />
-        }
-        label={gt`End voice mode`}
-      >
-        <XIcon />
-      </SharedTooltipTrigger>
-    </div>
   );
 }

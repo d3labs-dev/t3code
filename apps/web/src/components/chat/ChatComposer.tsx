@@ -210,10 +210,11 @@ import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
 import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import {
   ComposerVoiceModeButton,
-  ComposerVoiceModeStatus,
   useComposerVoiceMode,
   useVoiceModeHost,
 } from "../../voice-mode/ComposerVoiceMode";
+import { useSpokenRequest, voiceShortcutSpeech } from "../../voice-mode/useVoiceBar";
+import { VoiceBar } from "../../voice-mode/VoiceBar";
 import { voiceModeSendsTyped, voiceModeTakesEscape } from "../../voice-mode/voiceModeStore";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import {
@@ -2573,7 +2574,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
   const dictationShortcutLabel = useDictationShortcut({
     keybindings,
-    speech: speechInput,
+    speech: voiceShortcutSpeech(speechInput, voiceMode?.view ?? null),
     escape: () => voiceModeThreadRef !== null && voiceModeTakesEscape(voiceModeThreadRef),
     menuOpen: composerSuggestionsVisible,
     disabled: dictationDisabled,
@@ -2581,38 +2582,34 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     modelPickerOpen: isComposerModelPickerOpen,
     ...(backgroundThread ? { targetRef: composerFormRef } : {}),
   });
+  // The voice bar shows the level in the message box's place.
   const dictationLevelFloats =
-    speechInput.state.phase === "recording" || speechInput.state.phase === "transcribing";
-  const pillFloats = dictationLevelFloats || voiceMode !== null;
-  // The stack holds this form and the cards a parent renders above it, so the pill clears them all.
+    voiceMode === null &&
+    (speechInput.state.phase === "recording" || speechInput.state.phase === "transcribing");
+  // The stack holds this form and the cards a parent renders above it, so the meter clears them all.
   const [dictationPillHost, setDictationPillHost] = useState<HTMLElement | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- finds the composer stack a parent renders, in the DOM
   useLayoutEffect(() => {
     setDictationPillHost(
-      pillFloats
+      dictationLevelFloats
         ? (composerFormRef.current?.closest<HTMLElement>('[data-chat-composer-stack="true"]') ??
             null)
         : null,
     );
-  }, [pillFloats]);
-  const dictationPill = pillFloats ? (
+  }, [dictationLevelFloats]);
+  const dictationPill = dictationLevelFloats ? (
     <div
       data-chat-composer-dictation-pill="true"
       className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-full z-20 flex flex-wrap items-center justify-center gap-2",
+        "pointer-events-none absolute inset-x-0 bottom-full z-20 flex justify-center",
         // Both sit centered above the composer, so the pill moves above the button.
         props.scrollToEndShown && !composerSuggestionsVisible ? "mb-12" : "mb-2",
       )}
     >
-      {dictationLevelFloats ? (
-        <ComposerDictationLevelPill
-          ownerKey={questionAttachmentTarget ?? composerDraftTargetKey}
-          live={speechInput.state.phase === "recording"}
-        />
-      ) : null}
-      {voiceMode ? (
-        <ComposerVoiceModeStatus threadRef={voiceMode.threadRef} voiceMode={voiceMode.view} />
-      ) : null}
+      <ComposerDictationLevelPill
+        ownerKey={questionAttachmentTarget ?? composerDraftTargetKey}
+        live={speechInput.state.phase === "recording"}
+      />
     </div>
   ) : null;
   const speechDownload = speechInput.state.phase === "idle" ? (speechInput.download ?? null) : null;
@@ -3268,6 +3265,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     embedded: backgroundThread,
     terminalOpen,
   });
+  const askedQuestion = activePendingProgress?.activeQuestion ?? null;
+  useSpokenRequest(
+    voiceMode?.view ?? null,
+    activePendingApproval
+      ? { kind: "approval", id: activePendingApproval.requestId }
+      : activePendingUserInput && askedQuestion
+        ? {
+            kind: "question",
+            id: `${activePendingUserInput.requestId}:${askedQuestion.id}`,
+            question: askedQuestion,
+          }
+        : null,
+  );
   useDictationSubmissionShortcut({
     enabled: voiceInputActive && !speechInput.preparing,
     onKeyDown: (event) => {
@@ -3727,7 +3737,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !isChoiceOnlyPendingQuestion &&
     (pendingUserInputs.length === 0 || Boolean(activePendingProgress?.activeQuestion)) &&
     !projectSelectionRequired;
-  const canInsertComposerText = acceptsComposerText && !speechInput.freezesEditor;
+  const canInsertComposerText =
+    acceptsComposerText && !speechInput.freezesEditor && voiceMode === null;
 
   const readLiveComposerSelection = (): { start: number; end: number } => {
     const prompt = promptRef.current;
@@ -5140,7 +5151,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
-          <ReadAloudBar />
+          {voiceMode ? null : <ReadAloudBar />}
           {showComposerTopDrawer ? (
             <ComposerBanner.Attachment>
               <FileLinkOpenerContext value={openFileLinkFromChat}>
@@ -5302,8 +5313,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         />
       ) : null}
       <div className="relative">
+        {voiceMode ? (
+          <VoiceBar
+            threadRef={voiceMode.threadRef}
+            view={voiceMode.view}
+            provider={selectedProviderEntry ?? null}
+            speech={speechInput.state}
+            ownerKey={questionAttachmentTarget ?? composerDraftTargetKey}
+            draft={activePendingProgress ? activePendingProgress.customAnswer : prompt}
+            talkDisabled={dictationDisabled}
+            shortcutLabel={dictationShortcutLabel}
+            onEnded={scheduleComposerFocus}
+          />
+        ) : null}
         <div
           data-chat-composer-main-surface="true"
+          hidden={voiceMode !== null}
           className={composerMainSurfaceClassName(composerProviderState.composerFrameClassName)}
           ref={composerMainSurfaceRef}
           data-inline-resting-controls="true"

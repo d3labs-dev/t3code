@@ -46,14 +46,22 @@ The **Model** line downloads the selected model. To pick another, open **Advance
 
 ## Voice mode
 
-Voice mode lets you talk with a thread's agent hands-free on web and desktop. Press the voice mode button beside the microphone, or choose **Start voice mode** in the command palette. You can bind a shortcut to it in [Keybindings](./keybindings.md).
+Voice mode lets you talk with a Bot or a thread's agent on web and desktop. Press the voice mode button beside the microphone, or choose **Start voice mode** in the command palette. You can bind a shortcut to it in [Keybindings](./keybindings.md). The message box turns into a voice bar, and the chat stays visible.
 
-- **Listening**: Speak as you would when dictating. When you stop talking for about a second, your message is sent. Your transcription settings, dictionary, cleanup, and **Raw audio** apply as usual.
-- **Working**: The agent works on your message. The microphone is off.
-- **Reading the reply**: When the agent finishes, its reply is read aloud with your [read aloud](./composer.md#read-replies-aloud) voice. If read aloud is off, voice mode uses your system voice. Stop the reading with the reading bar, the voice mode button, or `Esc` to talk again.
-- **Paused**: Voice mode waits while the agent needs an approval or an answer, and continues once you give it. If a turn fails or is stopped, press **Resume** to talk again.
+Choose how you talk. The bar remembers your choice:
 
-Voice mode turns off when you open another thread, close the tab, press `Esc` while it's listening, or stay quiet for 2 minutes. You can still type and press **Send** yourself at any time. The microphone stays closed while a reply is read, so speaking over it doesn't interrupt it.
+- **Hold**: Hold **Hold to talk**, speak, and let go to send. The dictation shortcut (`mod+shift+d`) does the same from anywhere in the chat, and `Space` does while the button has focus. You can also hold it while the agent works, to add something, or while it speaks, to interrupt.
+- **Open mic**: Just speak. When you stop for about a second, your message is sent. **Mute** closes the microphone until you want it again.
+
+Your transcription settings, dictionary, cleanup, and **Raw audio** apply as usual. When the agent finishes, its reply is read aloud with your [read aloud](./composer.md#read-replies-aloud) voice, or your system voice if read aloud is off.
+
+- **Interrupt** stops the voice, and so does `Esc` while a reply is read. The agent's work goes on.
+- **End** closes the bar. The agent's work goes on.
+- **Questions**: The question and its options are read aloud, and an open mic closes. Hold **Hold to talk** to answer in your own words, or choose an option on the screen.
+- **Permission requests**: Voice mode says one is waiting. Answer it on the screen; voice never approves one.
+- **Failed or stopped turns**: Press **Resume** to talk again.
+
+Voice mode also turns off when you open another thread, close the tab, press `Esc` while you talk, or say nothing for 2 minutes. Text already in the message box is sent with your next spoken words, and the bar shows it. The microphone stays closed while a reply is read in **Open mic**, so speaking over it doesn't interrupt it.
 
 ## Improve recognition and cleanup
 

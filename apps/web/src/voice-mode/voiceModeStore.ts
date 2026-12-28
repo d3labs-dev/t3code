@@ -1,16 +1,20 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
-  transitionVoiceMode,
-  VOICE_MODE_OFF,
+  transitionVoiceTalk,
+  VOICE_TALK_OFF,
+  voiceMic,
+  voiceTalkView,
+  type VoiceTalk,
+  type VoiceTalkEvent,
+  type VoiceTalkView,
+} from "@t3tools/client-runtime/voice-bar";
+import {
   voiceModeNeedsClock,
-  voiceModeView,
   type VoiceModeDictation,
   type VoiceModeEffect,
-  type VoiceModeEvent,
   type VoiceModeNotice,
   type VoiceModeState,
   type VoiceModeTurn,
-  type VoiceModeView,
 } from "@t3tools/client-runtime/voice-mode";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -23,6 +27,7 @@ import { readAloudController } from "../speech/readAloud";
 import type { VoiceInputSession } from "../speech/voiceInputSession";
 import { environmentThreadDetails, environmentThreadShells } from "../state/threads";
 import { toastManager } from "../components/ui/toast";
+import { readMicMode } from "./micMode";
 
 /** The thread composer that voice mode listens and sends through. */
 export type VoiceModeHost = {
@@ -36,10 +41,14 @@ export type VoiceModeHost = {
   /** Send while recording: the transcript is sent once dictation finishes it. */
   readonly submit: () => void;
   readonly cancelDictation: () => void;
+  /** Loads the listening and speaking models, or keeps them loaded. */
+  readonly warmModels: () => void;
   readonly openVoiceSettings: (section: "transcription" | "read-aloud") => void;
 };
 
 const TICK_MS = 250;
+// Shorter than the shortest idle unload of either model.
+const WARM_MS = 60_000;
 // The completed run's reply can reach the thread detail a moment after its status.
 const REPLY_WAIT_MS = 10_000;
 // Browsers fill the system voice list shortly after load, not on the first call.
@@ -49,8 +58,9 @@ const VOICES_WAIT_MS = 1_500;
 const hosts = new Map<string, ReadonlyArray<VoiceModeHost>>();
 const hostKey = scopedThreadKey;
 
-let state: VoiceModeState = VOICE_MODE_OFF;
-let view: VoiceModeView = { phase: "off" };
+let talk: VoiceTalk = VOICE_TALK_OFF;
+let state: VoiceModeState = talk.mode;
+let view: VoiceTalkView = voiceTalkView(talk);
 let host: VoiceModeHost | null = null;
 const listeners = new Set<() => void>();
 let releaseWatchers: (() => void) | null = null;
@@ -67,20 +77,23 @@ function liveHost(started: VoiceModeHost): VoiceModeHost | null {
   return host && hostKey(host.threadRef) === hostKey(started.threadRef) ? host : null;
 }
 
-function sameView(a: VoiceModeView, b: VoiceModeView) {
+function sameView(a: VoiceTalkView, b: VoiceTalkView) {
   return (
+    a.mic === b.mic &&
+    a.held === b.held &&
     a.phase === b.phase &&
     (a.phase === "off" || (b.phase !== "off" && a.threadKey === b.threadKey)) &&
     (a.phase !== "paused" || (b.phase === "paused" && a.reason === b.reason))
   );
 }
 
-function dispatch(event: VoiceModeEvent) {
+export function dispatch(event: VoiceTalkEvent) {
   const current = host;
-  const transition = transitionVoiceMode(state, event);
-  state = transition.state;
+  const transition = transitionVoiceTalk(talk, event);
+  talk = transition.talk;
+  state = talk.mode;
   syncClock();
-  const next = voiceModeView(state);
+  const next = voiceTalkView(talk);
   if (!sameView(view, next)) {
     view = next;
     for (const listener of listeners) listener();
@@ -186,7 +199,10 @@ function startWatching(current: VoiceModeHost) {
   // Closing or reloading the tab ends voice mode, which releases the microphone.
   const onPageHide = () => disableVoiceMode(current.threadRef);
   window.addEventListener("pagehide", onPageHide);
+  current.warmModels();
+  const warming = setInterval(() => liveHost(current)?.warmModels(), WARM_MS);
   releaseWatchers = () => {
+    clearInterval(warming);
     offShell();
     offReading();
     window.removeEventListener("pagehide", onPageHide);
@@ -249,7 +265,7 @@ function systemVoicesReady(): Promise<boolean> {
 }
 
 /** The user's Read Aloud settings, or the system voice when Read Aloud is off; null without either. */
-async function readingSettings(): Promise<ReadAloudSettings | null> {
+export async function readingSettings(): Promise<ReadAloudSettings | null> {
   const settings = getClientSettings().readAloud;
   if (settings.provider !== "off") return settings;
   return (await systemVoicesReady()) ? { ...settings, provider: "system", voice: "" } : null;
@@ -350,7 +366,8 @@ function runEffect(effect: VoiceModeEffect, current: VoiceModeHost) {
       return;
     }
     case "submit":
-      current.submit();
+      // A press let go as its recording starts ends here before the composer has rendered it.
+      setTimeout(() => liveHost(current)?.submit());
       return;
     case "cancel-listening": {
       // A first recording gets its session while it starts, after there was one to follow.
@@ -425,6 +442,7 @@ export function enableVoiceMode(ref: ScopedThreadRef) {
   if (!next) return;
   if (state.phase !== "off") dispatch({ type: "disable" });
   startWatching(next);
+  talk = { ...VOICE_TALK_OFF, mic: voiceMic(readMicMode()) };
   const shell = appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(ref));
   dispatch({ type: "enable", threadKey: hostKey(ref), at: Date.now(), turn: turnOf(shell) });
 }
@@ -464,7 +482,7 @@ export function subscribeVoiceMode(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export const getVoiceModeView = (): VoiceModeView => view;
+export const getVoiceModeView = (): VoiceTalkView => view;
 
 export function voiceModeHostAvailable(ref: ScopedThreadRef | null): boolean {
   return ref !== null && hosts.has(hostKey(ref));
