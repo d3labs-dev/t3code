@@ -370,6 +370,8 @@ export function parseAppLink(href: string): AppLink | null {
           : null;
       } else if (segments[1] === "voice" && segments[2] === "advanced" && segments.length === 3) {
         return { kind: "settings", screen: { name: "VoiceAdvanced" } };
+      } else if (segments.slice(1).join("/") === "voice/read-aloud") {
+        return { kind: "settings", screen: { name: "ReadAloud" } };
       } else if (segments.slice(1).join("/") === "appearance/background") {
         return { kind: "settings", screen: { name: "PhoneBackground" } };
       } else if (

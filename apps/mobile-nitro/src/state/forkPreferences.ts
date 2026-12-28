@@ -1,5 +1,6 @@
 import { DEFAULT_BOT_VISUAL_STYLE } from "@t3tools/client-runtime/bot-avatar";
 import { PhoneBackground } from "@t3tools/contracts/customBackground";
+import { DEFAULT_READ_ALOUD_SETTINGS, ReadAloudSettings } from "@t3tools/contracts/readAloud";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -18,6 +19,7 @@ export const ForkPreferences = Schema.Struct({
   phoneBackgroundQuickAdjust: Schema.Boolean,
   /** Where that button was dragged, as fractions of the screen's width and height. */
   phoneBackgroundQuickAdjustPosition: Schema.Struct({ x: ScreenFraction, y: ScreenFraction }),
+  readAloud: ReadAloudSettings,
 });
 export type ForkPreferences = typeof ForkPreferences.Type;
 
@@ -28,6 +30,7 @@ export const DEFAULT_FORK_PREFERENCES: ForkPreferences = {
   phoneBackgroundEnabled: true,
   phoneBackgroundQuickAdjust: false,
   phoneBackgroundQuickAdjustPosition: { x: 0, y: 0.45 },
+  readAloud: DEFAULT_READ_ALOUD_SETTINGS,
 };
 
 const decode = Schema.decodeUnknownOption(ForkPreferences);

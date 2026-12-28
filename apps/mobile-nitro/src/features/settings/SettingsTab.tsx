@@ -72,6 +72,7 @@ import { ProvidersScreen } from "./ProvidersScreen.tsx";
 import { ScheduledTaskBranchScreen, ScheduledTaskThreadScreen } from "./ScheduledTaskPickers.tsx";
 import { ScheduledTaskScreen, ScheduledTasksScreen } from "./ScheduledTasksScreen.tsx";
 import { HomeWidgetsScreen } from "./HomeWidgetsScreen.tsx";
+import { ReadAloudScreen } from "./ReadAloudScreen.tsx";
 import { SERVER_SETTINGS_TITLES, ServerSettingsScreen } from "./ServerSettingsScreen.tsx";
 import { SettingsScreen } from "./SettingsScreen.tsx";
 import { IssueTrackerScreen, SourceControlProviderScreen } from "./SourceControlScreens.tsx";
@@ -114,6 +115,7 @@ const StandardChatScreen = standardSettings(ChatScreen);
 const StandardKeyboardScreen = standardSettings(KeyboardScreen);
 const StandardVoiceScreen = standardSettings(VoiceScreen);
 const StandardVoiceAdvancedScreen = standardSettings(VoiceAdvancedScreen);
+const StandardReadAloudScreen = standardSettings(ReadAloudScreen);
 const StandardVoiceModelsScreen = standardSettings(VoiceModelsScreen);
 const StandardCloudVoiceScreen = standardSettings(CloudVoiceScreen);
 const StandardSourceControlProviderScreen = standardSettings(SourceControlProviderScreen);
@@ -246,6 +248,12 @@ export function SettingsTab() {
         component={StandardVoiceAdvancedScreen}
         getId={() => "VoiceAdvanced"}
         options={{ title: m(msg("Advanced")) }}
+      />
+      <SettingsStack.Screen
+        name="ReadAloud"
+        component={StandardReadAloudScreen}
+        getId={() => "ReadAloud"}
+        options={{ title: m(msg("Read aloud")) }}
       />
       <SettingsStack.Screen
         name="VoiceModels"

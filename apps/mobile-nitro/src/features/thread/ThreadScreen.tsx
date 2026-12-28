@@ -149,6 +149,7 @@ import { ThreadFilesInspectorPane } from "../files/FilesScreen.tsx";
 import { useThreadWorkspace } from "../files/threadWorkspace.ts";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands.ts";
 import { prewarmMarkdown } from "../markdown/Markdown.tsx";
+import { ReadAloudBar } from "../readAloud/ReadAloudBar.tsx";
 import { PendingReviewComments } from "../review/PendingReviewComments.tsx";
 import { ThreadReviewScreen } from "../review/ThreadReviewScreen.tsx";
 import { settingsTargetsAtom } from "../settings/EnvironmentPicker.tsx";
@@ -1347,6 +1348,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           />
         ) : null}
         {approval || userInput ? null : <WaitingRequestCard threadRef={threadRef} />}
+        <ReadAloudBar threadRef={threadRef} />
       </>
     ),
     [
@@ -1477,6 +1479,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             <ThreadHandoffCard thread={shell} />
             <ChildThreadApprovals threadRef={threadRef} />
             <WaitingRequestCard threadRef={threadRef} />
+            <ReadAloudBar threadRef={threadRef} />
             <ProviderSubagentBar
               provider={providerSubagentProvider}
               modelLabel={
@@ -1522,6 +1525,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           >
             <ThreadHandoffCard thread={shell} />
             <WaitingRequestCard threadRef={threadRef} />
+            <ReadAloudBar threadRef={threadRef} />
           </View>
         ) : (
           <Composer

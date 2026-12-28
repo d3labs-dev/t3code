@@ -1,4 +1,12 @@
 {
+  "d1c184cf910d2aa6": "The voice that reads replies to you",
+  "ee062ba16c570642": "Make the voice on",
+  "3135425ce0b2921f": "The computer you pick makes the voice. Your replies aren’t sent anywhere else.",
+  "d213940ff75c2b8a": "Choose a voice first",
+  "87257526f0384a4b": "One of your computers makes the voice. Pick it, then download a voice to it.",
+  "f9b0c42ae59ffbef": "Could not play the generated speech.",
+  "5873514285a50d56": "Finish recording before reading aloud.",
+  "127016d7c2bdd24d": "A call or another app is using the sound. Try again when it ends.",
   "780adc890e85eac4": "Checks of NOW and MEMORY",
   "2c6975d322e1d722": ["Checked ", ["time"]],
   "5e8e73e215a5e323": "Could not undo the changes",

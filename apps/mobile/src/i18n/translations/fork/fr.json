@@ -1,4 +1,12 @@
 {
+  "d1c184cf910d2aa6": "La voix qui vous lit les réponses",
+  "ee062ba16c570642": "Générer la voix sur",
+  "3135425ce0b2921f": "L’ordinateur choisi génère la voix. Vos réponses ne sont envoyées nulle part ailleurs.",
+  "d213940ff75c2b8a": "Choisissez d’abord une voix",
+  "87257526f0384a4b": "L’un de vos ordinateurs génère la voix. Choisissez-le, puis téléchargez-y une voix.",
+  "f9b0c42ae59ffbef": "Impossible de lire la voix générée.",
+  "5873514285a50d56": "Terminez l’enregistrement avant la lecture à voix haute.",
+  "127016d7c2bdd24d": "Un appel ou une autre app utilise le son. Réessayez quand ce sera terminé.",
   "780adc890e85eac4": "Vérifications de NOW et MEMORY",
   "2c6975d322e1d722": ["Vérifié ", ["time"]],
   "5e8e73e215a5e323": "Impossible d'annuler les modifications",
