@@ -12,25 +12,45 @@ final class HybridAudioPlayer: HybridAudioPlayerSpec {
   private var listener: (any Callback<(AudioPlayerStatus), Void>)?
   private var didJustFinish = false
   private var errorMessage = ""
+  private var rate: Float = 1
+  private var download: Task<Void, Never>?
+  private var downloadedFile: URL?
 
   deinit {
     cleanup()
   }
 
-  func load(url: String) throws {
+  func load(url: String, rate: Double) throws {
     DispatchQueue.main.async { [weak self] in
-      self?.loadOnMain(url)
+      self?.loadOnMain(url, rate: Float(rate))
     }
   }
 
-  func play() throws {
-    DispatchQueue.main.async { [weak self] in
-      guard let self, let player = self.player else { return }
+  func play() throws -> any Promise<Bool> {
+    return .async { @MainActor [weak self] in
+      await self?.download?.value
+      guard let self, let player = self.player else { return false }
+      let session = AVAudioSession.sharedInstance()
+      do {
+        try session.setCategory(.playback, mode: .default)
+        try session.setActive(true)
+      } catch {
+        return false
+      }
       self.didJustFinish = false
-      try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-      try? AVAudioSession.sharedInstance().setActive(true)
-      player.play()
+      player.rate = self.rate
       self.emitStatus()
+      return true
+    }
+  }
+
+  func setRate(rate: Double) throws {
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.rate = Float(rate)
+      if let player = self.player, player.timeControlStatus != .paused {
+        player.rate = self.rate
+      }
     }
   }
 
@@ -66,9 +86,32 @@ final class HybridAudioPlayer: HybridAudioPlayerSpec {
     }
   }
 
-  private func loadOnMain(_ urlString: String) {
+  private func loadOnMain(_ urlString: String, rate: Float) {
     cleanup()
+    self.rate = rate
     guard !urlString.isEmpty, let url = URL(string: urlString) else { return }
+    guard rate != 1, !url.isFileURL else { return open(url) }
+    // AVPlayer ignores a rate on a stream of unknown length.
+    download = Task { @MainActor [weak self] in
+      do {
+        let (temporary, _) = try await URLSession.shared.download(from: url)
+        let file = temporary.deletingPathExtension().appendingPathExtension("mp3")
+        try FileManager.default.moveItem(at: temporary, to: file)
+        guard let self, !Task.isCancelled else {
+          try? FileManager.default.removeItem(at: file)
+          return
+        }
+        self.downloadedFile = file
+        self.open(file)
+      } catch {
+        guard let self, !Task.isCancelled else { return }
+        self.errorMessage = error.localizedDescription
+        self.emitStatus()
+      }
+    }
+  }
+
+  private func open(_ url: URL) {
     let item = AVPlayerItem(url: url)
     let newPlayer = AVPlayer(playerItem: item)
     player = newPlayer
@@ -115,7 +158,7 @@ final class HybridAudioPlayer: HybridAudioPlayerSpec {
     guard let listener else { return }
     let item = player?.currentItem
     let isLoaded = item?.status == .readyToPlay
-    let playing = player?.timeControlStatus == .playing
+    let playing = player.map { $0.timeControlStatus != .paused } ?? false
     let current = player?.currentTime().seconds ?? 0
     let duration = item?.duration.seconds ?? 0
     listener.callAndForget(
@@ -130,6 +173,10 @@ final class HybridAudioPlayer: HybridAudioPlayerSpec {
   }
 
   private func cleanup() {
+    download?.cancel()
+    download = nil
+    if let downloadedFile { try? FileManager.default.removeItem(at: downloadedFile) }
+    downloadedFile = nil
     if let timeObserver, let player {
       player.removeTimeObserver(timeObserver)
     }
