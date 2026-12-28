@@ -107,6 +107,7 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
       return "keyboard";
     case "Voice":
     case "VoiceModels":
+    case "ReadAloud":
     case "CloudVoice":
       return "voice";
     case "Providers":
@@ -417,6 +418,7 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`transcription`,
             msg({ context: "settings search keyword" })`transcription model`,
             msg("Local model"),
+            msg("Read aloud"),
             msg({ context: "settings search keyword" })`on-device`,
           ],
           open: openPage("Voice"),

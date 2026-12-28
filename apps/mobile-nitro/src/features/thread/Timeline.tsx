@@ -108,6 +108,7 @@ import {
   citeSelection,
   openQuoteAssistantMessageSheet,
 } from "./AssistantCitationSheet.tsx";
+import { ReadAloudButton } from "../readAloud/ReadAloudButton.tsx";
 import { ForkButton } from "./ForkButton.tsx";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle.tsx";
 import { MessageMarkdown, useThreadLinkPress } from "./MessageMarkdown.tsx";
@@ -1025,6 +1026,7 @@ const AssistantMessage = memo(function AssistantMessage(props: {
       {props.showMeta ? (
         <View layout={ASSISTANT_META_LAYOUT}>
           <CopyButton text={text} size={30} />
+          <ReadAloudButton threadRef={threadRef} messageId={message.id} text={text} />
           {canQuote && hasText ? (
             <Pressable
               onPress={() =>
@@ -2206,6 +2208,7 @@ function SentMessageEntry(props: { readonly itemId: string; readonly text: strin
       {hasText ? (
         <View layout={ASSISTANT_META_LAYOUT}>
           <CopyButton text={props.text} size={30} />
+          <ReadAloudButton threadRef={threadRef} messageId={props.itemId} text={props.text} />
           {canQuote ? (
             <Pressable
               onPress={() =>

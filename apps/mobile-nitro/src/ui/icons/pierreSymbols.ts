@@ -124,6 +124,7 @@ import pierre_paintbrush from "./pierre-android/paintbrush.svg";
 import pierre_paperclip from "./pierre-android/paperclip.svg";
 import pierre_paragraph from "./pierre-android/paragraph.svg";
 import pierre_pause from "./pierre-android/pause.svg";
+import pierre_pause_fill from "./pierre-android/pause_fill.svg";
 import pierre_pencil from "./pierre-android/pencil.svg";
 import pierre_people from "./pierre-android/people.svg";
 import pierre_person from "./pierre-android/person.svg";
@@ -151,6 +152,7 @@ import pierre_sidebar_left from "./pierre-android/sidebar_left.svg";
 import pierre_sidebar_right from "./pierre-android/sidebar_right.svg";
 import pierre_sliders from "./pierre-android/sliders.svg";
 import pierre_sparkles from "./pierre-android/sparkles.svg";
+import pierre_speaker from "./pierre-android/speaker.svg";
 import pierre_squircle from "./pierre-android/squircle.svg";
 import pierre_squircle_arrow_down from "./pierre-android/squircle_arrow_down.svg";
 import pierre_squircle_arrow_up from "./pierre-android/squircle_arrow_up.svg";
@@ -333,6 +335,7 @@ export const pierreSymbolIcons: Record<string, ImageLoader> = {
   paintbrush: pierre_paintbrush,
   paperclip: pierre_paperclip,
   pause: pierre_pause,
+  "pause.fill": pierre_pause_fill,
   pencil: pierre_pencil,
   person: pierre_person,
   "person.2": pierre_people,
@@ -376,6 +379,7 @@ export const pierreSymbolIcons: Record<string, ImageLoader> = {
   "slider.horizontal.3": pierre_sliders,
   "smallcircle.filled.circle": pierre_issue,
   sparkles: pierre_sparkles,
+  "speaker.wave.2": pierre_speaker,
   square: pierre_squircle,
   "square.3.layers.3d": pierre_layers,
   "square.and.arrow.up": pierre_share,
