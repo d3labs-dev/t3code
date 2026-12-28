@@ -69,4 +69,20 @@ describe("voice bar talk", () => {
     expect(effects.slice(-2)).toEqual(["start-listening", "submit"]);
     expect(view.phase).toBe("sending");
   });
+
+  it("sends nothing when the press is interrupted, and the next press still talks", () => {
+    const drop: VoiceTalkEvent = { type: "drop", at: 0 };
+    const dropped = play("hold", [press, dictation("recording"), drop, release]);
+    expect(dropped.effects.at(-1)).toBe("cancel-listening");
+    expect(dropped.view).toMatchObject({ phase: "listening", held: false });
+
+    const again = play("hold", [
+      press,
+      dictation("recording"),
+      drop,
+      press,
+      dictation("recording"),
+    ]);
+    expect(again.view.held).toBe(true);
+  });
 });
