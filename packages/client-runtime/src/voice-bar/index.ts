@@ -1,6 +1,7 @@
 export { voiceActivityLevel } from "./activityLevel.ts";
 export { createVoiceTalkSession, type VoiceTalkHost } from "./session.ts";
 export { SPOKEN_APPROVAL, spokenQuestion } from "./spokenRequest.ts";
+export { voiceMessageContext, voiceMessages, voiceReply, type VoiceMessage } from "./messages.ts";
 export {
   transitionVoiceTalk,
   VOICE_TALK_OFF,
