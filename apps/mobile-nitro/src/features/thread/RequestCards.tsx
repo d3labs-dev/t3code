@@ -19,15 +19,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProviderApprovalOption } from "@t3tools/contracts/providerPolicy";
 import { textDirection, withTextDirectionMark } from "@t3tools/shared/textDirection";
 import { msg, plural, part as gtPart } from "gt-i18n";
-import {
-  createContext,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import {
   ScrollView,
   ScrollViewContent,
@@ -36,7 +28,6 @@ import {
   useKeyboardInset,
   View,
   type ViewProps,
-  type ViewRef,
 } from "nitro-ui-renderer";
 
 import { m as mNow, useFormattingLocale, useMessages } from "../../i18n/messages.ts";
@@ -62,7 +53,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { BotChangeCard } from "../bots/BotCards.tsx";
 import { RequestAsker } from "../bots/RequestAsker.tsx";
 import { useScreenSize } from "./embedWidth.ts";
-import { MarkdownImageLayoutContext, MessageMarkdown } from "./MessageMarkdown.tsx";
+import { MessageMarkdown } from "./MessageMarkdown.tsx";
 import { SavedCardAnswerNote } from "./SavedCardAnswerNote.tsx";
 
 /** The record a request card shows; null until the thread's detail has loaded it. */
@@ -432,7 +423,6 @@ export function PendingUserInputCard(props: {
   const theme = useTheme();
   const m = useMessages();
   const { request, questionIndex, folded, onFoldedChange } = props;
-  const headerRef = useRef<ViewRef>(null);
   const drafts = userInputDrafts(useAtomValue(userInputDraftsAtom), props.threadRef, request);
   const canOperate = !useEnvironmentScopeDenied(
     props.threadRef.environmentId,
@@ -450,7 +440,6 @@ export function PendingUserInputCard(props: {
   const showsPrevious = !folded && questionIndex > 0;
   const header = (
     <View
-      ref={headerRef}
       layout={{ flexDirection: "row", alignItems: "center", paddingLeft: showsPrevious ? 0 : 16 }}
     >
       {showsPrevious ? (
@@ -517,91 +506,80 @@ export function PendingUserInputCard(props: {
         isNestedScrollingEnabled
         layout={{ flex: undefined, flexShrink: 1 }}
       >
-        <ScrollViewContent layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 8 }}>
-          <QuestionLayout
-            header={headerRef}
-            text={<MessageMarkdown threadRef={props.threadRef} text={question.question} />}
-          >
-            {canRespond ? null : (
-              <Text fontSize={14} lineHeight={20} color={theme.muted}>
-                {m(NO_LONGER_AVAILABLE)}
-              </Text>
-            )}
-            {hint ? (
-              <Text fontSize={13} color={theme.secondary}>
-                {hint}
-              </Text>
-            ) : null}
-            {question.options.map((option) => {
-              const value = option.value ?? option.label.trim();
-              const selected = isPendingUserInputOptionSelected(
-                question,
-                drafts[question.id],
-                value,
-              );
-              const description =
-                option.description !== option.label ? option.description : undefined;
-              const title = [option.label, description].filter(Boolean).join(", ");
-              const selection = selected
-                ? m(msg`${{ title }} (selected)`)
-                : m(msg`${{ title }} (not selected)`);
-              return (
-                <View key={value}>
-                  <View
-                    layout={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      minHeight: 44,
-                      gap: 12,
-                      paddingTop: 6,
-                      paddingBottom: 6,
-                    }}
-                    style={{ opacity: disabled ? 0.45 : 1 }}
-                  >
-                    <OptionMark selected={selected} multiSelect={question.multiSelect} />
-                    <View layout={{ flex: 1, gap: 2 }}>
-                      <Text
-                        fontSize={16}
-                        fontWeight="medium"
-                        color={theme.foreground}
-                        numberOfLines={0}
-                      >
-                        {option.label}
+        <ScrollViewContent
+          layout={{ gap: 8, paddingTop: 4, paddingLeft: 16, paddingRight: 16, paddingBottom: 8 }}
+        >
+          <MessageMarkdown threadRef={props.threadRef} text={question.question} />
+          {canRespond ? null : (
+            <Text fontSize={14} lineHeight={20} color={theme.muted}>
+              {m(NO_LONGER_AVAILABLE)}
+            </Text>
+          )}
+          {hint ? (
+            <Text fontSize={13} color={theme.secondary}>
+              {hint}
+            </Text>
+          ) : null}
+          {question.options.map((option) => {
+            const value = option.value ?? option.label.trim();
+            const selected = isPendingUserInputOptionSelected(question, drafts[question.id], value);
+            const description =
+              option.description !== option.label ? option.description : undefined;
+            const title = [option.label, description].filter(Boolean).join(", ");
+            const selection = selected
+              ? m(msg`${{ title }} (selected)`)
+              : m(msg`${{ title }} (not selected)`);
+            return (
+              <View key={value}>
+                <View
+                  layout={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    minHeight: 44,
+                    gap: 12,
+                    paddingTop: 6,
+                    paddingBottom: 6,
+                  }}
+                  style={{ opacity: disabled ? 0.45 : 1 }}
+                >
+                  <OptionMark selected={selected} multiSelect={question.multiSelect} />
+                  <View layout={{ flex: 1, gap: 2 }}>
+                    <Text
+                      fontSize={16}
+                      fontWeight="medium"
+                      color={theme.foreground}
+                      numberOfLines={0}
+                    >
+                      {option.label}
+                    </Text>
+                    {description ? (
+                      <Text fontSize={14} lineHeight={20} color={theme.secondary} numberOfLines={0}>
+                        {description}
                       </Text>
-                      {description ? (
-                        <Text
-                          fontSize={14}
-                          lineHeight={20}
-                          color={theme.secondary}
-                          numberOfLines={0}
-                        >
-                          {description}
-                        </Text>
-                      ) : null}
-                    </View>
-                    {disabled ? null : (
-                      <MenuOverlay
-                        items={[]}
-                        onSelect={NOOP_SELECT}
-                        accessibilityTitle={hint ? [selection, hint].join(". ") : selection}
-                        onPress={() => props.onSelectOption(question, value)}
-                      />
-                    )}
+                    ) : null}
                   </View>
-                  {option.preview ? (
-                    <View layout={{ paddingLeft: 32, paddingBottom: 8 }}>
-                      <MessageMarkdown threadRef={props.threadRef} text={option.preview} />
-                    </View>
-                  ) : null}
+                  {disabled ? null : (
+                    <MenuOverlay
+                      items={[]}
+                      onSelect={NOOP_SELECT}
+                      accessibilityTitle={hint ? [selection, hint].join(". ") : selection}
+                      onPress={() => props.onSelectOption(question, value)}
+                    />
+                  )}
                 </View>
-              );
-            })}
-            {canOperate ? null : (
-              <Text fontSize={12} color={theme.tertiary}>
-                {m(msg("This connection cannot submit answers."))}
-              </Text>
-            )}
-          </QuestionLayout>
+                {option.preview ? (
+                  <View layout={{ paddingLeft: 32, paddingBottom: 8 }}>
+                    <MessageMarkdown threadRef={props.threadRef} text={option.preview} />
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+          {canOperate ? null : (
+            <Text fontSize={12} color={theme.tertiary}>
+              {m(msg("This connection cannot submit answers."))}
+            </Text>
+          )}
         </ScrollViewContent>
       </ScrollView>
       {saved === null ? null : (
@@ -660,52 +638,6 @@ function OptionMark(props: { readonly selected: boolean; readonly multiSelect: b
 // The composer pill at its largest, its bottom gutter, and the gaps around the card.
 const COMPOSER_RESERVE = 96;
 const MIN_CARD_HEIGHT = 200;
-// Card padding, border and the gaps around the question text and its answers.
-const QUESTION_CARD_SPACING = 24;
-const QUESTION_TEXT_MIN_HEIGHT = 80;
-
-const CardMaxHeightContext = createContext(0);
-
-/** A long question scrolls in the room its answers leave, so they stay in view. */
-function QuestionLayout(props: {
-  readonly text: React.ReactNode;
-  readonly header: React.RefObject<ViewRef | null>;
-  readonly children: React.ReactNode;
-}) {
-  const { header } = props;
-  const cardMaxHeight = useContext(CardMaxHeightContext);
-  const answers = useRef<ViewRef>(null);
-  const [reserved, setReserved] = useState(0);
-  // Nitro views report no layout events, so read the native frames after each commit.
-  const measure = useCallback(() => {
-    const frame = requestAnimationFrame(() => {
-      if (answers.current === null || header.current === null) return;
-      setReserved(answers.current.getFrame().height + header.current.getFrame().height);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [header]);
-  useEffect(() => measure());
-  return (
-    <View layout={{ gap: 8, paddingTop: 4 }}>
-      <ScrollView
-        contentInsetAdjustmentBehavior="never"
-        isNestedScrollingEnabled
-        layout={{
-          flex: undefined,
-          maxHeight: Math.max(
-            QUESTION_TEXT_MIN_HEIGHT,
-            cardMaxHeight - reserved - QUESTION_CARD_SPACING,
-          ),
-        }}
-      >
-        <ScrollViewContent>{props.text}</ScrollViewContent>
-      </ScrollView>
-      <View ref={answers} layout={{ gap: 8 }}>
-        <MarkdownImageLayoutContext value={measure}>{props.children}</MarkdownImageLayoutContext>
-      </View>
-    </View>
-  );
-}
 
 /** Re-renders on every frame of the nav bar and keyboard animations, so call it from a thin wrapper. */
 export function useCardMaxHeight() {
@@ -726,7 +658,7 @@ function ScreenBoundCard(props: {
   const maxHeight = useCardMaxHeight();
   return (
     <View layout={{ borderWidth: 1, maxHeight }} style={props.style}>
-      <CardMaxHeightContext value={maxHeight}>{props.children}</CardMaxHeightContext>
+      {props.children}
     </View>
   );
 }
