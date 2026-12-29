@@ -3,7 +3,10 @@ package com.margelo.nitro.app.t3platform
 import android.content.Context
 import java.io.File
 
-/** Android empties the cache folder when space runs low, so what the user made stays out of it. */
+/**
+ * Android empties the cache folder when space runs low, so what the user made stays out of it.
+ * Upstream reads some of these as document files, which HybridT3Platform keeps in the same folder.
+ */
 private val USER_FILES = setOf(
   "preferences.json",
   "composer-drafts.json",

@@ -208,20 +208,8 @@ private class KeyboardInsetHostView(context: Context) : NitroViewGroup(context) 
     }
   }
 
-  // From the composer's top edge down, so the gap it rests at counts. The composer is the last
-  // child; others, like the browser player, float over the list without covering its end.
-  private fun composerCoverPx(): Int {
-    for (i in childCount - 1 downTo 0) {
-      val child = getChildAt(i)
-      if (child === scrollToEndButton || child.visibility == View.GONE) continue
-      return if (isRiding(child)) height - child.top else 0
-    }
-    return 0
-  }
-
   private fun applyInsetsToChildren() {
     syncBoundList()
-    val composerCover = composerCoverPx()
     imeBottomPx = keyboardLiftPx()
     val translation = -imeBottomPx.toFloat()
 
@@ -230,7 +218,10 @@ private class KeyboardInsetHostView(context: Context) : NitroViewGroup(context) 
       val child = getChildAt(i)
       if (isRiding(child)) {
         child.translationY = translation
-        coveredPx = max(coveredPx, height - child.top + imeBottomPx)
+        // A child floating nearer the top rides the keyboard too, but covers none of the list's end.
+        if (height - child.bottom < child.top) {
+          coveredPx = max(coveredPx, height - child.top + imeBottomPx)
+        }
       }
     }
     // Content placed part-way down keeps that place in the space the composer and keyboard leave.
@@ -244,17 +235,18 @@ private class KeyboardInsetHostView(context: Context) : NitroViewGroup(context) 
       }
     }
 
-    // Pad the scrolling list's bottom by the composer's cover + active IME height so messages stay visible.
-    val extraListBottom = composerCover + imeBottomPx
-    boundList?.setExtraBottomPaddingPx(extraListBottom)
+    // The list runs under the composer to the bottom edge, so its padding starts at the composer's
+    // top edge. The composer's height alone leaves out the navigation inset it rests above.
+    val listBottom = max(coveredPx, imeBottomPx)
+    boundList?.setExtraBottomPaddingPx(listBottom)
 
-    positionScrollToEndButton(composerCover)
+    positionScrollToEndButton(listBottom)
   }
 
-  private fun positionScrollToEndButton(composerCover: Int) {
+  private fun positionScrollToEndButton(listBottom: Int) {
     if (width <= 0 || height <= 0) return
     val left = width - scrollToEndSizePx - scrollToEndMarginPx
-    val bottomClearance = composerCover + imeBottomPx + (12 * density).roundToInt()
+    val bottomClearance = listBottom + (12 * density).roundToInt()
     val top = (height - bottomClearance - scrollToEndSizePx).coerceAtLeast(0)
     scrollToEndButton.measure(
       MeasureSpec.makeMeasureSpec(scrollToEndSizePx, MeasureSpec.EXACTLY),

@@ -157,10 +157,7 @@ describe("DesktopAppIdentity", () => {
     ),
   );
 
-  it.effect.each([
-    { stage: "Beta", environment: {} },
-    { stage: "Nightly", environment: { appVersion: "0.0.43-nightly.20260929.2428" } },
-  ])("uses a valid native User-Agent product name for $stage", ({ stage, environment }) => {
+  it.effect("uses the Beta runtime name and About panel title", () => {
     const calls: ElectronAppCalls = {
       setAboutPanelOptions: [],
       setDockIcon: [],
@@ -172,18 +169,29 @@ describe("DesktopAppIdentity", () => {
         const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
         yield* identity.configure;
 
-        const runtimeName = calls.setName[0];
-        assert.isDefined(runtimeName);
-        // This fork brands its nightly builds as "D3 Code".
-        const isForkNightly = stage === "Nightly";
-        assert.equal(runtimeName, `${isForkNightly ? "D3 Code" : "T3 Code"} ${stage}`);
-        assert.match(runtimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
-        assert.equal(
-          calls.setAboutPanelOptions[0]?.applicationName,
-          isForkNightly ? "D3 Code" : `T3 Code (${stage})`,
-        );
+        assert.strictEqual(calls.setName[0], "T3 Code Beta");
+        assert.strictEqual(calls.setAboutPanelOptions[0]?.applicationName, "T3 Code (Beta)");
       }),
-      { calls, environment },
+      { calls },
+    );
+  });
+
+  it.effect("brands this fork's nightly builds as D3 Code", () => {
+    const calls: ElectronAppCalls = {
+      setAboutPanelOptions: [],
+      setDockIcon: [],
+      setName: [],
+    };
+
+    return withIdentity(
+      Effect.gen(function* () {
+        const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
+        yield* identity.configure;
+
+        assert.strictEqual(calls.setName[0], "D3 Code Nightly");
+        assert.strictEqual(calls.setAboutPanelOptions[0]?.applicationName, "D3 Code");
+      }),
+      { calls, environment: { appVersion: "0.0.43-nightly.20260929.2428" } },
     );
   });
 });

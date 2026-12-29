@@ -16,6 +16,7 @@ import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessRes
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { FakeCopilotRuntime, makeFakeCopilotAdapter } from "@t3tools/provider-copilot/testing";
 import * as CursorAgentSdk from "@t3tools/provider-cursor/server/CursorAgentSdk";
 import { makeCursorAdapter, makeFinishingCursorAgent } from "@t3tools/provider-cursor/testing";
 import { FxSettings } from "@t3tools/provider-fx/settings";
@@ -589,6 +590,20 @@ const PROBES: Partial<Record<string, BotInstructionsProbe>> = {
         return v1;
       }),
     ),
+
+  // After T3's notes in the system message its session appends.
+  githubCopilot: () =>
+    Effect.gen(function* () {
+      const copilot = new FakeCopilotRuntime();
+      const systemMessage = yield* firstTurn({
+        adapter: yield* makeFakeCopilotAdapter(copilot),
+        instanceId: ProviderInstanceId.make("copilot-test"),
+        model: "auto",
+        cwd: process.cwd(),
+        sent: Effect.sync(() => copilot.session.options.systemMessage),
+      });
+      return afterT3Instructions(systemMessage?.content ?? "");
+    }),
 
   // Its own input part between T3's runtime notes and the request.
   muse: () =>

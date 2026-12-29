@@ -17,7 +17,10 @@ import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { OrchestratorMcpThreadReadResult } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpThreadReadPage,
+  OrchestratorMcpThreadReadResult,
+} from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
@@ -83,6 +86,7 @@ const declaredFailure = (result: McpSchema.CallToolResult) => {
 
 const decodeMcpAttachmentInput = Schema.decodeUnknownEffect(McpAttachmentInput);
 const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
+const decodeThreadReadPage = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadPage);
 
 const scope: McpInvocationContext.McpInvocationScope = {
   environmentId,
@@ -338,12 +342,13 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
       htmlRenderFromToolItem({ toolName: "mcp__t3-code__html_render", output: result.content }),
     ).toEqual(reference);
     // Only a full-access thread may have the server read a file for it.
-    const byPath = (name: string, caller: McpInvocationContext.McpInvocationScope) =>
+    const byPath = (name: string, caller: McpInvocationContext.McpInvocationScope, html?: string) =>
       server
         .callTool({
           name,
           arguments: {
             path: "/t3-missing-dir/revenue.html",
+            ...(html === undefined ? {} : { html }),
             ...(name === "html_render" ? { title: "Revenue", height: 240 } : {}),
           },
         })
@@ -357,6 +362,9 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
     for (const name of ["html_preview", "html_render"]) {
       expect(yield* byPath(name, scope), name).toContain("only full-access threads");
       expect(yield* byPath(name, fullAccess), name).toContain("does not exist");
+      // A blank html beside a path is not a second page.
+      expect(yield* byPath(name, fullAccess, " "), name).toContain("does not exist");
+      expect(yield* byPath(name, fullAccess, "<p>Hi</p>"), name).toContain("exactly one of");
     }
     // Inlining a local image is a read the server does for the caller as well, however the
     // reference is spelled.
@@ -1344,12 +1352,12 @@ it.effect("a Bot reads a long thread's latest message whole and pages only when 
         .pipe(
           Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
           Effect.provideService(McpSchema.McpServerClient, client),
-          Effect.flatMap((result) => decodeThreadReadResult(result.structuredContent)),
+          Effect.flatMap((result) => decodeThreadReadPage(result.structuredContent)),
         );
 
     const bot = yield* read(botScope, {});
     expect(bot.items.map((item) => item.text)).toEqual([finalMessage]);
-    expect(bot.items[0]?.textTruncated).toBe(false);
+    expect(bot.items[0]?.textTruncated).toBeUndefined();
     expect(bot.earlierPosition).toBe(39);
     expect(JSON.stringify(bot).length).toBeLessThan(6_000);
 

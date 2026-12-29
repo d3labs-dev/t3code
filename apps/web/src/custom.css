@@ -112,22 +112,13 @@ html[data-theme-id]:not([data-theme-id=""]) {
     z-index: 10;
   }
 
-  /* Only a reply's text sits on the bubble, not its copy button or timestamp.
+  /* Only a reply's text or HTML render sits on the bubble, not its copy button or timestamp.
      Bubbles skip the panels' blur: a backdrop pass per bubble per scrolled
      frame. */
   [data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop="source"])
     [data-assistant-citation-source] {
     width: fit-content;
     max-width: calc(100% + var(--wallpaper-bubble-padding) * 2);
-    margin-inline: calc(var(--wallpaper-bubble-padding) * -1);
-    border-radius: var(--radius-2xl);
-    padding: var(--wallpaper-bubble-padding);
-    background-color: var(--wallpaper-glass);
-  }
-
-  /* An agent's HTML render page is transparent over a background, so it takes
-     the reply bubble's look; the padding sits outside the measured frame. */
-  [data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop="source"]) [data-html-render-bubble] {
     margin-inline: calc(var(--wallpaper-bubble-padding) * -1);
     border-radius: var(--radius-2xl);
     padding: var(--wallpaper-bubble-padding);
@@ -279,7 +270,6 @@ html[data-theme-id]:not([data-theme-id=""]) {
     :is(
       [data-assistant-citation-source],
       [data-user-message-bubble],
-      [data-html-render-bubble],
       [data-v2-item-type="approval_request"],
       [data-chat-composer-stack],
       [data-bot-supervised-banner]
