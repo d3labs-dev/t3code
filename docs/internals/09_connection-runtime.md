@@ -107,13 +107,17 @@ active connections stay manageable without extending the credential's lifetime.
   subscriber as a viewer and keeps that thread's provider session loaded for it, so a background
   load fetches the bounded snapshot over HTTP
   ([`saveLatestPage`](../../packages/client-runtime/src/state/environmentThreads.ts)).
-- A background load skips a thread that has a reader, and one with a resume snapshot unless the
-  thread now waits on the user: that state, not the saved copy, seeds the next open, so a question
-  would stay hidden until the open caught up. The page then replaces an older resume snapshot,
-  except one the user loaded earlier history into. It is marked as saved, because a reader saves
-  without a sequence check when it leaves and the store may have refused the page. The store
-  replaces only an absent or older copy, or one with another `eventLogId`, checked at the write,
-  because another tab can save in between.
+- A background load skips a thread that has a reader: the reader saves its own state without a
+  sequence check when it leaves, so the page could be written over a newer copy or be overwritten.
+  Leaving a thread is not enough reason to skip it. A turn often finishes just after the user
+  leaves, even while that last save is still running, and nothing fetches that page later, so the
+  load waits for the save instead. The page also replaces an older resume snapshot, which otherwise
+  seeds the next open with the unfinished turn, but not when the user loaded earlier turns that the
+  page would drop. The store replaces only an absent or older copy, or one with another
+  `eventLogId`, checked at the write, because another tab can save in between. The resume
+  snapshot then moves up to that tab's copy, never to the refused page, which the store may lack.
+- A background load also saves a thread that waits on the user, although its run is still going:
+  otherwise the next open hides the question until it catches up.
 - Attachment bytes travel on their own HTTP request, so a running upload must outlive a lost socket:
   on a link that drops often, an upload that starts over each time never finishes. Only its start
   needs the connection.

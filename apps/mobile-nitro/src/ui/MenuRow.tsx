@@ -1,9 +1,7 @@
 import { View } from "nitro-ui-renderer";
 
 import { GroupedRow } from "./Grouped.tsx";
-import { Icon } from "./Icon.tsx";
-import { MenuOverlay } from "./MenuButton.tsx";
-import { useTheme } from "./theme.ts";
+import { MenuChevron, MenuOverlay } from "./MenuButton.tsx";
 
 /** A grouped row whose value opens a native menu of choices. */
 export function MenuRow<Value extends string | number | null>(props: {
@@ -13,7 +11,6 @@ export function MenuRow<Value extends string | number | null>(props: {
   readonly disabled?: boolean;
   readonly onSelect: (value: Value) => void;
 }) {
-  const theme = useTheme();
   const disabled = props.disabled === true;
   const label = props.choices.find(({ value }) => value === props.value)?.label ?? "";
   return (
@@ -22,7 +19,7 @@ export function MenuRow<Value extends string | number | null>(props: {
         title={props.title}
         detail={label}
         disabled={disabled}
-        accessory={<Icon name="chevron.down" size={14} color={theme.chevron} />}
+        accessory={<MenuChevron />}
       />
       {disabled ? null : (
         <MenuOverlay

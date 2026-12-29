@@ -36,15 +36,9 @@ export function ReadAloudBar({ threadRef }: { readonly threadRef: ScopedThreadRe
   const voiceTalk = useVoiceTalk(threadRef);
 
   useEffect(() => {
-    const { id } = readAloudController.getSnapshot();
-    if (focused && id !== null && !id.startsWith(prefix)) readAloudController.stop();
+    if (focused) readAloudController.stopMatching((id) => !id.startsWith(prefix));
   }, [focused, prefix]);
-  useEffect(
-    () => () => {
-      if (readAloudController.getSnapshot().id?.startsWith(prefix)) readAloudController.stop();
-    },
-    [prefix],
-  );
+  useEffect(() => () => readAloudController.stopMatching((id) => id.startsWith(prefix)), [prefix]);
 
   // The voice bar has its own way to stop the voice.
   if (voiceTalk !== null) return null;

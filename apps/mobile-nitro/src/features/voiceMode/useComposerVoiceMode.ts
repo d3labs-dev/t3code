@@ -160,8 +160,6 @@ export function useSpokenRequest(
   useEffect(() => {
     if (readId === null) return;
     void speak(readId);
-    return () => {
-      if (readAloudController.getSnapshot().id === readId) readAloudController.stop();
-    };
+    return () => readAloudController.stopMatching((id) => id === readId);
   }, [readId]);
 }

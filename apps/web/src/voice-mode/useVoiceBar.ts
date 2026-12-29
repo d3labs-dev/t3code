@@ -44,7 +44,7 @@ export function useSpokenRequest(view: VoiceTalkView | null, request: WaitingReq
     void speak(readId, () => live);
     return () => {
       live = false;
-      if (readAloudController.getSnapshot().id === readId) readAloudController.stop();
+      readAloudController.stopMatching((id) => id === readId);
     };
   }, [readId, speak]);
 }
