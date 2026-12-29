@@ -169,7 +169,7 @@ export function ComposerVoiceModeButton(props: {
       render={
         <Button
           type="button"
-          size="icon-sm"
+          size="icon-pill"
           variant={on ? "secondary" : "ghost"}
           aria-label={label}
           aria-pressed={on}

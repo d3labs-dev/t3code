@@ -93,7 +93,7 @@ const isStoredQuery = Schema.is(
 );
 /**
  * A saved thread whose text is gzipped. `head` repeats the start of that text, up to the
- * projection, so a save can compare sequences inside its transaction.
+ * projection, so a save can compare cursors inside its transaction.
  */
 const isPackedThread = Schema.is(
   Schema.Struct({ head: Schema.String, gzip: Schema.instanceOf(Uint8Array<ArrayBuffer>) }),
@@ -845,7 +845,7 @@ export const layer = Layer.effectContext(
     const threadWriteOrder = makeThreadCacheWriteOrder();
 
     const targetStore = Persistence.ConnectionTargetStore.of({
-      list: catalog.read.pipe(
+      list: catalog.readStored.pipe(
         Effect.map((document) => document.targets),
         Effect.mapError((cause) => persistenceError("list-targets", cause)),
       ),
@@ -855,6 +855,10 @@ export const layer = Layer.effectContext(
       ),
       listRemoved: catalog.readStored.pipe(
         Effect.map((document) => document.removedEnvironmentIds ?? []),
+        Effect.mapError((cause) => persistenceError("list-targets", cause)),
+      ),
+      listUnlisted: catalog.readStored.pipe(
+        Effect.map((document) => document.unlistedEnvironmentIds ?? []),
         Effect.mapError((cause) => persistenceError("list-targets", cause)),
       ),
       listPinned: catalog.read.pipe(
@@ -1153,10 +1157,7 @@ export const layer = Layer.effectContext(
               encoded.value,
               (stored) =>
                 wanted() &&
-                storedThreadIsOlderThan(
-                  isPackedThread(stored) ? stored.head : stored,
-                  snapshot.snapshotSequence,
-                ),
+                storedThreadIsOlderThan(isPackedThread(stored) ? stored.head : stored, snapshot),
             ),
           );
         },

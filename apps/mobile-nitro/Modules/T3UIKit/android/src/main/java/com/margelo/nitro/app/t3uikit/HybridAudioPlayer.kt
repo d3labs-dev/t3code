@@ -27,6 +27,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 class HybridAudioPlayer : HybridAudioPlayerSpec(), Player.Listener {
   private val mainHandler = Handler(Looper.getMainLooper())
   private var player: ExoPlayer? = null
+  // Stays true while a clip that has played waits for more audio, as on iOS.
+  private var isLoaded = false
   private var errorMessage = ""
   private var listener: Callback<(status: AudioPlayerStatus) -> Unit>? = null
 
@@ -133,6 +135,13 @@ class HybridAudioPlayer : HybridAudioPlayerSpec(), Player.Listener {
   }
 
   override fun onPlaybackStateChanged(playbackState: Int) {
+    isLoaded =
+      when (playbackState) {
+        Player.STATE_READY,
+        Player.STATE_ENDED -> true
+        Player.STATE_BUFFERING -> isLoaded
+        else -> false
+      }
     if (playbackState == Player.STATE_ENDED) player?.pause()
   }
 
@@ -152,7 +161,7 @@ class HybridAudioPlayer : HybridAudioPlayerSpec(), Player.Listener {
     val duration = current?.duration ?: C.TIME_UNSET
     active.callAndForget(
       AudioPlayerStatus(
-        isLoaded = state == Player.STATE_READY || state == Player.STATE_ENDED,
+        isLoaded = isLoaded,
         playing = current?.playWhenReady == true,
         currentTime = (current?.currentPosition ?: 0L) / 1000.0,
         duration = if (duration == C.TIME_UNSET) 0.0 else duration / 1000.0,
@@ -167,6 +176,7 @@ class HybridAudioPlayer : HybridAudioPlayerSpec(), Player.Listener {
     audioManager.abandonAudioFocusRequest(focusRequest)
     player?.release()
     player = null
+    isLoaded = false
     errorMessage = ""
   }
 

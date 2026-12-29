@@ -1,3 +1,4 @@
+import { setBackgroundUse } from "@t3tools/client-runtime/connection";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   createVoiceTalkSession,
@@ -19,6 +20,7 @@ import { environmentThreadDetails, environmentThreadShells } from "../../state/t
 import {
   getNativeVoice,
   prewarmVoiceDestination,
+  voiceGrantAtom,
   voicePrewarmConnectionAtom,
   voiceRouteAtom,
 } from "../../state/voice.ts";
@@ -42,6 +44,17 @@ const voiceModeConnectedAtom = Atom.family((environmentId: EnvironmentId) =>
           get(environmentPresentations.presentationAtom(id))?.connection.phase === "connected",
       ),
   ).pipe(Atom.withLabel(`nitro:voice-mode-connected:${environmentId}`)),
+);
+
+const voiceModeUse = Symbol("voice-mode");
+const voiceModeEnvironmentsAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) =>
+    [
+      environmentId,
+      get(preferencesAtom).readAloud.environmentId,
+      get(voiceGrantAtom)?.destination.environmentId,
+    ].filter((id) => id != null),
+  ).pipe(Atom.withLabel(`nitro:voice-mode-environments:${environmentId}`)),
 );
 
 /** Why voice mode ended by itself in a thread, or what it could not read there. */
@@ -82,6 +95,11 @@ export const voiceTalk = createVoiceTalkSession({
   connectedAtom: ({ environmentId }) => voiceModeConnectedAtom(environmentId),
   watch: (threadRef, end) => {
     holdScreenAwake("voice-mode", true);
+    const offBackgroundUse = appAtomRegistry.subscribe(
+      voiceModeEnvironmentsAtom(threadRef.environmentId),
+      (environmentIds) => setBackgroundUse(voiceModeUse, environmentIds),
+      { immediate: true },
+    );
     const offNotification = showVoiceModeNotification(threadRef, end);
     const offAppState = onAppStateChange((state) => {
       if (state === "background" && !voiceModeOutlivesApp()) end();
@@ -89,6 +107,8 @@ export const voiceTalk = createVoiceTalkSession({
     return (byItself) => {
       offAppState();
       offNotification(byItself);
+      offBackgroundUse();
+      setBackgroundUse(voiceModeUse, []);
       holdScreenAwake("voice-mode", false);
     };
   },
