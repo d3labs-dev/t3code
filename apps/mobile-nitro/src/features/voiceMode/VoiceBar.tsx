@@ -1,11 +1,10 @@
 import type { VoiceInputPhase } from "@t3tools/client-runtime/voice-input";
-import type { VoiceModeNotice } from "@t3tools/client-runtime/voice-mode";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg } from "gt-i18n";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { GestureRecognizerState, LongPressGestureRecognizer, Text, View } from "nitro-ui-renderer";
 
-import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
+import { useMessages } from "../../i18n/messages.ts";
 import { useBotForThread } from "../../state/bots.ts";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -15,6 +14,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { BotAvatar } from "../bots/BotAvatar.tsx";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { readAloudController } from "../readAloud/playback.ts";
+import { voiceStatusText } from "./voiceModeTexts.ts";
 import { chooseMicMode, voiceTalk, type VoiceTalkOn } from "./voiceTalk.ts";
 
 export const VOICE_BAR_RADIUS = 28;
@@ -30,68 +30,6 @@ const ANY_MOVEMENT = 10_000;
 const BARS = 14;
 const BAR_WIDTH = 3;
 const BAR_HEIGHT = 22;
-
-function statusText(
-  m: MessageResolver,
-  view: VoiceTalkOn,
-  dictation: VoiceInputPhase,
-  reading: "loading" | "playing" | null,
-): string {
-  if (reading === "loading") return m(msg("Preparing to speak"));
-  if (reading === "playing") return m(msg({ context: "voice bar status" })`Speaking`);
-  if (dictation === "recording") return m(msg({ context: "voice bar status" })`Listening`);
-  if (dictation === "transcribing" || dictation === "post-processing" || view.phase === "sending")
-    return m(msg({ context: "voice bar status" })`Sending`);
-  if (view.held || dictation === "preparing") return m(msg("Opening the microphone"));
-  switch (view.phase) {
-    case "working":
-      return m(msg({ context: "voice bar status, the agent is working" })`Working`);
-    case "speaking":
-      return m(msg("Preparing to speak"));
-    case "paused":
-      switch (view.reason) {
-        case "approval":
-          return m(msg("Waiting for your permission on the screen"));
-        case "input":
-          return m(msg("Waiting for your answer"));
-        case "failed":
-          return m(msg("The turn failed"));
-        case "interrupted":
-          return m(msg("The turn stopped"));
-      }
-    case "listening":
-      return view.mic.mode === "open" && view.mic.muted
-        ? m(msg({ context: "voice bar status, the microphone is off" })`Muted`)
-        : m(msg({ context: "voice bar status, waiting for the person to talk" })`Ready`);
-  }
-}
-
-export function voiceNoticeText(m: MessageResolver, notice: VoiceModeNotice) {
-  switch (notice.kind) {
-    case "silence":
-      return {
-        text: m(msg("Voice mode turned off")),
-        detail: m(msg("Nothing was heard for 2 minutes.")),
-      };
-    case "not-sent":
-      return {
-        text: m(msg("Voice mode turned off")),
-        detail: m(msg("Your message was not sent. It may still be in the composer.")),
-      };
-    case "read-error":
-      return {
-        text: m(msg("Could not read aloud")),
-        ...(notice.message ? { detail: notice.message } : {}),
-      };
-    case "no-voice":
-      return {
-        text: m(msg("Replies cannot be read aloud")),
-        detail: m(
-          msg("Choose a voice in Settings → Voice. Voice mode keeps listening and sending."),
-        ),
-      };
-  }
-}
 
 function MicrophoneLevel(props: { readonly levels: ReadonlyArray<number> }) {
   const theme = useTheme();
@@ -293,7 +231,8 @@ export function VoiceBar(props: {
     view.phase === "sending" ||
     dictation === "transcribing" ||
     dictation === "post-processing" ||
-    (view.phase === "working" && !recording && !view.held);
+    view.hold === "offline" ||
+    (view.phase === "working" && view.hold === null && !recording && !view.held);
 
   let activity: ReactNode = null;
   if (recording) activity = <MicrophoneLevel levels={props.levels} />;
@@ -307,7 +246,7 @@ export function VoiceBar(props: {
       <HoldToTalk
         held={view.held}
         recording={recording}
-        disabled={props.talkDisabled || paused === "approval"}
+        disabled={props.talkDisabled || paused === "approval" || view.hold !== null}
       />
     );
   } else if (paused !== null) {
@@ -351,7 +290,7 @@ export function VoiceBar(props: {
             {bot?.bot.name ?? provider?.name ?? m(msg("Agent"))}
           </Text>
           <Text fontSize={13} color={theme.secondary} numberOfLines={2}>
-            {statusText(m, view, dictation, reading)}
+            {voiceStatusText(m, view, dictation, reading)}
           </Text>
         </View>
         {activity}

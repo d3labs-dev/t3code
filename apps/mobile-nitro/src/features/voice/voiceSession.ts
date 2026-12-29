@@ -24,6 +24,7 @@ import { useMessages } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { holdScreenAwake } from "../../platform/keepAwake.ts";
 import { onFirstThreadRowsLoaded } from "../../platform/startupTrace.ts";
+import { voiceModeOutlivesApp } from "../../platform/voiceModeService.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { dictationEnabledAtom, getNativeVoice, voiceRouteAtom } from "../../state/voice.ts";
@@ -314,7 +315,7 @@ class GlobalVoiceSession {
         this.controller.cancel();
     });
     this.unsubscribeAppState = onAppStateChange((state) => {
-      if (state === "background") {
+      if (state === "background" && !voiceModeOutlivesApp()) {
         void this.controller?.appMovedToBackground();
       }
     });

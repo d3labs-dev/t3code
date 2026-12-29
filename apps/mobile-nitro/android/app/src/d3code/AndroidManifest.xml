@@ -5,6 +5,12 @@
   <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
+  <!-- Voice mode goes on with the screen locked or in another app. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+
   <application>
     <meta-data android:name="d3code.releasesUrl" android:value="${d3codeReleasesUrl}" />
     <meta-data android:name="d3code.expoProjectId" android:value="${d3codeExpoProjectId}" />
@@ -37,5 +43,10 @@
     <receiver
       android:name="com.margelo.nitro.app.t3platform.AlertReadReceiver"
       android:exported="false" />
+
+    <service
+      android:name="com.margelo.nitro.app.t3voice.VoiceModeForegroundService"
+      android:exported="false"
+      android:foregroundServiceType="microphone|mediaPlayback" />
   </application>
 </manifest>

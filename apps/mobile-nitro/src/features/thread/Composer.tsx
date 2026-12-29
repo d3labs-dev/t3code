@@ -218,7 +218,8 @@ import {
   useVoiceNotice,
   useVoiceTalk,
 } from "../voiceMode/useComposerVoiceMode.ts";
-import { VOICE_BAR_RADIUS, VoiceBar, voiceNoticeText } from "../voiceMode/VoiceBar.tsx";
+import { VOICE_BAR_RADIUS, VoiceBar } from "../voiceMode/VoiceBar.tsx";
+import { voiceNoticeText } from "../voiceMode/voiceModeTexts.ts";
 import {
   type ComposerSendPresentation,
   FOLLOW_UP_ACTION_LABEL,

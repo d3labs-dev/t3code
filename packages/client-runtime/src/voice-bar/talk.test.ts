@@ -7,6 +7,7 @@ import {
   VOICE_TALK_OFF,
   voiceMic,
   voiceTalkView,
+  type VoiceHold,
   type VoiceMessage,
   type VoiceTalkEvent,
 } from "./index.ts";
@@ -75,6 +76,11 @@ const reading = (id: string, status: "playing" | "idle"): VoiceTalkEvent => ({
 const reply: VoiceTalkEvent = { type: "reply", at: 0, runId: "run", reply: answer, voice: true };
 
 const press: VoiceTalkEvent = { type: "press", at: 0 };
+const hold = (reason: VoiceHold | null): VoiceTalkEvent => ({ type: "hold", at: 0, hold: reason });
+const SPEECH_THEN_SILENCE: ReadonlyArray<VoiceTalkEvent> = [
+  ...[0, 300, 600].map((at) => ({ type: "sample" as const, at, level: 0.8, previewLength: 0 })),
+  { type: "tick", at: 200_000 },
+];
 const release: VoiceTalkEvent = { type: "release", at: 0 };
 
 describe("voice bar talk", () => {
@@ -156,6 +162,47 @@ describe("voice bar talk", () => {
     expect(converse("hold", [...talking, dictation("transcribing", true)]).said.at(-1)).toBe(
       "answer",
     );
+  });
+
+  it("drops the sentence a call interrupts, and listens again when the call ends", () => {
+    const calling = play("open", [dictation("recording"), hold("call")]);
+    expect(calling.effects.at(-1)).toBe("cancel-listening");
+    expect(calling.view).toMatchObject({ phase: "listening", hold: "call" });
+
+    const during = play("open", [dictation("recording"), hold("call"), ...SPEECH_THEN_SILENCE]);
+    expect(during.effects).not.toContain("submit");
+    expect(during.view.phase).toBe("listening");
+
+    const after = play("open", [dictation("recording"), hold("call"), hold(null)]);
+    expect(after.effects.at(-1)).toBe("start-listening");
+    expect(after.view.hold).toBeNull();
+  });
+
+  it("reads the message a call cut off again, and what arrived during the call after it", () => {
+    const calling = [
+      messages(early),
+      reading("early", "playing"),
+      hold("call"),
+      reading("early", "idle"),
+      messages(early, answer),
+      turn("completed"),
+      reply,
+    ];
+    expect(converse("open", calling).said).toEqual(["early", "stop-speaking"]);
+
+    const after = [...calling, hold(null), reading("early", "playing"), reading("early", "idle")];
+    expect(converse("open", after).said).toEqual(["early", "stop-speaking", "early", "answer"]);
+  });
+
+  it("reads a message again when a lost connection broke it off", () => {
+    const { said } = converse("open", [
+      messages(early),
+      reading("early", "playing"),
+      hold("offline"),
+      { type: "reading", at: 0, reading: { id: "early", status: "error" } },
+      hold(null),
+    ]);
+    expect(said).toEqual(["early", "early"]);
   });
 
   it("reads nothing that was in the chat before voice mode began", () => {
