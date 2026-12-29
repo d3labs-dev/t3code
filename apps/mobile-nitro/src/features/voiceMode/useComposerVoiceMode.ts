@@ -4,8 +4,9 @@ import {
   SPOKEN_APPROVAL,
   spokenQuestion,
   type VoiceTalkHost,
+  type VoiceTalkNotice,
 } from "@t3tools/client-runtime/voice-bar";
-import type { VoiceModeDictation, VoiceModeNotice } from "@t3tools/client-runtime/voice-mode";
+import type { VoiceModeDictation } from "@t3tools/client-runtime/voice-mode";
 import { voiceInputBlocksSubmission } from "@t3tools/client-runtime/voice-input";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2UserInputQuestion } from "@t3tools/contracts/orchestrationV2";
@@ -45,7 +46,7 @@ export function useIsDictatedInto(ownerKey: string): boolean {
   });
 }
 
-export function useVoiceNotice(threadRef: ScopedThreadRef): VoiceModeNotice | null {
+export function useVoiceNotice(threadRef: ScopedThreadRef): VoiceTalkNotice | null {
   const shown = useAtomValue(voiceNoticeAtom);
   return shown?.threadKey === scopedThreadKey(threadRef) ? shown.notice : null;
 }
@@ -140,7 +141,9 @@ export function useSpokenRequest(
 ) {
   const m = useMessages();
   const waiting =
-    view?.phase === "paused" && (view.reason === "approval" || view.reason === "input");
+    view?.phase === "paused" &&
+    view.hold === null &&
+    (view.reason === "approval" || view.reason === "input");
   const readId = waiting && request ? `voice-request:${request.id}` : null;
   const speak = useEffectEvent(async (id: string) => {
     if (!request) return;

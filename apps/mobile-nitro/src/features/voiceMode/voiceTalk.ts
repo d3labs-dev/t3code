@@ -3,31 +3,51 @@ import {
   createVoiceTalkSession,
   type MicMode,
   voiceActivityLevel,
+  type VoiceTalkNotice,
   type VoiceTalkView,
 } from "@t3tools/client-runtime/voice-bar";
-import type { VoiceModeNotice } from "@t3tools/client-runtime/voice-mode";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
 
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { holdScreenAwake } from "../../platform/keepAwake.ts";
-import { readPreferences, savePreferences } from "../../state/preferences.ts";
+import { voiceModeOutlivesApp } from "../../platform/voiceModeService.ts";
+import { environmentPresentations } from "../../state/environments.ts";
+import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentThreadDetails, environmentThreadShells } from "../../state/threads.ts";
 import {
   getNativeVoice,
   prewarmVoiceDestination,
   voicePrewarmConnectionAtom,
+  voiceRouteAtom,
 } from "../../state/voice.ts";
 import { impactHaptic } from "../../ui/uikit.ts";
 import { readAloudController, warmReadAloud } from "../readAloud/playback.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
+import { showVoiceModeNotification } from "./voiceModeNotification.ts";
 
-const CALL_CHECK_MS = 500;
+// The phone gives the sound back a moment after it reports the end of a call.
+const AFTER_CALL_MS = 1_000;
+let callSeenAt = Number.NEGATIVE_INFINITY;
+
+/** Whether the thread's computer and those that listen and speak are all connected. */
+const voiceModeConnectedAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(voiceRouteAtom)?.transcriber !== null &&
+      [environmentId, get(preferencesAtom).readAloud.environmentId].every(
+        (id) =>
+          id === null ||
+          get(environmentPresentations.presentationAtom(id))?.connection.phase === "connected",
+      ),
+  ).pipe(Atom.withLabel(`nitro:voice-mode-connected:${environmentId}`)),
+);
 
 /** Why voice mode ended by itself in a thread, or what it could not read there. */
 export const voiceNoticeAtom = Atom.make<{
   readonly threadKey: string;
-  readonly notice: VoiceModeNotice;
+  readonly notice: VoiceTalkNotice;
 } | null>(null).pipe(Atom.keepAlive, Atom.withLabel("nitro:voice-mode-notice"));
 
 export const voiceTalk = createVoiceTalkSession({
@@ -54,17 +74,21 @@ export const voiceTalk = createVoiceTalkSession({
     if (prepared) prewarmVoiceDestination(prepared);
     warmReadAloud(readPreferences().readAloud);
   },
-  watch: (end) => {
+  inCall: () => {
+    const now = Date.now();
+    if (getNativeVoice().isInCall()) callSeenAt = now;
+    return now - callSeenAt < AFTER_CALL_MS;
+  },
+  connectedAtom: ({ environmentId }) => voiceModeConnectedAtom(environmentId),
+  watch: (threadRef, end) => {
     holdScreenAwake("voice-mode", true);
+    const offNotification = showVoiceModeNotification(threadRef, end);
     const offAppState = onAppStateChange((state) => {
-      if (state === "background") end();
+      if (state === "background" && !voiceModeOutlivesApp()) end();
     });
-    const calls = setInterval(() => {
-      if (getNativeVoice().isInCall()) end();
-    }, CALL_CHECK_MS);
-    return () => {
-      clearInterval(calls);
+    return (byItself) => {
       offAppState();
+      offNotification(byItself);
       holdScreenAwake("voice-mode", false);
     };
   },

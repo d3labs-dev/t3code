@@ -64,7 +64,18 @@ Your transcription settings, dictionary, cleanup, and **Raw audio** apply as usu
 - **Permission requests**: Voice mode says one is waiting. Answer it on the screen; voice never approves one.
 - **Failed or stopped turns**: Press **Resume**, or hold **Hold to talk**, to talk again.
 
-Voice mode also turns off when you open another thread, close the tab, press `Esc` while you talk, or say nothing for 2 minutes. On the phone, the screen stays on, and voice mode turns off when you leave the chat or the app, or when a call comes in. A sentence you were still saying is not sent. Text already in the message box is sent with your next spoken words, and the bar shows it. The microphone stays closed while a reply is read in **Open mic**, so speaking over it doesn't interrupt it.
+Voice mode also turns off when you open another thread, close the tab, press `Esc` while you talk, or say nothing for 2 minutes. On the phone, the screen stays on, and voice mode turns off when you leave the chat. A sentence you were still saying is not sent. Text already in the message box is sent with your next spoken words, and the bar shows it. The microphone stays closed while a reply is read in **Open mic**, so speaking over it doesn't interrupt it.
+
+### With the phone locked
+
+In the D3 Code app for Android, voice mode goes on when you lock the phone or switch to another app. In **Open mic** you can keep talking. In **Hold** you hear the reply, and talk again once you are back in the app.
+
+- A notification says who you are talking with and what voice mode is doing. Tap it to return to the chat, or press **End** in it.
+- A phone call pauses voice mode, which goes on when the call ends. The sentence the call interrupted is not sent, and a reply it cut off is read again from the start.
+- When the connection drops, voice mode waits up to 2 minutes for it. If it doesn't come back, voice mode turns off and a notification says so.
+- Closing the app from the recent apps list ends voice mode.
+
+On the iPhone, voice mode turns off when you leave the app.
 
 ## Improve recognition and cleanup
 

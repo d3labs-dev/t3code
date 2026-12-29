@@ -1,5 +1,6 @@
 import { getSpeechSynthesisModels } from "@t3tools/client-runtime/voice-input";
 import { msg } from "gt-i18n";
+import { Platform } from "nitro-ui-core";
 
 import { m } from "../../i18n/messages.ts";
 import { t3Platform } from "../../platform/native.ts";
@@ -74,5 +75,8 @@ export async function voiceModeIsReady(canListen: boolean): Promise<boolean> {
     await offerVoiceSettings(title, m(VOICE_PROBLEM[problem]), "ReadAloud");
     return false;
   }
-  return microphoneIsAllowed();
+  if (!(await microphoneIsAllowed())) return false;
+  // Voice mode also runs without its notification, so a refusal stops nothing.
+  if (Platform.OS === "android") await t3Platform().requestNotificationPermission();
+  return true;
 }

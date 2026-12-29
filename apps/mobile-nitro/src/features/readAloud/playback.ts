@@ -9,6 +9,7 @@ import { Platform } from "nitro-ui-core";
 import { m } from "../../i18n/messages.ts";
 import { currentAppState, onAppStateChange } from "../../platform/deviceSignals.ts";
 import { holdScreenAwake } from "../../platform/keepAwake.ts";
+import { voiceModeOutlivesApp } from "../../platform/voiceModeService.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession } from "../../state/server.ts";
 import { runSpeech } from "../../state/voice.ts";
@@ -28,6 +29,8 @@ const environmentReadAloud = createEnvironmentReadAloud({
 
 /** Loads the chosen voice, or keeps it loaded. */
 export const warmReadAloud = environmentReadAloud.warm;
+
+const mustBeSilent = () => currentAppState() === "background" && !voiceModeOutlivesApp();
 
 function microphoneIsOpen() {
   const { phase } = globalVoiceSession.getSnapshot().state;
@@ -55,8 +58,8 @@ export const readAloudController = createReadAloudController(
       player.pause();
     };
     const pauseReading = () => readAloudController.pause();
-    const stopWatchingApp = onAppStateChange((state) => {
-      if (state === "background") pauseReading();
+    const stopWatchingApp = onAppStateChange(() => {
+      if (mustBeSilent()) pauseReading();
     });
     const stopWatchingMicrophone = globalVoiceSession.subscribe(() => {
       if (sounding && microphoneIsOpen()) pauseReading();
@@ -91,7 +94,7 @@ export const readAloudController = createReadAloudController(
     let heard = false;
     const requestSound = async () => {
       if (microphoneIsOpen()) return m(msg("Finish recording before reading aloud."));
-      if (currentAppState() !== "background" && (await player.play())) return null;
+      if (!mustBeSilent() && (await player.play())) return null;
       return m(
         status?.error
           ? msg("Could not play the generated speech.")
@@ -105,7 +108,7 @@ export const readAloudController = createReadAloudController(
         if (refusal === null) {
           heard = true;
           setSounding(true);
-        } else if (heard || currentAppState() === "background") {
+        } else if (heard || mustBeSilent()) {
           pauseReading();
         } else {
           throw new Error(refusal);
