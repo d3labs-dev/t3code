@@ -2180,14 +2180,14 @@ export const Composer = memo(function Composer(props: {
     () => ({
       flex: 1,
       // apps/mobile's INLINE_EDITOR_MIN_WIDTH: the draft keeps its share of the
-      // one-row composer unless attachments or the compaction control need it.
-      minWidth: expanded || hasCompactAttachments ? 0 : ("40%" as const),
+      // one-row composer unless attachments, the compaction control or voice mode need it.
+      minWidth: expanded || hasCompactAttachments || offersVoiceMode ? 0 : ("40%" as const),
       height: editorHeight,
       // apps/mobile's inline editor starts 4 pt after the attach button.
       marginLeft: expanded ? EXPANDED_TEXT_INSET - rowPadding : 2,
       marginRight: expanded ? EXPANDED_TEXT_INSET - rowPadding : 0,
     }),
-    [expanded, hasCompactAttachments, editorHeight, rowPadding],
+    [expanded, hasCompactAttachments, offersVoiceMode, editorHeight, rowPadding],
   );
   return (
     <View
