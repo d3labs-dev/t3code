@@ -156,7 +156,14 @@ internal class TextSegment(
     other is TextSegment && hasMath == other.hasMath && TextUtils.equals(text, other.text)
 }
 
-/** A code block. Its lines never wrap, so the layout is built once and shared by every view of it. */
+internal fun codePaint(fontSizePx: Float) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+  typeface = Typeface.MONOSPACE
+  textSize = fontSizePx
+}
+
+/**
+ * A code block. Unless it `wraps`, its lines keep their own width, so one layout serves every view of it.
+ */
 internal class CodeSegment(
   val code: String,
   val language: String,
@@ -164,19 +171,26 @@ internal class CodeSegment(
   override val quoteDepth: Int,
   private val fontSizePx: Float,
   private val color: Int,
+  private val wraps: Boolean,
 ) : MarkdownSegment() {
-  val layout: StaticLayout by lazy {
-    val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    paint.typeface = Typeface.MONOSPACE
-    paint.textSize = fontSizePx
+  @Volatile private var cachedLayout: StaticLayout? = null
+
+  val naturalWidth: Int by lazy {
+    ceil(Layout.getDesiredWidth(text, codePaint(fontSizePx))).toInt().coerceAtLeast(1)
+  }
+
+  fun layoutFor(availablePx: Int): StaticLayout {
+    val width = if (wraps && availablePx > 0) availablePx else naturalWidth
+    cachedLayout?.let { if (it.width == width) return it }
+    val paint = codePaint(fontSizePx)
     paint.color = color
-    val width = ceil(Layout.getDesiredWidth(text, paint)).toInt().coerceAtLeast(1)
-    StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+    return StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
       .setIncludePad(false)
       .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
       .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
       .setTextDirection(TextDirectionHeuristics.LTR)
       .build()
+      .also { cachedLayout = it }
   }
 
   override fun sameContent(other: MarkdownSegment): Boolean =
@@ -488,7 +502,7 @@ private class CopyButtonView(context: Context) : View(context) {
 
 /**
  * A fenced code block as the enriched-markdown renderer draws it on iOS: a header with the language
- * and a copy button, a divider, and the code below, scrolling sideways instead of wrapping.
+ * and a copy button, a divider, and the code below. Code scrolls sideways; a diff wraps.
  */
 internal class CodeBlockView(context: Context) : ViewGroup(context) {
   private val density = resources.displayMetrics.density
@@ -527,7 +541,7 @@ internal class CodeBlockView(context: Context) : ViewGroup(context) {
       val fontSize = style.codeBlockFontSize * density
       label.textSize = fontSize * HEADER_LABEL_SCALE
       label.color = withAlpha(style.codeBlockColor, 0x99)
-      inset = ceil((style.codeBlockPadding + style.blockBorderWidth) * density).toInt()
+      inset = style.codeInsetPx(density)
       val metrics = label.fontMetrics
       headerHeight = inset + ceil(metrics.descent - metrics.ascent).toInt()
       fill.color = style.codeBlockBg
@@ -537,7 +551,6 @@ internal class CodeBlockView(context: Context) : ViewGroup(context) {
       copyButton.iconSize = fontSize * HEADER_ICON_SCALE
     }
     segment = next
-    codeView.codeLayout = next.layout
     codeView.contentDescription = next.code
     codeView.requestLayout()
     codeView.invalidate()
@@ -561,13 +574,19 @@ internal class CodeBlockView(context: Context) : ViewGroup(context) {
   }
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-    val shown = segment?.layout
-    val natural = (shown?.width ?: 0) + inset * 2
+    val natural = (segment?.naturalWidth ?: 0) + inset * 2
     val available = MeasureSpec.getSize(widthMeasureSpec)
     val width = when (MeasureSpec.getMode(widthMeasureSpec)) {
       MeasureSpec.EXACTLY -> available
       MeasureSpec.AT_MOST -> min(available, natural)
       else -> natural
+    }
+    val shown = segment?.layoutFor(width - inset * 2)
+    if (codeView.codeLayout !== shown) {
+      codeView.codeLayout = shown
+      codeView.forceLayout()
+      scrollView.forceLayout()
+      codeView.invalidate()
     }
     scrollView.measure(
       MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
