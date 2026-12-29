@@ -64,9 +64,13 @@ private constructor(
   // A hinted placeholder is an offer the user can take: it shows whole, and an empty draft reports
   // its size, so the composer grows to fit it.
   private fun applyPlaceholder() {
-    editor.hint = if (placeholderHint.isEmpty()) placeholder else hintedPlaceholder(placeholder, placeholderHint)
+    editor.hint =
+      if (placeholderHint.isEmpty()) singleLinePlaceholder(placeholder) else hintedPlaceholder(placeholder, placeholderHint)
     reportContentSize()
   }
+
+  private fun singleLinePlaceholder(placeholder: String): CharSequence =
+    SpannableStringBuilder().append(placeholder, SingleLineHintSpan(editor), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 
   private fun hintedPlaceholder(placeholder: String, hint: String): CharSequence =
     SpannableStringBuilder(placeholder).append("\u2002").append(hint, HintPillSpan, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -728,6 +732,42 @@ class ComposerEditText(context: Context) : EditText(context) {
     val offset = currentLayout.getOffsetForHorizontal(line, adjX)
     return spanned.getSpans(offset, offset, ComposerChipSpan::class.java).firstOrNull()
       ?: if (offset > 0) spanned.getSpans(offset - 1, offset, ComposerChipSpan::class.java).firstOrNull() else null
+  }
+}
+
+/** Truncates the whole hint to one line; an editable TextView ignores its own `ellipsize`. */
+private class SingleLineHintSpan(private val editor: EditText) : ReplacementSpan() {
+  override fun getSize(
+    paint: Paint,
+    text: CharSequence?,
+    start: Int,
+    end: Int,
+    fm: Paint.FontMetricsInt?,
+  ): Int {
+    if (fm != null) paint.getFontMetricsInt(fm)
+    return ceil(paint.measureText(text, start, end)).toInt()
+  }
+
+  override fun draw(
+    canvas: Canvas,
+    text: CharSequence?,
+    start: Int,
+    end: Int,
+    x: Float,
+    top: Int,
+    y: Int,
+    bottom: Int,
+    paint: Paint,
+  ) {
+    if (text == null) return
+    val availableWidth = editor.width - editor.compoundPaddingLeft - editor.compoundPaddingRight
+    val label = TextUtils.ellipsize(
+      text.substring(start, end),
+      TextPaint(paint),
+      availableWidth.toFloat(),
+      TextUtils.TruncateAt.END,
+    )
+    canvas.drawText(label, 0, label.length, x, y.toFloat(), paint)
   }
 }
 
