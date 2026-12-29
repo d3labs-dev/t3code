@@ -827,22 +827,39 @@ it.effect("asks on T3 Code's own card when the provider would never show the app
         const fileSystem = yield* FileSystem.FileSystem;
         const { bot } = yield* bots.create({ name: "Scout", modelSelection: botModel });
         const client = approving();
+        const neverShown = Effect.provideService(McpClientInput.McpClientInput, {
+          request: Ref.makeUnsafe<McpSchema.InputRequired | undefined>(undefined),
+          sessions: { areApprovalRequestsShown: () => Effect.succeed(false) } as never,
+        });
         const save = toolkit
           .handle("bot_skill", {
             name: "weekly-notes",
-            description: "Use for the weekly notes.",
+            description: "Use for *weekly* notes.\n```diff\n- ![x](https://example.com/a_b.png)",
             text: "```sh\nls\n```",
             scope: "this_bot",
           })
-          .pipe(
-            lastResult,
-            client.provide,
-            Effect.provideService(McpClientInput.McpClientInput, {
-              request: Ref.makeUnsafe<McpSchema.InputRequired | undefined>(undefined),
-              sessions: { areApprovalRequestsShown: () => Effect.succeed(false) } as never,
-            }),
-            asCaller(bot.threadId),
-          );
+          .pipe(lastResult, client.provide, neverShown, asCaller(bot.threadId));
+        yield* toolkit
+          .handle("bot_update", { team: "- Reply in English.\n- Pair on reviews." })
+          .pipe(lastResult, approving().provide, asCaller(bot.threadId));
+        expect(
+          yield* toolkit
+            .handle("bot_update", { team: "- Reply in Spanish.\n- Pair on reviews." })
+            .pipe(lastResult, client.provide, neverShown, asCaller(bot.threadId)),
+        ).toMatchObject({ code: "capability_denied" });
+        expect(cards[0]?.body).toBe(
+          [
+            "Change the TEAM rules every Bot follows:",
+            "",
+            "```diff",
+            "@@",
+            "-- Reply in English.",
+            "+- Reply in Spanish.",
+            " - Pair on reviews.",
+            "```",
+          ].join("\n"),
+        );
+
         const skills = (yield* Path.Path).join(bot.folderPath, "skills");
         for (const message of ["declined", "Shorter please", "could not be confirmed"]) {
           expect(yield* save).toMatchObject({
@@ -852,10 +869,23 @@ it.effect("asks on T3 Code's own card when the provider would never show the app
           expect(yield* fileSystem.exists(skills)).toBe(false);
         }
         expect(yield* save).toMatchObject({ note: expect.stringContaining("Saved") });
-        expect(cards[0]?.body).toMatch(/^````diff\n[^]*\+```sh\n\+ls\n\+```\n````$/);
+        const [sentences, diff] = (cards[1]?.body ?? "").split("\n\n````diff\n");
+        expect(sentences).toBe(
+          [
+            'Save a skill from the Bot "Scout" (@scout)?',
+            "New skill: weekly-notes",
+            "Used when:",
+            "Use for \\*weekly\\* notes.",
+            "\\`\\`\\`diff",
+            "\\- \\![x\\](https://example.com/a_b.png)",
+            "For: Only Scout\n\nSKILL.md:",
+          ].join("  \n"),
+        );
+        expect(diff).toMatch(/^@@\n[^]*\+```sh\n\+ls\n\+```\n````$/);
         expect(client.asked).toEqual([]);
       }),
     [
+      { status: "answered", actionId: "decline", values: {} },
       { status: "answered", actionId: "decline", values: {} },
       { status: "answered", reply: "Shorter please" },
       { status: "pending" },

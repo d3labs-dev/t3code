@@ -259,29 +259,57 @@ const diffText = (hunks: NonNullable<ProviderApprovalBotChange["soul"]>) =>
     .flatMap((hunk) => ["@@", ...hunk.map((line) => `${DIFF_LINE_MARKS[line.type]}${line.text}`)])
     .join("\n");
 
-/** The change as text, for MCP clients that show T3 Code's request as they get it. */
-const botChangeText = ({ bot, grants, soul, team, skill }: ProviderApprovalBotChange) =>
-  [
-    grants.length === 0
-      ? undefined
+type BotChangePart = { readonly type: "sentences" | "diff"; readonly text: string };
+
+const botChangeParts = ({
+  bot,
+  grants,
+  soul,
+  team,
+  skill,
+}: ProviderApprovalBotChange): ReadonlyArray<BotChangePart> => {
+  const documentParts = (
+    title: string,
+    hunks: ProviderApprovalBotChange["soul"],
+  ): ReadonlyArray<BotChangePart> =>
+    hunks === undefined
+      ? []
       : [
-          skill === undefined
-            ? `Change what the Bot "${bot.name}" (@${bot.slug}) can use?`
-            : `Save a skill from the Bot "${bot.name}" (@${bot.slug})?`,
-          ...grants.map(
-            ({ label, value }) => `${label}:${value.includes("\n") ? "\n" : " "}${value}`,
-          ),
-        ].join("\n"),
-    soul === undefined
-      ? undefined
-      : `Change the SOUL of the Bot "${bot.name}" (@${bot.slug}):\n\n${diffText(soul)}`,
-    team === undefined
-      ? undefined
-      : `Change the TEAM rules every Bot follows:\n\n${diffText(team)}`,
-    skill === undefined ? undefined : `SKILL.md:\n\n${diffText(skill)}`,
-  ]
-    .filter((part) => part !== undefined)
+          { type: "sentences", text: title },
+          { type: "diff", text: diffText(hunks) },
+        ];
+  const grantLines = [
+    skill === undefined
+      ? `Change what the Bot "${bot.name}" (@${bot.slug}) can use?`
+      : `Save a skill from the Bot "${bot.name}" (@${bot.slug})?`,
+    ...grants.map(({ label, value }) => `${label}:${value.includes("\n") ? "\n" : " "}${value}`),
+  ];
+  return [
+    ...(grants.length === 0
+      ? []
+      : [{ type: "sentences", text: grantLines.join("\n") } satisfies BotChangePart]),
+    ...documentParts(`Change the SOUL of the Bot "${bot.name}" (@${bot.slug}):`, soul),
+    ...documentParts("Change the TEAM rules every Bot follows:", team),
+    ...documentParts("SKILL.md:", skill),
+  ];
+};
+
+/** The change as text, for MCP clients that show T3 Code's request as they get it. */
+const botChangeText = (change: ProviderApprovalBotChange) =>
+  botChangeParts(change)
+    .map(({ text }) => text)
     .join("\n\n");
+
+/**
+ * Markdown that reads as `text` does, line for line. Bare `[` stays: T3 Code reads `\[` as math.
+ * A `_` or `&` inside a word stays too, so a web address keeps working.
+ */
+const literalMarkdown = (text: string) =>
+  text
+    .replace(/[\\`*~!\]<|$]|(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])|&(?=#?\w+;)/g, "\\$&")
+    .replace(/^[ \t]+/gm, "")
+    .replace(/^(\d*)([-+=#>.)])/gm, "$1\\$2")
+    .replace(/\r\n?|\n/g, "  \n");
 
 /** Longer than any run of backticks in the text, so the text can't close its own code block. */
 const fenced = (text: string) => {
@@ -290,6 +318,11 @@ const fenced = (text: string) => {
   );
   return `${fence}diff\n${text}\n${fence}`;
 };
+
+const botChangeCardBody = (change: ProviderApprovalBotChange) =>
+  botChangeParts(change)
+    .map(({ type, text }) => (type === "diff" ? fenced(text) : literalMarkdown(text)))
+    .join("\n\n");
 
 /**
  * Asks on a card T3 Code posts itself, for a provider that never shows an approval: Antigravity
@@ -303,7 +336,7 @@ const askOnCard = Effect.fn("mcp.askOnCard")(function* (
   const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
   const outcome = yield* orchestrator.askUser(scope, {
     title: `Approve this change from ${botChange.bot.name}?`,
-    body: fenced(botChangeText(botChange)),
+    body: botChangeCardBody(botChange),
     topic,
     // A card takes an answer it can't read as its first button.
     actions: [
