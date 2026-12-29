@@ -39,6 +39,8 @@ interface PendingActionState {
   isLastQuestion: boolean;
   canAdvance: boolean;
   isResponding: boolean;
+  /** The answer waits on the device for the server, so nothing is being submitted. */
+  isSaved?: boolean;
   isComplete: boolean;
 }
 
@@ -429,7 +431,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
             {
               compact,
               isLastQuestion: pendingAction.isLastQuestion,
-              isResponding: pendingAction.isResponding,
+              isResponding: pendingAction.isResponding && pendingAction.isSaved !== true,
               questionIndex: pendingAction.questionIndex,
             },
             m,

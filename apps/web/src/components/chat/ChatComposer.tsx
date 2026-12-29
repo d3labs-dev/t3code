@@ -356,6 +356,7 @@ import {
   type ComposerPromptHistory,
   type ComposerPromptHistoryPosition,
 } from "./composerPromptHistory";
+import { useWaitingCardAnswer } from "../../state/savedCardAnswers";
 import { usePendingUserInputDraft } from "./usePendingThreadRequests";
 import type { PendingApproval, PendingUserInput } from "../../session-logic";
 import {
@@ -399,6 +400,7 @@ import {
   readEnvironmentScope,
   readPreparedConnection,
   useEnvironmentScope,
+  useEnvironmentScopeDenied,
   usePreparedConnection,
 } from "../../state/session";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
@@ -2556,6 +2558,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       activePendingUserInput.requestId,
       activePendingUserInput.questions,
     );
+  const savedAnswer = useWaitingCardAnswer(environmentId, activePendingUserInput?.requestId);
   const pendingPrimaryAction = activePendingProgress
     ? {
         questionIndex: activePendingProgress.questionIndex,
@@ -2566,6 +2569,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           !(questionPreparations[attachmentTargetKey] ?? 0) &&
           !(activePendingProgress.isLastQuestion && otherQuestionVoiceActive),
         isResponding: activePendingIsResponding,
+        isSaved: savedAnswer !== null,
         isComplete: Boolean(activePendingResolvedAnswers),
       }
     : null;
@@ -2594,7 +2598,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     noProviderAvailable,
     sendDisabledReason,
     attachmentBlockReason,
-    environmentUnavailable: environmentUnavailable !== null,
   });
   const submitAfterPreparingImages = useSubmitAfterPreparingImages(
     attachmentTargetKey,
@@ -2609,9 +2612,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const primaryActionSendDisabledReason =
     (activePendingProgress ? attachmentBlockReason : sendDisabledReason) ??
     (speechInput.preparing ? gt`Preparing voice input` : null);
+  // An answer is saved on the device while the environment is unreachable.
   const primaryActionEnvironmentUnavailable =
-    environmentUnavailable !== null ||
-    (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+    !activePendingProgress &&
+    (environmentUnavailable !== null || noProviderAvailable || projectSelectionRequired);
+  const canAnswerCards = !useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const composerSuggestionsVisible =
     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
@@ -5279,7 +5284,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       )}
                       cwd={gitCwd ?? undefined}
                       threadRef={routeThreadRef}
-                      disabled={!canOperateThread}
+                      disabled={!canAnswerCards}
                       respondingRequestIds={
                         activePendingIsResponding && activePendingUserInput
                           ? [...respondingRequestIds, activePendingUserInput.requestId]
@@ -5302,7 +5307,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       approval={activePendingApproval}
                       environmentId={environmentId}
                       respondingRequestIds={respondingRequestIds}
-                      canOperateThread={canOperateThread}
+                      canOperateThread={canAnswerCards}
                       onRespondToApproval={onRespondToApproval}
                     />
                   </ComposerBanner.Root>

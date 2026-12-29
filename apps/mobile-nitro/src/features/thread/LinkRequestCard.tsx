@@ -47,6 +47,8 @@ import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/server.ts";
+import { useWaitingCardAnswer } from "../../state/threadRequests.ts";
+import { threadEnvironment } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -63,6 +65,7 @@ import {
   RequestTitle,
   useRuntimeRequest,
 } from "./RequestCards.tsx";
+import { SavedCardAnswerNote } from "./SavedCardAnswerNote.tsx";
 
 /** apps/mobile's LINK_ACCESS_CHOICES: read-only, then the runtime modes. */
 export const LINK_ACCESS_CHOICES: ReadonlyArray<{
@@ -155,18 +158,22 @@ function PendingLinkRequest(props: {
   const { item } = props;
   const [declining, setDeclining] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const canAnswer = useAtomValue(
-    peerLinkEnvironment.answerRequest.permissionAtom(props.environmentId),
-  );
+  const canAnswer = !useEnvironmentScopeDenied(props.environmentId, AuthAccessWriteScope);
+  const saved = useWaitingCardAnswer(props.environmentId, item.requestId);
+  const busy = declining || saved !== null;
   const decline = async () => {
-    const input = linkRequestAnswerInput(item, { type: "decline" });
-    if (input === null) return;
     setDeclining(true);
     setError(null);
     const result = await runAtomCommand(
       appAtomRegistry,
-      peerLinkEnvironment.answerRequest,
-      { environmentId: props.environmentId, input },
+      threadEnvironment.answerCard,
+      {
+        environmentId: props.environmentId,
+        input: {
+          threadId: item.threadId,
+          answer: { type: "decline-link", requestId: item.requestId, turnItemId: item.id },
+        },
+      },
       declineOptions,
     ).finally(() => setDeclining(false));
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -185,22 +192,23 @@ function PendingLinkRequest(props: {
         detail={item.reason}
       />
       <RequestError message={error} />
+      <SavedCardAnswerNote saved={saved} />
       {canAnswer ? (
         <>
           <Button
             label={picksMachine(item) ? m(msg("Choose machine…")) : m(msg("Review link…"))}
             tone="primary"
             fullWidth
-            disabled={declining}
+            disabled={busy}
             onPress={() => openLinkRequestSheet({ environmentId: props.environmentId, item })}
           />
           <View layout={{ flexDirection: "row", justifyContent: "flex-end" }}>
             <Pressable
               onPress={() => {
-                if (!declining) void decline();
+                if (!busy) void decline();
               }}
               layout={{ padding: 4 }}
-              style={{ opacity: declining ? 0.5 : 1 }}
+              style={{ opacity: busy ? 0.5 : 1 }}
             >
               <Text fontSize={12} color={theme.muted}>
                 {m(msg({ context: "verb, refuses the link request" })`Decline`)}

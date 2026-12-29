@@ -7,6 +7,7 @@ import {
   type BotProposalRow,
 } from "@t3tools/client-runtime/bot-proposal";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import type { SavedCardAnswer } from "@t3tools/client-runtime/state/threads";
 import type { ApprovalTextPart } from "@t3tools/client-runtime/state/thread-requests";
 import {
   isAtomCommandInterrupted,
@@ -25,6 +26,7 @@ import { type ReactNode, useId, useState } from "react";
 import { cn } from "~/lib/utils";
 import { useEnvironmentProviders } from "../../state/environments";
 import { threadEnvironment } from "../../state/threads";
+import { useWaitingCardAnswer } from "../../state/savedCardAnswers";
 import { useAtomCommand } from "../../state/use-atom-command";
 import ChatMarkdown from "../ChatMarkdown";
 import { ComposerBanner } from "./ComposerBanner";
@@ -32,6 +34,7 @@ import { BotAvatar } from "../bots/BotAvatar";
 import { resolveBotAccentColor } from "../bots/botAvatarPaint";
 import { Button } from "../ui/button";
 import { useRuntimeRequest } from "./RequestCard";
+import { SavedCardAnswerNote } from "./SavedCardAnswerNote";
 
 /** The Bots one reply proposed, in a grid that wraps: two per row in a 728 px chat. */
 export function BotProposalCards(props: {
@@ -144,23 +147,29 @@ function WaitingBotProposal(props: {
     readonly outcome: OrchestrationV2RuntimeRequest["botDesign"];
   } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
-  const create = useAtomCommand(threadEnvironment.createProposedBot, { reportFailure: false });
-  const dismiss = useAtomCommand(threadEnvironment.dismissRequest, { reportFailure: false });
+  const answerCard = useAtomCommand(threadEnvironment.answerCard, { reportFailure: false });
+  const saved = useWaitingCardAnswer(environmentId, item.requestId);
   const { design } = item;
   const providers = useEnvironmentProviders().get(props.environmentId);
   const card = botProposalCard(design, m, providers);
   const changes = botProposalChanges(item.changedFields, m);
   const creating = createdFrom !== null && createdFrom.outcome === request.botDesign;
-  const busy = sending || creating;
+  const busy = sending || creating || saved !== null;
   const error = sendError ?? (creating ? null : props.recordError);
-  const input = { threadId: item.threadId, requestId: item.requestId };
 
   const send = async (action: "create" | "hide") => {
     setSending(true);
     setSendError(null);
-    const result = await (action === "create" ? create : dismiss)({ environmentId, input }).finally(
-      () => setSending(false),
-    );
+    const result = await answerCard({
+      environmentId,
+      input: {
+        threadId: item.threadId,
+        answer: {
+          type: action === "create" ? "create-bot" : "dismiss",
+          requestId: item.requestId,
+        },
+      },
+    }).finally(() => setSending(false));
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         setSendError(
@@ -170,6 +179,7 @@ function WaitingBotProposal(props: {
       }
       return;
     }
+    if (result.value.savedOnDevice) return;
     if (action === "create") setCreatedFrom({ outcome: request.botDesign });
     props.onAnswered();
   };
@@ -181,6 +191,7 @@ function WaitingBotProposal(props: {
       role={card.role}
       lead={card.job}
       error={error}
+      saved={saved}
       facts={card.facts}
       changes={changes}
       busy={busy}
@@ -226,6 +237,7 @@ function BotCard(props: {
   readonly role: string;
   readonly lead?: string;
   readonly error: ReactNode;
+  readonly saved: SavedCardAnswer | null;
   readonly facts: ReadonlyArray<{ readonly label: string; readonly value: ReactNode }>;
   readonly changes: string | null;
   readonly note?: ReactNode;
@@ -276,6 +288,7 @@ function BotCard(props: {
           {props.error}
         </p>
       ) : null}
+      <SavedCardAnswerNote saved={props.saved} />
       {props.facts.length === 0 ? null : (
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
           {props.facts.map((fact) => (
@@ -324,6 +337,7 @@ export function BotChangeApprovalCard(props: {
   /** Absent when this client cannot answer. */
   readonly onRespond: ((decision: "accept" | "decline") => void) | undefined;
   readonly error: ReactNode;
+  readonly saved: SavedCardAnswer | null;
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -353,6 +367,7 @@ export function BotChangeApprovalCard(props: {
         }))}
         changes={card.changes}
         busy={props.busy}
+        saved={props.saved}
         detailsOpen={card.documents.length > 0}
         dismiss={
           onRespond

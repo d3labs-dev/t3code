@@ -1390,12 +1390,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         />
         <PendingReviewComments threadRef={threadRef} onOpenReview={openThreadReview} />
         {approval ? (
-          <PendingApprovalCard
-            key={approval.requestId}
-            threadRef={threadRef}
-            approval={approval}
-            canOperate={canOperate}
-          />
+          <PendingApprovalCard key={approval.requestId} threadRef={threadRef} approval={approval} />
         ) : null}
         {approval || userInput ? null : <WaitingRequestCard threadRef={threadRef} />}
         <ReadAloudBar threadRef={threadRef} />
