@@ -229,14 +229,13 @@ export function createThreadEnvironmentAtoms<R, E>(
 
   const saveLatestPage = Effect.fn("ThreadCommands.saveLatestPage")(function* (input: {
     readonly threadId: ThreadId;
-    readonly waiting?: boolean;
   }) {
     const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const threads = yield* EnvironmentThreads.EnvironmentThreads;
-    yield* threads.saveLatestPage(
-      { environmentId: supervisor.target.environmentId, threadId: input.threadId },
-      { waiting: input.waiting },
-    );
+    yield* threads.saveLatestPage({
+      environmentId: supervisor.target.environmentId,
+      threadId: input.threadId,
+    });
   });
 
   // Runs whether or not the server accepted the interrupt, so a stale cached item still

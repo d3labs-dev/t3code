@@ -17,11 +17,6 @@ type ListedThread = Pick<EnvironmentThreadShell, "environmentId" | "id" | "settl
     readonly source: Pick<EnvironmentThreadShell["source"], "pendingRequests">;
   };
 
-interface IdleThread extends ScopedThreadRef {
-  /** It stopped to ask the user something, rather than finished. */
-  readonly waiting: boolean;
-}
-
 interface SeenThread {
   readonly environmentId: EnvironmentId;
   readonly working: boolean;
@@ -44,7 +39,7 @@ export function threadsThatWentIdle(
   now: string,
 ): {
   readonly seen: ReadonlyMap<string, SeenThread>;
-  readonly idle: ReadonlyArray<IdleThread>;
+  readonly idle: ReadonlyArray<ScopedThreadRef>;
 } {
   const next = new Map(seen);
   const listed = new Set(Array.from(seen.values(), (thread) => thread.environmentId));
@@ -75,18 +70,13 @@ export function threadsThatWentIdle(
   return {
     seen: next,
     idle: idle
-      .map((thread) => ({ thread, waiting: newestRequestId(thread) !== null }))
       .sort(
         (left, right) =>
-          Number(right.waiting) - Number(left.waiting) ||
-          finishedAt(right.thread).localeCompare(finishedAt(left.thread)),
+          Number(newestRequestId(right) !== null) - Number(newestRequestId(left) !== null) ||
+          finishedAt(right).localeCompare(finishedAt(left)),
       )
       .slice(0, MAX_IDLE_PAGES_PER_UPDATE)
-      .map(({ thread, waiting }) => ({
-        environmentId: thread.environmentId,
-        threadId: thread.id,
-        waiting,
-      })),
+      .map((thread) => ({ environmentId: thread.environmentId, threadId: thread.id })),
   };
 }
 
@@ -98,7 +88,7 @@ export function startIdleThreadPageSaver(input: {
   readonly registry: AtomRegistry.AtomRegistry;
   /** The rows a thread list can show: no archived rows and no subagents shown under a parent. */
   readonly threadsAtom: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>;
-  readonly save: (thread: IdleThread) => void;
+  readonly save: (ref: ScopedThreadRef) => void;
 }): () => void {
   let seen: ReadonlyMap<string, SeenThread> = new Map();
   let previous: ReadonlyArray<EnvironmentThreadShell> = [];

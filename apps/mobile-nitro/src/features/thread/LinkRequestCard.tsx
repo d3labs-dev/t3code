@@ -263,6 +263,7 @@ function openLinkRequestSheet(target: SheetTarget) {
     sheet,
     title,
     "",
+    true,
     () => {},
     () => {
       if (appAtomRegistry.get(sheetTargetAtom)?.session === session) {

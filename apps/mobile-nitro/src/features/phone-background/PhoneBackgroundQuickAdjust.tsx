@@ -11,6 +11,7 @@ import {
 } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
+import { SingleScreenStack } from "../../navigation/createSheetSplitNavigator.tsx";
 import {
   PresentedGroup,
   useViewControllerSize,
@@ -45,16 +46,21 @@ export function PhoneBackgroundQuickAdjust() {
           detents={[0.6]}
           onDismiss={() => setOpen(false)}
         >
-          <ScrollPage paddingHorizontal={16} paddingBottom={24}>
-            <PhoneBackgroundLook playlist={showingPlaylist(background)}>
-              <ToggleRow
-                title={m(msg("Show background"))}
-                value={enabled}
-                onChange={(value) => void savePreferences({ phoneBackgroundEnabled: value })}
-              />
-              <PlaylistMenu background={background} />
-            </PhoneBackgroundLook>
-          </ScrollPage>
+          <SingleScreenStack
+            title={m(msg({ context: "settings page title, phone wallpaper" })`Background`)}
+            headerShown
+          >
+            <ScrollPage paddingHorizontal={16} paddingBottom={24}>
+              <PhoneBackgroundLook playlist={showingPlaylist(background)}>
+                <ToggleRow
+                  title={m(msg("Show background"))}
+                  value={enabled}
+                  onChange={(value) => void savePreferences({ phoneBackgroundEnabled: value })}
+                />
+                <PlaylistMenu background={background} />
+              </PhoneBackgroundLook>
+            </ScrollPage>
+          </SingleScreenStack>
         </PresentedGroup>
       ) : null}
     </>
