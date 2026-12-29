@@ -218,7 +218,8 @@ private constructor(
               val segWidth = (widthPx - segment.quoteDepth * quoteIndent).coerceAtLeast(1)
               segment.layoutFor(segWidth, textSizePx, style, density, exact = false)
             }
-            is CodeSegment -> segment.layout
+            is CodeSegment ->
+              segment.layoutFor(widthPx - segment.quoteDepth * quoteIndent - style.codeInsetPx(density) * 2)
             is TableSegment -> segment.grid
             is MathSegment -> Unit
           }
@@ -538,6 +539,15 @@ private constructor(
           comment = parseCssColor(syntaxObj?.optString("comment")) ?: 0xFF6E7781.toInt(),
           type = parseCssColor(syntaxObj?.optString("type")) ?: 0xFF953800.toInt(),
         )
+        val diffObj = obj.optJSONObject("codeBlockDiffColors")
+        val defaultDiff = DiffColors()
+        val diff = DiffColors(
+          kept = parseCssColor(diffObj?.optString("kept")) ?: defaultDiff.kept,
+          added = parseCssColor(diffObj?.optString("added")) ?: defaultDiff.added,
+          addedBackground = parseCssColor(diffObj?.optString("addedBackground")) ?: defaultDiff.addedBackground,
+          removed = parseCssColor(diffObj?.optString("removed")) ?: defaultDiff.removed,
+          removedBackground = parseCssColor(diffObj?.optString("removedBackground")) ?: defaultDiff.removedBackground,
+        )
         MarkdownStyle(
           bodyFontSize = obj.optDouble("paragraphFontSize", 16.0).toFloat(),
           bodyLineHeight = obj.optDouble("paragraphLineHeight", 23.0).toFloat(),
@@ -569,6 +579,7 @@ private constructor(
             obj.optDouble("h6FontSize", 15.0).toFloat(),
           ),
           syntax = syntax,
+          diff = diff,
           isDark = isLightColor(bodyColor),
           openLinkLabel = labels?.optString("openLink").orEmpty().ifEmpty { "Open link" },
           copyLinkLabel = labels?.optString("copyLink").orEmpty().ifEmpty { "Copy link" },
@@ -1063,7 +1074,8 @@ private constructor(
 
     private fun codeSegment(code: String, langHint: String, quoteDepth: Int, context: RenderContext): CodeSegment {
       val style = context.style
-      val body = SpannableStringBuilder(code.ifEmpty { " " })
+      val isDiff = langHint.equals("diff", ignoreCase = true)
+      val body = if (isDiff) diffBody(code, context) else SpannableStringBuilder(code.ifEmpty { " " })
       if (style.codeBlockLineHeight > 0f) {
         body.setSpan(
           SimpleLineHeightSpan(ceil(style.codeBlockLineHeight * context.density).toInt()),
@@ -1072,15 +1084,49 @@ private constructor(
           EXCLUSIVE,
         )
       }
-      if (code.isNotEmpty()) applySyntaxHighlight(body, 0, code, langHint, style)
+      if (!isDiff && code.isNotEmpty()) applySyntaxHighlight(body, 0, code, langHint, style)
       return CodeSegment(
         code,
         languageName(langHint),
         SpannedString(body),
         quoteDepth,
         style.codeBlockFontSize * context.density,
-        style.codeBlockColor,
+        if (isDiff) style.diff.kept else style.codeBlockColor,
+        wraps = isDiff,
       )
+    }
+
+    /** A diff as it is drawn: each line's mark in a column of its own, which wrapped text stays out of. */
+    private fun diffBody(code: String, context: RenderContext): SpannableStringBuilder {
+      val colors = context.style.diff
+      val inset = context.style.codeInsetPx(context.density)
+      val body = SpannableStringBuilder()
+      val lines = code.split('\n')
+      var inHunk = false
+      for ((index, line) in lines.withIndex()) {
+        if (line.startsWith("@@")) inHunk = true
+        if (line.startsWith("diff ")) inHunk = false
+        val namesFile = !inHunk && when {
+          line.startsWith("--- ") -> lines.getOrNull(index + 1)?.startsWith("+++ ") == true
+          line.startsWith("+++ ") -> lines.getOrNull(index - 1)?.startsWith("--- ") == true
+          else -> false
+        }
+        val mark = line.firstOrNull()?.takeIf { !namesFile && it in "+- " }
+        val start = body.length
+        // No-break spaces: a long first word would otherwise wrap and leave its mark alone on a line.
+        body.append(if (mark == null || mark == ' ') '\u00A0' else mark).append('\u00A0')
+        body.append(line, if (mark == null) 0 else 1, line.length)
+        val span = when (mark) {
+          '+' -> DiffLineSpan(colors.added, colors.addedBackground, inset)
+          '-' -> DiffLineSpan(colors.removed, colors.removedBackground, inset)
+          else -> null
+        }
+        if (span != null) body.setSpan(span, start, body.length, EXCLUSIVE)
+        if (index < lines.lastIndex) body.append('\n')
+      }
+      val markColumn = ceil(codePaint(context.style.codeBlockFontSize * context.density).measureText("+\u00A0")).toInt()
+      body.setSpan(LeadingMarginSpan.Standard(0, markColumn), 0, body.length, EXCLUSIVE)
+      return body
     }
 
     /** `quoteDepth` is how many blockquotes hold these lines: what they draw is inset past the bars. */
@@ -2050,6 +2096,14 @@ internal data class SyntaxColors(
   val type: Int = 0xFF953800.toInt(),
 )
 
+internal data class DiffColors(
+  val kept: Int = 0xFF71717A.toInt(),
+  val added: Int = 0xFF007A55.toInt(),
+  val addedBackground: Int = 0x1F007A55,
+  val removed: Int = 0xFFC10007.toInt(),
+  val removedBackground: Int = 0x1FC10007,
+)
+
 internal data class MarkdownStyle(
   val bodyFontSize: Float = 16f,
   val bodyLineHeight: Float = 23f,
@@ -2074,6 +2128,7 @@ internal data class MarkdownStyle(
   val bulletColor: Int = 0xFF52525B.toInt(),
   val headingSizes: FloatArray = floatArrayOf(21f, 19f, 17f, 15f, 15f, 15f),
   val syntax: SyntaxColors = SyntaxColors(),
+  val diff: DiffColors = DiffColors(),
   val isDark: Boolean = false,
   val openLinkLabel: String = "Open link",
   val copyLinkLabel: String = "Copy link",
@@ -2093,6 +2148,8 @@ internal data class MarkdownStyle(
   val copyMarkdownLabel: String = "Copy as Markdown",
   val copiedLabel: String = "Copied",
 ) {
+  fun codeInsetPx(density: Float): Int = ceil((codeBlockPadding + blockBorderWidth) * density).toInt()
+
   companion object {
     val DEFAULT = MarkdownStyle()
   }
@@ -2495,6 +2552,29 @@ private class BlockGapSpan(val heightPx: Int, val depth: Int) : LineHeightSpan {
     fm.top = -heightPx
     fm.descent = 0
     fm.bottom = 0
+  }
+}
+
+/** A changed line of a diff: its color, and a tint that reaches `bleed` past the text to the block's edges. */
+private class DiffLineSpan(color: Int, private val background: Int, private val bleed: Int) :
+  ForegroundColorSpan(color), LineBackgroundSpan {
+  override fun drawBackground(
+    canvas: Canvas,
+    paint: Paint,
+    left: Int,
+    right: Int,
+    top: Int,
+    baseline: Int,
+    bottom: Int,
+    text: CharSequence,
+    start: Int,
+    end: Int,
+    lineNumber: Int,
+  ) {
+    val oldColor = paint.color
+    paint.color = background
+    canvas.drawRect((left - bleed).toFloat(), top.toFloat(), (right + bleed).toFloat(), bottom.toFloat(), paint)
+    paint.color = oldColor
   }
 }
 

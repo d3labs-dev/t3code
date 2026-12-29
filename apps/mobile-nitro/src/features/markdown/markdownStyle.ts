@@ -153,6 +153,11 @@ function buildStyleJson(
   const dividerColor = bubble ? bodyColor : on(v["--color-md-hr"]);
   const codeBackground = on(v[bubble ? "--color-md-user-fence-bg" : "--color-md-code-bg"]);
   const mutedColor = bodyColor;
+  const onCode = (color: string) => flattenThemeColor(color, codeBackground);
+  const diffColor = (color: string, background: string) =>
+    bubble ? themeColorWithContrast(onCode(color), background) : onCode(color);
+  const addedBackground = onCode(`${theme.done}1f`);
+  const removedBackground = onCode(theme.dangerBackground);
   const body = {
     // The bubble's plain text is 16/22 at every base size, so its markdown matches it.
     FontSize: bubble ? 16 : sizes.body,
@@ -299,6 +304,13 @@ function buildStyleJson(
   };
   const flat: Record<string, unknown> = {
     codeBlockSyntaxColors: theme.syntax,
+    codeBlockDiffColors: {
+      kept: diffColor(theme.muted, codeBackground),
+      added: diffColor(theme.done, addedBackground),
+      addedBackground,
+      removed: diffColor(theme.danger, removedBackground),
+      removedBackground,
+    },
     linkVariants: hostLinkVariants(linkColor),
     inlineCodeLinkPattern:
       variant === "forge" ? undefined : inlineCodeFileLinkRegexFor(windowsDrivePaths).source,
