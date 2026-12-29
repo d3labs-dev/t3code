@@ -22,6 +22,9 @@ export type VoiceMic =
  */
 type Press = "up" | "starting" | "talking" | "released";
 
+/** What suspends the talk until it is over: a phone call, or a lost connection. */
+export type VoiceHold = "call" | "offline";
+
 /** Reads the agent's messages one at a time while its run goes on, the answer included. */
 type Narration = {
   /** Null until the thread's messages are first known. */
@@ -48,6 +51,8 @@ export type VoiceTalk = {
   readonly mode: VoiceModeState;
   readonly mic: VoiceMic;
   readonly press: Press;
+  /** While held, no microphone opens and no message starts to be read. */
+  readonly hold: VoiceHold | null;
   readonly narration: Narration;
 };
 
@@ -63,7 +68,8 @@ export type VoiceTalkEvent =
   | { readonly type: "release"; readonly at: number }
   /** The press ended without the person letting go, or too soon to have said anything. */
   | { readonly type: "drop"; readonly at: number }
-  | { readonly type: "mic"; readonly at: number; readonly mic: VoiceMic };
+  | { readonly type: "mic"; readonly at: number; readonly mic: VoiceMic }
+  | { readonly type: "hold"; readonly at: number; readonly hold: VoiceHold | null };
 
 export type VoiceTalkTransition = {
   readonly talk: VoiceTalk;
@@ -77,12 +83,14 @@ export const VOICE_TALK_OFF: VoiceTalk = {
   mode: VOICE_MODE_OFF,
   mic: { mode: "hold" },
   press: "up",
+  hold: null,
   narration: SILENT,
 };
 
 type Listening = Extract<VoiceModeState, { phase: "listening" }>;
 
-const micIsOpen = (mic: VoiceMic) => mic.mode === "open" && !mic.muted;
+const listensAlone = ({ mic, hold }: VoiceTalk) =>
+  hold === null && mic.mode === "open" && !mic.muted;
 
 const stay = (talk: VoiceTalk): VoiceTalkTransition => ({ talk, effects: [] });
 
@@ -156,14 +164,14 @@ function onMic(talk: VoiceTalk, mic: VoiceMic, at: number): VoiceTalkTransition 
     mode.phase !== "listening" ||
     mode.submittedAt !== null ||
     talk.press !== "up" ||
-    micIsOpen(mic) === micIsOpen(talk.mic)
+    listensAlone(next) === listensAlone(talk)
   )
     return stay(next);
   const listening = relisten(mode, at);
   return {
     talk: { ...next, mode: listening },
     effects: [
-      micIsOpen(mic)
+      listensAlone(next)
         ? { type: "start-listening", attempt: listening.attempt }
         : { type: "cancel-listening" },
     ],
@@ -201,8 +209,8 @@ function pauseForRequest(mode: VoiceModeState, at: number): VoiceModeState {
 function onModeEvent(talk: VoiceTalk, event: VoiceModeEvent): VoiceTalkTransition {
   const held = talk.press !== "up";
   // While the button is held, and in hold to talk, silence ends nothing.
-  if (event.type === "sample" && (held || !micIsOpen(talk.mic))) return stay(talk);
-  if (event.type === "tick" && held) return stay(talk);
+  if (event.type === "sample" && (held || !listensAlone(talk))) return stay(talk);
+  if (event.type === "tick" && (held || talk.hold !== null)) return stay(talk);
   const next = transitionVoiceMode(talk.mode, event);
   if (event.type === "enable" || event.type === "disable")
     return {
@@ -211,7 +219,7 @@ function onModeEvent(talk: VoiceTalk, event: VoiceModeEvent): VoiceTalkTransitio
         held && talk.mode.phase !== "listening"
           ? [{ type: "cancel-listening" }, ...next.effects]
           : next.effects.filter(
-              (effect) => effect.type !== "start-listening" || micIsOpen(talk.mic),
+              (effect) => effect.type !== "start-listening" || listensAlone(talk),
             ),
     };
   const press = pressAfter(talk.press, event);
@@ -227,7 +235,7 @@ function onModeEvent(talk: VoiceTalk, event: VoiceModeEvent): VoiceTalkTransitio
   // Words begun before a card appeared were not meant as its answer.
   const interrupted = press !== "up" && requestOf(talk.mode) === null && requestOf(mode) !== null;
   const listens =
-    mode.phase === "listening" && !interrupted && (press !== "up" || micIsOpen(talk.mic));
+    mode.phase === "listening" && !interrupted && (press !== "up" || listensAlone(talk));
   const effects = next.effects.filter((effect) => effect.type !== "start-listening" || listens);
   return {
     talk: { ...talk, mode, press: interrupted || mode.phase === "off" ? "up" : press },
@@ -261,6 +269,14 @@ const hush = (talk: VoiceTalk): VoiceTalkTransition =>
     ? stay(talk)
     : { talk: { ...talk, narration: quiet(talk.narration) }, effects: STOP_SPEAKING };
 
+/** Forgets the message being read, so it is read again from its start. */
+function rewind(narration: Narration): Narration {
+  const { reading, heard, messages } = narration;
+  if (reading === null || reading.readId !== heard) return { ...narration, reading: null };
+  const at = messages?.findIndex(({ readId }) => readId === heard) ?? -1;
+  return { ...narration, reading: null, heard: messages?.[at - 1]?.readId ?? null };
+}
+
 function after(first: VoiceTalkTransition, second: VoiceTalkTransition): VoiceTalkTransition {
   return { talk: second.talk, effects: [...first.effects, ...second.effects] };
 }
@@ -274,6 +290,42 @@ function settle(talk: VoiceTalk): VoiceTalkTransition {
     { ...talk, narration: { ...talk.narration, reply: null } },
     read ? { ...reply, reply: null } : reply,
   );
+}
+
+/** Drops the sentence being said. A call also silences the voice; a lost connection lets it finish. */
+function suspend(talk: VoiceTalk, hold: VoiceHold, at: number): VoiceTalkTransition {
+  const { mode, press } = talk;
+  const unsent = mode.phase === "listening" && mode.submittedAt === null;
+  const dropped: VoiceTalkTransition = {
+    talk: { ...talk, hold, press: "up", mode: unsent ? relisten(mode, at) : mode },
+    effects: unsent || press !== "up" ? [{ type: "cancel-listening" }] : [],
+  };
+  if (hold === "offline") return dropped;
+  if (talk.narration.reading !== null)
+    return after(dropped, {
+      talk: { ...dropped.talk, narration: rewind(talk.narration) },
+      effects: STOP_SPEAKING,
+    });
+  return after(dropped, onModeEvent(dropped.talk, { type: "escape", at }));
+}
+
+/** Goes on where the hold began, with every wait measured from now. */
+function carryOn(talk: VoiceTalk, at: number): VoiceTalkTransition {
+  const { mode } = talk;
+  const next: VoiceTalk = { ...talk, hold: null };
+  if (mode.phase === "sending" && mode.dictationIdleSince !== null)
+    return stay({ ...next, mode: { ...mode, dictationIdleSince: at } });
+  if (mode.phase !== "listening" || mode.submittedAt !== null) return stay(next);
+  const listening = relisten(mode, at);
+  return {
+    talk: { ...next, mode: listening },
+    effects: listensAlone(next) ? [{ type: "start-listening", attempt: listening.attempt }] : [],
+  };
+}
+
+function onHold(talk: VoiceTalk, hold: VoiceHold | null, at: number): VoiceTalkTransition {
+  if (talk.mode.phase === "off" || talk.hold === hold) return stay(talk);
+  return hold === null ? carryOn(talk, at) : suspend(talk, hold, at);
 }
 
 function onReading(
@@ -300,6 +352,9 @@ function onReading(
   } else if (!ended) {
     return stay(set({ ...narration.reading, started: true }));
   } else if (reading.status === "idle" && !narration.reading.started) return stay(talk);
+  // The connection broke off the voice, so the message is read again once it is back.
+  if (reading.status === "error" && talk.hold === "offline")
+    return stay({ ...talk, narration: rewind(narration) });
   return {
     talk: set(null),
     effects:
@@ -335,7 +390,7 @@ function onEvent(talk: VoiceTalk, event: VoiceTalkEvent): VoiceTalkTransition {
       return after(heard, onModeEvent({ ...heard.talk, narration }, event));
     }
     case "press": {
-      if (talk.press !== "up") return stay(talk);
+      if (talk.press !== "up" || talk.hold !== null) return stay(talk);
       const hushed = hush(talk);
       return after(
         hushed,
@@ -351,6 +406,8 @@ function onEvent(talk: VoiceTalk, event: VoiceTalkEvent): VoiceTalkTransition {
       return onDrop(talk, event.at);
     case "mic":
       return onMic(talk, event.mic, event.at);
+    case "hold":
+      return onHold(talk, event.hold, event.at);
     default:
       return onModeEvent(talk, event);
   }
@@ -362,7 +419,7 @@ function narrate(talk: VoiceTalk): VoiceTalkTransition {
   switch (mode.phase) {
     case "off":
       return {
-        talk: { ...talk, narration: SILENT },
+        talk: { ...talk, hold: null, narration: SILENT },
         effects: narration.reading === null ? [] : STOP_SPEAKING,
       };
     case "sending":
@@ -378,7 +435,7 @@ function narrate(talk: VoiceTalk): VoiceTalkTransition {
           talk: { ...talk, narration: quiet(narration) },
           effects: narration.reading === null ? [] : STOP_SPEAKING,
         };
-      if (narration.reading !== null) return stay(talk);
+      if (narration.reading !== null || talk.hold !== null) return stay(talk);
       const messages = narration.messages ?? [];
       const next = messages[messages.findIndex(({ readId }) => readId === narration.heard) + 1];
       if (next === undefined) return settle(talk);
@@ -405,6 +462,7 @@ export type VoiceTalkView = VoiceModeView & {
   readonly mic: VoiceMic;
   /** Hold to talk is held down. */
   readonly held: boolean;
+  readonly hold: VoiceHold | null;
 };
 
 export const voiceTalkView = (talk: VoiceTalk): VoiceTalkView => ({
@@ -413,4 +471,5 @@ export const voiceTalkView = (talk: VoiceTalk): VoiceTalkView => ({
     : voiceModeView(talk.mode)),
   mic: talk.mic,
   held: talk.press === "starting" || talk.press === "talking",
+  hold: talk.hold,
 });
