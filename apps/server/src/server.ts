@@ -123,7 +123,6 @@ import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts"
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as LaunchNotices from "./mcp/LaunchNotices.ts";
-import * as LaunchNoticesCarryOver from "./mcp/LaunchNoticesCarryOver.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as LinkedRunFollower from "./peer/LinkedRunFollower.ts";
@@ -1139,7 +1138,6 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
-  LaunchNoticesCarryOver.layer,
   // Wakes Bots when runs they started in linked environments end, including after a restart.
   Layer.effectDiscard(
     LinkedRunFollower.LinkedRunFollower.pipe(Effect.flatMap((follower) => follower.start())),
