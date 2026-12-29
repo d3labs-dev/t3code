@@ -36,6 +36,7 @@ export * as EnvironmentThreads from "./environmentThreads.ts";
 export * as ThreadCommandQueue from "./threadCommandQueue.ts";
 export * as ThreadShellUpdates from "./threadShellUpdates.ts";
 export * from "./archivedThreads.ts";
+export * from "./cardAnswers.ts";
 export * from "./checkpointDiff.ts";
 export * as BoundedThreadSnapshotLoader from "./boundedThreadSnapshotHttp.ts";
 export * as ThreadHistoryController from "./threadHistoryController.ts";
