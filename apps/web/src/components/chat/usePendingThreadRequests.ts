@@ -2,7 +2,6 @@ import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
@@ -15,6 +14,7 @@ import {
   seedUserInputDraftAnswers,
   userInputDraftKey,
 } from "@t3tools/client-runtime/state/thread-requests";
+import { savedAnswerDrafts } from "@t3tools/client-runtime/state/threads";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -62,10 +62,16 @@ import {
   derivePendingUserInputs,
   type PendingUserInput,
 } from "../../session-logic";
-import { readEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import {
+  forgetQuestionDrafts,
+  readWaitingCardAnswer,
+  useWaitingCardAnswer,
+} from "../../state/savedCardAnswers";
+import {
+  threadTriagePermitted,
+  useOrchestrationCommand,
+} from "../../state/use-orchestration-command";
 import { toastManager } from "../ui/toast";
 
 import type { ChatComposerHandle } from "./ChatComposer";
@@ -197,9 +203,11 @@ function deriveActivePendingDraft(
  */
 export function usePendingUserInputDraft(scope: PendingUserInputDraftScope) {
   const { requestKey, questionKeys: keys } = pendingUserInputDraftKeys(scope);
-  const storedPendingAnswerDrafts = usePendingUserInputAnswers(
+  const openAnswerDrafts = usePendingUserInputAnswers(
     (state) => state[requestKey] ?? EMPTY_PENDING_USER_INPUT_ANSWERS,
   );
+  const saved = useWaitingCardAnswer(scope.environmentId, scope.activePendingUserInput?.requestId);
+  const storedPendingAnswerDrafts = savedAnswerDrafts(saved) ?? openAnswerDrafts;
   const activePendingQuestionIndex = usePendingUserInputQuestionIndex(
     (state) => state[requestKey] ?? 0,
   );
@@ -230,7 +238,11 @@ function readPendingUserInputDraft(scope: PendingUserInputDraftScope) {
   );
   return deriveActivePendingDraft(
     scope,
-    usePendingUserInputAnswers.getState()[requestKey] ?? EMPTY_PENDING_USER_INPUT_ANSWERS,
+    savedAnswerDrafts(
+      readWaitingCardAnswer(scope.environmentId, scope.activePendingUserInput?.requestId),
+    ) ??
+      usePendingUserInputAnswers.getState()[requestKey] ??
+      EMPTY_PENDING_USER_INPUT_ANSWERS,
     usePendingUserInputQuestionIndex.getState()[requestKey] ?? 0,
     questionComposerDrafts,
     selectQuestionUploadsBlocked(
@@ -303,15 +315,11 @@ export function usePendingThreadRequests(input: {
     composerRef,
     setThreadError,
   } = input;
-  const respondToThreadApproval = useOrchestrationCommand(threadEnvironment.respondToApproval, {
-    reportFailure: false,
-  });
-  const respondToThreadUserInput = useOrchestrationCommand(threadEnvironment.respondToUserInput, {
-    reportFailure: false,
-  });
-  const dismissThreadUserInput = useAtomCommand(threadEnvironment.dismissRequest, {
-    reportFailure: false,
-  });
+  const answerCard = useOrchestrationCommand(
+    threadEnvironment.answerCard,
+    { reportFailure: false },
+    threadTriagePermitted,
+  );
   const userInputResponsesInFlight = useRef(new Set<string>());
   // In the order the text went into the thread draft, which is how a copy is found again.
   const displacedAnswers = useRef<
@@ -361,19 +369,24 @@ export function usePendingThreadRequests(input: {
     activePendingUserInput,
     supportsQuestionAttachments,
   };
+  const savedUserInputAnswer = useWaitingCardAnswer(
+    environmentId,
+    activePendingUserInput?.requestId,
+  );
   const activePendingIsResponding = activePendingUserInput
     ? activePendingUserInput.responseCapability === "not_resumable" ||
+      savedUserInputAnswer !== null ||
       respondingUserInputRequestIds.includes(activePendingUserInput.requestId)
     : false;
   const activePendingApproval = pendingApprovals[0] ?? null;
+  const savedApprovalAnswer = useWaitingCardAnswer(environmentId, activePendingApproval?.requestId);
 
   const onRespondToApproval = async (
     requestId: RuntimeRequestId,
     decision: ProviderApprovalDecision,
     feedback?: string,
   ) => {
-    if (!activeThreadId || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
-      return;
+    if (!activeThreadId || !threadTriagePermitted(environmentId)) return;
     if (
       pendingApprovals.find((approval) => approval.requestId === requestId)?.responseCapability !==
       "live"
@@ -383,13 +396,16 @@ export function usePendingThreadRequests(input: {
     setRespondingRequestIds((existing) =>
       existing.includes(requestId) ? existing : [...existing, requestId],
     );
-    const result = await respondToThreadApproval({
+    const result = await answerCard({
       environmentId,
       input: {
         threadId: activeThreadId,
-        requestId,
-        decision,
-        ...(feedback === undefined ? {} : { feedback }),
+        answer: {
+          type: "approval",
+          requestId,
+          decision,
+          ...(feedback === undefined ? {} : { feedback }),
+        },
       },
     });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -408,8 +424,7 @@ export function usePendingThreadRequests(input: {
     requestId: RuntimeRequestId,
     answers: Record<string, unknown>,
   ) => {
-    if (!activeThreadId || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
-      return;
+    if (!activeThreadId || !threadTriagePermitted(environmentId)) return;
     const pendingInput = pendingUserInputs.find((input) => input.requestId === requestId);
     if (!pendingInput || pendingInput.responseCapability === "not_resumable") return;
     const responseKey = JSON.stringify([environmentId, activeThreadId, requestId]);
@@ -496,18 +511,25 @@ export function usePendingThreadRequests(input: {
         return;
       }
       if (questionDrafts.some(({ target }) => notifyIfDraftWorkPending(target, m))) return;
-      const result = await respondToThreadUserInput({
+      const result = await answerCard({
         environmentId,
         input: {
           threadId: activeThreadId,
-          requestId,
-          answers: providerAnswers,
-          ...questionAnswerModel(pendingInput, serverProjection?.thread.modelSelection, pick),
-          ...(attachmentsByQuestionId.size > 0
-            ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
-            : {}),
+          answer: {
+            type: "user-input",
+            requestId,
+            answers: providerAnswers,
+            ...questionAnswerModel(pendingInput, serverProjection?.thread.modelSelection, pick),
+            ...(attachmentsByQuestionId.size > 0
+              ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
+              : {}),
+            drafts: answerDraftBeforePreparation ?? {},
+          },
         },
       });
+      if (result._tag === "Success" && result.value.savedOnDevice) {
+        forgetQuestionDrafts(environmentId, activeThreadId, requestId);
+      }
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         setThreadError(
@@ -529,9 +551,9 @@ export function usePendingThreadRequests(input: {
     setRespondingUserInputRequestIds((existing) =>
       existing.includes(requestId) ? existing : [...existing, requestId],
     );
-    const result = await dismissThreadUserInput({
+    const result = await answerCard({
       environmentId,
-      input: { threadId: activeThreadId, requestId },
+      input: { threadId: activeThreadId, answer: { type: "dismiss", requestId } },
     });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
@@ -759,7 +781,10 @@ export function usePendingThreadRequests(input: {
     activePendingApproval,
     activePendingUserInput,
     activePendingIsResponding,
-    respondingRequestIds,
+    respondingRequestIds:
+      savedApprovalAnswer !== null && activePendingApproval !== null
+        ? [...respondingRequestIds, activePendingApproval.requestId]
+        : respondingRequestIds,
     onRespondToApproval: onRespondToApprovalStable,
     onDismissUserInput: onDismissUserInputStable,
     onSelectActivePendingUserInputOption: onSelectActivePendingUserInputOptionStable,

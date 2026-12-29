@@ -70,6 +70,7 @@ import { preferencesAtom, preferencesLoadedAtom } from "./state/preferences.ts";
 import { installIdleThreadPages } from "./state/threads.ts";
 import { appAtomRegistry } from "./state/registry.ts";
 import { workspaceConnections } from "./state/threadList.ts";
+import { installUndeliveredCardAnswers } from "./state/threadRequests.ts";
 import { installMovedThreadDrafts } from "./state/threadRun.ts";
 import { onAppStateChange } from "./platform/deviceSignals.ts";
 import { flushComposerDrafts } from "./state/composerDrafts.ts";
@@ -215,11 +216,13 @@ export function App() {
     const stopSplitSync = subscribeTabSplitLayout(syncComposeTabVisibility);
     const stopAgentRowLayout = installAgentThreadRowLayout();
     const stopMovedThreadDrafts = installMovedThreadDrafts();
+    const stopUndeliveredCardAnswers = installUndeliveredCardAnswers();
     const stopIdleThreadPages = installIdleThreadPages();
     // D3 Code is not in a store; it checks its own releases above.
     const stopStoreUpdateChecks = apkUpdatesEnabled ? undefined : installStoreUpdateChecks();
     return () => {
       stopMovedThreadDrafts();
+      stopUndeliveredCardAnswers();
       stopIdleThreadPages();
       stopStoreUpdateChecks?.();
       stopDraftFlush();

@@ -33,7 +33,7 @@ import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/sta
 import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
 import type { AgentFeedbackPreview } from "@t3tools/contracts/agentFeedback";
-import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import { AuthOrchestrationOperateScope, AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import type { SecretProviderId } from "@t3tools/contracts/secretReference";
@@ -50,7 +50,13 @@ import { Text, View, type ViewProps } from "nitro-ui-renderer";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { openUrl } from "../../platform/native.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
+import {
+  serverEnvironment,
+  useEnvironmentScope,
+  useEnvironmentScopeDenied,
+} from "../../state/server.ts";
+import { useWaitingCardAnswer } from "../../state/threadRequests.ts";
+import { threadEnvironment } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
@@ -63,6 +69,7 @@ import { RequestAsker } from "../bots/RequestAsker.tsx";
 import { CardRequestCard } from "./CardRequestCard.tsx";
 import { HandoffRequestCard } from "./HandoffRequestCard.tsx";
 import { LinkRequestCard } from "./LinkRequestCard.tsx";
+import { SavedCardAnswerNote } from "./SavedCardAnswerNote.tsx";
 import {
   Card,
   CardSourceContext,
@@ -505,15 +512,14 @@ function PendingFeedbackRequest(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const canAnswer = useAtomValue(
-    serverEnvironment.answerFeedbackRequest.permissionAtom(props.environmentId),
-  );
+  const canAnswer = !useEnvironmentScopeDenied(props.environmentId, AuthOrchestrationOperateScope);
+  const saved = useWaitingCardAnswer(props.environmentId, props.item.requestId);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [includeConversation, setIncludeConversation] = useState(false);
   // Two taps can land before a re-render; this guard is synchronous.
   const inFlight = useRef(false);
-  const disabled = submitting || !canAnswer;
+  const disabled = submitting || saved !== null || !canAnswer;
 
   const send = async (reply: "send" | "decline") => {
     if (inFlight.current) return;
@@ -522,14 +528,18 @@ function PendingFeedbackRequest(props: {
     setError(null);
     const result = await runAtomCommand(
       appAtomRegistry,
-      serverEnvironment.answerFeedbackRequest,
+      threadEnvironment.answerCard,
       {
         environmentId: props.environmentId,
         input: {
           threadId: props.item.threadId,
-          turnItemId: props.item.id,
-          answer: reply,
-          includeConversation,
+          answer: {
+            type: "feedback",
+            requestId: props.item.requestId,
+            turnItemId: props.item.id,
+            answer: reply,
+            includeConversation,
+          },
         },
       },
       { reportFailure: false },
@@ -579,6 +589,7 @@ function PendingFeedbackRequest(props: {
           {m(msg("Only someone who can run agents on this machine can send or decline it."))}
         </RequestNote>
       ) : null}
+      <SavedCardAnswerNote saved={saved} />
       <Button
         label={m(msg("Send"))}
         tone="primary"

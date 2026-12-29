@@ -12,12 +12,13 @@ const state = vi.hoisted(() => ({ respond: vi.fn(), approvalsAtom: null as unkno
 vi.mock("../../state/session", async (original) => ({
   ...(await original<typeof import("../../state/session")>()),
   useEnvironmentScope: () => true,
+  useEnvironmentScopeDenied: () => false,
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.respond }));
 vi.mock("../../state/threads", async (original) => ({
   ...(await original<typeof import("../../state/threads")>()),
   childThreadApprovalsAtom: () => state.approvalsAtom,
-  threadEnvironment: { respondToApproval: {} },
+  threadEnvironment: { answerCard: {}, savedCardAnswersAtom: Atom.make([]) },
 }));
 
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
@@ -26,7 +27,7 @@ function setup() {
   state.respond.mockReset();
   state.respond
     .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("Child environment offline"))))
-    .mockResolvedValueOnce(AsyncResult.success(undefined));
+    .mockResolvedValueOnce(AsyncResult.success({ savedOnDevice: false, sequence: 1 }));
   const thread = {
     environmentId: EnvironmentId.make("child-env"),
     threadId: ThreadId.make("child"),

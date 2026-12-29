@@ -25,7 +25,9 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { isInSideChatPane } from "~/lib/sideChatPane";
+import { useWaitingCardAnswer } from "~/state/savedCardAnswers";
 import { ComposerBanner } from "./ComposerBanner";
+import { SavedCardAnswerNote } from "./SavedCardAnswerNote";
 import ChatMarkdown from "../ChatMarkdown";
 
 interface PendingUserInputPanelProps {
@@ -99,6 +101,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onDismiss: (requestId: RuntimeRequestId) => void;
 }) {
   const gt = useGT();
+  const saved = useWaitingCardAnswer(threadRef.environmentId, prompt.requestId);
   // Message-mode requests remain answerable after their provider turn ends.
   const canRespond = prompt.responseCapability !== "not_resumable";
   const responseDisabled = disabled || isResponding || !canRespond;
@@ -422,6 +425,11 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           </ComposerBanner.Scroll>
         </ComposerBanner.ScrollGroup>
       </CollapsiblePanel>
+      {saved === null ? null : (
+        <ComposerBanner.Body className="ps-6 pe-4 pt-1 pb-2 sm:ps-5.5">
+          <SavedCardAnswerNote saved={saved} />
+        </ComposerBanner.Body>
+      )}
     </Collapsible>
   );
 });

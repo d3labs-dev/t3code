@@ -16,6 +16,7 @@ import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
 import { createRuntimeCommand, runAtomCommand } from "./runtime.ts";
 import { ThreadCommandQueue } from "./threadCommandQueue.ts";
 
+export { cardAnswerKey, isWaitingCardAnswer };
 export type { CardAnswer, SavedCardAnswer, SavedCardAnswers };
 
 const NO_ANSWERS: SavedCardAnswers = [];
@@ -91,11 +92,11 @@ export const waitingCardAnswer = (
       isWaitingCardAnswer(saved),
   ) ?? null;
 
-/** What the user typed or picked per question; null for a card that asks none. */
-export const savedAnswerDrafts = ({
-  answer,
-}: SavedCardAnswer): Readonly<Record<string, PendingUserInputDraftAnswer>> | null =>
-  answer.type === "user-input" ? answer.drafts : null;
+/** What a waiting answer holds per question; undefined when the card's own drafts still do. */
+export const savedAnswerDrafts = (
+  saved: SavedCardAnswer | null,
+): Record<string, PendingUserInputDraftAnswer> | undefined =>
+  saved?.answer.type === "user-input" ? saved.answer.drafts : undefined;
 
 /** The words the user typed into a saved answer, which must not be lost with it. */
 export const savedAnswerText = ({ answer }: SavedCardAnswer): ReadonlyArray<string> =>
