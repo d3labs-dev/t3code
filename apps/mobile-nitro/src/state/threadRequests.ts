@@ -93,7 +93,7 @@ export const respondingRequestsAtom = Atom.make((get): Readonly<Record<string, t
 }).pipe(Atom.keepAlive);
 
 /** The answer a card waits to send, or null. */
-export const useWaitingCardAnswer = (environmentId: EnvironmentId, cardKey: string) =>
+export const useWaitingCardAnswer = (environmentId: EnvironmentId, cardKey: string | undefined) =>
   useAtomValue(threadEnvironment.savedCardAnswersAtom, (answers) =>
     waitingCardAnswer(answers, environmentId, cardKey),
   );

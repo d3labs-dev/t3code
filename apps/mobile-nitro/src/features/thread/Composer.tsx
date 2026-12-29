@@ -151,6 +151,7 @@ import {
   submitUserInput,
   userInputDrafts,
   userInputDraftsAtom,
+  useWaitingCardAnswer,
 } from "../../state/threadRequests.ts";
 import {
   armLiveActivityForThread,
@@ -1143,6 +1144,7 @@ export const Composer = memo(function Composer(props: {
     picks.current?.supportsAudioInput === true;
   const canEdit = !uploading && !savingEdit && !handingOff;
   const answerSending = answering !== null && answerInFlight[answering.request.requestId] === true;
+  const answerSaved = useWaitingCardAnswer(environmentId, userInput?.requestId) !== null;
   const answerOpen = answering !== null && !operateDenied && !answerSending;
   const typingOpen =
     answering === null || (answerOpen && answering.question.allowCustomAnswer !== false);
@@ -2149,7 +2151,7 @@ export const Composer = memo(function Composer(props: {
           presentation={presentation}
           large={usesLargeControls}
           enabled={canSend}
-          busy={dictation.sendQueued || sendInFlight || answerSending}
+          busy={dictation.sendQueued || sendInFlight || (answerSending && !answerSaved)}
           onSend={(followUp) => void send(followUp)}
         />
       )}
