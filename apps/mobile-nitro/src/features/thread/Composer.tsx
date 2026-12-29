@@ -187,6 +187,7 @@ import {
   pastedSecretsInEdit,
   secretRequestPrivacyNote,
 } from "@t3tools/client-runtime/secret-request";
+import { voiceMessageContext } from "@t3tools/client-runtime/voice-bar";
 import {
   assistantCitationDraftWithinLimit,
   openAssistantCitationSheet,
@@ -209,6 +210,15 @@ import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { useDictation } from "./dictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
+import {
+  dismissVoiceNotice,
+  useIsDictatedInto,
+  useOpenVoiceMode,
+  useSpokenRequest,
+  useVoiceNotice,
+  useVoiceTalk,
+} from "../voiceMode/useComposerVoiceMode.ts";
+import { VOICE_BAR_RADIUS, VoiceBar, voiceNoticeText } from "../voiceMode/VoiceBar.tsx";
 import {
   type ComposerSendPresentation,
   FOLLOW_UP_ACTION_LABEL,
@@ -373,7 +383,12 @@ function SendButton(props: {
 }
 
 /** apps/mobile's surface: untinted glass on iOS; elevated card surface + border on Android. */
-function ComposerSurface(props: { readonly radius: number; readonly children: React.ReactNode }) {
+function ComposerSurface(props: {
+  readonly radius: number;
+  readonly children: React.ReactNode;
+  /** Shown in place of the children. */
+  readonly replacement?: React.ReactNode;
+}) {
   const theme = useTheme();
   return (
     <View
@@ -401,7 +416,7 @@ function ComposerSurface(props: { readonly radius: number; readonly children: Re
             layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
           />
         )}
-        {props.children}
+        {props.replacement ?? props.children}
       </View>
     </View>
   );
@@ -704,10 +719,14 @@ export const Composer = memo(function Composer(props: {
   const [questionCard, setQuestionCard] = useState<QuestionCard | null>(null);
   const answerDrafts = useAtomValue(userInputDraftsAtom);
   const answerInFlight = useAtomValue(respondingRequestsAtom);
+  const voiceTalk = useVoiceTalk(props.threadRef);
+  const messageBeingSaid = useIsDictatedInto(composerKey);
+  // Voice mode answers the waiting card, but not with words begun before it appeared.
+  const questionFolded = voiceTalk === null ? questionCard?.folded === true : messageBeingSaid;
   const question =
     userInput !== null &&
     questionCard?.requestId === userInput.requestId &&
-    !questionCard.folded &&
+    !questionFolded &&
     userInput.responseCapability !== "not_resumable"
       ? userInput.questions[questionCard.questionIndex]
       : undefined;
@@ -1118,6 +1137,27 @@ export const Composer = memo(function Composer(props: {
     },
   });
   const editable = canEdit && typingOpen && !dictation.sendQueued && !savingPaste;
+  const voiceMode = useOpenVoiceMode({
+    threadRef: props.threadRef,
+    ownerKey: dictationKey,
+    dictation,
+    available: props.run !== undefined && openQueuedEdit === null,
+  });
+  const voiceNotice = useVoiceNotice(props.threadRef);
+  const waitingApproval = props.run?.approvals[0];
+  useSpokenRequest(
+    voiceTalk,
+    props.threadRef,
+    waitingApproval !== undefined
+      ? { kind: "approval", id: waitingApproval.requestId }
+      : answering !== null
+        ? {
+            kind: "question",
+            id: `${answering.request.requestId}:${answering.question.id}`,
+            question: answering.question,
+          }
+        : null,
+  );
 
   const latestSkillExpand = useRef<ComposerSkillExpand>(() => {});
   const latestSkillInsert = useRef<
@@ -1270,7 +1310,12 @@ export const Composer = memo(function Composer(props: {
   const sendBlocked =
     answering !== null
       ? !answerOpen
-      : workspaceBlocked || attachmentBlock !== null || operateDenied || modelUnavailable;
+      : workspaceBlocked ||
+        attachmentBlock !== null ||
+        operateDenied ||
+        modelUnavailable ||
+        // A message declines a waiting permission request, which voice never answers.
+        (voiceTalk !== null && waitingApproval !== undefined);
   const sendOpen = !sendBlocked && !importsPending && canEdit && !sendInFlight && !savingPaste;
   const canSend = hasContent && sendOpen && !dictating;
   // Send stops the microphone. Check the draft again once the recording or transcript lands.
@@ -1320,6 +1365,15 @@ export const Composer = memo(function Composer(props: {
     !workspaceBlocked &&
     queuedEdit === null &&
     controls?.canResume === true;
+  // An empty message box has nothing to send, so talking takes the place of Send.
+  const offersVoiceMode =
+    empty &&
+    props.run !== undefined &&
+    queuedEdit === null &&
+    canOperate &&
+    !dictating &&
+    !dictation.sendQueued &&
+    !sendInFlight;
   const compaction = useCompactBeforeSend(props.threadRef, composerKey, {
     enabled:
       props.run !== undefined &&
@@ -1343,6 +1397,7 @@ export const Composer = memo(function Composer(props: {
     text: string,
     records: ReturnType<typeof composerDraftContext>,
     sendingReviewCommentIds: NonNullable<Parameters<typeof takeReviewComments>[2]>,
+    voiceMode: boolean,
   ) => {
     setError(null);
     const approvals = props.run?.approvals ?? [];
@@ -1565,11 +1620,14 @@ export const Composer = memo(function Composer(props: {
       followUp === undefined &&
       compaction.compactsOnSend(reviewComments.text, keptFullHistory);
     setSentOverSuggestion(composerKey, props.run?.promptSuggestion?.runId ?? null);
+    const sentContext: OrchestrationMessageContext | undefined =
+      mergedRecords.length > 0 ? { version: 1, records: mergedRecords } : undefined;
+    const messageContext = voiceMode ? voiceMessageContext(sentContext) : sentContext;
     const result = await sendMessage({
       ...props.threadRef,
       text: reviewComments.text,
       attachments: references,
-      ...(mergedRecords.length > 0 ? { context: { version: 1, records: mergedRecords } } : {}),
+      ...(messageContext ? { context: messageContext } : {}),
       ...(approvals.length > 0 ? { followUp: "steer" as const } : followUp ? { followUp } : {}),
       ...(controls ? { canSteer: controls.canSteer } : {}),
       ...(freshContext ? { freshContext: true } : {}),
@@ -1615,7 +1673,7 @@ export const Composer = memo(function Composer(props: {
     selectUserInputOption(props.threadRef, answering.request, asked, value);
     displayDraft("");
   };
-  const send = async (followUp?: ActiveTurnComposerAction) => {
+  const send = async (followUp?: ActiveTurnComposerAction, voiceMode = false) => {
     if (!canSend || sendInFlightRef.current || !attachmentsCurrent()) return;
     if (answering !== null) {
       await sendAnswer(answering.request);
@@ -1643,8 +1701,15 @@ export const Composer = memo(function Composer(props: {
     let handOffSucceeded = false;
     try {
       handOffSucceeded =
-        (await performSend(followUp, sending, typed, text, records, sendingReviewCommentIds)) ===
-        true;
+        (await performSend(
+          followUp,
+          sending,
+          typed,
+          text,
+          records,
+          sendingReviewCommentIds,
+          voiceMode,
+        )) === true;
     } finally {
       if (!handOffSucceeded) {
         sendInFlightRef.current = false;
@@ -1672,10 +1737,11 @@ export const Composer = memo(function Composer(props: {
   const sendAfterDictation = useEffectEvent(() => {
     if (!sendOpen || sendInFlightRef.current || !attachmentsCurrent()) return;
     const queued = queuedFollowUp.current;
-    if (!dictation.takeQueuedSend()) return;
+    const spoken = dictation.takeQueuedSend();
+    if (spoken === null) return;
     queuedFollowUp.current = null;
     if (queued !== null && queued.draftKey !== draftKey) return;
-    void send(queued?.followUp);
+    void send(queued?.followUp, spoken.voiceMode);
   });
   // Wait until the render includes both the voice result and any late imports.
   useEffect(() => {
@@ -1973,6 +2039,19 @@ export const Composer = memo(function Composer(props: {
           busy={dictationBusy}
         />
       ) : null}
+      {offersVoiceMode ? (
+        <RoundButton
+          icon="waveform"
+          title={m(msg("Start voice mode"))}
+          onPress={() => {
+            editor.current?.blur();
+            void voiceMode.open();
+          }}
+          filled={!showStop && !showResume}
+          large={usesLargeControls}
+          busy={voiceMode.opening}
+        />
+      ) : null}
       {dictating ? (
         <SendButton
           presentation={presentation}
@@ -2001,7 +2080,7 @@ export const Composer = memo(function Composer(props: {
           large={usesLargeControls}
           enabled={!resuming}
         />
-      ) : (
+      ) : offersVoiceMode ? null : (
         <SendButton
           presentation={presentation}
           large={usesLargeControls}
@@ -2074,7 +2153,9 @@ export const Composer = memo(function Composer(props: {
         onExpandSkill={menuExpandSkill}
         onAddSecret={canAddSecret ? addSecret : null}
       />
-      {recording || transcribing ? <DictationLevelPill levels={dictation.levels} /> : null}
+      {(recording || transcribing) && voiceTalk === null ? (
+        <DictationLevelPill levels={dictation.levels} />
+      ) : null}
       {props.accessory}
       {userInput !== null && questionCard !== null ? (
         <PendingUserInputCard
@@ -2082,10 +2163,14 @@ export const Composer = memo(function Composer(props: {
           threadRef={props.threadRef}
           request={userInput}
           questionIndex={questionCard.questionIndex}
-          folded={questionCard.folded}
+          folded={questionFolded}
           canOperate={canOperate}
           optionsDisabled={!answerOpen || dictation.sendQueued}
-          onFoldedChange={(folded) => setQuestionCard({ ...questionCard, folded })}
+          onFoldedChange={
+            voiceTalk === null
+              ? (folded) => setQuestionCard({ ...questionCard, folded })
+              : undefined
+          }
           onPreviousQuestion={() =>
             setQuestionCard({ ...questionCard, questionIndex: questionCard.questionIndex - 1 })
           }
@@ -2173,6 +2258,13 @@ export const Composer = memo(function Composer(props: {
         />
       )}
       <ComposerFeedback composerKey={composerKey} />
+      {voiceNotice === null ? null : (
+        <ComposerNotice
+          icon="waveform"
+          {...voiceNoticeText(m, voiceNotice)}
+          onDismiss={dismissVoiceNotice}
+        />
+      )}
       {dictation.state.error !== null ? (
         dictation.state.errorCode === "no-speech" ? (
           <ComposerNotice icon="mic" text={dictation.state.error} />
@@ -2194,7 +2286,35 @@ export const Composer = memo(function Composer(props: {
           {message}
         </Text>
       )}
-      <ComposerSurface radius={pillRadius}>
+      <ComposerSurface
+        radius={voiceTalk === null ? pillRadius : VOICE_BAR_RADIUS}
+        replacement={
+          voiceTalk === null ? undefined : (
+            <VoiceBar
+              threadRef={props.threadRef}
+              view={voiceTalk}
+              provider={
+                local.provider === null
+                  ? null
+                  : {
+                      name: local.provider.displayName ?? picks.current?.shortName ?? "",
+                      driver: local.provider.driver,
+                      iconUrl: picks.current?.providerIconUrl ?? null,
+                    }
+              }
+              dictation={phase}
+              levels={dictation.levels}
+              draft={draft}
+              talkDisabled={!canEdit || !typingOpen || !canOperate}
+              answer={
+                answering !== null && canSend
+                  ? { label: presentation.label, send: () => void send() }
+                  : null
+              }
+            />
+          )
+        }
+      >
         {showAttachmentStrip ? (
           <View layout={{ paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 2 }}>
             <AttachmentStrip

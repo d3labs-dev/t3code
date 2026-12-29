@@ -1,5 +1,6 @@
 internal import AudioToolbox
 internal import AVFoundation
+internal import CallKit
 internal import Foundation
 internal import NitroModules
 internal import UIKit
@@ -7,6 +8,7 @@ internal import UIKit
 final class HybridT3Voice: HybridT3VoiceSpec {
   private var recorder: AVAudioRecorder?
   private var sessionConfigured = false
+  private let callObserver = CXCallObserver()
 
   func microphonePermission() throws -> String {
     switch AVAudioApplication.shared.recordPermission {
@@ -59,6 +61,10 @@ final class HybridT3Voice: HybridT3VoiceSpec {
     DispatchQueue.main.async {
       UIApplication.shared.isIdleTimerDisabled = enabled
     }
+  }
+
+  func isInCall() throws -> Bool {
+    callObserver.calls.contains { !$0.hasEnded }
   }
 
   func prepareRecording() throws -> any Promise<String> {

@@ -20,6 +20,8 @@ export const ForkPreferences = Schema.Struct({
   /** Where that button was dragged, as fractions of the screen's width and height. */
   phoneBackgroundQuickAdjustPosition: Schema.Struct({ x: ScreenFraction, y: ScreenFraction }),
   readAloud: ReadAloudSettings,
+  /** Who ends a sentence in voice mode: the finger that lets go, or a moment of silence. */
+  voiceMicMode: Schema.Literals(["hold", "open"]),
 });
 export type ForkPreferences = typeof ForkPreferences.Type;
 
@@ -31,6 +33,7 @@ export const DEFAULT_FORK_PREFERENCES: ForkPreferences = {
   phoneBackgroundQuickAdjust: false,
   phoneBackgroundQuickAdjustPosition: { x: 0, y: 0.45 },
   readAloud: DEFAULT_READ_ALOUD_SETTINGS,
+  voiceMicMode: "hold",
 };
 
 const decode = Schema.decodeUnknownOption(ForkPreferences);

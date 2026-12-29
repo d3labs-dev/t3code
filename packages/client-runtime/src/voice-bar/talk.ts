@@ -61,6 +61,8 @@ export type VoiceTalkEvent =
     }
   | { readonly type: "press"; readonly at: number }
   | { readonly type: "release"; readonly at: number }
+  /** The press ended without the person letting go, or too soon to have said anything. */
+  | { readonly type: "drop"; readonly at: number }
   | { readonly type: "mic"; readonly at: number; readonly mic: VoiceMic };
 
 export type VoiceTalkTransition = {
@@ -138,6 +140,13 @@ function onRelease(talk: VoiceTalk, at: number): VoiceTalkTransition {
     mode.submittedAt === null
     ? submit(talk, at)
     : stay(talk);
+}
+
+/** Lets go of the button and discards what was said into it. */
+function onDrop(talk: VoiceTalk, at: number): VoiceTalkTransition {
+  if (talk.press === "up") return stay(talk);
+  const mode = talk.mode.phase === "listening" ? relisten(talk.mode, at) : talk.mode;
+  return { talk: { ...talk, press: "up", mode }, effects: [{ type: "cancel-listening" }] };
 }
 
 function onMic(talk: VoiceTalk, mic: VoiceMic, at: number): VoiceTalkTransition {
@@ -338,6 +347,8 @@ function onEvent(talk: VoiceTalk, event: VoiceTalkEvent): VoiceTalkTransition {
     }
     case "release":
       return onRelease(talk, event.at);
+    case "drop":
+      return onDrop(talk, event.at);
     case "mic":
       return onMic(talk, event.mic, event.at);
     default:

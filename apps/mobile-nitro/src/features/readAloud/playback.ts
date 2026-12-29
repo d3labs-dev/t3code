@@ -8,9 +8,10 @@ import { Platform } from "nitro-ui-core";
 
 import { m } from "../../i18n/messages.ts";
 import { currentAppState, onAppStateChange } from "../../platform/deviceSignals.ts";
+import { holdScreenAwake } from "../../platform/keepAwake.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession } from "../../state/server.ts";
-import { getNativeVoice, runSpeech } from "../../state/voice.ts";
+import { runSpeech } from "../../state/voice.ts";
 import { type AudioPlayerStatus, createAudioPlayer } from "../../ui/AudioPlayer.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
 
@@ -24,6 +25,9 @@ const environmentReadAloud = createEnvironmentReadAloud({
     ),
   run: runSpeech,
 });
+
+/** Loads the chosen voice, or keeps it loaded. */
+export const warmReadAloud = environmentReadAloud.warm;
 
 function microphoneIsOpen() {
   const { phase } = globalVoiceSession.getSnapshot().state;
@@ -44,7 +48,7 @@ export const readAloudController = createReadAloudController(
     const setSounding = (next: boolean) => {
       if (sounding === next) return;
       sounding = next;
-      getNativeVoice().setKeepAwake(next);
+      holdScreenAwake("reading", next);
     };
     const pause = () => {
       setSounding(false);

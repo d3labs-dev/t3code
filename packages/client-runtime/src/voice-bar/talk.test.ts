@@ -107,6 +107,22 @@ describe("voice bar talk", () => {
     expect(view.phase).toBe("sending");
   });
 
+  it("sends nothing when the press is interrupted, and the next press still talks", () => {
+    const drop: VoiceTalkEvent = { type: "drop", at: 0 };
+    const dropped = play("hold", [press, dictation("recording"), drop, release]);
+    expect(dropped.effects.at(-1)).toBe("cancel-listening");
+    expect(dropped.view).toMatchObject({ phase: "listening", held: false });
+
+    const again = play("hold", [
+      press,
+      dictation("recording"),
+      drop,
+      press,
+      dictation("recording"),
+    ]);
+    expect(again.view.held).toBe(true);
+  });
+
   it("reads each message as it arrives, one at a time, then listens without repeating any", () => {
     const working = [messages(early), reading("early", "playing")];
     expect(converse("open", working)).toMatchObject({ said: ["early"], phase: "speaking" });

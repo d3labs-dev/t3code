@@ -367,13 +367,14 @@ export function PendingUserInputCard(props: {
   readonly folded: boolean;
   readonly canOperate: boolean;
   readonly optionsDisabled: boolean;
-  readonly onFoldedChange: (folded: boolean) => void;
+  /** Without it the card stays as it is. */
+  readonly onFoldedChange: ((folded: boolean) => void) | undefined;
   readonly onPreviousQuestion: () => void;
   readonly onSelectOption: (question: ThreadUserInputQuestion, value: string) => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const { request, questionIndex, folded } = props;
+  const { request, questionIndex, folded, onFoldedChange } = props;
   const drafts = userInputDrafts(useAtomValue(userInputDraftsAtom), props.threadRef, request);
   const responding = useAtomValue(respondingRequestsAtom)[request.requestId] === true;
   const canRespond = request.responseCapability !== "not_resumable";
@@ -410,17 +411,19 @@ export function PendingUserInputCard(props: {
           {`${questionIndex + 1}/${count}`}
         </Text>
       ) : null}
-      <CardHeaderButton
-        icon={folded ? "chevron.up" : "chevron.down"}
-        label={
-          folded
-            ? m(
-                msg`${plural({ count }, { one: gtPart`Expand user input, ${{ count }} question`, other: gtPart`Expand user input, ${{ count }} questions` })}`,
-              )
-            : m(msg("Collapse user input"))
-        }
-        onPress={() => props.onFoldedChange(!folded)}
-      />
+      {onFoldedChange ? (
+        <CardHeaderButton
+          icon={folded ? "chevron.up" : "chevron.down"}
+          label={
+            folded
+              ? m(
+                  msg`${plural({ count }, { one: gtPart`Expand user input, ${{ count }} question`, other: gtPart`Expand user input, ${{ count }} questions` })}`,
+                )
+              : m(msg("Collapse user input"))
+          }
+          onPress={() => onFoldedChange(!folded)}
+        />
+      ) : null}
       {request.dismissible ? (
         <CardHeaderButton
           icon="xmark"
