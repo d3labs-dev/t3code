@@ -1,9 +1,11 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { useAskingBot } from "../../state/bots.ts";
+import { runningLeadAtom } from "../../state/threads.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { BotAvatar } from "./BotAvatar.tsx";
 
@@ -11,7 +13,7 @@ import { BotAvatar } from "./BotAvatar.tsx";
 export function RequestAsker({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const theme = useTheme();
   const m = useMessages();
-  const asker = useAskingBot(threadRef);
+  const asker = useAskingBot(threadRef, useAtomValue(runningLeadAtom(threadRef)));
   return (
     <View layout={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 }}>
       {asker === null ? null : (

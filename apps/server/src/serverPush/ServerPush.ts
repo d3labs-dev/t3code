@@ -20,9 +20,10 @@ import {
   type ServerPushDeviceRegistration,
   ServerPushDeviceRegistration as ServerPushDeviceRegistrationSchema,
 } from "@t3tools/contracts/serverPush";
-import { isBotNoReplyMessage } from "@t3tools/shared/botPrompts";
+import { leadMayAnswer, subagentQuestion, subagentUserWait } from "@t3tools/shared/agentAwareness";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import { awaitedBotTaskId } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -319,22 +320,70 @@ export const make = Effect.gen(function* () {
   const findBot = (threadId: ThreadId) =>
     Option.isNone(botStore) ? Effect.succeedNone : botStore.value.findByThreadId(threadId);
 
+  // A lead's threads alert as the lead, whose chat shows what they ask.
+  const leadByWaitingThread = new Map<ThreadId, ThreadId>();
+  const trackLeadThread = Effect.fnUntraced(function* (thread: OrchestrationV2ThreadShell) {
+    const leadId = thread.lineage.parentThreadId;
+    const waits = subagentUserWait(thread) !== null || subagentQuestion(thread) !== null;
+    if (leadId === null || (!waits && !leadByWaitingThread.delete(thread.id))) return;
+    if (waits) leadByWaitingThread.set(thread.id, leadId);
+    yield* enqueueThread(leadId);
+  });
+
+  /** The newest thing a lead's thread waits on the user for, by the relay's rules. */
+  const readLeadThreadWait = Effect.fnUntraced(function* (lead: OrchestrationV2ThreadShell) {
+    if (lead.lead == null) return null;
+    const waits = yield* Effect.forEach(
+      [...leadByWaitingThread].filter(([, leadId]) => leadId === lead.id),
+      ([threadId]) => threads.getThreadShell(threadId),
+    );
+    return (
+      waits
+        .flatMap((thread) => {
+          if (thread === null || thread.archivedAt !== null) return [];
+          const question = subagentQuestion(thread);
+          const wait =
+            subagentUserWait(thread) ??
+            (question === null || leadMayAnswer(lead, question.createdAt)
+              ? null
+              : { id: question.id, waitsForInput: true });
+          return wait === null ? [] : [{ thread, wait }];
+        })
+        .toSorted((left, right) =>
+          DateTime.Order(right.thread.updatedAt, left.thread.updatedAt),
+        )[0] ?? null
+    );
+  });
+
   // The reply is null when the run ended without one, undefined when it could not be read, so the
-  // alert falls back to the status line.
+  // alert falls back to the status line. A lead replies only with what it sends.
   const readLastTurn = (shell: OrchestrationV2ThreadShell) =>
     shell.latestRunId === null
       ? Effect.succeed({ reply: undefined, reports: false })
       : threads
-          .getThreadRecords(shell.id, ["messages"], {
+          .getThreadRecords(shell.id, ["messages", "turnItems"], {
             messageRunIds: [shell.latestRunId],
             messageRoles: ["user", "assistant"],
+            turnItemRunIds: [shell.latestRunId],
+            turnItemTypes: ["dynamic_tool"],
           })
           .pipe(
-            Effect.map(({ messages }) => ({
+            Effect.map(({ messages, turnItems }) => ({
               reply:
-                messages.findLast((message) => message.role === "assistant" && !message.streaming)
-                  ?.text ?? null,
-              reports: messages.some(BotService.isReportWake),
+                (shell.lead == null
+                  ? messages.findLast(
+                      (message) => message.role === "assistant" && !message.streaming,
+                    )?.text
+                  : turnItems
+                      .flatMap((item) =>
+                        item.type === "dynamic_tool" && item.status === "completed"
+                          ? (sentMessageFromToolItem(item) ?? [])
+                          : [],
+                      )
+                      .at(-1)) ?? null,
+              reports: messages.some(
+                (message) => message.role === "user" && message.createdBy === "agent",
+              ),
             })),
             Effect.catchCause((cause) =>
               Effect.logWarning("server push could not read the thread's reply", {
@@ -411,16 +460,34 @@ export const make = Effect.gen(function* () {
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
+    const childWait = Option.isSome(thread) ? yield* readLeadThreadWait(thread.value) : null;
     const snapshot = (shown: typeof thread) =>
       resolveAgentAwarenessRelayPublishSnapshot({
         environmentId,
         thread: shown,
         project,
-        pendingSubagentRequest: null,
+        pendingSubagentRequest:
+          childWait === null
+            ? null
+            : {
+                child: { topLevelThreadId: threadId },
+                requestId: childWait.wait.id,
+                updatedAt: childWait.thread.updatedAt,
+                waitsForInput: childWait.wait.waitsForInput,
+              },
       });
-    const { state, waitRequestId } = snapshot(thread);
+    const { state, waitRequestId, subagentWait } = snapshot(thread);
+    const waiting = subagentWait === null ? thread : Option.fromNullOr(childWait?.thread ?? null);
     if (state === null || Option.isNone(thread) || Option.isNone(bot)) {
-      return { thread, state, announced: state, waitRequestId, bot: null, botReply: undefined };
+      return {
+        thread,
+        waiting,
+        state,
+        announced: state,
+        waitRequestId,
+        bot: null,
+        botReply: undefined,
+      };
     }
     const icon = bot.value.icon.trim();
     const botAlert: BotAlert = {
@@ -435,6 +502,7 @@ export const make = Effect.gen(function* () {
     };
     const working = {
       thread,
+      waiting,
       state: botState,
       announced: botState,
       waitRequestId,
@@ -447,8 +515,8 @@ export const make = Effect.gen(function* () {
       terminalWorkSinceStart(thread, startedAt);
     if (botState.phase !== "completed" && !heldByWork) return working;
     const { reply: botReply, reports } = yield* readLastTurn(thread.value);
-    // A Bot that ended its turn without a reply, or chose not to reply, stays silent.
-    if (botReply === null || (botReply !== undefined && isBotNoReplyMessage(botReply))) {
+    // A Bot that ended its turn without a reply stays silent.
+    if (botReply === null) {
       return heldByWork ? working : { ...working, state: null, announced: null, bot: null };
     }
     if (!heldByWork) return { ...working, botReply };
@@ -487,8 +555,9 @@ export const make = Effect.gen(function* () {
   const updateThread = Effect.fn("ServerPush.updateThread")(function* (threadId: ThreadId) {
     if (devices.size === 0) return;
     // `announced` differs from the card's `state` when a Bot answers while older work is open.
-    const { thread, state, announced, waitRequestId, bot, botReply } =
+    const { thread, waiting, state, announced, waitRequestId, bot, botReply } =
       yield* resolveThreadState(threadId);
+    if (Option.isSome(thread)) yield* trackLeadThread(thread.value);
     const latestRunId = Option.isSome(thread) ? thread.value.latestRunId : null;
     const previous = states.get(threadId);
     if (isTerminalState(state) && previous === undefined) {
@@ -548,7 +617,14 @@ export const make = Effect.gen(function* () {
       states.set(threadId, state);
       publishedIdentities.set(threadId, identity);
       threadAlerts.set(threadId, {
-        detail: yield* readAlertDetail(thread.value, announced.phase, bot, botReply),
+        detail: yield* readAlertDetail(
+          isAttentionPhase(announced.phase)
+            ? Option.getOrElse(waiting, () => thread.value)
+            : thread.value,
+          announced.phase,
+          bot,
+          botReply,
+        ),
         bot,
       });
     }

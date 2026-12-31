@@ -1,6 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
-import { botsShelfThreads } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   sortInboxThreadsByReturn,
@@ -38,7 +37,6 @@ import {
 import type { ScrollViewContent as ScrollViewContentRef } from "nitro-ui-renderer/hybrids";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { supervisorByThreadKeyAtom } from "../../state/bots.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import {
   environmentServerConfigsAtom,
@@ -71,7 +69,7 @@ const ROW_HEIGHT = 60;
 const HEADER_HEIGHT = 44;
 
 const keyOf = (thread: EnvironmentThreadShell) => `${thread.environmentId}:${thread.id}`;
-type Section = "pinned" | "active" | "bots" | "snoozed" | "settled";
+type Section = "pinned" | "active" | "snoozed" | "settled";
 type Destination = Exclude<ThreadMoveDestination, string>;
 
 type Row = {
@@ -95,7 +93,6 @@ type Drag = {
 const SECTION_LABELS = {
   pinned: msg({ context: "thread list section" })`Pinned`,
   active: msg({ context: "thread list section" })`Active`,
-  bots: msg({ context: "thread list section" })`Bots`,
   snoozed: msg({ context: "thread list section" })`Snoozed`,
   settled: msg({ context: "thread list section" })`Settled`,
 } as const;
@@ -208,7 +205,7 @@ function DragHandle(props: {
 
 /**
  * apps/mobile's ThreadArrangementSheet: drag-and-drop thread arrangement across Pinned, Active,
- * Bots, Snoozed, and Settled sections.
+ * Snoozed, and Settled sections.
  */
 export function ThreadArrangementSheet() {
   const theme = useTheme();
@@ -226,9 +223,8 @@ export function ThreadArrangementSheet() {
   const dropBusy = useAtomValue(threadDropBusyAtom);
   const workingShelfEnabled = useAtomValue(preferencesAtom, (prefs) => prefs.workingShelfEnabled);
   const boringSidebarEnabled = useAtomValue(preferencesAtom, (prefs) => prefs.boringSidebarEnabled);
-  const supervisorByCodingThreadKey = useAtomValue(supervisorByThreadKeyAtom);
   const now = useThreadListNow(threads);
-  const [expanded, setExpanded] = useState({ bots: false, snoozed: false, settled: false });
+  const [expanded, setExpanded] = useState({ snoozed: false, settled: false });
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
   // Older settled threads load in pages, as in the thread list.
   const olderSettledScopes = useMemo(
@@ -246,7 +242,6 @@ export function ThreadArrangementSheet() {
       threads,
       now,
       pendingOrder,
-      supervisorByCodingThreadKey,
     };
     const pinned = getThreadListOrderedSection({ ...shared, section: "pinned" });
     const active = getThreadListOrderedSection({ ...shared, section: "active" });
@@ -254,11 +249,7 @@ export function ThreadArrangementSheet() {
     const followers = partitionThreadList({ threads, now }).pinnedThreads.filter(
       (thread) => thread.pinnedAt == null,
     );
-    const pinnedKeys = new Set([...pinned, ...followers].map(keyOf));
-    const bots = botsShelfThreads(threads, supervisorByCodingThreadKey, now).filter(
-      (thread) => !pinnedKeys.has(keyOf(thread)),
-    );
-    const visible = new Set([...pinnedKeys, ...[...active, ...bots].map(keyOf)]);
+    const visible = new Set([...pinned, ...active, ...followers].map(keyOf));
     const parked = threads.filter(
       (thread) => thread.archivedAt === null && !visible.has(keyOf(thread)),
     );
@@ -271,18 +262,10 @@ export function ThreadArrangementSheet() {
         : workingShelfEnabled
           ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt, threads)
           : active,
-      bots,
       snoozed: parked.filter((thread) => effectiveSnoozed(thread, { now })),
       settled: sortSettledThreads(parked.filter((thread) => !effectiveSnoozed(thread, { now }))),
     };
-  }, [
-    threads,
-    now,
-    pendingOrder,
-    workingShelfEnabled,
-    boringSidebarEnabled,
-    supervisorByCodingThreadKey,
-  ]);
+  }, [threads, now, pendingOrder, workingShelfEnabled, boringSidebarEnabled]);
 
   const { isListed: isListedSettled, unloadedCount: countUnloadedSettled } = olderSettledShelf;
   const listedSettled = useMemo(
@@ -317,11 +300,11 @@ export function ThreadArrangementSheet() {
   const rows = useMemo(() => {
     const result: Row[] = [];
     let offset = 0;
-    for (const section of ["pinned", "active", "bots", "snoozed", "settled"] as const) {
-      if ((section === "bots" || section === "snoozed") && sections[section].length === 0) continue;
+    for (const section of ["pinned", "active", "snoozed", "settled"] as const) {
+      if (section === "snoozed" && sections[section].length === 0) continue;
       result.push({ key: section, section, offset, height: HEADER_HEIGHT });
       offset += HEADER_HEIGHT;
-      if (section !== "pinned" && section !== "active" && !expanded[section]) continue;
+      if ((section === "snoozed" || section === "settled") && !expanded[section]) continue;
       for (const thread of section === "settled" ? visibleSettled : sections[section]) {
         result.push({ key: keyOf(thread), section, thread, offset, height: ROW_HEIGHT });
         offset += ROW_HEIGHT;
@@ -386,10 +369,7 @@ export function ThreadArrangementSheet() {
       target &&
       y >= 0 &&
       y <= height &&
-      (target.section === "pinned" ||
-        target.section === "active" ||
-        target.section === "settled") &&
-      threadDragAction(current.sourceSection, target.section) !== null
+      (target.section === "pinned" || target.section === "active" || target.section === "settled")
     ) {
       // A follower holds no place, so a drop on it lands after the pin above it.
       const anchor =
@@ -683,7 +663,7 @@ export function ThreadArrangementSheet() {
                     <Pressable
                       onPress={() => {
                         const section = item.section;
-                        if (section !== "pinned" && section !== "active") {
+                        if (section === "snoozed" || section === "settled") {
                           setExpanded((value) => ({ ...value, [section]: !value[section] }));
                         }
                       }}
@@ -705,7 +685,7 @@ export function ThreadArrangementSheet() {
                           }})`,
                         )}
                       </Text>
-                      {item.section !== "pinned" && item.section !== "active" ? (
+                      {item.section === "snoozed" || item.section === "settled" ? (
                         <Icon
                           name={expanded[item.section] ? "chevron.up" : "chevron.down"}
                           size={11}

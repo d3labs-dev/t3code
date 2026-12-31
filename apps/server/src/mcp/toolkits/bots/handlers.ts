@@ -334,7 +334,7 @@ const askOnCard = Effect.fn("mcp.askOnCard")(function* (
 ) {
   const scope = yield* McpInvocationContext.McpInvocationContext;
   const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
-  const outcome = yield* orchestrator.askUser(scope, {
+  const outcome = yield* orchestrator.askOnCard(scope, {
     title: `Approve this change from ${botChange.bot.name}?`,
     body: botChangeCardBody(botChange),
     topic,
@@ -344,11 +344,12 @@ const askOnCard = Effect.fn("mcp.askOnCard")(function* (
       { id: "approve", label: "Approve" },
     ],
   });
-  if (outcome.status === "pending") return "unconfirmed" as const;
-  if (outcome.status === "answered" && "reply" in outcome) {
+  if (outcome === "unanswered") return "unconfirmed" as const;
+  if (outcome === "closed") return "declined" as const;
+  if ("reply" in outcome) {
     return yield* capabilityDenied(`Not approved. The user replied: "${outcome.reply}"`);
   }
-  return outcome.status === "answered" && "actionId" in outcome && outcome.actionId === "approve"
+  return "actionId" in outcome && outcome.actionId === "approve"
     ? ("accepted" as const)
     : ("declined" as const);
 });
@@ -495,11 +496,19 @@ export const layer = McpToolAccess.toLayer(BotsToolkit, {
     Effect.gen(function* () {
       const { bot } = yield* callingBot("bot_done");
       const bots = yield* BotService.BotService;
-      const { task } = yield* bots
+      const { task, requesterGone } = yield* bots
         .done({ ...input, fromBotId: bot.id })
         .pipe(Effect.mapError(toMcpFailure));
       const dropped = task.requesterBotId === bot.id;
-      return { taskId: task.id, status: dropped ? "cancelled" : "done" };
+      return {
+        taskId: task.id,
+        status: dropped ? "cancelled" : "done",
+        ...(requesterGone && !input.userFollowedHere
+          ? {
+              note: "The Bot that asked was stopped or archived. Tell the user the result yourself.",
+            }
+          : {}),
+      };
     }),
   ),
   bot_message: McpToolAccess.writesEnvironment((input) =>

@@ -886,6 +886,9 @@ export function NewTaskFlowProvider(
           ? { startFromOrigin: true }
           : {}),
         ...(mode === "worktree" ? worktreeCreation(workspaceSelection.repositories) : {}),
+        ...(draft.lead && selectedEnvironmentServerConfig?.settings.leadsEnabled
+          ? { lead: true }
+          : {}),
         ...(draft.group ? { group: draft.group } : {}),
       },
       sourceDraftKey: selectedProjectDraftKey,

@@ -830,6 +830,62 @@ it.effect(
     }).pipe(Effect.provide(makeLayer())),
 );
 
+it.effect("waitForThread settles a queued run that starts behind a newer one", () =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const thread = makeThread(ThreadId.make("thread:overtaken"), now);
+    const waited = makeRun(thread.id, RunId.make("waited"), now, {
+      ordinal: 2,
+      status: "queued",
+      startedAt: null,
+      completedAt: null,
+    });
+    const newer = makeRun(thread.id, RunId.make("newer"), now, { ordinal: 3 });
+    const created = (run: OrchestrationV2Run) => [
+      runEvent(`run:${run.id}`, "run.created", run),
+      messageUpdatedEvent(
+        `message:${run.id}`,
+        makeMessage(thread.id, run.userMessageId, now, { role: "user", runId: run.id }),
+      ),
+    ];
+    yield* sink.write({ events: [threadCreatedEvent("thread", thread), ...created(waited)] });
+    const waiter = yield* threads
+      .waitForThread({
+        threadId: thread.id,
+        projectId: thread.projectId,
+        runId: waited.id,
+        untilDelegatedWorkSettled: true,
+        timeoutMs: 15_000,
+      })
+      .pipe(Effect.forkChild);
+    yield* TestClock.adjust(0);
+
+    yield* sink.write({
+      events: [
+        ...created(newer),
+        runEvent("waited-done", "run.updated", {
+          ...waited,
+          ordinal: 4,
+          status: "completed",
+          startedAt: now,
+          completedAt: now,
+        }),
+      ],
+    });
+
+    const result = yield* Fiber.join(waiter).pipe(
+      Effect.timeoutOption("5 seconds"),
+      TestClock.withLive,
+    );
+    expect(Option.getOrNull(result)).toMatchObject({
+      timedOut: false,
+      resultRun: { id: waited.id },
+    });
+  }).pipe(Effect.provide(makeLayer())),
+);
+
 it.effect.each([{ read: true }, { read: false }])(
   "a restart holds a steer for resending only when its provider has no record of it ($read)",
   ({ read }) =>
@@ -1594,6 +1650,15 @@ it.effect.each([
   }).pipe(Effect.provide(makeLayer())),
 );
 
+const makeChildThread = (parentThreadId: ThreadId, threadId: ThreadId, now: DateTime.Utc) =>
+  makeThread(threadId, now, {
+    lineage: {
+      rootThreadId: parentThreadId,
+      parentThreadId,
+      relationshipToParent: "subagent",
+    },
+  });
+
 // Every run here has ended; `older` sits below the child's newest run.
 it.effect.each([
   { label: "leaves a finished child alone", stopped: false },
@@ -1628,7 +1693,7 @@ it.effect.each([
     const sql = yield* SqlClient.SqlClient;
     const now = yield* DateTime.now;
     const parent = makeThread(ThreadId.make("thread:stop-parent"), now);
-    const child = makeThread(ThreadId.make("thread:stop-child"), now);
+    const child = makeChildThread(parent.id, ThreadId.make("thread:stop-child"), now);
     const parentRun = makeRun(parent.id, RunId.make("parent-run"), now);
     const older = makeRun(child.id, RunId.make("older"), now, {
       ordinal: 2,
@@ -1717,7 +1782,7 @@ it.effect("stopDelegatedTasks reads no finished child on its own", () =>
         events: [
           threadCreatedEvent(parentId, makeThread(parentId, now)),
           ...childIds.flatMap((childId) => [
-            threadCreatedEvent(`created:${childId}`, makeThread(childId, now)),
+            threadCreatedEvent(`created:${childId}`, makeChildThread(parentId, childId, now)),
             runEvent(`run:${childId}`, "run.created", makeRun(childId, RunId.make(childId), now)),
             {
               id: EventId.make(`task:${childId}`),
@@ -1826,7 +1891,7 @@ it.effect("stopDelegatedTasks stops running work before finished remote tasks at
     yield* sink.write({
       events: [
         threadCreatedEvent("parent", makeThread(stopHistoryId, now)),
-        threadCreatedEvent("child", makeThread(childId, now)),
+        threadCreatedEvent("child", makeChildThread(stopHistoryId, childId, now)),
         runEvent("child-run", "run.created", makeRun(childId, RunId.make("child-run"), now)),
         delegatedTaskEvent("remote-old", now, { remoteChild: finishedRemoteChild }),
         delegatedTaskEvent("remote-new", now, {
@@ -1834,7 +1899,7 @@ it.effect("stopDelegatedTasks stops running work before finished remote tasks at
           startedAt: DateTime.add(now, { seconds: 1 }),
         }),
         // Walked before the running tasks, with a finished remote task of its own.
-        threadCreatedEvent("nested", makeThread(nestedId, now)),
+        threadCreatedEvent("nested", makeChildThread(stopHistoryId, nestedId, now)),
         { ...nestedTask, threadId: nestedId },
         delegatedTaskEvent("nested", now, {
           childThreadId: nestedId,

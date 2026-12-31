@@ -3,4 +3,5 @@
   <cache-path name="t3code_cache" path="t3code/" />
   <files-path name="t3code_files" path="t3code/" />
   <cache-path name="root_cache" path="." />
+  <files-path name="composer_attachments" path="composer-attachments/" />
 </paths>

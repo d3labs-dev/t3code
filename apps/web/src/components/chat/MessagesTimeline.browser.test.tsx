@@ -2009,6 +2009,32 @@ describe("MessagesTimeline agent messages", () => {
       range.startContainer.parentElement?.closest("[data-thread-find-highlights]"),
     ).not.toBeNull();
   });
+
+  it("marks the find match in a message sent with send_to_user", async () => {
+    setup();
+    const runId = RunId.make("run-sent");
+    await using screen = await renderTimeline(
+      [
+        {
+          id: "sent-1",
+          kind: "sent-message",
+          createdAt: CREATED_AT,
+          runId,
+          text: "The **release** is ready.",
+          toBotSlug: null,
+        },
+      ],
+      {
+        findExpanded: true,
+        findQuery: "release",
+        activeFindMatch: { entryId: "sent-1", runId, occurrence: 0 },
+      },
+    );
+    await vi.waitFor(() =>
+      expect([...CSS.highlights.get("t3-thread-find-active")!].map(String)).toEqual(["release"]),
+    );
+    expect(screen.text()).toContain("The release is ready.");
+  });
 });
 
 describe("MessagesTimeline attachments", () => {
@@ -3053,6 +3079,7 @@ it("keeps the selected minimap turn on assistive activation without pointer coor
     <div style={{ position: "relative", height: "240px", width: "200px" }}>
       <TimelineMinimap
         ref={ref}
+        environmentId={ENVIRONMENT_ID}
         hasPersistentGutter
         hitStrip={{ left: 0, width: 24 }}
         items={items}
@@ -3099,6 +3126,7 @@ it("restores timeline minimap interactivity after mouse release in a thread pop-
           <div style={{ position: "relative", height: "240px", width: "200px" }}>
             <TimelineMinimap
               ref={createRef()}
+              environmentId={ENVIRONMENT_ID}
               hasPersistentGutter
               hitStrip={{ left: 0, width: 24 }}
               items={items}

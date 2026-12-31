@@ -1,7 +1,6 @@
 import { createPendingThreadOrderHold } from "@t3tools/client-runtime/state/thread-order-hold";
 import * as Atom from "effect/reactivity/Atom";
 
-import { supervisorByThreadKeyAtom } from "./bots.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { environmentServerConfigsAtom } from "./threadList.ts";
 import { steadyNavigationThreadShellsAtom } from "./threads.ts";
@@ -12,7 +11,6 @@ export const { pendingThreadOrderAtom, getPendingThreadOrder, beginPendingThread
     registry: appAtomRegistry,
     threadsAtom: steadyNavigationThreadShellsAtom,
     serverConfigsAtom: environmentServerConfigsAtom,
-    supervisorsAtom: supervisorByThreadKeyAtom,
     label: "nitro:pending-thread-order",
   });
 

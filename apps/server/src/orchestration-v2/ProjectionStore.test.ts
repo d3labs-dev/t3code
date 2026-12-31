@@ -52,7 +52,6 @@ import * as Statement from "effect/sql/Statement";
 import { historicalMessage, limitCommandOutput } from "@t3tools/provider-core/server/handoffBudget";
 import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
-import { BOT_MENTION_NOTICE_PREFIX } from "@t3tools/shared/botPrompts";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -1991,12 +1990,20 @@ it.effect("reads a delegated child's recent, unfinished and task runs without it
     const at = (minutes: number) => DateTime.add(first.requestedAt, { minutes: minutes + 60 });
     const id = (ordinal: number) => RunId.make(`run:delegated-child-runs:${ordinal}`);
     const unstartedCancel = { status: "cancelled", startedAt: null } as const;
+    const other = ProviderInstanceId.make("other");
+    const queued = { status: "queued", startedAt: null, completedAt: null } as const;
     for (const [ordinal, patch] of [
       [3, { status: "running", completedAt: null }],
       // Unstarted cancelled runs are outside the window's index: one ends after the floor.
       [4, { ...unstartedCancel, completedAt: at(20) }],
       [5, { ...unstartedCancel, completedAt: at(1) }],
-      ...[2, 6, 7, 8, 9, 10, 11, 12].map((ordinal) => [ordinal, {}] as const),
+      // Only the last execution can block this provider's queue, even outside the window.
+      [6, { providerInstanceId: other }],
+      [7, { providerInstanceId: other, status: "failed" }],
+      [8, { providerInstanceId: other, ...unstartedCancel }],
+      [13, { providerInstanceId: other, ...queued }],
+      [14, { providerInstanceId: ProviderInstanceId.make("unused"), ...queued }],
+      ...[2, 9, 10, 11, 12].map((ordinal) => [ordinal, {}] as const),
     ] as const) {
       yield* store.apply({
         id: EventId.make(`event:delegated-child-runs:${ordinal}`),
@@ -2017,11 +2024,23 @@ it.effect("reads a delegated child's recent, unfinished and task runs without it
       });
     }
     const taskIds = [NodeId.make("node:delegated-child-runs:task:2")];
-    const bounded = yield* store.getDelegatedChildControls(threadId, { taskIds, windowSize: 3 });
+    const { statements, tracer } = traceSqlStatements();
+    const bounded = yield* store
+      .getDelegatedChildControls(threadId, { taskIds, windowSize: 3 })
+      .pipe(Effect.withTracer(tracer));
+    const latest = statements.find((statement) =>
+      statement.includes("provider_instance_id = instance.value"),
+    );
+    const plan = (yield* queryPlan(latest)).join("\n");
+    assert.include(
+      plan,
+      "orchestration_v2_projection_runs_thread_instance_idx (thread_id=? AND provider_instance_id=?)",
+    );
+    assert.notInclude(plan, "TEMP B-TREE");
     assert.equal(bounded.runsFloor?.id, id(11));
     assert.deepEqual(
       bounded.runs.map((run) => run.id),
-      [2, 3, 4, 11, 12].map(id),
+      [2, 3, 4, 7, 11, 12, 13, 14].map(id),
     );
     const whole = yield* store.getDelegatedChildControls(threadId, { taskIds, windowSize: 100 });
     assert.isUndefined(whole.runsFloor);
@@ -2461,31 +2480,6 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
       [ThreadId.make("thread:archived")]: "Title for thread:archived",
     },
   );
-
-  const timestamp = DateTime.formatIso(now);
-  yield* sql`INSERT INTO projection_projects ${sql.insert({
-    project_id: "project:worktree-paths",
-    title: "Worktree paths",
-    workspace_root: "/repo",
-    scripts_json: "[]",
-    created_at: timestamp,
-    updated_at: timestamp,
-  })}`;
-  const titlesOfActive = store.getThreadAndProjectTitles([
-    deleted.id,
-    ThreadId.make("thread:active"),
-    ThreadId.make("unknown"),
-  ]);
-  assert.deepEqual(yield* titlesOfActive, {
-    [ThreadId.make("thread:active")]: {
-      title: "Title for thread:active",
-      projectTitle: "Worktree paths",
-    },
-  });
-  yield* sql`UPDATE projection_projects SET deleted_at = ${timestamp}`;
-  assert.deepEqual(yield* titlesOfActive, {
-    [ThreadId.make("thread:active")]: { title: "Title for thread:active", projectTitle: null },
-  });
 });
 
 const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
@@ -2879,7 +2873,20 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
     forTask.turnItems.map((item) => item.title),
     ["delivered"],
   );
-  assert.strictEqual(yield* store.getSubagentCount(threadId), subagents.length);
+  for (const childThreadId of [childThreadIds.delivered!, childThreadIds["no-delivery"]!]) {
+    yield* store.apply(
+      threadCreatedEvent(
+        `event:${childThreadId}:created`,
+        makeThread(childThreadId, now, {
+          lineage: {
+            parentThreadId: threadId,
+            relationshipToParent: "subagent",
+            rootThreadId: threadId,
+          },
+        }),
+      ),
+    );
+  }
   assert.deepEqual(
     [...(yield* store.listAppOwnedChildThreadIds(threadId))],
     [childThreadIds.delivered, childThreadIds["no-delivery"]],
@@ -6561,6 +6568,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         using copy = new NodeSqlite.DatabaseSync(copyPath);
         yield* sql`VACUUM INTO ${copyPath}`;
         assert.isNotEmpty(windowStatements);
+        assert.isFalse(windowStatements.some(([query]) => query.includes("visible_tail")));
         const windowSteps = () =>
           windowStatements.reduce((steps, [query, params]) => {
             const statement = copy.prepare(query);
@@ -8333,18 +8341,20 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       );
       for (const excludeLocalSubagents of [false, true]) {
         const visible = excludeLocalSubagents ? expected.filter((id) => id !== childId) : expected;
-        for (let cursor = 0; cursor <= visible.length; cursor++) {
-          const page = yield* projectionStore.listActiveThreadPage({
-            projectId,
-            cursor,
-            limit: 1,
-            excludeLocalSubagents,
-          });
-          assert.equal(page.total, visible.length);
-          assert.deepEqual(
-            page.threads.map(({ id }) => id),
-            visible.slice(cursor, cursor + 1),
-          );
+        for (const limit of [1, 10]) {
+          for (let cursor = 0; cursor <= visible.length; cursor++) {
+            const page = yield* projectionStore.listActiveThreadPage({
+              projectId,
+              cursor,
+              limit,
+              excludeLocalSubagents,
+            });
+            assert.equal(page.total, visible.length);
+            assert.deepEqual(
+              page.threads.map(({ id }) => id),
+              visible.slice(cursor, cursor + limit),
+            );
+          }
         }
       }
       // Later tests in this shared store expect only listed threads in awareness snapshots.
@@ -9670,6 +9680,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         if (lastErrorClass === "usage_limit") {
           assert.deepEqual(candidate, {
             id: sqlShell.id,
+            lineage: sqlShell.lineage,
             providerInstanceId: sqlShell.providerInstanceId,
             status: sqlShell.status,
             lastErrorClass: sqlShell.lastErrorClass,
@@ -9917,6 +9928,30 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         now: reset,
       })).find((row) => row.id === threadId)!;
       assert.deepEqual(due.limitRecovery, recovery);
+      // The workflow owns the retry, so only a snooze or an existing arm selects its step.
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json, '$.lineage.workflowStep', json('true'))
+        WHERE thread_id = ${threadId}`;
+      const selected = (options: { now: DateTime.Utc; autoResume: boolean; snooze: boolean }) =>
+        store
+          .getLimitRecoveryCandidates(options)
+          .pipe(Effect.map((rows) => rows.some((row) => row.id === threadId)));
+      // An arm from an older server is selected before its reset, to keep or retire it.
+      assert.isTrue(yield* selected(recoveryOptions));
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json, '$.limitRecovery.explicitResume', json('true'))
+        WHERE thread_id = ${threadId}`;
+      assert.isFalse(yield* selected(recoveryOptions));
+      assert.isTrue(yield* selected({ ...recoveryOptions, now: reset }));
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_remove(payload_json, '$.limitRecovery')
+        WHERE thread_id = ${threadId}`;
+      assert.isFalse(yield* selected({ now, autoResume: true, snooze: false }));
+      assert.isTrue(yield* selected({ now, autoResume: false, snooze: true }));
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(json_remove(payload_json, '$.lineage.workflowStep'),
+          '$.limitRecovery', json(${encodeUnknownJsonString(recovery)}))
+        WHERE thread_id = ${threadId}`;
       yield* sql`INSERT INTO orchestration_v2_projection_runtime_requests
         (runtime_request_id, thread_id, node_id, kind, status, created_at, payload_json)
         VALUES ('limit-shell:pending-request', ${threadId}, ${original.rootNodeId}, 'approval', 'pending', ${DateTime.formatIso(now)}, '{}')`;
@@ -15605,337 +15640,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const trimmedSteps = countSteps();
         // Deleting 100 runs (600 items) should barely change vmStep (only 1-2 fewer coarse bucket rows).
         assert.isAtMost(fullSteps, trimmedSteps * 1.25);
-      }),
-  );
-});
-
-// Fork-only tests stay below so upstream syncs merge cleanly. They read every thread, so they need a
-// database without the malformed rows the tests above leave behind.
-it.layer(layerTest)("ProjectionStoreV2 in the fork", (it) => {
-  const MENTION_NOTICE = `${BOT_MENTION_NOTICE_PREFIX} Fix login (thread-source). This is a notice, not a task.]\n\nAsk Kelsier to review this.`;
-
-  it.effect.each([
-    ["a Bot mention notice", "agent", "server", undefined, true, ` \u00a0${MENTION_NOTICE}`],
-    ["a typed mention header", "user", "web", undefined, false, MENTION_NOTICE],
-  ] as const)(
-    "keeps the shell on the user's last turn only during %s",
-    ([name, createdBy, creationSource, idleCompaction, silent, text]) =>
-      Effect.gen(function* () {
-        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-        const now = yield* DateTime.now;
-        const key = name.replaceAll(/\W+/g, "-");
-        const threadId = ThreadId.make(`thread:projection-shell-silent:${key}`);
-        const runId = RunId.make(`run:projection-shell-silent:${key}`);
-        const messageId = MessageId.make(`message:projection-shell-silent:${key}`);
-        yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-silent:${key}:thread`),
-          type: "thread.created",
-          threadId,
-          occurredAt: now,
-          payload: {
-            createdBy: "user",
-            creationSource: "web",
-            id: threadId,
-            projectId: ProjectId.make("project:projection-shell-silent"),
-            title: "Idle compaction",
-            providerInstanceId,
-            modelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            branch: null,
-            worktreePath: null,
-            activeProviderThreadId: null,
-            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-            forkedFrom: null,
-            createdAt: now,
-            updatedAt: now,
-            archivedAt: null,
-            settledOverride: null,
-            settledAt: null,
-            lastVisitedAt: null,
-            deletedAt: null,
-          },
-        });
-        yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-silent:${key}:message`),
-          type: "message.updated",
-          threadId,
-          occurredAt: now,
-          payload: {
-            createdBy,
-            creationSource,
-            ...(idleCompaction === undefined ? {} : { idleCompaction }),
-            id: messageId,
-            threadId,
-            runId,
-            nodeId: null,
-            role: "user",
-            text,
-            attachments: [],
-            streaming: false,
-            createdAt: now,
-            updatedAt: now,
-          },
-        });
-        yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-silent:${key}:run`),
-          type: "run.created",
-          threadId,
-          runId,
-          nodeId: NodeId.make(`node:projection-shell-silent:${key}`),
-          driver,
-          occurredAt: now,
-          payload: {
-            id: runId,
-            threadId,
-            ordinal: 1,
-            providerInstanceId,
-            modelSelection,
-            providerThreadId: null,
-            userMessageId: messageId,
-            rootNodeId: null,
-            activeAttemptId: null,
-            status: "running",
-            requestedAt: now,
-            startedAt: now,
-            completedAt: null,
-            checkpointId: null,
-            contextHandoffId: null,
-          },
-        });
-
-        const presented = Effect.gen(function* () {
-          const sqlShell = (yield* projectionStore.getShellSnapshot()).threads.find(
-            (thread) => thread.id === threadId,
-          );
-          const memoryShell = ProjectionStore.threadShellFromProjection(
-            yield* projectionStore.getThreadProjection(threadId),
-          );
-          return [sqlShell, memoryShell].map((shell) => ({
-            latestRunId: shell?.latestRunId ?? null,
-            activityRunStatus: shell?.activityRunStatus ?? null,
-            activeRunId: shell?.activeRunId ?? null,
-            latestUserMessageAt: shell?.latestUserMessageAt != null,
-          }));
-        });
-        const visible = {
-          latestRunId: runId,
-          activityRunStatus: "running" as const,
-          activeRunId: runId,
-          latestUserMessageAt: true,
-        };
-        const hidden = {
-          latestRunId: null,
-          activityRunStatus: null,
-          activeRunId: null,
-          latestUserMessageAt: false,
-        };
-        assert.deepStrictEqual(yield* presented, [
-          silent ? hidden : visible,
-          silent ? hidden : visible,
-        ]);
-
-        // A follow-up removed before it started stays latest unless a visible run outlives it.
-        const removedRunId = RunId.make(`run:projection-shell-silent:${key}:removed`);
-        yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-silent:${key}:removed`),
-          type: "run.updated",
-          threadId,
-          occurredAt: now,
-          payload: {
-            ...(yield* projectionStore.getThreadProjection(threadId)).runs[0]!,
-            id: removedRunId,
-            ordinal: 2,
-            userMessageId: MessageId.make(`message:projection-shell-silent:${key}:removed`),
-            status: "cancelled",
-            startedAt: null,
-            completedAt: now,
-          },
-        });
-        assert.deepStrictEqual(
-          (yield* presented).map((shell) => shell.latestRunId),
-          silent ? [removedRunId, removedRunId] : [runId, runId],
-        );
-
-        // A run that fails outright, e.g. on a provider error, needs the user too.
-        const running = (yield* projectionStore.getThreadProjection(threadId)).runs[0]!;
-        const setRunStatus = (status: "failed" | "running") =>
-          projectionStore.apply({
-            id: EventId.make(`event:projection-shell-silent:${key}:run-${status}`),
-            type: "run.updated",
-            threadId,
-            occurredAt: now,
-            payload: { ...running, status, completedAt: status === "failed" ? now : null },
-          });
-        yield* setRunStatus("failed");
-        assert.deepStrictEqual(
-          (yield* presented).map((shell) => shell.latestRunId),
-          [runId, runId],
-        );
-        yield* setRunStatus("running");
-
-        // Claude can finish the run successfully even when its /compact failed.
-        yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-silent:${key}:failure`),
-          type: "turn-item.updated",
-          threadId,
-          runId,
-          occurredAt: now,
-          payload: {
-            id: TurnItemId.make(`item:projection-shell-silent:${key}:compaction`),
-            threadId,
-            runId,
-            nodeId: null,
-            providerThreadId: null,
-            providerTurnId: null,
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: 1,
-            type: "compaction",
-            driver,
-            status: "failed",
-            title: "Context compaction failed",
-            summary: "Not enough messages to compact.",
-            startedAt: now,
-            completedAt: now,
-            updatedAt: now,
-          },
-        });
-        // A failure needs the user, so it surfaces even though its prompt stays hidden.
-        assert.deepStrictEqual(
-          yield* presented,
-          [visible, visible].map((shell) =>
-            silent ? { ...shell, latestUserMessageAt: false } : shell,
-          ),
-        );
-      }),
-  );
-
-  it.effect.each([
-    ["mention", MENTION_NOTICE, "NO_REPLY", true],
-    ["mention", MENTION_NOTICE, "  **NO_REPLY.**  ", true],
-    ["mention", MENTION_NOTICE, "```\nNO_REPLY\n```", true],
-    ["mention", MENTION_NOTICE, "", true],
-    ["mention", MENTION_NOTICE, "Noted. I'll review it when you ask.", false],
-  ] as const)(
-    "keeps a completed Bot %s out of the shell unless it replies %j",
-    ([kind, prompt, reply, silent]) =>
-      Effect.gen(function* () {
-        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-        const now = yield* DateTime.now;
-        const key = `${kind}-${reply.replaceAll(/\W+/g, "-")}-${silent}`;
-        const threadId = ThreadId.make(`thread:projection-shell-mention:${key}`);
-        const runId = RunId.make(`run:projection-shell-mention:${key}`);
-        const promptId = MessageId.make(`message:projection-shell-mention:${key}:prompt`);
-        const message = {
-          threadId,
-          runId,
-          nodeId: null,
-          attachments: [],
-          streaming: false,
-          createdAt: now,
-          updatedAt: now,
-        };
-        yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-mention:${key}:thread`),
-          type: "thread.created",
-          threadId,
-          occurredAt: now,
-          payload: {
-            createdBy: "user",
-            creationSource: "web",
-            id: threadId,
-            projectId: ProjectId.make("project:projection-shell-mention"),
-            title: "Kelsier",
-            providerInstanceId,
-            modelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            branch: null,
-            worktreePath: null,
-            activeProviderThreadId: null,
-            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-            forkedFrom: null,
-            createdAt: now,
-            updatedAt: now,
-            archivedAt: null,
-            settledOverride: null,
-            settledAt: null,
-            lastVisitedAt: null,
-            deletedAt: null,
-          },
-        });
-        yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-mention:${key}:prompt`),
-          type: "message.updated",
-          threadId,
-          occurredAt: now,
-          payload: {
-            ...message,
-            id: promptId,
-            createdBy: "agent",
-            creationSource: "server",
-            role: "user",
-            text: prompt,
-          },
-        });
-        yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-mention:${key}:run`),
-          type: "run.created",
-          threadId,
-          runId,
-          nodeId: NodeId.make(`node:projection-shell-mention:${key}`),
-          driver,
-          occurredAt: now,
-          payload: {
-            id: runId,
-            threadId,
-            ordinal: 1,
-            providerInstanceId,
-            modelSelection,
-            providerThreadId: null,
-            userMessageId: promptId,
-            rootNodeId: null,
-            activeAttemptId: null,
-            status: "completed",
-            requestedAt: now,
-            startedAt: now,
-            completedAt: now,
-            checkpointId: null,
-            contextHandoffId: null,
-          },
-        });
-        yield* projectionStore.apply({
-          id: EventId.make(`event:projection-shell-mention:${key}:reply`),
-          type: "message.updated",
-          threadId,
-          occurredAt: now,
-          payload: {
-            ...message,
-            id: MessageId.make(`message:projection-shell-mention:${key}:reply`),
-            createdBy: "agent",
-            creationSource: "provider",
-            role: "assistant",
-            text: reply,
-          },
-        });
-
-        const sqlShell = (yield* projectionStore.getShellSnapshot()).threads.find(
-          (thread) => thread.id === threadId,
-        );
-        const memoryShell = ProjectionStore.threadShellFromProjection(
-          yield* projectionStore.getThreadProjection(threadId),
-        );
-        assert.deepStrictEqual(
-          [sqlShell, memoryShell].map((shell) => ({
-            latestRunId: shell?.latestRunId ?? null,
-            latestUserMessageAt: shell?.latestUserMessageAt ?? null,
-          })),
-          Array.from({ length: 2 }, () => ({
-            latestRunId: silent ? null : runId,
-            latestUserMessageAt: null,
-          })),
-        );
       }),
   );
 

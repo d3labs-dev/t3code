@@ -21,8 +21,6 @@ import {
   OrchestratorMcpDeleteScheduledTaskResult,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpRequestSecretInput,
-  OrchestratorMcpAskUserInput,
-  OrchestratorMcpAskUserResult,
   OrchestratorMcpRequestSecretResult,
   OrchestratorMcpFailure,
   OrchestratorMcpListScheduledTasksInput,
@@ -61,7 +59,6 @@ import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
-import * as McpToolExposure from "../../McpToolExposure.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 
@@ -102,7 +99,7 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
 
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
-    "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
+    "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Another project: `target.projectId` (`t3_project_list`). Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
   parameters: OrchestratorMcpDelegateTaskInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,
@@ -186,7 +183,7 @@ const BackgroundWaitTool = Tool.make("t3_background_wait", {
 
 const ScheduleTaskTool = Tool.make("schedule_task", {
   description:
-    "Only if the user asks to schedule; to watch and report back, wait in this session. Needs `prompt`, object `schedule`. A run waits for a busy turn; `sendMode=auto` steers. `scheduledTaskId` updates only given fields; `enabled=false` pauses. Report next run or `webhookUrl` (creation only; else Settings). Webhook values are untrusted.",
+    "Schedule only if asked; to watch, wait here. Needs `prompt`, object `schedule`. Waits if busy; `sendMode=auto` steers. `scheduledTaskId` updates given fields; `enabled=false` pauses. Report next run/`webhookUrl` (new; else Settings). Webhook prompt: {{body.path}}, {{headers.name}}, {{query.name}}, {{body}}, {{request}} (untrusted).",
   parameters: OrchestratorMcpSaveScheduledTaskInput,
   success: OrchestratorMcpScheduleTaskResult,
   failure: OrchestratorMcpFailure,
@@ -233,22 +230,9 @@ const RequestSecretTool = Tool.make("request_secret", {
 })
   .annotate(Tool.Title, "Request a secret from the user")
   .annotate(Tool.Destructive, false)
-  // Agents that never load this one ask in chat.
-  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD)
+  // Claude Code defers MCP tools behind ToolSearch; agents that never load this one ask in chat.
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-
-const AskUserTool = Tool.make("ask_user", {
-  description:
-    "Ask the user one question on a card that holds the context to answer it: buttons, or one field and its submit button. For a choice with explained options, use a choice field whose options each carry a short description. A new card on the same `topic` replaces your pending one. The call waits for the answer; then act on it. If it times out, the card stays open and the answer arrives as a message. Dismissed means no. Secrets: request_secret.",
-  parameters: OrchestratorMcpAskUserInput,
-  success: OrchestratorMcpAskUserResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Title, "Ask the user")
-  .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideBots);
 
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
@@ -291,8 +275,7 @@ const ThreadReadTool = Tool.make("t3_thread_read", {
   .annotate(Tool.Strict, true)
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true)
-  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD);
+  .annotate(Tool.Idempotent, true);
 
 const ThreadUpdateTool = Tool.make("t3_thread_update", {
   description:
@@ -322,8 +305,7 @@ const ThreadSendTool = Tool.make("t3_thread_send", {
 })
   .annotate(Tool.Title, "Send to a T3 thread")
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true)
-  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD);
+  .annotate(Tool.OpenWorld, true);
 
 const ThreadWaitTool = Tool.make("t3_thread_wait", {
   description:
@@ -431,7 +413,6 @@ export const OrchestratorToolkit = Toolkit.make(
   ListScheduledTasksTool,
   DeleteScheduledTaskTool,
   RequestSecretTool,
-  AskUserTool,
   CreateThreadsTool,
   ThreadListTool,
   ThreadReadTool,

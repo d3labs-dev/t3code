@@ -1,4 +1,5 @@
 {
+  "785d723afe13e35d": "Sök efter uppdateringar",
   "27a733736593c4d4": "Förbereder rösten",
   "5433c8bffa6e7a61": "Talar",
   "1b4b77c2bc939c60": "Lyssnar",
@@ -99,14 +100,11 @@
   "9313fd0bb99a0c0c": "Fotona lämnar spellistan och finns kvar på telefonen.",
   "268afb60062de16f": "Sluta synka",
   "53ee9ddd230f5e1e": "Byt namn på spellista",
-  "c8f1a564df775b96": "Byt namn",
   "a4d549c5b0f7394c": "Lägg till foton",
   "453b058e38a441ca": "Synka en mapp",
   "844549b59958699a": "Radera spellista",
   "86b41d6f233cdf63": "Godkännanden, frågor och slutfört arbete från alla miljöer på den här enheten",
   "e99415bce01b1962": "Skapad",
-  "a867e6617d55cfb7": ["Övervakas av ", ["name"]],
-  "090e7070ddac5217": "Söker efter uppdateringar…",
   "f8e216c54534bd9a": "Installera uppdatering",
   "ff98238d55935e08": "Det gick inte att söka efter uppdateringar",
   "5db7e8d4da665805": [
@@ -115,26 +113,6 @@
     " är redo att laddas ner (",
     ["size"],
     "). Androids installationsprogram öppnas när nedladdningen är klar."
-  ],
-  "e583ceb50ad7d9b7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Ställde ", ["count"], " fråga till användaren"],
-        "other": ["Ställde ", ["count"], " frågor till användaren"]
-      }
-    ]
-  ],
-  "0fd34c7c766767f3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Försökte ställa ", ["count"], " fråga till användaren"],
-        "other": ["Försökte ställa ", ["count"], " frågor till användaren"]
-      }
-    ]
   ],
   "5a6f5aa8f3765ba9": [
     [
@@ -244,10 +222,7 @@
   "75c80c10b3253f7b": "Klar",
   "94187f95b40855da": "Blockerad",
   "c909f56a07599fa1": "Avbruten",
-  "e1a0ce2e00552177": "Bevakar",
   "153dca26049e2574": "Avslutad",
-  "d12694f37c0e6c4b": "Stoppad",
-  "b0246e6a66aa33fa": "Bevakas inte längre",
   "ff2ca6f10afbb8bc": "Väntar på dig: godkännande",
   "5a64072276946ff7": "Väntar på dig: fråga",
   "f8b5f6860f249a1d": "Väntar på dig: hemlighet",
@@ -343,7 +318,6 @@
   "3a1e3ea77940f516": "Ny bot",
   "eab3518a87ea573f": ["Inställningar för ", ["name"]],
   "b8b1704ae90ac19a": "Återställ",
-  "e3ba80eba92900e8": ["via ", ["name"]],
   "1ac0a33e46c63241": "Det gick inte att skapa botten",
   "e53215e5e2c63bad": "Anslut en miljö innan du skapar en bot.",
   "463c7d5d6d8499a2": "Skapa",
@@ -361,7 +335,6 @@
   "13f169cd53457895": "Ersätter din primära Bot.",
   "81fa7db74d67e256": "Dölj",
   "1188e6b3a2c05f58": "Skapa",
-  "4556f22aa427ab53": "Botar",
   "75dce4d8be3c28ea": ["Från ", ["name"]],
   "f85d1855651c0ba7": ["Till ", ["name"]],
   "7890769a804864ce": ["Omnämnd i ", ["title"]],

@@ -92,6 +92,8 @@ export type NewChatDraft = {
   readonly repositories: ReadonlyArray<string> | null;
   /** A pull request the thread starts from, in its own worktree at the PR's head. */
   readonly pullRequestReference?: string;
+  /** `/lead` armed this draft: its thread starts as a lead. */
+  readonly lead?: boolean;
   /** The group the thread joins; it stays when the draft moves to another project. */
   readonly group?: ThreadGroup;
 };
@@ -350,15 +352,19 @@ export function beginNewChatInGroup(projectRef: ScopedProjectRef, group: ThreadG
 export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): void {
   const current = appAtomRegistry.get(newChatDraftAtom);
   if (current === null) return;
-  const { pullRequestReference, ...rest } = current;
   // A pull request belongs to the project it was opened on.
   const sameProject =
     (patch.environmentId === undefined || patch.environmentId === current.environmentId) &&
     (patch.projectId === undefined || patch.projectId === current.projectId);
-  appAtomRegistry.set(newChatDraftAtom, {
-    ...rest,
-    ...(sameProject && pullRequestReference !== undefined ? { pullRequestReference } : {}),
+  const { pullRequestReference, ...next } = {
+    ...current,
+    ...(sameProject ? {} : { pullRequestReference: undefined }),
     ...patch,
+  };
+  // The saved draft's schema takes a missing key, not an undefined one.
+  appAtomRegistry.set(newChatDraftAtom, {
+    ...next,
+    ...(pullRequestReference !== undefined ? { pullRequestReference } : {}),
   });
 }
 
@@ -482,6 +488,9 @@ export async function startNewChat(input: {
     return { failure: mNow(msg("Choose a project first.")) };
   }
   const environmentId = draft.environmentId;
+  // Read live: a `/lead` in this same send armed it after the last render.
+  const current = appAtomRegistry.get(newChatDraftAtom);
+  const lead = (current?.threadId === draft.threadId ? current : draft).lead === true;
   const project = appAtomRegistry.get(
     environmentProjects.projectAtom({ environmentId, projectId: draft.projectId }),
   );
@@ -545,6 +554,7 @@ export async function startNewChat(input: {
     ...(workspaceMode === "worktree" && draft.repositories !== null
       ? { repositories: draft.repositories }
       : {}),
+    ...(lead && config?.settings.leadsEnabled !== false ? { lead: true } : {}),
     createdAt: new Date().toISOString(),
   }).catch((error: unknown) => {
     chips.restore();

@@ -521,7 +521,7 @@ function BotDangerZone({ entry }: { readonly entry: ScopedBotEntry }) {
     if (busy) return;
     const confirmed =
       (await requestConfirmDialog(
-        gt`Delete ${{ name: bot.name }}? Its chat is deleted and it stops watching its coding threads. Its folder stays on disk.`,
+        gt`Delete ${{ name: bot.name }}? Its chat is deleted. Its folder stays on disk.`,
         { variant: "destructive" },
       )) ?? false;
     if (!confirmed) return;

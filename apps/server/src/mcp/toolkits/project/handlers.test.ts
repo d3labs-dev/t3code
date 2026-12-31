@@ -16,12 +16,10 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import type { Project as ProjectRecord } from "@t3tools/contracts/project";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
-import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -44,21 +42,18 @@ import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementSer
 import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Project from "../../../project/ProjectService.ts";
-import * as LinkedRunFollower from "../../../peer/LinkedRunFollower.ts";
-import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
-import * as LaunchNotices from "../../LaunchNotices.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { idleThreadProjection, layerNoBots, liveThreadShell } from "../../McpToolAccess.testkit.ts";
+import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testkit.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
 
 const environmentId = EnvironmentId.make("environment");
 
-const clientLaunchLayer = (input: {
+const clientLaunchHarness = (input: {
   readonly runtimeModeCeiling: RuntimeMode;
   readonly pullRequests?: boolean;
   readonly linked?: boolean;
@@ -68,6 +63,7 @@ const clientLaunchLayer = (input: {
   readonly providers?: readonly ServerProvider[];
   /** Where Settings saves a project's model; the legacy project field stays null. */
   readonly overrideModel?: ModelSelection;
+  readonly overrideThreadEnvMode?: "local" | "worktree";
   /** The environment's default model, for a project without its own, turned off in the model list. */
   readonly hiddenEnvironmentModel?: ModelSelection;
   readonly defaultAutoPull?: boolean;
@@ -124,12 +120,19 @@ const clientLaunchLayer = (input: {
       ...(input.defaultThreadEnvMode === undefined
         ? {}
         : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
-      ...(input.overrideModel === undefined
+      ...(input.overrideModel === undefined && input.overrideThreadEnvMode === undefined
         ? {}
         : {
             projectSettingsFolded: true,
             projectSettingsOverrides: {
-              [projectId]: { defaultModelSelection: input.overrideModel },
+              [projectId]: {
+                ...(input.overrideModel === undefined
+                  ? {}
+                  : { defaultModelSelection: input.overrideModel }),
+                ...(input.overrideThreadEnvMode === undefined
+                  ? {}
+                  : { defaultThreadEnvMode: input.overrideThreadEnvMode }),
+              },
             },
           }),
     },
@@ -214,15 +217,39 @@ const clientLaunchLayer = (input: {
           const launchedThreadId = launch.threadId ?? ThreadId.make("thread:launched");
           return Effect.succeed({
             threadId: launchedThreadId,
-            projection: idleThreadProjection({
-              ...liveThreadShell(launchedThreadId, {
-                runtimeMode: launch.runtimeMode,
-                interactionMode: launch.interactionMode,
+            projection: {
+              ...idleThreadProjection({
+                ...liveThreadShell(launchedThreadId, {
+                  runtimeMode: launch.runtimeMode,
+                  interactionMode: launch.interactionMode,
+                }),
+                projectId: launch.projectId,
+                title: launch.title,
+                modelSelection: launch.modelSelection ?? modelSelection,
               }),
-              projectId: launch.projectId,
-              title: launch.title,
-              modelSelection: launch.modelSelection ?? modelSelection,
-            }),
+              runs:
+                launch.initialMessage === undefined
+                  ? []
+                  : [
+                      {
+                        id: RunId.make(`run:${launchedThreadId}`),
+                        threadId: launchedThreadId,
+                        ordinal: 1,
+                        providerInstanceId: modelSelection.instanceId,
+                        modelSelection: launch.modelSelection ?? modelSelection,
+                        providerThreadId: null,
+                        userMessageId: launch.initialMessage.messageId!,
+                        rootNodeId: null,
+                        activeAttemptId: null,
+                        status: "starting",
+                        requestedAt: DateTime.makeUnsafe(0),
+                        startedAt: null,
+                        completedAt: null,
+                        checkpointId: null,
+                        contextHandoffId: null,
+                      },
+                    ],
+            },
             resumed: false,
           });
         },
@@ -308,17 +335,12 @@ const clientLaunchLayer = (input: {
       ]),
     }),
     DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
-    layerNoBots,
   );
-  return { projectId, modelSelection, dependencies: layerDependencies };
-};
 
-const clientLaunchHarness = (input: Parameters<typeof clientLaunchLayer>[0]) => {
-  const { projectId, modelSelection, dependencies } = clientLaunchLayer(input);
   return Effect.gen(function* () {
     const built = yield* Layer.build(
       McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
-        Layer.provideMerge(dependencies),
+        Layer.provideMerge(layerDependencies),
       ),
     );
     const toolkit = yield* ProjectToolkit.pipe(Effect.provideContext(built));
@@ -556,6 +578,39 @@ it.effect("launches a review only with PR access and a recognized URL", () =>
   ),
 );
 
+it.effect("a launch refusing a sent attachment says how to prepare a fresh upload", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+      });
+      const result = yield* call("t3_thread_launch", {
+        projectId,
+        modelSelection,
+        title: "Reuse",
+        message: "Look at this",
+        attachments: [
+          {
+            type: "image",
+            id: "thread-source-c4d0134a-3f9e-4384-bcc1-74a09c5eadc7",
+            name: "shot.png",
+            mimeType: "image/png",
+            sizeBytes: 68,
+          },
+        ],
+      });
+
+      expect(launched).toHaveLength(0);
+      expect(result.at(-1)?.result).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining("t3_attachment_prepare_upload"),
+      });
+    }),
+  ),
+);
+
 it.effect("a worker launched by a thread starts with that thread's tool overrides", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -579,9 +634,17 @@ it.effect("a worker launched by a thread starts with that thread's tool override
           toolOverrides,
         },
       });
-      yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
+      const result = yield* call("t3_thread_launch", {
+        projectId,
+        title: "Worker",
+        modelSelection,
+        message: "Fix the bug",
+      });
 
       expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
+      // T3 can wake a thread, so only callers outside one are told to wait.
+      expect(result.at(-1)?.result).toMatchObject({ runId: expect.any(String) });
+      expect(result.at(-1)?.result).not.toHaveProperty("next");
     }),
   ),
 );
@@ -798,8 +861,12 @@ it.effect("a launch retried with the same clientRequestId replays the first one"
           ...(clientRequestId === undefined ? {} : { clientRequestId }),
         });
 
-      yield* launch("fix-1");
-      yield* launch("fix-1");
+      const first = (yield* launch("fix-1")).at(-1)?.result;
+      const retried = (yield* launch("fix-1")).at(-1)?.result;
+      const { threadId, runId, next } = first as Record<string, string>;
+      // No thread hears that the run ended, so a retry that recovers a lost reply says how to wait too.
+      expect(next).toContain(JSON.stringify({ threadId, runId, untilDelegatedWorkSettled: true }));
+      expect(retried).toEqual(first);
       yield* launch("fix-2");
       yield* launch(undefined);
       yield* launch(undefined);
@@ -811,6 +878,9 @@ it.effect("a launch retried with the same clientRequestId replays the first one"
       expect(ids[2]).not.toEqual(ids[0]);
       // Without a key every launch is new.
       expect(ids[3]).not.toEqual(ids[4]);
+
+      const idle = (yield* call("t3_thread_launch", { title: "Idle", projectId })).at(-1)?.result;
+      expect(idle).not.toHaveProperty("next");
     }),
   ),
 );
@@ -1189,295 +1259,26 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
   ),
 );
 
-it.effect("a project read reports the automatic pull that Settings applies", () =>
+it.effect("a project read reports the workspace and automatic pull saved in Settings", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const { projectId, call } = yield* clientLaunchHarness({
         runtimeModeCeiling: "full-access",
+        defaultThreadEnvMode: "local",
+        overrideThreadEnvMode: "worktree",
         defaultAutoPull: true,
         launched: [],
       });
 
       const result = yield* call("t3_project_read", { projectId });
 
-      expect(result.at(-1)?.result).toMatchObject({ id: projectId, autoPull: true });
+      expect(result.at(-1)?.result).toMatchObject({
+        id: projectId,
+        defaultThreadEnvMode: "worktree",
+        autoPull: true,
+      });
     }),
   ),
-);
-
-// Fork-only tests stay above the last upstream test, so what upstream adds below merges cleanly.
-const overrideService = <Id, S extends object>(
-  tag: Context.Service<Id, S>,
-  overrides: Partial<S>,
-) =>
-  Layer.effect(
-    tag,
-    Effect.map(tag, (real) => tag.of({ ...real, ...overrides })),
-  );
-
-it.effect("a thread's launch in a linked environment is supervised as its own launch here", () =>
-  Effect.gen(function* () {
-    const mac = EnvironmentId.make("environment:mac");
-    const forwarded: Array<
-      Parameters<LinkedRunFollower.LinkedRunFollower["Service"]["forwarded"]>
-    > = [];
-    const harness = clientLaunchLayer({
-      runtimeModeCeiling: "full-access",
-      launched: [],
-      callerThread: liveThreadShell(ThreadId.make("thread:bot")),
-    });
-    const linked = Layer.mergeAll(
-      harness.dependencies,
-      overrideService(PeerForwarding.PeerForwarding, {
-        call: () =>
-          Effect.succeed({
-            threadId: ThreadId.make("thread:on-mac"),
-            projectId: ProjectId.make("project:on-mac"),
-            modelSelection: {
-              instanceId: ProviderInstanceId.make("claudeAgent"),
-              model: "claude-haiku",
-            },
-            runId: RunId.make("run:on-mac"),
-            status: "running",
-          } as never),
-      }).pipe(Layer.provide(harness.dependencies)),
-      Layer.succeed(LinkedRunFollower.LinkedRunFollower, {
-        forwarded: (...args) => Effect.sync(() => void forwarded.push(args)),
-        start: () => Effect.void,
-      }),
-    );
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(linked)),
-      ),
-    );
-    yield* toolkit
-      .handle("t3_thread_launch", { environmentId: mac, title: "Fix login", message: "Fix it" })
-      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(linked));
-
-    expect(
-      forwarded.map(([environmentId, { threadId, runId }]) => [environmentId, threadId, runId]),
-    ).toEqual([[mac, ThreadId.make("thread:on-mac"), RunId.make("run:on-mac")]]);
-  }),
-);
-
-it.effect(
-  "a Bot's launch with notifyOnCompletion gets no launch notice; its at-rest wake is the one",
-  () =>
-    Effect.gen(function* () {
-      const mac = EnvironmentId.make("environment:mac");
-      const watched: Array<EnvironmentId | null> = [];
-      const caller = liveThreadShell(ThreadId.make("thread:caller"));
-      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-      const harness = clientLaunchLayer({
-        runtimeModeCeiling: "full-access",
-        launched,
-        callerThread: caller,
-      });
-      const launch = (
-        bot: McpInvocationContext.McpInvocationScope["bot"],
-        target: { readonly projectId: ProjectId } | { readonly environmentId: EnvironmentId },
-      ) =>
-        ProjectToolkit.pipe(
-          Effect.flatMap((toolkit) =>
-            toolkit
-              .handle("t3_thread_launch", {
-                ...target,
-                title: "Build the lobby",
-                message: "Build it.",
-                notifyOnCompletion: true,
-              })
-              .pipe(Stream.unwrap, Stream.runCollect),
-          ),
-          Effect.provide(
-            McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
-              Layer.provideMerge(
-                Layer.mergeAll(
-                  harness.dependencies,
-                  Layer.mergeAll(
-                    overrideService(ThreadLaunch.ThreadLaunchService, {
-                      launch: (launch) =>
-                        Effect.succeed({
-                          threadId: launch.threadId,
-                          projection: {
-                            thread: {
-                              id: launch.threadId,
-                              projectId: launch.projectId,
-                              modelSelection: harness.modelSelection,
-                            },
-                            runs: [
-                              {
-                                id: RunId.make("run:here"),
-                                userMessageId: launch.initialMessage?.messageId,
-                                status: "running",
-                              },
-                            ],
-                          },
-                          resumed: false,
-                        } as unknown as ThreadLaunch.ThreadLaunchResult),
-                    }),
-                    overrideService(PeerForwarding.PeerForwarding, {
-                      call: () =>
-                        Effect.succeed({
-                          threadId: ThreadId.make("thread:on-mac"),
-                          projectId: ProjectId.make("project:on-mac"),
-                          modelSelection: harness.modelSelection,
-                          runId: RunId.make("run:on-mac"),
-                          status: "running",
-                        } as never),
-                    }),
-                    Layer.succeed(LaunchNotices.LaunchNotices, {
-                      watch: (notice) => Effect.sync(() => void watched.push(notice.environmentId)),
-                    }),
-                  ).pipe(Layer.provide(harness.dependencies)),
-                  Layer.succeed(McpInvocationContext.McpInvocationContext, {
-                    environmentId,
-                    requestNamespace: `thread:${caller.id}`,
-                    thread: {
-                      threadId: caller.id,
-                      providerSessionId: "provider-session-caller",
-                      providerInstanceId: caller.modelSelection.instanceId,
-                    },
-                    client: undefined,
-                    bot,
-                    issuedAt: 0,
-                    capabilities: new Set(["orchestration" as const]),
-                  }),
-                ),
-              ),
-            ),
-          ),
-        );
-
-      for (const bot of [true, undefined] as const) {
-        yield* launch(bot, { projectId: harness.projectId });
-        yield* launch(bot, { environmentId: mac });
-        expect(watched).toEqual(bot ? [] : [null, mac]);
-      }
-    }),
-);
-
-it.effect("a Bot's launch without a project starts a scratch thread, not one in its folder", () =>
-  Effect.gen(function* () {
-    const scratchProject = ProjectId.make("project:scratch");
-    const botThread = {
-      ...liveThreadShell(ThreadId.make("thread:bot")),
-      projectId: ProjectId.make("project:bot-folder"),
-    };
-    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-    const harness = clientLaunchLayer({
-      runtimeModeCeiling: "full-access",
-      launched,
-      callerThread: botThread,
-    });
-    const services = Layer.mergeAll(
-      harness.dependencies,
-      Layer.succeed(McpInvocationContext.McpInvocationContext, {
-        environmentId: EnvironmentId.make("environment"),
-        requestNamespace: `thread:${botThread.id}`,
-        thread: {
-          threadId: botThread.id,
-          providerSessionId: "provider-session-bot",
-          providerInstanceId: botThread.modelSelection.instanceId,
-        },
-        client: undefined,
-        bot: true as const,
-        issuedAt: 0,
-        capabilities: new Set(["orchestration" as const]),
-      }),
-      Layer.mergeAll(
-        overrideService(ManagedProjectFolders.ManagedProjectFolders, {
-          namedProjectsRoot: "/projects",
-          isScratchProject: (projectId) => Effect.succeed(projectId === scratchProject),
-          ensureScratchProject: Effect.succeed({ projectId: scratchProject }),
-        }),
-        overrideService(Project.ProjectService, {
-          getById: (id) =>
-            Effect.succeed(
-              id === scratchProject || id === harness.projectId
-                ? Option.some({
-                    id,
-                    workspaceRoot: `/projects/${id}`,
-                    defaultModelSelection: harness.modelSelection,
-                  } as unknown as ProjectRecord)
-                : Option.none(),
-            ),
-          workspaceScanDirectory: Effect.succeed,
-        }),
-      ).pipe(Layer.provide(harness.dependencies)),
-    );
-    const launch = (target: { readonly projectId?: ProjectId }) =>
-      ProjectToolkit.pipe(
-        Effect.flatMap((toolkit) =>
-          toolkit
-            .handle("t3_thread_launch", { ...target, title: "Fix typo", message: "Fix it." })
-            .pipe(Stream.unwrap, Stream.runCollect),
-        ),
-        Effect.provide(
-          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
-            Layer.provideMerge(services),
-          ),
-        ),
-      );
-
-    yield* launch({});
-    yield* launch({ projectId: harness.projectId });
-    expect(launched.map((input) => input.projectId)).toEqual([scratchProject, harness.projectId]);
-  }),
-);
-
-it.effect("a Bot's coding thread here is its delegated task; another agent's launch is not", () =>
-  Effect.gen(function* () {
-    const environmentId = EnvironmentId.make("environment");
-    const botThread = liveThreadShell(ThreadId.make("thread:bot"));
-    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-    const harness = clientLaunchLayer({
-      runtimeModeCeiling: "full-access",
-      launched,
-      callerThread: botThread,
-    });
-    const launch = (bot: McpInvocationContext.McpInvocationScope["bot"]) =>
-      ProjectToolkit.pipe(
-        Effect.flatMap((toolkit) =>
-          toolkit
-            .handle("t3_thread_launch", {
-              projectId: harness.projectId,
-              title: "Fix typo",
-              message: "Fix it.",
-            })
-            .pipe(Stream.unwrap, Stream.runCollect),
-        ),
-        Effect.provide(
-          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
-            Layer.provideMerge(
-              Layer.mergeAll(
-                harness.dependencies,
-                Layer.succeed(McpInvocationContext.McpInvocationContext, {
-                  environmentId,
-                  requestNamespace: `thread:${botThread.id}`,
-                  thread: {
-                    threadId: botThread.id,
-                    providerSessionId: "provider-session-bot",
-                    providerInstanceId: botThread.modelSelection.instanceId,
-                  },
-                  client: undefined,
-                  bot,
-                  issuedAt: 0,
-                  capabilities: new Set(["orchestration" as const]),
-                }),
-              ),
-            ),
-          ),
-        ),
-      );
-
-    yield* launch(true);
-    yield* launch(undefined);
-    expect(launched.map((input) => input.delegatedFrom)).toEqual([
-      { environmentId, threadId: botThread.id, title: botThread.title },
-      undefined,
-    ]);
-  }),
 );
 
 it.live("notifyOnCompletion wakes the caller after a restart resumes the launched thread", () =>

@@ -54,6 +54,8 @@ it("limits Electron locales and excludes separately packaged resources", () => {
     "!apps/desktop/prod-resources/browser-secret/**/*",
     "!apps/desktop/prod-resources/apple-speech",
     "!apps/desktop/prod-resources/apple-speech/**/*",
+    "!apps/desktop/prod-resources/mac-modifier-pair",
+    "!apps/desktop/prod-resources/mac-modifier-pair/**/*",
     "!apps/desktop/prod-resources/windows-server",
     "!apps/desktop/prod-resources/windows-server/**/*",
     "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
@@ -119,6 +121,7 @@ it.effect("applies platform-specific packaging to the build config", () =>
     assert.deepStrictEqual(mac.extraResources, [
       ...DESKTOP_EXTRA_RESOURCES,
       ...MAC_APPLE_SPEECH_EXTRA_RESOURCES,
+      { from: "apps/desktop/prod-resources/mac-modifier-pair", to: "mac-modifier-pair" },
     ]);
     assert.deepStrictEqual(linux.extraResources, [
       ...DESKTOP_EXTRA_RESOURCES,

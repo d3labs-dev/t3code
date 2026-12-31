@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -23,7 +23,6 @@ import type { ChatAttachment as ContractChatAttachment } from "@t3tools/contract
 import type { KeybindingShortcut } from "@t3tools/contracts/keybindings";
 import { parseGoalCommand } from "@t3tools/contracts/orchestrationV2";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
-import { isBotWorkWake } from "@t3tools/shared/botPrompts";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowUpIcon,
@@ -130,8 +129,15 @@ export function QueuedRunsControl({
   const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun);
   const [showAll, setShowAll] = useState(false);
   const queueListId = useId();
-  const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
-  const steerInFlightRef = useRef(false);
+  const threadKey = scopedThreadKey(props);
+  const pendingRef = useRef(new Map<string, RunId>());
+  const [pending, setPending] = useState<ReadonlyMap<string, RunId>>(() => new Map());
+  const busyRunId = pending.get(threadKey) ?? null;
+  const setBusyRunId = (runId: RunId | null) => {
+    if (runId === null) pendingRef.current.delete(threadKey);
+    else pendingRef.current.set(threadKey, runId);
+    setPending(new Map(pendingRef.current));
+  };
   // Run-only acknowledgements can resurrect pending rows after cancellation or startup.
   const acknowledgedMessageIds = new Set((projection?.messages ?? []).map((message) => message.id));
   const queuedImageAttachmentResources = queuedImageResources(projection);
@@ -158,31 +164,28 @@ export function QueuedRunsControl({
     (message) => message.inputIntent === "queued_turn" && !acknowledgedMessageIds.has(message.id),
   );
   const items = [
-    ...queued
-      .map(({ run, text, attachments, context, message }, serverIndex) => ({
-        key: run.id,
-        message,
-        runId: run.id,
-        messageId: run.userMessageId,
-        startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
-        stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
-        serverIndex,
-        text,
-        // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
-        editable: context?.guest === undefined,
-        attachments,
-        thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
-          const previewUrl = queuedImageUrlById.get(attachment.id);
-          return {
-            ...attachment,
-            type: "image",
-            ...(previewUrl ? { previewUrl } : {}),
-          };
-        }),
-        pending: false,
-      }))
-      // A Bot's reply is the update, so the wake it will answer stays out of its chat.
-      .filter((item) => item.message === undefined || !isBotWorkWake(item.message)),
+    ...queued.map(({ run, text, attachments, context, message }, serverIndex) => ({
+      key: run.id,
+      message,
+      runId: run.id,
+      messageId: run.userMessageId,
+      startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
+      stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
+      serverIndex,
+      text,
+      // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
+      editable: context?.guest === undefined,
+      attachments,
+      thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
+        const previewUrl = queuedImageUrlById.get(attachment.id);
+        return {
+          ...attachment,
+          type: "image",
+          ...(previewUrl ? { previewUrl } : {}),
+        };
+      }),
+      pending: false,
+    })),
     ...optimisticQueued.map((message) => ({
       key: message.id,
       message: undefined,
@@ -203,8 +206,7 @@ export function QueuedRunsControl({
     const startsOwnTurn = queued.some(
       (entry) => entry.run.id === queuedRunId && entry.startsOwnTurn,
     );
-    if (!canSendRun(startsOwnTurn) || steerInFlightRef.current) return;
-    steerInFlightRef.current = true;
+    if (!canSendRun(startsOwnTurn) || pendingRef.current.has(threadKey)) return;
     setBusyRunId(queuedRunId);
     const result = workflow?.canSendNow
       ? await resume({
@@ -217,7 +219,6 @@ export function QueuedRunsControl({
             input: { threadId: props.threadId, queuedRunId, targetRunId: activeRun.id },
           })
         : null;
-    steerInFlightRef.current = false;
     setBusyRunId(null);
     if (result?._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);

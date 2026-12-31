@@ -177,8 +177,6 @@ function setQueuedMessageRetrying(queuedMessageId: MessageId, retrying: boolean)
 }
 
 function beginDispatchingQueuedMessage(queuedMessageId: MessageId): void {
-  // An attempt in flight is sending, even while its retry count is kept.
-  setQueuedMessageRetrying(queuedMessageId, false);
   appAtomRegistry.set(dispatchingQueuedMessageIdsAtom, {
     ...appAtomRegistry.get(dispatchingQueuedMessageIdsAtom),
     [queuedMessageId]: true,
@@ -560,6 +558,7 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
           ? { interactionMode: queuedMessage.interactionMode }
           : {}),
         ...(queuedMessage.freshContext ? { freshContext: true } : {}),
+        ...(queuedMessage.creation?.lead ? { lead: true } : {}),
         ...(queuedMessage.creation
           ? {
               workspaceSelection: {
@@ -1300,6 +1299,7 @@ export function createThreadOutboxDelivery(): {
           ...(workspace.repositories === undefined
             ? {}
             : { worktreeRepositories: workspace.repositories }),
+          ...(creation.lead ? { lead: true } : {}),
           ...(creation.group &&
           appAtomRegistry.get(
             serverEnvironment.threadGroupsEnabledAtom(queuedMessage.environmentId),
@@ -1679,6 +1679,10 @@ export function createThreadOutboxDelivery(): {
     }
     for (const messageId of launchedCreations.keys()) {
       if (!queuedMessageIds.has(messageId)) launchedCreations.delete(messageId);
+    }
+    // Removing a delivered message interrupts its fiber before the fiber can clear the retry.
+    for (const messageId of retries.keys()) {
+      if (!queuedMessageIds.has(messageId)) clearRetry(messageId);
     }
     for (const [messageId, release] of familyMounts) {
       if (!queuedMessageIds.has(messageId)) {

@@ -1,4 +1,5 @@
 {
+  "785d723afe13e35d": "Check for updates",
   "27a733736593c4d4": "Preparing to speak",
   "5433c8bffa6e7a61": "Speaking",
   "1b4b77c2bc939c60": "Listening",
@@ -99,14 +100,11 @@
   "9313fd0bb99a0c0c": "Its photos leave this playlist and stay on the phone.",
   "268afb60062de16f": "Stop syncing",
   "53ee9ddd230f5e1e": "Rename playlist",
-  "c8f1a564df775b96": "Rename",
   "a4d549c5b0f7394c": "Add photos",
   "453b058e38a441ca": "Sync a folder",
   "844549b59958699a": "Delete playlist",
   "86b41d6f233cdf63": "Approvals, questions and finished work, from every environment on this device",
   "e99415bce01b1962": "Created",
-  "a867e6617d55cfb7": ["Supervised by ", ["name"]],
-  "090e7070ddac5217": "Checking for updates…",
   "f8e216c54534bd9a": "Install update",
   "ff98238d55935e08": "Update check failed",
   "5db7e8d4da665805": [
@@ -114,26 +112,6 @@
     " is ready to download (",
     ["size"],
     "). Android's installer opens when the download finishes."
-  ],
-  "e583ceb50ad7d9b7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Asked the user ", ["count"], " question"],
-        "other": ["Asked the user ", ["count"], " questions"]
-      }
-    ]
-  ],
-  "0fd34c7c766767f3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tried to ask the user ", ["count"], " question"],
-        "other": ["Tried to ask the user ", ["count"], " questions"]
-      }
-    ]
   ],
   "5a6f5aa8f3765ba9": [
     [
@@ -243,10 +221,7 @@
   "75c80c10b3253f7b": "Done",
   "94187f95b40855da": "Blocked",
   "c909f56a07599fa1": "Cancelled",
-  "e1a0ce2e00552177": "Watching",
   "153dca26049e2574": "Finished",
-  "d12694f37c0e6c4b": "Stopped",
-  "b0246e6a66aa33fa": "Stopped watching",
   "ff2ca6f10afbb8bc": "Waiting on you: approval",
   "5a64072276946ff7": "Waiting on you: question",
   "f8b5f6860f249a1d": "Waiting on you: secret",
@@ -342,7 +317,6 @@
   "3a1e3ea77940f516": "New Bot",
   "eab3518a87ea573f": [["name"], " settings"],
   "b8b1704ae90ac19a": "Restore",
-  "e3ba80eba92900e8": ["via ", ["name"]],
   "1ac0a33e46c63241": "Could not create Bot",
   "e53215e5e2c63bad": "Connect an environment before creating a Bot.",
   "463c7d5d6d8499a2": "Create",
@@ -360,7 +334,6 @@
   "13f169cd53457895": "Replaces your primary Bot.",
   "81fa7db74d67e256": "Hide",
   "1188e6b3a2c05f58": "Create",
-  "4556f22aa427ab53": "Bots",
   "75dce4d8be3c28ea": ["From ", ["name"]],
   "f85d1855651c0ba7": ["To ", ["name"]],
   "7890769a804864ce": ["Mentioned in ", ["title"]],

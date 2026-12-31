@@ -173,6 +173,7 @@ export type PartitionableThread = Pick<
   | "environmentId"
   | "handoff"
   | "group"
+  | "lead"
   | "hasActionableProposedPlan"
   | "hasPendingApprovals"
   | "hasPendingUserInput"
@@ -241,6 +242,19 @@ export interface ThreadListPartition<T> {
   readonly nextSnoozeWakeAt: string | null;
 }
 
+/** A lead in a group brings the group along, so its members stay under their heading. */
+const leadsFirst = <T extends PartitionableThread>(
+  threads: readonly T[],
+  showsGroups: boolean,
+): readonly T[] => {
+  const leads = threads.filter((thread) => thread.lead);
+  if (leads.length === 0) return threads;
+  const groupIds = new Set(showsGroups ? leads.flatMap(({ group }) => group?.id ?? []) : []);
+  const goesFirst = (thread: T) =>
+    Boolean(thread.lead) || (thread.group != null && groupIds.has(thread.group.id));
+  return [...threads.filter(goesFirst), ...threads.filter((thread) => !goesFirst(thread))];
+};
+
 export function partitionThreadList<T extends PartitionableThread>(
   input: PartitionThreadListInput<T>,
 ): ThreadListPartition<T> {
@@ -288,6 +302,8 @@ export function partitionThreadList<T extends PartitionableThread>(
         !isPinned &&
         workingShelfEnabled &&
         !thread.group &&
+        // A lead is always at work, and its row is where the user finds everything it runs.
+        !thread.lead &&
         checkWorking(thread),
     });
     pushToSection(ownSection, thread, pinned, active, working, snoozed, settled);
@@ -298,7 +314,7 @@ export function partitionThreadList<T extends PartitionableThread>(
     input.sortSections?.pinned(pinned) ?? sortPinnedThreadsByOrderKey(pinned),
   );
   // Project folders show flat rows, so hidden groups must not change send order.
-  const activeThreads = input.sortActiveBySend
+  const sortedActiveThreads = input.sortActiveBySend
     ? sortWorkingThreadsBySend(active)
     : adjacentGroupMembers(
         workingShelfEnabled
@@ -307,6 +323,7 @@ export function partitionThreadList<T extends PartitionableThread>(
               sortActiveThreadsByOrderKey(active, undefined, visibleThreads)),
         true,
       );
+  const activeThreads = leadsFirst(sortedActiveThreads, !input.sortActiveBySend);
   const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(working), true);
   const snoozedByWake = sortSnoozedThreads(snoozed);
   const snoozedThreads = adjacentGroupMembers(snoozedByWake, true);

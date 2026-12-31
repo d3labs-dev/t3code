@@ -1,4 +1,5 @@
 {
+  "785d723afe13e35d": "Buscar actualizaciones",
   "27a733736593c4d4": "Preparando la voz",
   "5433c8bffa6e7a61": "Hablando",
   "1b4b77c2bc939c60": "Escuchando",
@@ -99,14 +100,11 @@
   "9313fd0bb99a0c0c": "Sus fotos salen de esta lista y se quedan en el teléfono.",
   "268afb60062de16f": "Dejar de sincronizar",
   "53ee9ddd230f5e1e": "Cambiar nombre de la lista",
-  "c8f1a564df775b96": "Cambiar nombre",
   "a4d549c5b0f7394c": "Añadir fotos",
   "453b058e38a441ca": "Sincronizar una carpeta",
   "844549b59958699a": "Eliminar lista",
   "86b41d6f233cdf63": "Aprobaciones, preguntas y trabajo terminado de todos los entornos de este dispositivo",
   "e99415bce01b1962": "Creado",
-  "a867e6617d55cfb7": ["Supervisado por ", ["name"]],
-  "090e7070ddac5217": "Buscando actualizaciones…",
   "f8e216c54534bd9a": "Instalar actualización",
   "ff98238d55935e08": "No se pudo buscar actualizaciones",
   "5db7e8d4da665805": [
@@ -114,26 +112,6 @@
     " está lista para descargar (",
     ["size"],
     "). El instalador de Android se abre cuando termina la descarga."
-  ],
-  "e583ceb50ad7d9b7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Hizo ", ["count"], " pregunta al usuario"],
-        "other": ["Hizo ", ["count"], " preguntas al usuario"]
-      }
-    ]
-  ],
-  "0fd34c7c766767f3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Intentó hacer ", ["count"], " pregunta al usuario"],
-        "other": ["Intentó hacer ", ["count"], " preguntas al usuario"]
-      }
-    ]
   ],
   "5a6f5aa8f3765ba9": [
     [
@@ -243,10 +221,7 @@
   "75c80c10b3253f7b": "Completada",
   "94187f95b40855da": "Bloqueada",
   "c909f56a07599fa1": "Cancelada",
-  "e1a0ce2e00552177": "Siguiendo",
   "153dca26049e2574": "Terminado",
-  "d12694f37c0e6c4b": "Detenido",
-  "b0246e6a66aa33fa": "Seguimiento detenido",
   "ff2ca6f10afbb8bc": "Esperando tu respuesta: aprobación",
   "5a64072276946ff7": "Esperando tu respuesta: pregunta",
   "f8b5f6860f249a1d": "Esperando tu respuesta: secreto",
@@ -342,7 +317,6 @@
   "3a1e3ea77940f516": "Nuevo Bot",
   "eab3518a87ea573f": ["Ajustes de ", ["name"]],
   "b8b1704ae90ac19a": "Restaurar",
-  "e3ba80eba92900e8": ["vía ", ["name"]],
   "1ac0a33e46c63241": "No se pudo crear el Bot",
   "e53215e5e2c63bad": "Conecta un entorno antes de crear un Bot.",
   "463c7d5d6d8499a2": "Crear",
@@ -360,7 +334,6 @@
   "13f169cd53457895": "Reemplaza tu Bot principal.",
   "81fa7db74d67e256": "Ocultar",
   "1188e6b3a2c05f58": "Crear",
-  "4556f22aa427ab53": "Bots",
   "75dce4d8be3c28ea": ["De ", ["name"]],
   "f85d1855651c0ba7": ["A ", ["name"]],
   "7890769a804864ce": ["Mencionado en ", ["title"]],

@@ -55,7 +55,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { reconnectEnvironment } from "../settings/EnvironmentRows.tsx";
+import { reconnectEnvironment } from "../settings/environmentActions.ts";
 import {
   Card,
   RequestError,
@@ -100,7 +100,7 @@ export const LINK_ACCESS_CHOICES: ReadonlyArray<{
   },
 ];
 
-const accessLabel = (access: AuthMcpClientAccess, resolve: MessageResolver) => {
+export const accessLabel = (access: AuthMcpClientAccess, resolve: MessageResolver) => {
   const label = LINK_ACCESS_CHOICES.find((choice) => choice.access === access)?.label;
   return label === undefined ? access : resolve(label);
 };

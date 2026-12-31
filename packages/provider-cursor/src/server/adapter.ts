@@ -3104,6 +3104,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           mcpServers: Record<string, McpServerConfig> | undefined,
           hasDeviceTools: boolean,
           hasBrowserTools: boolean,
+          lead: boolean,
           delivered: {
             readonly orchestration: boolean;
             readonly device: boolean;
@@ -3128,7 +3129,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               resolveAttachmentPath: host.resolveAttachmentPath,
               resolveExtractedTextPath: host.resolveExtractedTextPath,
             }),
-            hasT3Mcp: mcpServers !== undefined,
+            hasT3Mcp: mcpServers !== undefined && !lead,
             hasDeviceTools,
             hasBrowserTools,
             orchestrationDelivered: delivered.orchestration,
@@ -3184,6 +3185,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               cursorSdkModelSelection(turnInput.modelSelection, adapterOptions.getModels?.() ?? []),
             ),
             runtimePolicy: turnInput.runtimePolicy,
+            pullRequestLinking: !lead,
           });
           // Resend only on a new/compacted/rewound conversation or when the instructions change.
           const sendRuntimeInstructions = delivered.runtime !== runtimeInstructions;
@@ -3313,6 +3315,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                         mcpServers,
                         hasDeviceTools,
                         hasBrowserTools,
+                        McpProviderSession.isLeadSession(mcpSession),
                         delivered,
                         dropped?.text,
                       );
@@ -3320,7 +3323,9 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               // Every inline server goes only here, read again each turn: Cursor checks an agent's own
               // servers against team MCP policy on every run, even when a send replaces them.
               const turnMcpServers: Record<string, McpServerConfig> = {
-                ...(yield* resolveWorkspaceMcpServers(turnInput.runtimePolicy)),
+                ...(McpProviderSession.isLeadSession(mcpSession)
+                  ? {}
+                  : yield* resolveWorkspaceMcpServers(turnInput.runtimePolicy)),
                 ...mcpServers,
               };
               for (const name of blocked) delete turnMcpServers[name];
@@ -3683,8 +3688,14 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                 reportLaunch: true,
               });
               const now = yield* DateTime.now;
+              // Every shell change is published, so a thread not published yet has none.
+              const published = yield* Ref.get(publishedProviderThread);
               return {
                 ...threadInput.providerThread,
+                pendingBackgroundTasks:
+                  published?.id === threadInput.providerThread.id
+                    ? published.pendingBackgroundTasks
+                    : [],
                 nativeMetadata: {
                   ...threadInput.providerThread.nativeMetadata,
                   cursorStoreCwd: opened.storeCwd,

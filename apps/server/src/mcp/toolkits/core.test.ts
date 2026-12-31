@@ -17,16 +17,15 @@ import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import {
-  OrchestratorMcpThreadReadPage,
-  OrchestratorMcpThreadReadResult,
-} from "@t3tools/contracts/orchestratorMcp";
+import { OrchestratorMcpThreadReadResult } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { formatAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -37,6 +36,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 
+import { makeTestAnalytics } from "../../../testkit/AnalyticsFixtures.ts";
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import {
   makeRun,
@@ -59,10 +59,10 @@ import {
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
-import * as PeerForwarding from "../../peer/PeerForwarding.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
+import * as AnalyticsService from "../../telemetry/AnalyticsService.ts";
 import * as Workflows from "../../workflows/Workflows.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
@@ -86,7 +86,6 @@ const declaredFailure = (result: McpSchema.CallToolResult) => {
 
 const decodeMcpAttachmentInput = Schema.decodeUnknownEffect(McpAttachmentInput);
 const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
-const decodeThreadReadPage = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadPage);
 
 const scope: McpInvocationContext.McpInvocationScope = {
   environmentId,
@@ -136,9 +135,6 @@ interface CoreSupportOptions {
   readonly wrapScheduledTasks?: (
     real: ScheduledTaskService.ScheduledTaskService["Service"],
   ) => Partial<ScheduledTaskService.ScheduledTaskService["Service"]>;
-  readonly wrapPeerForwarding?: (
-    real: PeerForwarding.PeerForwarding["Service"],
-  ) => Partial<PeerForwarding.PeerForwarding["Service"]>;
   /** The Bot each thread belongs to; by default no thread is a Bot's. */
   readonly bots?: typeof McpToolAccessTestkit.layerNoBots;
 }
@@ -208,24 +204,10 @@ const layerCoreSupport = (options: CoreSupportOptions = {}) => {
           ),
         ).pipe(Layer.provide(layerSupport));
 
-  const layerPeerForwarding =
-    options.wrapPeerForwarding === undefined
-      ? Layer.empty
-      : Layer.effect(
-          PeerForwarding.PeerForwarding,
-          Effect.map(PeerForwarding.PeerForwarding, (real) =>
-            PeerForwarding.PeerForwarding.of({
-              ...real,
-              ...options.wrapPeerForwarding!(real),
-            }),
-          ),
-        ).pipe(Layer.provide(layerSupport));
-
   return Layer.mergeAll(
     layerSupport,
     layerThreads,
     layerScheduledTasks,
-    layerPeerForwarding,
     DocumentText.layer.pipe(Layer.provide(layerSupport)),
     FetchHttpClient.layer,
   );
@@ -241,7 +223,6 @@ const layerThreadServer = (options: CoreSupportOptions = {}) =>
 const layerOrchestratorServer = (options: CoreSupportOptions = {}) =>
   McpHttpServer.layerOrchestratorToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provide(options.bots ?? McpToolAccessTestkit.layerNoBots),
     Layer.provide(layerCoreSupport(options)),
   );
 
@@ -427,6 +408,65 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
   ),
 );
 
+it.effect("only the invocation event distinguishes an HTML preview install failure", () => {
+  const recorded = Deferred.makeUnsafe<Readonly<Record<string, unknown>>>();
+  const error = new PreviewBrowser.PreviewBrowserInstallError({
+    detail: "Cannot write /private/browser.",
+    cause: new Error("https://private.invalid/download"),
+  });
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const feedback = yield* ToolFailures.ToolFailures;
+    const result = yield* server
+      .callTool({
+        name: "html_preview",
+        arguments: { html: "<p>Private page</p>" },
+      })
+      .pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([{ type: "text", text: error.message }]);
+    const event = yield* Deferred.await(recorded);
+    expect(event.errorCode).toBe("orchestration_error_local_browser_install_failed");
+    expect(JSON.stringify(event)).not.toMatch(/private/i);
+    expect(feedback.latest(threadId, "html_preview", yield* Clock.currentTimeMillis)).toBe(
+      "orchestration_error",
+    );
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerHtmlToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(ToolFailures.layer),
+        Layer.provide(
+          Layer.succeed(
+            AnalyticsService.AnalyticsService,
+            makeTestAnalytics((event, properties) =>
+              event === "mcp.tool.invoked" && properties
+                ? Deferred.succeed(recorded, properties)
+                : Effect.succeed(false),
+            ),
+          ),
+        ),
+        Layer.provide(McpProviderSessions.layer),
+        Layer.provide(ThreadViewers.layer),
+        Layer.provide(
+          Layer.succeed(PreviewBrowser.PreviewBrowser, {
+            executable: Effect.fail(error),
+            installed: Effect.succeedNone,
+          }),
+        ),
+        Layer.provide(
+          layerCoreSupport({
+            seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)],
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect("captures send_to_user results for providers that drop MCP outputs", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -469,6 +509,58 @@ it.effect("captures send_to_user results for providers that drop MCP outputs", (
     ),
   ),
 );
+
+it.effect("holds a lead's message until it has seen what the user just wrote", () => {
+  const leadScope = { ...scope, capabilities: new Set(["orchestration", "lead"] as const) };
+  const message = "Both PRs are ready to merge.";
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const say = (as: McpInvocationContext.McpInvocationScope) =>
+      server
+        .callTool({ name: "message_user", arguments: { message } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, as),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const held = yield* say(leadScope);
+    expect(held.isError).toBe(true);
+    expect(JSON.stringify(held.content)).toContain("actually, don't ship the migration");
+    // The unread message is still on its way; refusing it twice would silence the lead.
+    const sent = yield* say(leadScope);
+    expect(sent.isError).not.toBe(true);
+    expect(sent.structuredContent).toMatchObject({ sentMessage: message });
+
+    // Every other thread's words are already on screen, so it is never offered the tool.
+    expect(yield* say(scope).pipe(Effect.flip)).toMatchObject({ _tag: "InvalidParams" });
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerMessageToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(McpProviderSessions.layer),
+        Layer.provide(
+          layerCoreSupport({
+            seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)],
+            wrapThreads: (real) => ({
+              getThreadRecords: ((id, fields, filter) =>
+                filter?.turnItemStatuses?.includes("pending") === true
+                  ? Effect.succeed({
+                      turnItems: [
+                        {
+                          type: "user_message",
+                          createdBy: "user",
+                          messageId: "message:unread",
+                          text: "actually, don't ship the migration",
+                        },
+                      ],
+                    } as never)
+                  : real.getThreadRecords(id, fields, filter)) as typeof real.getThreadRecords,
+            }),
+          }),
+        ),
+      ),
+    ),
+  );
+});
 
 it.effect("rejects an unknown organize target instead of archiving the calling thread", () => {
   const dispatched: Array<unknown> = [];
@@ -1309,96 +1401,6 @@ it.effect("replays an attachment send after the client loses the reply", () => {
 });
 
 // Fork-only tests stay below so upstream syncs merge cleanly.
-it.effect("a Bot reads a long thread's latest message whole and pages only when it asks", () => {
-  const longThreadId = ThreadId.make("long-coding-thread");
-  const shell = McpToolAccessTestkit.liveThreadShell(longThreadId);
-  const finalMessage = `FINAL-RESULT ${"the fix is ready. ".repeat(180)}`;
-  const rows = Array.from({ length: 40 }, (_, position): OrchestrationV2ProjectedTurnItem => {
-    const itemId = TurnItemId.make(`long-thread-item-${position}`);
-    return {
-      position,
-      visibility: "local",
-      sourceThreadId: longThreadId,
-      sourceItemId: itemId,
-      item: {
-        id: itemId,
-        threadId: longThreadId,
-        runId: shell.activeRunId!,
-        nodeId: null,
-        providerThreadId: null,
-        providerTurnId: null,
-        nativeItemRef: null,
-        parentItemId: null,
-        ordinal: position,
-        status: "completed",
-        title: null,
-        startedAt: shell.createdAt,
-        completedAt: shell.createdAt,
-        updatedAt: shell.updatedAt,
-        type: "assistant_message",
-        messageId: MessageId.make(`long-thread-message-${position}`),
-        text: position === 39 ? finalMessage : `Progress note ${position}. ${"x".repeat(3_000)}`,
-        streaming: false,
-      },
-    };
-  });
-  const forwarded: Array<unknown> = [];
-  const botScope = { ...scope, bot: true as const };
-  return Effect.gen(function* () {
-    const server = yield* McpServer.McpServer;
-    const read = (invocation: McpInvocationContext.McpInvocationScope, args: object) =>
-      server
-        .callTool({ name: "t3_thread_read", arguments: { threadId: longThreadId, ...args } })
-        .pipe(
-          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
-          Effect.provideService(McpSchema.McpServerClient, client),
-          Effect.flatMap((result) => decodeThreadReadPage(result.structuredContent)),
-        );
-
-    const bot = yield* read(botScope, {});
-    expect(bot.items.map((item) => item.text)).toEqual([finalMessage]);
-    expect(bot.items[0]?.textTruncated).toBeUndefined();
-    expect(bot.earlierPosition).toBe(39);
-    expect(JSON.stringify(bot).length).toBeLessThan(6_000);
-
-    const paged = yield* read(botScope, { limit: 5, beforePosition: bot.earlierPosition });
-    expect(paged.items.map((item) => item.position)).toEqual([34, 35, 36, 37, 38]);
-
-    const plain = yield* read(scope, {});
-    expect(plain.items).toHaveLength(10);
-
-    yield* read(botScope, { environmentId: "linked-env" }).pipe(Effect.ignore);
-    expect(forwarded).toEqual([
-      { threadId: longThreadId, environmentId: "linked-env", limit: 1, maxCharsPerItem: 4_000 },
-    ]);
-  }).pipe(
-    Effect.provide(
-      layerOrchestratorServer({
-        seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId), shell],
-        wrapThreads: () => ({
-          getTimelinePage: (_id, options) => {
-            const end = Math.min(options.beforePosition ?? rows.length, rows.length);
-            const start = Math.max(end - options.limit, 0);
-            return Effect.succeed({
-              items: rows.slice(start, end),
-              totalItems: rows.length,
-              hasMore: false,
-              hasEarlier: start > 0,
-            });
-          },
-        }),
-        wrapPeerForwarding: () => ({
-          call: (_scope, _tool, _environmentId, params) =>
-            Effect.sync(() => {
-              forwarded.push(params);
-              return {} as never;
-            }),
-        }),
-      }),
-    ),
-  );
-});
-
 it.effect("a Bot's thread changes provider only through bot_update", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -1481,39 +1483,6 @@ it.effect("a Bot's thread changes provider only through bot_update", () =>
       }),
     ),
   ),
-);
-
-const layerBotDelegating = McpHttpServer.layerOrchestratorToolkit.pipe(
-  Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-  Layer.provide(
-    layerCoreSupport({
-      prefix: "t3-mcp-bot-delegates-",
-      seedThreads: ["bot-thread", "plain-thread"].map((id) =>
-        McpToolAccessTestkit.liveThreadShell(ThreadId.make(id), {
-          activeRunId: RunId.make(`run:${id}`),
-        }),
-      ),
-    }),
-  ),
-);
-
-it.effect("a Bot cannot delegate a task, while other threads still can", () =>
-  Effect.gen(function* () {
-    const server = yield* McpServer.McpServer;
-    const delegate = (caller: string, bot: McpInvocationContext.McpInvocationScope["bot"]) =>
-      server.callTool({ name: "delegate_task", arguments: { task: "Run ls", mode: "async" } }).pipe(
-        Effect.map((result) => declaredFailure(result)?.code ?? "ran"),
-        Effect.catchCause(() => Effect.succeed("ran")),
-        Effect.provideService(McpInvocationContext.McpInvocationContext, {
-          ...scope,
-          thread: { ...scope.thread!, threadId: ThreadId.make(caller) },
-          bot,
-        }),
-        Effect.provideService(McpSchema.McpServerClient, client),
-      );
-    expect(yield* delegate("bot-thread", true)).toBe("capability_denied");
-    expect(yield* delegate("plain-thread", undefined)).not.toBe("capability_denied");
-  }).pipe(Effect.provide(layerBotDelegating)),
 );
 
 it.effect("a Bot cannot start a workflow, because no thread can call t3_workflow", () =>

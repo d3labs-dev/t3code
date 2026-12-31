@@ -297,10 +297,10 @@ export function threadWithHistory(
 
 type CardRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "card_request" }>;
 
-/** A one-turn thread whose agent asked the user with an `ask_user` card that is still open. */
+/** A one-turn thread with an approval card T3 Code posted for its agent, still open. */
 export function threadWithCard(
   name: string,
-  card: Pick<CardRequestItem, "title" | "topic" | "field" | "actions"> &
+  card: Pick<CardRequestItem, "title" | "topic" | "actions"> &
     Partial<Pick<CardRequestItem, "body">>,
 ): FakeThread {
   const thread = threadWithHistory(name, 1);
@@ -682,6 +682,7 @@ const session: Omit<EnvironmentConnectionLease["session"], "client"> = {
   subscribeServerConfig: subscribeConfig,
   ready: Effect.void,
   probe: Effect.void,
+  socketOpened: Effect.void,
   inboundFrames: Effect.succeed(0),
   awaitingReply: Effect.succeed(false),
   closed: Effect.never,

@@ -1,4 +1,5 @@
 {
+  "a69ef1bf80bed595": "Threads the Bot starts show up here.",
   "c7ea1a5320124cc4": ["Options: ", ["options"], "."],
   "9c57f4fa97703f6c": "A permission request is waiting. Answer it on the screen.",
   "22c8a03f2744b6db": "End voice mode",
@@ -43,26 +44,6 @@
   "ab38abde055d459c": "Checks of NOW and MEMORY",
   "f510356291976f4f": "Undo",
   "6789c62137462fad": "The notes have changed since, so this can't be undone. You can copy the old text.",
-  "e583ceb50ad7d9b7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Asked the user ", ["count"], " question"],
-        "other": ["Asked the user ", ["count"], " questions"]
-      }
-    ]
-  ],
-  "0fd34c7c766767f3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tried to ask the user ", ["count"], " question"],
-        "other": ["Tried to ask the user ", ["count"], " questions"]
-      }
-    ]
-  ],
   "5a6f5aa8f3765ba9": [
     [
       "status",
@@ -170,8 +151,6 @@
   "94187f95b40855da": "Blocked",
   "c909f56a07599fa1": "Cancelled",
   "153dca26049e2574": "Finished",
-  "d12694f37c0e6c4b": "Stopped",
-  "b0246e6a66aa33fa": "Stopped watching",
   "ff2ca6f10afbb8bc": "Waiting on you: approval",
   "5a64072276946ff7": "Waiting on you: question",
   "f8b5f6860f249a1d": "Waiting on you: secret",
@@ -278,11 +257,7 @@
   "a2160d42d5f2334c": "Could not archive Bot",
   "1bbad09862e3b73f": "Could not restore Bot",
   "19e364bb2d4494e4": ["Archived ", ["name"]],
-  "4c875102c1e6be4f": [
-    "Delete ",
-    ["name"],
-    "? Its chat is deleted and it stops watching its coding threads. Its folder stays on disk."
-  ],
+  "a21342682f0ed0a4": ["Delete ", ["name"], "? Its chat is deleted. Its folder stays on disk."],
   "379182f512bb8549": "Could not delete Bot",
   "92850ad3addd39a1": "Restore Bot",
   "1fc72f83ec4c470e": "Archive Bot",
@@ -306,18 +281,6 @@
     {
       "i": 2,
       "v": "v"
-    }
-  ],
-  "187834d342d41e2d": [
-    "Supervised by",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
     }
   ],
   "53f9c8e2d790a3a5": "Work",
@@ -378,6 +341,5 @@
   "ff2cd403ef269551": "Message bubbles",
   "2ff823daf2dd515c": "readability card assistant response your user sent message wallpaper background blur opacity padding spacing",
   "fb6b97cb0b9d1787": "Reply text readability",
-  "9cc18bde3fad8aa3": "background wallpaper shadow bolder brighter emphasis readability contrast",
-  "8e706a5da83d8c91": "Bots"
+  "9cc18bde3fad8aa3": "background wallpaper shadow bolder brighter emphasis readability contrast"
 }

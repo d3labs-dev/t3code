@@ -543,7 +543,11 @@ export const OrchestrationV2LimitRecovery = Schema.Struct({
   runId: RunId,
   resetAt: IsoDateTime,
   autoResume: Schema.Boolean,
+  // A per-thread choice survives settling the parent. Request IDs rotate across retries.
+  explicitResume: Schema.optional(Schema.Boolean),
   snooze: Schema.optional(Schema.Boolean),
+  /** Automatic resumes of this run that a server crash cut before the provider accepted them. */
+  crashedResumes: Schema.optional(NonNegativeInt),
 });
 export type OrchestrationV2LimitRecovery = typeof OrchestrationV2LimitRecovery.Type;
 
@@ -628,15 +632,34 @@ export const sameThreadGroup = (
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
 /**
- * A Bot task its Bot's thread waits on: help it asked a peer for, or a coding thread it set
- * working. Each holds the thread's finished turn the way background work does, so the turn that
- * says "I'll tell you when it's done" is not announced as done.
+ * Help a Bot asked a peer for. It holds the Bot's finished turn the way background work does, so
+ * the turn that says "I'll tell you when it's done" is not announced as done.
  */
 export const OrchestrationV2AwaitedBotTask = Schema.Struct({
   taskId: BotTaskId,
   description: TrimmedNonEmptyString,
 });
 export type OrchestrationV2AwaitedBotTask = typeof OrchestrationV2AwaitedBotTask.Type;
+
+/**
+ * Labs "T3 Leads": this thread delegates its work and speaks to the user only through
+ * `message_user`. Clients hide what it writes and does from `promotedAt` on.
+ */
+export const ThreadLead = Schema.Struct({
+  promotedAt: IsoDateTime,
+  /** Where its work stands, in its own words, for its card in the thread lists. */
+  status: Schema.optional(TrimmedNonEmptyString),
+  /** This is a Bot's own chat, which is a lead for as long as the Bot exists. */
+  bot: Schema.optional(Schema.Literal(true)),
+});
+export type ThreadLead = typeof ThreadLead.Type;
+
+/** When a lead took a thread over, and the lineage it goes back to. */
+export const ThreadTakenOver = Schema.Struct({
+  at: IsoDateTime,
+  lineage: OrchestrationV2AppThreadLineage,
+});
+export type ThreadTakenOver = typeof ThreadTakenOver.Type;
 
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
@@ -651,6 +674,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   worktreePath: Schema.NullOr(NonBlankString),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   pullRequests: Schema.optional(Schema.Array(ThreadPullRequestLink)),
+  /** Indexed by canonical PR key, independent of links since a branch alone can settle a thread. */
+  settleOnMerge: Schema.optional(Schema.Record(Schema.String, Schema.Boolean)),
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   /** Issues linked to this thread; optional so pre-linking servers still decode. */
   issues: Schema.optional(Schema.Array(ThreadIssueLink)),
@@ -702,6 +727,11 @@ export const OrchestrationV2AppThread = Schema.Struct({
   /** Absent on threads written before tags existed; read as empty. */
   tags: Schema.optional(StoredThreadTags),
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
+  lead: Schema.optional(Schema.NullOr(ThreadLead)),
+  /** When this thread, or the one it was forked from, stopped being a lead. Its agent hears so once. */
+  leadEndedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** Set while a lead runs a thread it did not start. Not on shells. */
+  takenOver: Schema.optional(Schema.NullOr(ThreadTakenOver)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
   /** When the last result before the latest quiet scheduled runs came in. Read only while `latestRunQuiet`. */
@@ -798,6 +828,31 @@ interface CompactionMessageFields {
   readonly createdBy?: OrchestrationV2Actor | undefined;
   readonly creationSource?: OrchestrationV2CreationSource | undefined;
   readonly idleCompaction?: OrchestrationV2IdleCompaction | undefined;
+}
+
+/** A command the provider runs itself, so no agent reads or answers it. */
+export function isNativeMaintenanceCommand(message: {
+  readonly text: string;
+  readonly attachments: ReadonlyArray<unknown>;
+}): boolean {
+  return (
+    message.attachments.length === 0 &&
+    ["/compact", "/logout"].includes(message.text.trim().toLowerCase())
+  );
+}
+
+/** Whether a lead owes this message an answer: the user wrote it now, and to the agent. */
+export function awaitsLeadReply(message: {
+  readonly text: string;
+  readonly attachments: ReadonlyArray<unknown>;
+  readonly createdBy: OrchestrationV2Actor;
+  readonly scheduledTaskId?: ScheduledTaskId | undefined;
+}): boolean {
+  return (
+    message.createdBy === "user" &&
+    message.scheduledTaskId === undefined &&
+    !isNativeMaintenanceCommand(message)
+  );
 }
 
 /** A prompt that only asks the provider to compact, so its turn is the compaction itself. */
@@ -1038,6 +1093,8 @@ export const OrchestrationV2Run = Schema.Struct({
   restartCancelledBackgroundWork: Schema.optional(
     Schema.Array(OrchestrationV2RestartCancelledBackgroundWork),
   ),
+  /** A restart cut this continuation after its agent had acted, so the agent knows the lost work it was told of. */
+  restartNoteRead: Schema.optional(Schema.Literal(true)),
   sourcePlanRef: Schema.optional(
     Schema.Struct({
       threadId: ThreadId,
@@ -1255,6 +1312,8 @@ export const OrchestrationV2Subagent = Schema.Struct({
   completionDelivery: Schema.optional(OrchestrationV2DelegatedCompletionTaskDelivery),
   // The run whose unfinished task was cancelled, committed with its Stop.
   cancelledRunId: Schema.optional(RunId),
+  /** Questions a linked task left open when its run ended. Their answers start new work. */
+  openQuestionRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
   status: Schema.Literals([
     "idle",
     "pending",
@@ -1687,34 +1746,6 @@ export function isQueuedProviderThreadPlaceholder(
   );
 }
 
-export const OrchestrationV2CardChoiceOption = Schema.Struct({
-  label: TrimmedNonEmptyString,
-  description: Schema.optional(TrimmedNonEmptyString),
-});
-export type OrchestrationV2CardChoiceOption = typeof OrchestrationV2CardChoiceOption.Type;
-
-const CardTextField = Schema.Struct({
-  type: Schema.Literal("text"),
-  name: TrimmedNonEmptyString,
-  label: TrimmedNonEmptyString,
-  placeholder: Schema.optional(Schema.String),
-  multiline: Schema.optional(Schema.Boolean),
-  required: Schema.optional(Schema.Boolean),
-});
-
-const CardChoiceField = Schema.Struct({
-  type: Schema.Literal("choice"),
-  name: TrimmedNonEmptyString,
-  label: TrimmedNonEmptyString,
-  options: Schema.Array(OrchestrationV2CardChoiceOption).check(Schema.isMinLength(1)),
-  multiple: Schema.optional(Schema.Boolean),
-  required: Schema.optional(Schema.Boolean),
-});
-
-/** The one input a card can ask for. A choice with `multiple` answers with a list. */
-export const OrchestrationV2CardField = Schema.Union([CardTextField, CardChoiceField]);
-export type OrchestrationV2CardField = typeof OrchestrationV2CardField.Type;
-
 export const OrchestrationV2CardAction = Schema.Struct({
   id: TrimmedNonEmptyString,
   label: TrimmedNonEmptyString,
@@ -1740,8 +1771,8 @@ const OrchestrationV2CardActionAnswer = Schema.Struct({
 });
 
 /**
- * A button pressed with the field's values, the user's own words on a card of buttons, or files
- * alone. Files can ride along with either of the first two.
+ * A button pressed, the user's own words, or files alone. Files can ride along with either of the
+ * first two. `values` is what older cards asked for in an input.
  */
 export const OrchestrationV2CardAnswer = Schema.Union([
   OrchestrationV2CardActionAnswer,
@@ -1753,7 +1784,7 @@ export const OrchestrationV2CardAnswer = Schema.Union([
 ]);
 export type OrchestrationV2CardAnswer = typeof OrchestrationV2CardAnswer.Type;
 
-/** What a card value picks: a list for a multiple choice, otherwise the trimmed text if any. */
+/** What an older card's value picks: a list, otherwise the trimmed text if any. */
 export const cardChoices = (
   value: string | ReadonlyArray<string> | undefined,
 ): ReadonlyArray<string> =>
@@ -1765,34 +1796,14 @@ export const cardChoices = (
         : [value.trim()]
       : value;
 
-/** Why `answer` does not answer a card with this field and actions, or undefined when it does. */
+/** Why `answer` does not answer a card with these actions, or undefined when it does. */
 export function cardAnswerProblem(
-  card: {
-    readonly field?: OrchestrationV2CardField | undefined;
-    readonly actions: ReadonlyArray<OrchestrationV2CardAction>;
-  },
+  card: { readonly actions: ReadonlyArray<OrchestrationV2CardAction> },
   answer: OrchestrationV2CardAnswer,
 ): string | undefined {
-  if ("reply" in answer) return undefined;
-  const { field } = card;
-  if (!("actionId" in answer)) {
-    return field?.required === true ? `"${field.label}" is required.` : undefined;
-  }
-  if (!card.actions.some((action) => action.id === answer.actionId)) {
-    return `The card has no action "${answer.actionId}".`;
-  }
-  const unknown = Object.keys(answer.values).find((name) => name !== field?.name);
-  if (unknown !== undefined) return `The card has no field "${unknown}".`;
-  if (field === undefined) return undefined;
-  const value = answer.values[field.name];
-  if (field.required === true && cardChoices(value).length === 0) {
-    return `"${field.label}" is required.`;
-  }
-  if (field.type === "text" && Array.isArray(value)) return `"${field.label}" takes text.`;
-  if (field.type === "choice" && field.multiple !== true && Array.isArray(value)) {
-    return `"${field.label}" takes one choice.`;
-  }
-  return undefined;
+  return "actionId" in answer && !card.actions.some((action) => action.id === answer.actionId)
+    ? `The card has no action "${answer.actionId}".`
+    : undefined;
 }
 
 export const OrchestrationV2LinkOutcome = Schema.Union([
@@ -2081,6 +2092,7 @@ export const OrchestrationV2UserInputQuestion = Schema.Struct({
   multiSelect: Schema.optional(Schema.Boolean),
   /** The fewest options a non-empty multi-select answer may check. */
   minSelections: Schema.optional(PositiveInt),
+  maxSelections: Schema.optional(PositiveInt),
   allowCustomAnswer: Schema.optional(Schema.Boolean),
   initialAnswer: Schema.optional(Schema.String),
   required: Schema.optional(Schema.Boolean),
@@ -2469,15 +2481,14 @@ const OrchestrationV2FeedbackRequestFields = {
 } as const;
 
 /**
- * A card an agent put in front of the user: one question, its context in Markdown, at most one
- * input, and its buttons. A newer card on the same `topic` in the thread withdraws it.
+ * A card T3 Code put in front of the user for an agent: one question, its context in Markdown and
+ * its buttons. A newer card on the same `topic` in the thread withdraws it.
  */
 const OrchestrationV2CardRequestFields = {
   type: Schema.Literal("card_request"),
   requestId: RuntimeRequestId,
   body: Schema.optional(Schema.String),
   topic: Schema.optional(TrimmedNonEmptyString),
-  field: Schema.optional(OrchestrationV2CardField),
   actions: Schema.Array(OrchestrationV2CardAction).check(Schema.isMinLength(1)),
 } as const;
 
@@ -2665,6 +2676,18 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       message: Schema.String,
       level: Schema.optional(OrchestrationV2SystemNoticeLevel),
       mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+      /** On a lead's marker: the thread it took over, or gave back when `taken` is false. */
+      leadThread: Schema.optional(
+        Schema.Struct({
+          threadId: ThreadId,
+          title: TrimmedNonEmptyString,
+          taken: Schema.Boolean,
+          /** The lead's agent knows: it did this itself, or a message told it. */
+          told: Schema.Boolean,
+          /** The marker is no move: it holds what the user wrote straight to the thread. */
+          said: Schema.optional(Schema.String),
+        }),
+      ),
     }),
     Schema.Struct({
       ...base,
@@ -2833,7 +2856,7 @@ const OrchestrationV2EventBase = Schema.Struct({
   providerInstanceId: Schema.optional(ProviderInstanceId),
   rawEventId: Schema.optional(RawEventId),
   // Ends runtime state no work is driving (restart recovery, Stop on something stale): the
-  // records change, the thread's activity time does not.
+  // records change, the thread's activity time and active provider thread do not.
   cleanup: Schema.optional(Schema.Literal(true)),
   occurredAt: Schema.DateTimeUtc,
 });
@@ -3181,6 +3204,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   /** Absent on threads written before tags existed; read as empty. */
   tags: Schema.optional(StoredThreadTags),
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
+  lead: Schema.optional(Schema.NullOr(ThreadLead)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
   /** The result a quiet latest run leaves unread. Absent from older servers. */
@@ -3206,8 +3230,7 @@ export const latestResultCompletedAt = (
     OrchestrationV2ThreadShell,
     "latestRunQuiet" | "lastResultAt" | "latestRunCompletedAt"
   >,
-) =>
-  (shell.latestRunQuiet === true ? shell.lastResultAt : null) ?? shell.latestRunCompletedAt ?? null;
+) => (shell.latestRunQuiet === true ? shell.lastResultAt : shell.latestRunCompletedAt) ?? null;
 
 export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   createdBy: Schema.optionalKey(OrchestrationV2ThreadShell.fields.createdBy),
@@ -3283,6 +3306,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   activeOrderAt: OrchestrationV2ThreadShell.fields.activeOrderAt,
   tags: OrchestrationV2ThreadShell.fields.tags,
   group: OrchestrationV2ThreadShell.fields.group,
+  lead: OrchestrationV2ThreadShell.fields.lead,
   toolOverrides: OrchestrationV2ThreadShell.fields.toolOverrides,
   lastResultAt: OrchestrationV2ThreadShell.fields.lastResultAt,
   lastVisitedAt: OrchestrationV2ThreadShell.fields.lastVisitedAt,
@@ -3955,6 +3979,8 @@ export const OrchestrationV2Command = Schema.Union([
      * do under their caller's dispatch limit. Otherwise Stop also stops every task under the thread.
      */
     stopDelegatedTasks: Schema.optional(Schema.Boolean),
+    /** Refuses the Stop once this thread no longer runs the one to stop. */
+    expectedParentThreadId: Schema.optional(ThreadId),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.create"),
@@ -3978,6 +4004,8 @@ export const OrchestrationV2Command = Schema.Union([
     ),
     /** The group the new thread starts in. Ignored while Thread groups is off. */
     group: Schema.optional(ThreadGroup),
+    /** Starts the thread as a lead. Refused while T3 Leads is off. */
+    lead: Schema.optional(Schema.Boolean),
     /** Only the server sets this; a client's thread.create never carries one. */
     linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
@@ -4113,6 +4141,30 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     group: Schema.NullOr(ThreadGroup),
     expectedGroup: Schema.optional(Schema.NullOr(ThreadGroup)),
+  }),
+  Schema.Struct({
+    /**
+     * Makes the thread a lead or an ordinary thread again. Starts no turn: the next message
+     * opens a session for the role and tells the agent about it.
+     */
+    type: Schema.Literal("thread.lead.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    lead: Schema.Boolean,
+  }),
+  Schema.Struct({
+    /**
+     * Hands the thread to a lead, or with null takes it back from the one that runs it. The
+     * thread goes on with what it does, and the lead hears about it with its next message.
+     */
+    type: Schema.Literal("thread.lead.assign"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    leadThreadId: Schema.NullOr(ThreadId),
+    /** The lead the caller saw. Taking the thread back from another one is refused. */
+    expectedLeadThreadId: Schema.optional(ThreadId),
+    /** The lead's own agent does this, so it needs no telling. */
+    byLead: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     /** Replaces the thread's tool switches; the next turn starts a session with them. */
@@ -4409,6 +4461,8 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,
+    /** Refuses once this thread no longer runs the one the message waits in. */
+    expectedParentThreadId: Schema.optional(ThreadId),
   }),
   Schema.Struct({
     type: Schema.Literal("queued-run.edit"),
@@ -4477,6 +4531,8 @@ export const OrchestrationV2Command = Schema.Union([
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
     parentThreadId: ThreadId,
+    /** Set when the task runs in another project than its parent. */
+    projectId: Schema.optional(ProjectId),
     parentRunId: RunId,
     parentNodeId: NodeId,
     task: TrimmedNonEmptyString,
@@ -4578,6 +4634,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     projectId: ProjectId,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.pull-request.merge-settlement"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    pullRequests: Schema.Array(ThreadPullRequestKey),
+    /** Null: no choice. It drops a `true` left by a canceled auto-merge and keeps a `false`. */
+    settleThread: Schema.NullOr(Schema.Boolean),
   }),
   /**
    * After a push, the thread's watches forget whether their checks were running, since the push
@@ -4698,6 +4762,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     result: Schema.String,
     executedModel: Schema.optional(Schema.String),
     remoteResultRunId: Schema.optional(RunId),
+    openQuestionRequestIds: OrchestrationV2Subagent.fields.openQuestionRequestIds,
     /**
      * `ran-out`: the run there ended by itself; `stopped`: a stop from here reached it. Either
      * sets `remoteChild.stoppedThere` on a task this report completes. On a task already
@@ -4782,6 +4847,23 @@ const OrchestrationV2InternalCommand = Schema.Union([
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
     status: OrchestrationV2RuntimeRequest.fields.status,
   }),
+  /** A lead's question for its user, who answers with a message while its agent goes on. */
+  Schema.Struct({
+    type: Schema.Literal("lead_question.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    question: TrimmedNonEmptyString,
+    choices: Schema.Array(TrimmedNonEmptyString),
+  }),
+  /** Where a lead says its work stands. Null once the run ended without it saying so. */
+  Schema.Struct({
+    type: Schema.Literal("lead_status.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    status: Schema.NullOr(TrimmedNonEmptyString),
+  }),
   /** Internal so no client can mark a report sent without it being stored and sent. */
   Schema.Struct({
     type: Schema.Literal("feedback_request.record"),
@@ -4854,7 +4936,6 @@ const OrchestrationV2InternalCommand = Schema.Union([
     title: TrimmedNonEmptyString,
     body: TrimmedNonEmptyString,
     topic: TrimmedNonEmptyString,
-    field: OrchestrationV2CardRequestFields.field,
     actions: OrchestrationV2CardRequestFields.actions,
   }),
   /**
@@ -4882,6 +4963,15 @@ const OrchestrationV2InternalCommand = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     awaitedBotTasks: Schema.Array(OrchestrationV2AwaitedBotTask),
+  }),
+  /**
+   * Makes a Bot's own thread a lead for good, whatever Labs says and with no marker in the chat.
+   * Internal so only BotService does; it changes nothing on a thread that is one.
+   */
+  Schema.Struct({
+    type: Schema.Literal("thread.bot-lead.ensure"),
+    commandId: CommandId,
+    threadId: ThreadId,
   }),
   /** The tool call that waited on a card stopped waiting, so its answer comes as a message. */
   Schema.Struct({
@@ -5005,6 +5095,8 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   ]),
   /** The group a new thread starts in. Ignored for an existing thread or while Thread groups is off. */
   group: Schema.optional(ThreadGroup),
+  /** Starts a new thread as a lead. Refused while T3 Leads is off. */
+  lead: Schema.optional(Schema.Boolean),
   initialMessage: Schema.optional(
     Schema.Struct({
       messageId: Schema.optional(MessageId),
@@ -5677,6 +5769,10 @@ export const OrchestrationV2SearchThreadInput = Schema.Struct({
   query: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   /** The client's translation of an answered card's "None selected" label; English when omitted. */
   noneSelectedLabel: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+  /** Enables sent-message results only for clients that render and locate those rows. */
+  findSentMessages: Schema.optionalKey(Schema.Boolean),
+  /** Skips the work a lead's chat hides. Clients leave it out while they show that work. */
+  skipLeadWork: Schema.optionalKey(Schema.Boolean),
   index: Schema.optionalKey(NonNegativeInt),
   offset: Schema.optionalKey(Schema.Int),
   start: Schema.optionalKey(

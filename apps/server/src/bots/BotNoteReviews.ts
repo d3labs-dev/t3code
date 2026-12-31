@@ -9,11 +9,11 @@ import {
 } from "@t3tools/contracts/bot";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
-  cardChoices,
   isCompactionCommandMessage,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
   type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -23,7 +23,8 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts/server";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
-import { isBotNoReplyMessage, isHumanInput } from "@t3tools/shared/botPrompts";
+import { isHumanInput } from "@t3tools/shared/botPrompts";
+import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -136,12 +137,33 @@ interface ChatEntry {
   readonly text: string;
 }
 
+/** What a lead writes itself is hidden, so its side of the chat is what it sent and asked. */
+const sentEntries = (
+  name: string,
+  items: ReadonlyArray<OrchestrationV2TurnItem>,
+): ReadonlyArray<ChatEntry> =>
+  items.flatMap((item) => {
+    const at = item.startedAt ?? item.updatedAt;
+    if (item.type === "user_input_request") {
+      return item.questions.map(({ question }) => ({
+        at,
+        who: `${name} (question)`,
+        text: question,
+      }));
+    }
+    const text = item.type === "dynamic_tool" ? sentMessageFromToolItem(item) : undefined;
+    return text === undefined ? [] : [{ at, who: name, text }];
+  });
+
 const messageEntries = (
   name: string,
   messages: ReadonlyArray<OrchestrationV2ConversationMessage>,
+  leadSinceMs: number,
 ): ReadonlyArray<ChatEntry> =>
   messages.flatMap((message) =>
-    isBotNoReplyMessage(message.text) || isCompactionCommandMessage(message)
+    message.text.trim() === "" ||
+    isCompactionCommandMessage(message) ||
+    (message.role === "assistant" && DateTime.toEpochMillis(message.createdAt) >= leadSinceMs)
       ? []
       : [
           {
@@ -165,9 +187,7 @@ const cardAnswer = (card: Card, answer: OrchestrationV2RuntimeRequest["card"]) =
   if (answer === undefined) return null;
   if ("reply" in answer) return answer.reply;
   if (!("actionId" in answer)) return "(attached files)";
-  const label = card.actions.find(({ id }) => id === answer.actionId)?.label ?? answer.actionId;
-  const chosen = card.field === undefined ? [] : cardChoices(answer.values[card.field.name]);
-  return [label, ...chosen].join(": ");
+  return card.actions.find(({ id }) => id === answer.actionId)?.label ?? answer.actionId;
 };
 
 const cardEntries = (
@@ -223,7 +243,7 @@ const pullRequestLine = ({ url, snapshot }: ThreadPullRequestLink) =>
         .join(", ")}`;
 
 const taskText = (input: {
-  readonly task: BotTask;
+  readonly task: Pick<BotTask, "createdAt" | "closedAt"> & { readonly status: string };
   readonly target: string;
   readonly report: { readonly heading: string; readonly text: string } | null;
   readonly pullRequests: ReadonlyArray<ThreadPullRequestLink>;
@@ -267,10 +287,14 @@ export const make = Effect.gen(function* () {
     runs: ReadonlyArray<OrchestrationV2Run>,
   ) {
     const runIds = runs.map(({ id }) => id);
-    const { messages, turnItems } = yield* projections.getThreadRecords(
+    const { thread, messages, turnItems } = yield* projections.getThreadRecords(
       bot.threadId,
       ["messages", "turnItems"],
-      { messageRunIds: runIds, turnItemRunIds: runIds, turnItemTypes: ["card_request"] },
+      {
+        messageRunIds: runIds,
+        turnItemRunIds: runIds,
+        turnItemTypes: ["card_request", "dynamic_tool", "user_input_request"],
+      },
     );
     const cards = turnItems.filter((item) => item.type === "card_request");
     const { runtimeRequests } = yield* projections.getThreadRecords(
@@ -280,42 +304,35 @@ export const make = Effect.gen(function* () {
     );
     const name = bot.name.toUpperCase();
     return chatText([
-      ...messageEntries(name, messages),
+      ...messageEntries(
+        name,
+        messages,
+        thread.lead == null ? Infinity : Date.parse(thread.lead.promotedAt),
+      ),
+      ...sentEntries(name, turnItems),
       ...cardEntries(name, cards, runtimeRequests),
     ]);
   });
 
-  const readTask = Effect.fn("BotNoteReviews.readTask")(function* (
-    task: BotTask,
-    botNames: ReadonlyMap<BotId, string>,
+  const readThread = Effect.fn("BotNoteReviews.readThread")(function* (
+    task: OrchestrationV2Subagent & { readonly childThreadId: ThreadId },
   ) {
-    const result = task.result === null ? null : { heading: "Result", text: task.result };
-    if (task.kind === "bot") {
-      const target = `${botNames.get(task.targetBotId) ?? "a deleted Bot"} ("${cut(task.brief.trim().split("\n", 1)[0] ?? "", MAX_BRIEF_CHARS)}")`;
-      return taskText({ task, target, report: result, pullRequests: [] });
-    }
-    // Its thread can work on after the task closed, so the thread's own newest reply says more.
-    const found =
-      task.watchedEnvironmentId === null
-        ? yield* projections
-            .getThreadRecords(task.targetThreadId, ["messages"], {
-              messageRoles: ["assistant"],
-              recentMessageLimit: 1,
-            })
-            .pipe(Effect.option)
-        : Option.none();
-    if (Option.isNone(found)) {
-      const target = `coding thread ${task.targetThreadId}`;
-      return taskText({ task, target, report: result, pullRequests: [] });
-    }
-    const { thread, messages } = found.value;
+    const { thread, messages } = yield* projections.getThreadRecords(
+      task.childThreadId,
+      ["messages"],
+      { messageRoles: ["assistant"], recentMessageLimit: 1 },
+    );
     const newest = messages.at(-1);
     return taskText({
-      task,
-      target: `coding thread "${thread.title}" (${thread.id})`,
+      task: {
+        status: task.status,
+        createdAt: DateTime.formatIso(task.startedAt ?? task.updatedAt),
+        closedAt: task.completedAt === null ? null : DateTime.formatIso(task.completedAt),
+      },
+      target: `thread "${thread.title}" (${thread.id})`,
       report:
         newest === undefined || newest.text.trim() === ""
-          ? result
+          ? null
           : {
               heading: `Its newest report (${minute(newest.createdAt)})`,
               text: newest.text.trim(),
@@ -341,7 +358,33 @@ export const make = Effect.gen(function* () {
     const botNames = new Map(
       (yield* store.list({ includeArchived: true })).map(({ id, name }) => [id, name]),
     );
-    const texts = yield* Effect.forEach(tasks, (task) => readTask(task, botNames));
+    const peerTexts = tasks.map((task) =>
+      taskText({
+        task,
+        target: `${botNames.get(task.targetBotId) ?? "a deleted Bot"} ("${cut(task.brief.trim().split("\n", 1)[0] ?? "", MAX_BRIEF_CHARS)}")`,
+        report: task.result === null ? null : { heading: "Result", text: task.result },
+        pullRequests: [],
+      }),
+    );
+    const { subagents } = yield* projections.getThreadRecords(bot.threadId, ["subagents"]);
+    // Follow-ups are tasks of their own, and a thread's latest one says where it stands.
+    const latestByThread = new Map(
+      subagents.flatMap((task) =>
+        task.origin === "app_owned" && task.childThreadId !== null
+          ? [[task.childThreadId, { ...task, childThreadId: task.childThreadId }] as const]
+          : [],
+      ),
+    );
+    const threadTexts = yield* Effect.forEach(
+      [...latestByThread.values()].filter(
+        (task) =>
+          task.completedAt === null ||
+          DateTime.formatIso(task.completedAt) >= since ||
+          noteText.includes(task.childThreadId),
+      ),
+      (task) => readThread(task).pipe(Effect.option),
+    );
+    const texts = [...peerTexts, ...threadTexts.flatMap(Option.toArray)];
     return texts.length === 0 ? "(none)" : texts.join("\n");
   });
 

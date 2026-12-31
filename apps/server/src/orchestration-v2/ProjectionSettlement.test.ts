@@ -35,6 +35,7 @@ import {
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as Orchestrator from "./Orchestrator.ts";
 import * as PendingSettleScripts from "./PendingSettleScripts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadSettlementService from "./ThreadSettlementService.ts";
@@ -264,20 +265,17 @@ it.effect(
           pendingBackgroundTasks: [{ taskId: "running-task", kind: "subagent" }],
         },
       });
-      // A scheduled check's blank reply is quiet; a report is not. A Bot's NO_REPLY announces
-      // nothing either, but must not settle the Bot's chat.
+      // A scheduled check's blank reply is quiet; a report is not.
       const checks = new Map<string, ThreadId>();
-      for (const [name, reply, note = ""] of [
+      for (const [name, reply] of [
         ["quiet-check", " \n\t "],
         ["reported-check", "Host is offline."],
-        ["no-reply-check", "**NO_REPLY**", "Every host is up."],
       ] as const) {
         const threadId = yield* createThread(name);
         const runId = yield* createRun(threadId);
         checks.set(name, threadId);
         for (const [id, role, text] of [
           [`message:${runId}`, "user", "Report outages only."],
-          [`message:${runId}:note`, "assistant", note],
           [`message:${runId}:reply`, "assistant", reply],
         ] as const) {
           yield* store.apply({
@@ -345,8 +343,10 @@ it.effect(
         const memory = ProjectionStore.threadShellFromProjection(
           yield* store.getThreadProjection(candidate.id),
         );
-        const quiet = candidate.latestRunQuiet || candidate.id === checks.get("no-reply-check");
-        assert.deepEqual([expected.latestRunQuiet, memory.latestRunQuiet], [quiet, quiet]);
+        assert.deepEqual(
+          [expected.latestRunQuiet, memory.latestRunQuiet],
+          [candidate.latestRunQuiet, candidate.latestRunQuiet],
+        );
         const settings = {
           pullRequest: null,
           nowMs: DateTime.toEpochMillis(now),
@@ -394,7 +394,13 @@ it.effect("sql: blocked tool calls hold settlement until the user opens the thre
     yield* createRun(answered, "completed", 1, { permissionDenied: true });
     const answer = yield* createRun(answered, "completed", 2);
 
+    const lead = yield* createThread("lead", {
+      lead: { promotedAt: DateTime.formatIso(old) },
+    });
+
     const candidates = yield* store.getSettlementCandidates();
+    // The sweep skips leads, so it has to be able to tell.
+    assert.isDefined(candidates.find((thread) => thread.id === lead)?.lead);
     const settles = (threadId: ThreadId) =>
       ThreadSettlementService.resolveAutoSettlementAt({
         thread: candidates.find((thread) => thread.id === threadId)!,
@@ -515,6 +521,22 @@ it.effect("a shared branch lookup settles only threads that linked the PR before
       });
       const unlinked = yield* createThread("unlinked");
       const owner = yield* createThread("owner", { pullRequests: [link] });
+      const held = yield* createThread("held", { pullRequests: [link] });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const canceled = { ...link, number: 43, url: pullRequestLink(43).url };
+      const choose = (settleThread: boolean | null, pullRequests: ReadonlyArray<typeof link>) =>
+        orchestrator.dispatch({
+          type: "thread.pull-request.merge-settlement",
+          commandId: CommandId.make(`merge-choice-${settleThread}-${pullRequests.length}`),
+          threadId: held,
+          pullRequests,
+          settleThread,
+        });
+      yield* choose(null, [link]);
+      yield* choose(false, [link]);
+      yield* choose(true, [canceled]);
+      yield* choose(null, [link, canceled]);
+      assert.deepEqual(Object.values((yield* store.getThread(held)).settleOnMerge ?? {}), [false]);
       const missingTime = yield* createThread("missing-time", {
         pullRequests: [{ ...link, snapshot: { ...link.snapshot, mergedAt: null } }],
       });
@@ -563,7 +585,7 @@ it.effect("a shared branch lookup settles only threads that linked the PR before
       yield* settings.updateSettings({ sidebarAutoSettleOnMerge: true });
       yield* Deferred.await(mergedLookup);
       yield* service.drain;
-      const ids = [unlinked, owner, missingTime, late, other, unfinished, stack];
+      const ids = [unlinked, owner, held, missingTime, late, other, unfinished, stack];
       const settled = yield* Effect.filter(ids, (id) =>
         store.getThread(id).pipe(Effect.map((thread) => thread.settledAt !== null)),
       );

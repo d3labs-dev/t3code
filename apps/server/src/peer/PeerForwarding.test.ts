@@ -309,18 +309,29 @@ const wrapBoxLaunches = (seen: Ref.Ref<Seen>) =>
           })).pipe(
             Effect.as({
               threadId: input.threadId!,
-              projection: idleThreadProjection({
-                ...liveThreadShell(input.threadId!, {
-                  runtimeMode: input.runtimeMode,
-                  interactionMode: input.interactionMode,
+              projection: {
+                ...idleThreadProjection({
+                  ...liveThreadShell(input.threadId!, {
+                    runtimeMode: input.runtimeMode,
+                    interactionMode: input.interactionMode,
+                  }),
+                  projectId: input.projectId,
+                  title: input.title,
+                  modelSelection: input.modelSelection ?? {
+                    instanceId: ProviderInstanceId.make("codex"),
+                    model: "gpt-5.4",
+                  },
                 }),
-                projectId: input.projectId,
-                title: input.title,
-                modelSelection: input.modelSelection ?? {
-                  instanceId: ProviderInstanceId.make("codex"),
-                  model: "gpt-5.4",
-                },
-              }),
+                runs:
+                  input.initialMessage === undefined
+                    ? []
+                    : [
+                        {
+                          ...makeRun(input.threadId!, "running"),
+                          userMessageId: input.initialMessage.messageId!,
+                        },
+                      ],
+              },
               resumed: false,
             }),
           ),
@@ -603,21 +614,17 @@ const makeLaptop = Effect.gen(function* () {
         ),
         Effect.provideService(McpSchema.McpServerClient, mcpClient),
       );
-  const callAsClient = (name: string, args: Record<string, unknown>) =>
+  const callAsClient = (
+    name: string,
+    args: Record<string, unknown>,
+    access: AuthMcpClientAccess = "read-only",
+  ) =>
     server.callTool({ name, arguments: args }).pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, {
         ...scopeOf("outside-client"),
         requestNamespace: "client:session-1",
         thread: undefined,
-        client: { sessionId: "session-1", label: "claude.ai", access: "read-only" },
-      }),
-      Effect.provideService(McpSchema.McpServerClient, mcpClient),
-    );
-  const callAsBot = (caller: string, name: string, args: Record<string, unknown>) =>
-    server.callTool({ name, arguments: args }).pipe(
-      Effect.provideService(McpInvocationContext.McpInvocationContext, {
-        ...scopeOf(caller),
-        bot: true as const,
+        client: { sessionId: "session-1", label: "claude.ai", access },
       }),
       Effect.provideService(McpSchema.McpServerClient, mcpClient),
     );
@@ -626,7 +633,6 @@ const makeLaptop = Effect.gen(function* () {
     peers: Context.get(linking, PeerMcpClient.PeerMcpClient),
     call,
     callAsClient,
-    callAsBot,
   };
 });
 
@@ -685,7 +691,7 @@ it.effect("an agent here works on a linked environment's threads within its own 
           {
             threadId: boxThread,
             runtimeMode: "auto",
-            link: expect.any(String),
+            link: `t3-thread://v2/${box.environmentId}/${boxThread}`,
             settledAt: null,
             snoozedUntil: null,
           },
@@ -916,6 +922,7 @@ it.effect("launches in a linked environment with the caller's modes, retry-safe"
       expect(launched).toMatchObject({ runtimeMode: "full-access", interactionMode: "plan" });
       expect(relaunched?.threadId).toBe(launched?.threadId);
       expect(retried.structuredContent).toEqual(first.structuredContent);
+      expect(first.structuredContent).not.toHaveProperty("next");
 
       // An escalation past the caller's own modes is refused here.
       const escalated = yield* launch("thread:laptop-plan", { interactionMode: "default" });
@@ -931,6 +938,28 @@ it.effect("launches in a linked environment with the caller's modes, retry-safe"
       expect(failureOf(withUpload)).toMatchObject({ code: "invalid_request" });
       expect(yield* Ref.get(b.bearers)).toEqual([]);
       expect((yield* Ref.get(seen)).launches).toHaveLength(2);
+
+      // An outside client here has no thread to wake, so it is told how to follow the run there.
+      const outside = yield* a.callAsClient(
+        "t3_thread_launch",
+        {
+          environmentId: box.environmentId,
+          projectId: boxProject,
+          title: "Run the suite there",
+          modelSelection: codex,
+          message: "Run the suite.",
+        },
+        "full-access",
+      );
+      const { threadId, runId, next } = outside.structuredContent as Record<string, string>;
+      expect(next).toContain(
+        JSON.stringify({
+          environmentId: box.environmentId,
+          threadId,
+          runId,
+          untilDelegatedWorkSettled: true,
+        }),
+      );
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -1107,35 +1136,6 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
         expect(failureOf(relayed), name).toMatchObject({ code: "capability_denied" });
       }
       expect(yield* Ref.get(b.bearers)).toEqual([]);
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
-);
-
-it.effect("a Bot's coding thread in a linked environment is its delegated task there", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { a, seen } = yield* setupLinked("full-access");
-      const launch = {
-        environmentId: box.environmentId,
-        projectId: boxProject,
-        title: "Fix login",
-        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
-        message: "Fix it.",
-      };
-
-      expect((yield* a.callAsBot("thread:laptop-full", "t3_thread_launch", launch)).isError).toBe(
-        false,
-      );
-      expect((yield* a.call("thread:laptop-other", "t3_thread_launch", launch)).isError).toBe(
-        false,
-      );
-      const [botLaunch, agentLaunch] = (yield* Ref.get(seen)).launches;
-      expect(botLaunch?.delegatedFrom).toEqual({
-        environmentId: laptop.environmentId,
-        threadId: ThreadId.make("thread:laptop-full"),
-        title: "thread:laptop-full",
-      });
-      expect(agentLaunch?.delegatedFrom).toBeUndefined();
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

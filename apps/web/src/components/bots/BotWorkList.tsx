@@ -3,9 +3,7 @@ import {
   type BotWorkItem,
   type OwnedBotWorkItem,
   type ScopedBotEntry,
-  botKey,
   botWorkToday,
-  codingThreadWork,
   isActiveWork,
   peerTaskWork,
   splitBotWork,
@@ -18,7 +16,7 @@ import { useState, type ReactNode } from "react";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import { cn } from "../../lib/utils";
-import { useRunningCodingThreadKeys } from "../../state/botActivity";
+import { useBotWorkers } from "../../state/botActivity";
 import { useBotTasks, useBotsIndex } from "../../state/bots";
 import { useQuietThreadShell } from "../../state/entities";
 import { ThreadHoverCardTrigger } from "../ThreadHoverCard";
@@ -35,7 +33,7 @@ const WORK_HEADING_CLASS =
   "px-2 pt-2.5 pb-1 text-2xs font-normal tracking-wide text-muted-foreground uppercase";
 
 export function BotWorkSection({ entry }: { readonly entry: ScopedBotEntry }) {
-  return entry.bot.isPrimary ? <EveryBotWork entry={entry} /> : <OwnWork entry={entry} />;
+  return entry.bot.isPrimary ? <EveryBotWork entry={entry} /> : <PeerTasks entry={entry} />;
 }
 
 function WorkDisclosure(props: { readonly count: number; readonly children: ReactNode }) {
@@ -55,19 +53,12 @@ function WorkDisclosure(props: { readonly count: number; readonly children: Reac
   );
 }
 
-function OwnWork({ entry }: { readonly entry: ScopedBotEntry }) {
+function PeerTasks({ entry }: { readonly entry: ScopedBotEntry }) {
   const gt = useGT();
   const { environmentId, bot } = entry;
   const index = useBotsIndex();
   const tasks = useBotTasks(environmentId, bot.id);
-  const running = useRunningCodingThreadKeys();
-  const work = splitBotWork([
-    ...codingThreadWork(
-      index.codingThreadsByBotKey.get(botKey(environmentId, bot.id)) ?? [],
-      running,
-    ),
-    ...peerTaskWork(index.bots, entry, tasks.data?.tasks ?? []),
-  ]);
+  const work = splitBotWork(peerTaskWork(index.bots, entry, tasks.data?.tasks ?? []));
   const count = work.active.length + work.held.length + work.finished.length;
   if (count === 0) return null;
   return (
@@ -124,10 +115,10 @@ function EveryBotWork({ entry }: { readonly entry: ScopedBotEntry }) {
   const gt = useGT();
   const index = useBotsIndex();
   const tasks = useBotTasks(entry.environmentId);
-  const running = useRunningCodingThreadKeys();
+  const workers = useBotWorkers();
   const openThread = useOpenThreadInMode();
   const nowMs = Date.parse(`${useNowMinute()}:00Z`);
-  const work = botWorkToday(index, entry.environmentId, tasks.data?.tasks ?? [], running, nowMs);
+  const work = botWorkToday(index, entry.environmentId, tasks.data?.tasks ?? [], workers, nowMs);
   const count = work.busy.reduce(
     (sum, group) => sum + group.active.length,
     work.held.length + work.finishedToday.length,

@@ -197,7 +197,7 @@ export function fillPendingSecretRequest(
   return requests ? [...requests].reverse().some((fill) => fill(value, consume)) : false;
 }
 
-function SecretRequestCard(props: {
+export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
   readonly item: SecretRequestItem;
   readonly visibility: Visibility;

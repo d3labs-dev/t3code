@@ -11,6 +11,7 @@ import {
   createSteadyShellAtoms,
   type EnvironmentProject,
 } from "@t3tools/client-runtime/state/shell";
+import { createLeadRequestAtoms, createRunningLeadAtom } from "@t3tools/client-runtime/state/lead";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import {
   createEnvironmentThreadDetailAtoms,
@@ -117,9 +118,6 @@ export const threadEnvironment = createThreadEnvironmentAtoms(
   environmentShell.commandHistoryAtom,
 );
 
-// The trial has no thread-tag filter setting, so no tag hides a thread.
-const NO_HIDDEN_TAGS = Atom.make<ReadonlyArray<string> | null>(null);
-
 /** When the app was last opened: null in the background, 0 since its launch. */
 const appOpenedAtAtom = Atom.make((get) => {
   let openedAt = currentAppState() === "background" ? null : 0;
@@ -144,7 +142,7 @@ const allThreadShells = createEnvironmentThreadShellAtoms({
   snapshotAtom: threadEnvironment.snapshotAtom,
   shellStateAtom: environmentShell.stateValueAtom,
   threadFamilyAtom: threadFamilies.familyAtom,
-  hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
+  hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
   unlistedThreadsAtom: botChatsAtom,
 });
@@ -278,7 +276,7 @@ export const steadyNavigationThreadShellsAtom = withoutBotChats(
     snapshotAtom: steadyShells.snapshotAtom,
     shellStateAtom: environmentShell.stateValueAtom,
     threadFamilyAtom: threadFamilies.familyAtom,
-    hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
+    hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
     threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
     unlistedThreadsAtom: botChatsAtom,
   }).navigationThreadShellsAtom,
@@ -290,6 +288,17 @@ export const environmentProjects = createEnvironmentProjectAtoms({
   snapshotAtom: threadEnvironment.snapshotAtom,
 });
 
+export const { leadRequestThreadsAtom, leadRequestsAtom, shownLeadRequestAtom } =
+  createLeadRequestAtoms({
+    leadThreadInputsAtom: environmentThreadShells.leadThreadInputsAtom,
+    threadShellAtom: environmentThreadShells.threadShellAtom,
+    pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+    quietThreadAtom: environmentThreadDetails.quietThreadAtom,
+    assistantMessageTextAtom: environmentThreadDetails.assistantMessageTextAtom,
+  });
+export const runningLeadAtom = createRunningLeadAtom({
+  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+});
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

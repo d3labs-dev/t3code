@@ -16,7 +16,6 @@ import { sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { BotId, BotSlug } from "@t3tools/contracts/bot";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -52,8 +51,6 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
-import { useBotsIndex } from "../state/bots";
-import { indexBotsAcrossEnvironments } from "@t3tools/client-runtime/state/bots";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
@@ -78,7 +75,6 @@ vi.mock("../state/session", { spy: true });
 vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../localApi", { spy: true });
 vi.mock("../state/terminalSessions", { spy: true });
-vi.mock("../state/bots", { spy: true });
 vi.mock(import("../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
@@ -1769,6 +1765,20 @@ describe("sidebar thread group collapse", () => {
     await userEvent.click(heading("snoozed"));
     await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
     expect(heading("active").getAttribute("aria-expanded")).toBe("true");
+
+    // A bulk delete must spare selected rows the heading hides.
+    const selection = useThreadSelectionStore.getState();
+    stack.defer(() => selection.clearSelection());
+    const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+    for (const id of ["active-1", "snoozed-1"]) {
+      await userEvent.click(screen.getByText(id, { exact: true }), { modifiers: [modifier] });
+    }
+    expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(2);
+    await userEvent.click(heading("snoozed"));
+    await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(screen.getByText("active-1", { exact: true }), { button: "right" });
+    await expect.element(page.getByText("Delete (1)", { exact: true })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
   });
 });
 
@@ -1879,95 +1889,5 @@ describe("sidebar thread project name", () => {
     await expect
       .element(screen.getByRole("button", { name: "Thread 0, storefront" }))
       .toBeInTheDocument();
-  });
-});
-
-// Fork-only tests stay below so upstream syncs merge cleanly.
-describe("sidebar Bots shelf", () => {
-  it("lists a thread a Bot started in the Bots shelf, not in the main list", async () => {
-    using stack = new DisposableStack();
-    const previousSettings = getClientSettings();
-    stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
-    const web = project("web");
-    const own = makeThreadFixture({
-      environmentId: web.environmentId,
-      id: ThreadId.make("own-thread"),
-      projectId: web.id,
-      title: "My own work",
-    });
-    const botStarted = makeThreadFixture({
-      environmentId: web.environmentId,
-      id: ThreadId.make("bot-started-thread"),
-      projectId: web.id,
-      title: "Work a Bot started",
-    });
-    vi.mocked(useProjects).mockReturnValue([web]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([own, botStarted]);
-    const threadRef = scopeThreadRef(own.environmentId, own.id);
-    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
-    vi.mocked(useHandleNewThread).mockReturnValue({
-      activeDraftThread: null,
-      activeThread: null,
-      defaultProjectRef: null,
-      defaultProjectFallbackReady: true,
-      handleNewThread: vi.fn(),
-      routeDraftId: null,
-      routeThreadRef: threadRef,
-    });
-    const manet = {
-      id: BotId.make("bot-manet"),
-      slug: BotSlug.make("manet"),
-      name: "Manet",
-      role: "",
-      groupName: null,
-      icon: "bot",
-      color: "#6366f1",
-      isPrimary: false,
-      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
-      runtimeMode: "full-access" as const,
-      systemPromptMode: "custom" as const,
-      muted: false,
-      threadId: ThreadId.make("manet-chat"),
-      folderPath: "/bots/manet",
-      archivedAt: null,
-      createdAt: "2026-01-01T00:00:00.000Z",
-      updatedAt: "2026-01-01T00:00:00.000Z",
-    };
-    vi.mocked(useBotsIndex).mockReturnValue(
-      indexBotsAcrossEnvironments([
-        [
-          web.environmentId,
-          {
-            bots: [{ bot: manet, status: "idle", since: 0 }],
-            backingProjectId: null,
-            codingThreads: [
-              {
-                botId: manet.id,
-                threadId: botStarted.id,
-                environmentId: null,
-                status: "open",
-                createdAt: "2026-01-01T00:00:00.000Z",
-                closedAt: null,
-              },
-            ],
-            groups: [],
-          },
-        ],
-      ]),
-    );
-    stack.defer(() => vi.mocked(useBotsIndex).mockReset());
-
-    await using screen = await render(
-      <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-      </SidebarProvider>,
-    );
-
-    await expect.element(screen.getByText("My own work").first()).toBeVisible();
-    await expect.element(screen.getByText("Work a Bot started")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /^Bots/ }));
-    await expect.element(screen.getByText("Manet")).toBeVisible();
-    await expect.element(screen.getByText("Work a Bot started")).toBeVisible();
   });
 });

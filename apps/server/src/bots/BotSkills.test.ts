@@ -65,14 +65,6 @@ it.layer(NodeServices.layer)("materializeBotSkills", (it) => {
           ),
           "# pstack in Claude Code\n",
         );
-        // A library skill that is itself a link is read at the folder it leads to.
-        assert.deepEqual(plugin.readRoots, [
-          plugin.path,
-          yield* fileSystem.realPath(librarySkill("diagnosing-bugs")),
-          yield* fileSystem.realPath(path.join(elsewhere, "skills", "poteto-mode")),
-          yield* fileSystem.realPath(path.join(libraryRoot, "docs")),
-        ]);
-
         yield* fileSystem.remove(librarySkill("poteto-mode"));
         assert.deepEqual(
           (yield* materialize)?.skills.map((skill) => skill.name),

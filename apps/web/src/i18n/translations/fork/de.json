@@ -1,5 +1,6 @@
 {
   "6d094f19f872ffda": "Werkzeuge",
+  "a69ef1bf80bed595": "Threads, die der Bot startet, erscheinen hier.",
   "c7ea1a5320124cc4": ["Optionen: ", ["options"], "."],
   "9c57f4fa97703f6c": "Eine Berechtigungsanfrage wartet. Beantworte sie auf dem Bildschirm.",
   "22c8a03f2744b6db": "Sprachmodus beenden",
@@ -48,26 +49,6 @@
   "ab38abde055d459c": "Prüfungen von NOW und MEMORY",
   "f510356291976f4f": "Rückgängig machen",
   "6789c62137462fad": "Die Notizen haben sich seitdem geändert, daher lässt sich das nicht rückgängig machen. Du kannst den alten Text kopieren.",
-  "e583ceb50ad7d9b7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Nutzer ", ["count"], " Frage gestellt"],
-        "other": ["Nutzer ", ["count"], " Fragen gestellt"]
-      }
-    ]
-  ],
-  "0fd34c7c766767f3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, dem Nutzer ", ["count"], " Frage zu stellen"],
-        "other": ["Versucht, dem Nutzer ", ["count"], " Fragen zu stellen"]
-      }
-    ]
-  ],
   "5a6f5aa8f3765ba9": [
     [
       "status",
@@ -175,8 +156,6 @@
   "94187f95b40855da": "Blockiert",
   "c909f56a07599fa1": "Abgebrochen",
   "153dca26049e2574": "Beendet",
-  "d12694f37c0e6c4b": "Angehalten",
-  "b0246e6a66aa33fa": "Nicht mehr beobachtet",
   "ff2ca6f10afbb8bc": "Wartet auf dich: Genehmigung",
   "5a64072276946ff7": "Wartet auf dich: Frage",
   "f8b5f6860f249a1d": "Wartet auf dich: Geheimnis",
@@ -283,9 +262,9 @@
   "a2160d42d5f2334c": "Bot konnte nicht archiviert werden",
   "1bbad09862e3b73f": "Bot konnte nicht wiederhergestellt werden",
   "19e364bb2d4494e4": [["name"], " archiviert"],
-  "4c875102c1e6be4f": [
+  "a21342682f0ed0a4": [
     ["name"],
-    " löschen? Sein Chat wird gelöscht und er beobachtet seine Coding-Threads nicht mehr. Sein Ordner bleibt auf der Festplatte."
+    " löschen? Sein Chat wird gelöscht. Sein Ordner bleibt auf der Festplatte."
   ],
   "379182f512bb8549": "Bot konnte nicht gelöscht werden",
   "92850ad3addd39a1": "Bot wiederherstellen",
@@ -309,18 +288,6 @@
     {
       "i": 2,
       "v": "v"
-    }
-  ],
-  "187834d342d41e2d": [
-    "Beaufsichtigt von",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
     }
   ],
   "53f9c8e2d790a3a5": "Work",
@@ -381,6 +348,5 @@
   "ff2cd403ef269551": "Nachrichtenblasen",
   "2ff823daf2dd515c": "lesbarkeit karte assistent antwort deine benutzer gesendete nachricht hintergrundbild hintergrund unschärfe deckkraft innenabstand abstand",
   "fb6b97cb0b9d1787": "Lesbarkeit des Antworttexts",
-  "9cc18bde3fad8aa3": "hintergrund hintergrundbild schatten fetter heller betonung lesbarkeit kontrast",
-  "8e706a5da83d8c91": "Bots"
+  "9cc18bde3fad8aa3": "hintergrund hintergrundbild schatten fetter heller betonung lesbarkeit kontrast"
 }

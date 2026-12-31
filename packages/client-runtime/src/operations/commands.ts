@@ -185,6 +185,15 @@ export interface SetThreadGroupInput extends ThreadCommandInput {
   readonly expectedGroup?: ThreadGroup | null;
 }
 
+export interface SetThreadLeadInput extends ThreadCommandInput {
+  readonly lead: boolean;
+}
+
+export interface AssignThreadLeadInput extends ThreadCommandInput {
+  /** The lead to move it to, or the one to take it back from. */
+  readonly move: { readonly to: ThreadId } | { readonly from: ThreadId };
+}
+
 interface StartThreadBootstrap {
   readonly createThread?: {
     readonly projectId: ProjectId;
@@ -197,6 +206,8 @@ interface StartThreadBootstrap {
     readonly createdAt: string;
     /** The group the new thread starts in. */
     readonly group?: ThreadGroup;
+    /** Starts the new thread as a lead. */
+    readonly lead?: boolean;
   };
   /**
    * Avoids a round trip to fetch thread metadata when preparing a worktree for a loaded thread.
@@ -938,6 +949,30 @@ export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(fu
   });
 });
 
+export const setThreadLead = Effect.fn("EnvironmentCommands.setThreadLead")(function* (
+  input: SetThreadLeadInput,
+) {
+  return yield* dispatch({
+    type: "thread.lead.set",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    lead: input.lead,
+  });
+});
+
+export const assignThreadLead = Effect.fn("EnvironmentCommands.assignThreadLead")(function* (
+  input: AssignThreadLeadInput,
+) {
+  return yield* dispatch({
+    type: "thread.lead.assign",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    ...("to" in input.move
+      ? { leadThreadId: input.move.to }
+      : { leadThreadId: null, expectedLeadThreadId: input.move.from }),
+  });
+});
+
 // Servers without native resume dispatch command.text verbatim; newer ones clear
 // it when manualContinuationOfRunId is set.
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
@@ -1011,6 +1046,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       interactionMode: input.interactionMode,
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
+      ...(bootstrap?.lead === true ? { lead: true } : {}),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,

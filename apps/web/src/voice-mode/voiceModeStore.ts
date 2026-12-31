@@ -224,7 +224,8 @@ function startWatching(current: VoiceModeHost) {
 const readMessages = (ref: ScopedThreadRef) =>
   voiceMessages(
     appAtomRegistry.get(environmentThreadDetails.timelineVisibleTurnItemsAtom(ref)),
-    (messageId) => `${hostKey(ref)}:${messageId}`,
+    appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(ref))?.lead,
+    (id) => `${hostKey(ref)}:${id}`,
   );
 
 function waitForReply(ref: ScopedThreadRef, runId: string) {

@@ -5,11 +5,9 @@ import * as SchemaGetter from "effect/SchemaGetter";
 import * as Struct from "effect/Struct";
 
 import {
-  EnvironmentId,
   ForwardCompatibleArray,
   IsoDateTime,
   NonNegativeInt,
-  OmittedWhenNull,
   ProjectId,
   RunId,
   ThreadId,
@@ -156,37 +154,20 @@ export const BotRecord = Schema.Struct({
 });
 export type BotRecord = typeof BotRecord.Type;
 
-const BotTaskFields = {
+/** Work one Bot asked of another, which the target closes with `bot_done`. */
+export const BotTask = Schema.Struct({
   id: BotTaskId,
   requesterBotId: BotId,
+  targetBotId: BotId,
   targetThreadId: ThreadId,
+  /** The task the requester was serving when it handed this one on. */
+  parentTaskId: Schema.NullOr(BotTaskId),
   brief: Schema.String,
   status: BotTaskStatus,
   result: Schema.NullOr(Schema.String),
   createdAt: IsoDateTime,
   closedAt: Schema.NullOr(IsoDateTime),
-};
-
-/**
- * Work a Bot waits on. A peer Bot closes a `bot` task with `bot_done`; a supervised coding
- * thread can't speak, so its one `thread` task per Bot closes when the thread comes to rest and
- * reopens when the Bot sends it more work.
- */
-export const BotTask = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("bot"),
-    targetBotId: BotId,
-    /** The task the requester was serving when it handed this one on. */
-    parentTaskId: Schema.NullOr(BotTaskId),
-    ...BotTaskFields,
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("thread"),
-    /** The linked environment the watched thread runs in; null when it runs here. */
-    watchedEnvironmentId: OmittedWhenNull(EnvironmentId),
-    ...BotTaskFields,
-  }),
-]);
+});
 export type BotTask = typeof BotTask.Type;
 
 export const BotSkillPlugin = Schema.Struct({
@@ -194,8 +175,6 @@ export const BotSkillPlugin = Schema.Struct({
   path: TrimmedNonEmptyString,
   /** Named as Claude Code names them, `<plugin>:<skill>`. */
   skills: Schema.Array(ServerProviderSkill),
-  /** Real folders the links lead into. Claude Code checks reads against the real path too. */
-  readRoots: BotNames,
   /** Changes with any skill's text, which Claude Code reads only when its process starts. */
   textHash: Schema.Int,
 });
@@ -306,23 +285,10 @@ export const BotListInput = Schema.Struct({
 });
 export type BotListInput = typeof BotListInput.Type;
 
-/** The task through which a Bot supervises a coding thread it messaged. */
-export const BotCodingThreadLink = Schema.Struct({
-  botId: BotId,
-  threadId: ThreadId,
-  /** The linked environment the thread runs in; null when it runs beside the Bot. */
-  environmentId: OmittedWhenNull(EnvironmentId),
-  status: BotTaskStatus,
-  createdAt: IsoDateTime,
-  closedAt: Schema.NullOr(IsoDateTime),
-});
-export type BotCodingThreadLink = typeof BotCodingThreadLink.Type;
-
 export const BotListResult = Schema.Struct({
   bots: ForwardCompatibleArray(BotRosterEntry),
   /** The internal project that owns every Bot thread; null until the first Bot exists. */
   backingProjectId: Schema.NullOr(ProjectId),
-  codingThreads: ForwardCompatibleArray(BotCodingThreadLink),
   /** Every group in use or added in the sidebar, in the sidebar's order. Older servers omit it. */
   groups: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),

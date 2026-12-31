@@ -41,23 +41,6 @@ describe("BotSlug", () => {
 });
 
 describe("BotListResult", () => {
-  const link = {
-    botId: "bot-1",
-    threadId: "thread-2",
-    status: "open",
-    createdAt: "2026-11-26T00:00:00.000Z",
-    closedAt: null,
-  };
-
-  it("drops coding-thread links a newer server sends with an unknown status", () => {
-    const decoded = decodeListResult({
-      bots: [],
-      backingProjectId: null,
-      codingThreads: [link, { ...link, threadId: "thread-3", status: "paused" }],
-    });
-    expect(decoded.codingThreads.map(({ threadId }) => threadId)).toEqual(["thread-2"]);
-  });
-
   it("decodes a roster from a server that predates avatar states", () => {
     const decoded = decodeListResult({
       bots: [
@@ -87,7 +70,6 @@ describe("BotListResult", () => {
         },
       ],
       backingProjectId: null,
-      codingThreads: [],
     });
     expect(decoded.bots.map(({ status, since }) => ({ status, since }))).toEqual([
       { status: "working", since: 0 },

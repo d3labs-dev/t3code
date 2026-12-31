@@ -43,12 +43,10 @@ import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTi
 import {
   ThreadGroup,
   OrchestrationV2Actor,
-  OrchestrationV2CardAction,
-  OrchestrationV2CardField,
-  OrchestrationV2CardValues,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2FileOperation,
+  OrchestrationV2LinkedSender,
   OrchestrationV2RunStatus,
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItemStatus,
@@ -64,7 +62,10 @@ import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
-const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
+export const ORCHESTRATOR_MCP_TITLE_MAX_LENGTH = 512;
+const OrchestratorMcpTitle = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(ORCHESTRATOR_MCP_TITLE_MAX_LENGTH),
+);
 export const OrchestratorMcpClientRequestId = TrimmedNonEmptyString.check(Schema.isMaxLength(256))
   .check(
     Schema.makeFilter((value) =>
@@ -153,7 +154,7 @@ export const OrchestratorMcpTarget = Schema.Struct({
   projectId: Schema.optional(
     ProjectId.annotate({
       description:
-        "With `environmentId`: its project to run in. Default: the one with this project's repository.",
+        "Project to run in. Default: this one, or the one with its repository in `environmentId`.",
     }),
   ),
 });
@@ -210,7 +211,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
       description:
-        "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit, for a separate checkout or PR per child. Uncommitted edits stay out.",
+        "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit (another project: its default branch), for a separate checkout or PR per child. Uncommitted edits stay out.",
     }),
   ),
   mode: Schema.optional(
@@ -485,6 +486,8 @@ export const OrchestratorMcpThreadBackgroundTask = Schema.Struct({
   description: Schema.optional(TrimmedNonEmptyString),
   /** The agent waits on this command or monitor. Other kinds always hold the thread. */
   awaited: Schema.optional(Schema.Literal(true)),
+  /** Ends only after a person acts outside the thread, such as a sign-in. No pending request shows it. */
+  needsUserAction: Schema.optional(Schema.Literal(true)),
   childThreadId: Schema.optional(ThreadId),
 });
 export type OrchestratorMcpThreadBackgroundTask = typeof OrchestratorMcpThreadBackgroundTask.Type;
@@ -595,6 +598,8 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   status: OrchestratorMcpThreadStatus,
   latestRunId: Schema.NullOr(RunId),
   lastErrorClass: OrchestrationV2ThreadShell.fields.lastErrorClass,
+  /** The latest run's failure code. Only for clients outside a thread, and missing from older peers. */
+  lastErrorCode: OrchestrationV2ThreadShell.fields.lastErrorCode,
   usageLimitResetAt: OrchestrationV2ThreadShell.fields.usageLimitResetAt,
   activeRunId: Schema.NullOr(RunId),
   providerInstanceId: ProviderInstanceId,
@@ -813,6 +818,17 @@ export const OrchestratorMcpThreadWaitResult = Schema.Struct({
 });
 export type OrchestratorMcpThreadWaitResult = typeof OrchestratorMcpThreadWaitResult.Type;
 
+/**
+ * `next` for a run launched by a client outside a thread, which no completion message can reach.
+ * The wait is spelled out because agents drop `untilDelegatedWorkSettled` and miss delegated work.
+ */
+export const orchestratorMcpOutsideLaunchNext = (run: {
+  readonly environmentId?: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly runId: RunId;
+}) =>
+  `Nothing wakes this client when the run ends, even with \`notifyOnCompletion\`. If you owe its result, keep your turn: call \`t3_thread_wait\` with ${JSON.stringify({ ...run, untilDelegatedWorkSettled: true })}, again while \`timedOut\` is true, even if \`status\` is \`completed\` (its delegated work is still open). It is done only when \`timedOut\` is false. If waits keep timing out, call \`t3_thread_read\` on this thread and any \`childThreadId\` in its \`pendingBackgroundTasks\`: a positive \`pendingRequestCount\` or a task with \`needsUserAction\` needs the user; a \`waiting\` status alone does not. Stop sooner only for that or a limit the user set, and say where it stands. Do not wait if the user only wanted it started, someone else follows it, or you already wait on it.`;
+
 export const OrchestratorMcpThreadInterruptInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: ThreadId,
@@ -893,12 +909,24 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
 });
 export type OrchestratorMcpProviderCapability = typeof OrchestratorMcpProviderCapability.Type;
 
+/** `senderThreadId` names a thread in the receiving environment, `linkedSender` one elsewhere. */
+export const OrchestratorMcpImportedSender = Schema.Struct({
+  createdBy: OrchestrationV2Actor,
+  creationSource: OrchestrationV2CreationSource,
+  scheduledTaskId: Schema.optional(ScheduledTaskId),
+  senderThreadId: Schema.optional(ThreadId),
+  linkedSender: Schema.optional(OrchestrationV2LinkedSender),
+});
+export type OrchestratorMcpImportedSender = typeof OrchestratorMcpImportedSender.Type;
+
 /** One message of a conversation moved here from another environment. */
 export const OrchestratorMcpImportedMessage = Schema.Struct({
   role: Schema.Literals(["user", "assistant"]),
   text: Schema.String.check(Schema.isMaxLength(200_000)),
   createdAt: IsoDateTime,
   context: Schema.optional(OrchestrationMessageContext),
+  /** Who sent a prompt the user did not type. An older receiver drops it and keeps the message. */
+  sender: Schema.optional(OrchestratorMcpImportedSender),
 });
 export type OrchestratorMcpImportedMessage = typeof OrchestratorMcpImportedMessage.Type;
 
@@ -922,7 +950,7 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
   /** A No project move carries its folder as a pending tar upload instead of a project. */
   projectId: Schema.optional(ProjectId),
   scratch: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
+  title: OrchestratorMcpTitle,
   modelSelection: ModelSelection,
   runtimeMode: Schema.optional(RuntimeMode),
   interactionMode: Schema.optional(ProviderInteractionMode),
@@ -1246,87 +1274,6 @@ export const OrchestratorMcpRequestSecretResult = Schema.Union([
   }),
 ]);
 export type OrchestratorMcpRequestSecretResult = typeof OrchestratorMcpRequestSecretResult.Type;
-
-export const OrchestratorMcpAskUserInput = Schema.Struct({
-  title: TrimmedNonEmptyString.annotate({ description: "The one question, in one line." }),
-  body: TrimmedNonEmptyString.annotate({
-    description:
-      "Markdown context to answer without asking back: what is being decided, why now, links. Never the options again.",
-  }),
-  topic: TrimmedNonEmptyString.annotate({
-    description:
-      "Short key for what this decides, e.g. `merge-pr-418`. Your pending card on the same topic is withdrawn.",
-  }),
-  field: Schema.optional(OrchestrationV2CardField).annotate({
-    description: "The one input, when buttons can't answer. With a field, give one button.",
-  }),
-  actions: Schema.Array(OrchestrationV2CardAction)
-    .check(Schema.isMinLength(1), Schema.isMaxLength(4))
-    .annotate({
-      description:
-        "Buttons: each is an answer, or with a field the one that submits it. Dismissing the card means no.",
-    }),
-  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId).annotate({
-    description: "Retry key.",
-  }),
-});
-export type OrchestratorMcpAskUserInput = typeof OrchestratorMcpAskUserInput.Type;
-
-const AskUserReplaced = Schema.optional(Schema.String).annotate({
-  description: "Title of your pending card on this topic that this one withdrew.",
-});
-
-export const OrchestratorMcpAskUserAttachment = Schema.Struct({
-  type: Schema.Literals(["image", "file"]),
-  name: Schema.String,
-  mimeType: Schema.String,
-  path: Schema.String,
-  extractedTextPath: Schema.optional(Schema.String),
-});
-export type OrchestratorMcpAskUserAttachment = typeof OrchestratorMcpAskUserAttachment.Type;
-
-const AskUserAttachments = Schema.Array(OrchestratorMcpAskUserAttachment).annotate({
-  description:
-    "Files the user attached to the answer, such as screenshots. Open each `path` to see it.",
-});
-
-export const OrchestratorMcpAskUserResult = Schema.Union([
-  Schema.Struct({
-    status: Schema.Literal("answered"),
-    actionId: TrimmedNonEmptyString,
-    values: OrchestrationV2CardValues,
-    attachments: Schema.optional(AskUserAttachments),
-    replaced: AskUserReplaced,
-  }),
-  Schema.Struct({
-    status: Schema.Literal("answered"),
-    reply: TrimmedNonEmptyString.annotate({
-      description: "The user's own words instead of a button.",
-    }),
-    attachments: Schema.optional(AskUserAttachments),
-    replaced: AskUserReplaced,
-  }),
-  Schema.Struct({
-    status: Schema.Literal("answered"),
-    attachments: AskUserAttachments.annotate({
-      description: "The user answered with files alone. Open each `path` to see it.",
-    }),
-    replaced: AskUserReplaced,
-  }),
-  Schema.Struct({
-    status: Schema.Literal("pending").annotate({
-      description: "The run stopped waiting before an answer; it arrives as a message.",
-    }),
-    replaced: AskUserReplaced,
-  }),
-  Schema.Struct({
-    status: Schema.Literals(["dismissed", "replaced"]).annotate({
-      description:
-        "dismissed: the user dismissed it without answering; carry on and don't ask again. replaced: a newer card on this topic took its place.",
-    }),
-  }),
-]);
-export type OrchestratorMcpAskUserResult = typeof OrchestratorMcpAskUserResult.Type;
 
 export const OrchestratorMcpEnvironmentLinkInput = Schema.Struct({
   environmentId: Schema.optional(EnvironmentId).annotate({

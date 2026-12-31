@@ -7,7 +7,7 @@ import { CheckIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useBotsIndex } from "../../state/bots";
-import { environmentThreadDetails } from "../../state/threads";
+import { environmentThreadDetails, runningLeadAtom } from "../../state/threads";
 import { BotAvatar } from "../bots/BotAvatar";
 
 /** The record a request card shows; null until the thread's detail has loaded it. */
@@ -24,7 +24,13 @@ export function useRuntimeRequest(
 }
 
 export function useAskingBot(environmentId: EnvironmentId, threadId: ThreadId) {
-  return askingBot(useBotsIndex(), scopeThreadRef(environmentId, threadId));
+  const thread = scopeThreadRef(environmentId, threadId);
+  const lead = useAtomValue(runningLeadAtom(thread));
+  return askingBot(
+    useBotsIndex(),
+    thread,
+    lead === null ? null : scopeThreadRef(lead.environmentId, lead.id),
+  );
 }
 
 /** The look every request card shares: who asked, the title, then the card's own content. */

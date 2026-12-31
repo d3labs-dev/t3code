@@ -1,7 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
 import { RunId } from "@t3tools/contracts/baseSchemas";
-import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
@@ -277,35 +276,4 @@ it("shows model mentions in a queued message as chips", async () => {
   await expect
     .element(page.getByText("model:codex/gpt-6.1", { exact: false }))
     .not.toBeInTheDocument();
-});
-
-// Fork-only tests stay below so upstream syncs merge cleanly.
-it("keeps a Bot's queued work wake out of its chat", async () => {
-  setup();
-  const text =
-    "[Your coding thread is ready: Ship the queue fold (thread:coder).]\n\nOpened PR #12.";
-  state.workflow = {
-    activeRun: { id: "run:active" },
-    queuedRuns: [
-      {
-        run: { id: "run:update", userMessageId: "bot-wake:task-1:rest:run:9" },
-        text,
-        attachments: [],
-        message: {
-          id: "bot-wake:task-1:rest:run:9",
-          role: "user",
-          createdAt: DateTime.makeUnsafe("2026-10-27T12:00:00.000Z"),
-          text,
-          createdBy: "agent",
-          creationSource: "server",
-          senderThreadId: "thread:coder",
-        },
-      },
-    ],
-  };
-
-  await using _screen = await renderQueue();
-
-  await expect.element(page.getByText("Opened PR #12.")).not.toBeInTheDocument();
-  await expect.element(page.getByText(/queued/)).not.toBeInTheDocument();
 });

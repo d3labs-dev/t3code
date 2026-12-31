@@ -32,9 +32,16 @@ import { PhoneBackgroundScreen } from "../phone-background/PhoneBackgroundScreen
 import { AppearanceScreen } from "./AppearanceScreen.tsx";
 import { ArchiveScreen } from "./ArchiveScreen.tsx";
 import { ConnectOnboardingScreen } from "./ConnectOnboardingScreen.tsx";
+import { DiffsScreen } from "./DiffsScreen.tsx";
 import { EnvironmentScreen } from "./EnvironmentScreen.tsx";
+import { EnvironmentDiagnosisScreen } from "./EnvironmentDiagnosisScreen.tsx";
+import { EnvironmentRouteScreen } from "./EnvironmentRouteScreen.tsx";
 import { EnvironmentsScreen } from "./EnvironmentsScreen.tsx";
 import { LabsScreen } from "./LabsScreen.tsx";
+import { LinkedEnvironmentsScreen } from "./LinkedEnvironmentsScreen.tsx";
+import { LinkEnvironmentScreen } from "./LinkEnvironmentScreen.tsx";
+import { PullRequestRoutingScreen } from "./PullRequestRoutingScreen.tsx";
+import { ThemeEditorScreen } from "./ThemeEditorScreen.tsx";
 import {
   TextGeneratorFormScreen,
   TextGeneratorModelsScreen,
@@ -111,7 +118,9 @@ function standardSettings<P extends object>(Component: ComponentType<P>): Compon
   };
 }
 
-const StandardEnvironmentScreen = standardSettings(EnvironmentScreen);
+const StandardEnvironmentDiagnosisScreen = standardSettings(EnvironmentDiagnosisScreen);
+const StandardLinkedEnvironmentsScreen = standardSettings(LinkedEnvironmentsScreen);
+const StandardPullRequestRoutingScreen = standardSettings(PullRequestRoutingScreen);
 const StandardNotificationsScreen = standardSettings(
   serverPush === null ? NotificationsScreen : ServerPushScreen,
 );
@@ -140,6 +149,7 @@ const StandardAboutScreen = standardSettings(AboutScreen);
 const StandardClientStorageScreen = standardSettings(ClientStorageScreen);
 const StandardDiagnosticsScreen = standardSettings(DiagnosticsScreen);
 const StandardLicenseDetailScreen = standardSettings(LicenseDetailScreen);
+const StandardDiffsScreen = standardSettings(DiffsScreen);
 const StandardLabsScreen = standardSettings(LabsScreen);
 const StandardUsageAccountScreen = standardSettings(UsageAccountScreen);
 
@@ -165,12 +175,34 @@ export function SettingsTab() {
       />
       <SettingsStack.Screen
         name="Environment"
-        component={StandardEnvironmentScreen}
-        options={{ title: m(msg("Environment")) }}
+        component={EnvironmentScreen}
+        // The machine itself is the page's headline.
+        options={{ title: "" }}
+      />
+      <SettingsStack.Screen
+        name="EnvironmentRoute"
+        component={EnvironmentRouteScreen}
+        options={{ title: m(msg({ context: "a way to reach a machine" })`Route`) }}
+      />
+      <SettingsStack.Screen
+        name="EnvironmentDiagnosis"
+        component={StandardEnvironmentDiagnosisScreen}
+        options={{ title: m(msg("What went wrong")) }}
+      />
+      <SettingsStack.Screen
+        name="LinkedEnvironments"
+        component={StandardLinkedEnvironmentsScreen}
+        options={{ title: m(msg("Linked environments")) }}
+      />
+      <SettingsStack.Screen
+        name="PullRequestRouting"
+        component={StandardPullRequestRoutingScreen}
+        options={{ title: m(msg("Pull request routing")) }}
       />
       <SettingsStack.Screen
         name="Access"
         component={AccessScreen}
+        getId={() => "Access"}
         options={{ title: m(msg("Sharing & access")) }}
       />
       <SettingsStack.Screen
@@ -189,10 +221,19 @@ export function SettingsTab() {
         options={{ title: m(msg("New pairing link")) }}
       />
       <SettingsStack.Screen
+        name="LinkEnvironment"
+        component={LinkEnvironmentScreen}
+        options={{ title: m(msg("Link an environment")) }}
+      />
+      <SettingsStack.Screen
         name="AddEnvironment"
         component={AddEnvironmentScreen}
         getId={() => "AddEnvironment"}
-        options={{ title: m(msg("Add Environment")) }}
+        options={({ route }) => ({
+          title: m(
+            route.params?.routeFor === undefined ? msg("Add Environment") : msg("Add route"),
+          ),
+        })}
       />
       <SettingsStack.Screen
         name="Notifications"
@@ -407,6 +448,12 @@ export function SettingsTab() {
         options={({ route }) => ({ title: m(SERVER_SETTINGS_TITLES[route.params.page]) })}
       />
       <SettingsStack.Screen
+        name="Diffs"
+        component={StandardDiffsScreen}
+        getId={() => "Diffs"}
+        options={{ title: m(msg("Diffs")) }}
+      />
+      <SettingsStack.Screen
         name="WritingInstructions"
         component={WritingInstructionsScreen}
         options={{ title: m(msg("Instructions")) }}
@@ -462,6 +509,11 @@ export function SettingsTab() {
         name="McpServer"
         component={McpServerScreen}
         options={{ title: m(msg("MCP servers")) }}
+      />
+      <SettingsStack.Screen
+        name="ThemeEditor"
+        component={ThemeEditorScreen}
+        options={{ title: m(msg("Edit theme")) }}
       />
       <SettingsStack.Screen
         name="McpServerVariable"

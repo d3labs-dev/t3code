@@ -165,7 +165,6 @@ function oldApp(damagedServers = false) {
       JSON.stringify({
         themeMode: "system",
         baseFontSize: 18,
-        threadListBotsShelfExpanded: true,
         botVisualStyle: "glass",
         phoneBackground: {
           playlists: [playlist],
@@ -222,7 +221,6 @@ describe("copyOldApp", () => {
     expect(preferences).toMatchObject({
       theme: "auto",
       baseFontSize: 18,
-      threadListBotsShelfExpanded: true,
       botVisualStyle: "glass",
       phoneBackground: {
         playlists: [playlist],

@@ -1,6 +1,5 @@
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  type BotCodingThreadLink,
   type BotId,
   BotListResult,
   type BotRosterEntry,
@@ -29,14 +28,9 @@ import { deadlineStore, fromServerClock, toServerClock } from "../clock.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { parseScopedThreadKey, scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
-import {
-  type EnvironmentThreadShell,
-  type PendingSubagentRequest,
-  threadFollowsConnection,
-} from "./models.ts";
+import type { LeadWorker } from "./lead.ts";
+import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { persistQuery } from "./queryPersistence.ts";
-import { effectiveSnoozed } from "./threadSettled.ts";
-import { resolveThreadActivityTimestamp } from "./threadSort.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -139,12 +133,6 @@ export function createBotsEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:bots:by-thread:${threadKey}`),
     ),
   );
-  const supervisorByThreadKeyAtom = Atom.family((threadKey: string) =>
-    Atom.make((get) => get(indexAtom).supervisorByCodingThreadKey.get(threadKey) ?? null).pipe(
-      Atom.withEquality(Equal.equals),
-      Atom.withLabel(`environment-data:bots:supervisor:${threadKey}`),
-    ),
-  );
   // A thread missing from its environment's roster is a coding thread only once that roster has loaded.
   const isBotChatByThreadKeyAtom = Atom.family((threadKey: string) =>
     Atom.make((get): boolean | null => {
@@ -162,10 +150,6 @@ export function createBotsEnvironmentAtoms<R, E>(
     indexAtom,
     botForThreadAtom: (ref: ScopedThreadRef | null): Atom.Atom<ScopedBotEntry | null> =>
       ref === null ? NO_BOT : botByThreadKeyAtom(scopedThreadKey(ref)),
-    supervisorForThreadAtom: (
-      ref: ScopedThreadRef | null,
-    ): Atom.Atom<ScopedCodingThreadSupervisor | null> =>
-      ref === null ? NO_BOT : supervisorByThreadKeyAtom(scopedThreadKey(ref)),
     /** Null until the thread's environment has loaded its roster. */
     isBotChatAtom: (ref: ScopedThreadRef | null): Atom.Atom<boolean | null> =>
       ref === null ? NO_BOT : isBotChatByThreadKeyAtom(scopedThreadKey(ref)),
@@ -223,33 +207,29 @@ export function createBotsEnvironmentAtoms<R, E>(
 export function createBotActivityAtoms(input: {
   readonly indexAtom: Atom.Atom<BotsIndex>;
   readonly threadShellAtom: (thread: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
+  readonly leadWorkersAtom: (thread: ScopedThreadRef) => Atom.Atom<ReadonlyArray<LeadWorker>>;
 }) {
   return {
     /** Keyed by `botKey`. */
     attentionAtom: Atom.make((get) =>
       botAttentionByKey(get(input.indexAtom), (thread) => get(input.threadShellAtom(thread))),
     ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("environment-data:bots:attention")),
-    runningCodingThreadKeysAtom: Atom.make((get) =>
-      runningCodingThreadKeys(get(input.indexAtom), (thread) => get(input.threadShellAtom(thread))),
-    ).pipe(
-      Atom.withEquality(Equal.equals),
-      Atom.withLabel("environment-data:bots:running-coding-threads"),
-    ),
+    /** The threads each unarchived Bot has at work, keyed by `botKey`. */
+    workersAtom: Atom.make((get) => {
+      const workers: Record<string, ReadonlyArray<LeadWorker>> = {};
+      for (const { environmentId, bot } of get(input.indexAtom).bots) {
+        if (bot.archivedAt !== null) continue;
+        workers[botKey(environmentId, bot.id)] = get(
+          input.leadWorkersAtom({ environmentId, threadId: bot.threadId }),
+        );
+      }
+      return workers;
+    }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("environment-data:bots:workers")),
   };
 }
 
 export type ScopedBotEntry = Pick<BotRosterEntry, "bot" | "status" | "unread"> & {
   readonly environmentId: EnvironmentId;
-};
-
-export type ScopedCodingThreadLink = {
-  readonly environmentId: EnvironmentId;
-  readonly link: BotCodingThreadLink;
-};
-
-export type ScopedCodingThreadSupervisor = {
-  readonly botEntry: ScopedBotEntry;
-  readonly link: BotCodingThreadLink;
 };
 
 export const BOT_STATUS_LABEL: { readonly [Status in BotStatus]: string | Msg } = {
@@ -259,29 +239,17 @@ export const BOT_STATUS_LABEL: { readonly [Status in BotStatus]: string | Msg } 
   error: msg({ context: "Bot status" })`Error`,
 };
 
-/** A `thread` task is the link through which a Bot watches a coding thread it messaged. */
-export const BOT_TASK_STATUS_LABEL: {
-  readonly [Kind in BotTask["kind"]]: { readonly [Status in BotTaskStatus]: string | Msg };
-} = {
-  bot: {
-    held: msg("On hold"),
-    open: msg({ context: "a task still in progress" })`Open`,
-    done: msg({ context: "a finished task" })`Done`,
-    blocked: msg({ context: "a task that cannot go on" })`Blocked`,
-    cancelled: msg({ context: "a task called off" })`Cancelled`,
-  },
-  thread: {
-    held: msg("On hold"),
-    open: msg("Watching"),
-    done: msg("Finished"),
-    blocked: msg({ context: "a watched coding thread that stopped" })`Stopped`,
-    cancelled: msg("Stopped watching"),
-  },
+const BOT_TASK_STATUS_LABEL: { readonly [Status in BotTaskStatus]: string | Msg } = {
+  held: msg("On hold"),
+  open: msg({ context: "a task still in progress" })`Open`,
+  done: msg({ context: "a finished task" })`Done`,
+  blocked: msg({ context: "a task that cannot go on" })`Blocked`,
+  cancelled: msg({ context: "a task called off" })`Cancelled`,
 };
 
 /**
- * One row per piece of work: a watched coding thread or a task between two Bots. A thread several tasks watch is one row, since the roster keeps only the
- * latest link per Bot and thread. A thread row's title is its thread's; a peer row carries its own.
+ * One row per piece of work: a thread a Bot has at work or a task between two Bots. A thread
+ * row's title is its thread's; a peer row carries its own.
  */
 export interface BotWorkItem {
   readonly kind: "thread" | "peer";
@@ -309,10 +277,8 @@ const isFinishedWork = (item: Pick<BotWorkItem, "kind" | "status">) =>
   !isActiveWork(item) && !isHeldWork(item);
 
 /** Only exceptions get words; running and done read from the row's mark. */
-export const workExceptionLabel = ({ kind, status }: BotWorkItem): string | Msg | null =>
-  status === "blocked" || status === "cancelled"
-    ? BOT_TASK_STATUS_LABEL[kind === "peer" ? "bot" : "thread"][status]
-    : null;
+export const workExceptionLabel = ({ status }: BotWorkItem): string | Msg | null =>
+  status === "blocked" || status === "cancelled" ? BOT_TASK_STATUS_LABEL[status] : null;
 
 const workItem = (
   fields: Omit<BotWorkItem, "key" | "at"> & { readonly id: string },
@@ -327,57 +293,31 @@ const workItem = (
   };
 };
 
-/**
- * Scoped keys of the Bots' coding threads at work now, read as each thread's own row reads it. A
- * thread can work on after its Bot's task closed, such as when its own background work finishes.
- */
-export function runningCodingThreadKeys(
-  index: BotsIndex,
-  threadOf: (
-    thread: ScopedThreadRef,
-  ) => Pick<EnvironmentThreadShell, "runtime" | "pendingBackgroundTasks"> | null,
-): ReadonlySet<string> {
-  const running = new Set<string>();
-  for (const links of index.codingThreadsByBotKey.values()) {
-    for (const { environmentId, link } of links) {
-      const thread = { environmentId, threadId: link.threadId };
-      const shell = threadOf(thread);
-      if (shell !== null && threadFollowsConnection(shell)) running.add(scopedThreadKey(thread));
-    }
-  }
-  return running;
-}
-
-export const codingThreadWork = (
-  links: ReadonlyArray<ScopedCodingThreadLink>,
-  running: ReadonlySet<string>,
-): ReadonlyArray<BotWorkItem> =>
-  links.map(({ environmentId, link }) =>
+const leadThreadWork = (workers: ReadonlyArray<LeadWorker>): ReadonlyArray<BotWorkItem> =>
+  workers.map(({ environmentId, threadId, since }) =>
     workItem(
       {
         kind: "thread",
-        id: link.threadId,
+        id: threadId,
         environmentId,
-        threadId: link.threadId,
+        threadId,
         lead: null,
         title: null,
-        status: running.has(scopedThreadKey({ environmentId, threadId: link.threadId }))
-          ? "open"
-          : link.status,
+        status: "open",
       },
-      link.createdAt,
-      link.closedAt,
+      since ?? "",
+      null,
     ),
   );
 
-/** A peer task is the target's work. Thread tasks are left out: the roster's coding-thread links already hold one per thread. */
+/** A peer task is the target's work. */
 export const peerTaskWork = (
   bots: ReadonlyArray<ScopedBotEntry>,
   owner: ScopedBotEntry,
   tasks: ReadonlyArray<BotTask>,
 ): ReadonlyArray<BotWorkItem> =>
   tasks.flatMap((task) => {
-    if (task.kind !== "bot" || task.targetBotId !== owner.bot.id) return [];
+    if (task.targetBotId !== owner.bot.id) return [];
     const requester = bots.find(
       ({ environmentId, bot }) =>
         environmentId === owner.environmentId && bot.id === task.requesterBotId,
@@ -409,14 +349,14 @@ export type OwnedBotWorkItem = BotWorkItem & { readonly owner: ScopedBotEntry };
 
 /**
  * The primary Bot's view of its environment today: each Bot with active work, in roster order, and
- * everything any Bot has on hold or finished today, newest first. A Bot's work is its coding threads and the peer
- * tasks it was given.
+ * everything any Bot has on hold or finished today, newest first. A Bot's work is the threads it
+ * has at work and the peer tasks it was given; the primary's own threads list in its chat already.
  */
 export function botWorkToday(
   index: BotsIndex,
   environmentId: EnvironmentId,
   peerTasks: ReadonlyArray<BotTask>,
-  running: ReadonlySet<string>,
+  workers: Readonly<Record<string, ReadonlyArray<LeadWorker>>>,
   nowMs: number,
 ) {
   const dayStartMs = DateTime.toEpochMillis(
@@ -428,10 +368,9 @@ export function botWorkToday(
   const workByBot = index.bots.flatMap((entry) => {
     if (entry.environmentId !== environmentId || entry.bot.archivedAt !== null) return [];
     const items = [
-      ...codingThreadWork(
-        index.codingThreadsByBotKey.get(botKey(environmentId, entry.bot.id)) ?? [],
-        running,
-      ),
+      ...(entry.bot.isPrimary
+        ? []
+        : leadThreadWork(workers[botKey(environmentId, entry.bot.id)] ?? [])),
       ...peerTaskWork(index.bots, entry, peerTasks),
     ].sort(newestWorkFirst);
     return [{ entry, items }];
@@ -457,9 +396,6 @@ export interface BotsIndex {
   /** Groups added in the sidebar, which list even with no Bot in them. */
   readonly groups: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly name: string }>;
   readonly botByThreadKey: ReadonlyMap<string, ScopedBotEntry>;
-  readonly supervisorByCodingThreadKey: ReadonlyMap<string, ScopedCodingThreadSupervisor>;
-  /** Keyed by `botKey`, newest link first. */
-  readonly codingThreadsByBotKey: ReadonlyMap<string, ReadonlyArray<ScopedCodingThreadLink>>;
   /** Keyed by `projectKey`. */
   readonly backingProjectKeys: ReadonlySet<string>;
 }
@@ -470,25 +406,13 @@ export const botKey = (environmentId: EnvironmentId, botId: BotId): string =>
 export const projectKey = (environmentId: EnvironmentId, projectId: ProjectId): string =>
   scopedProjectKey({ environmentId, projectId });
 
-const isNewer = (left: BotCodingThreadLink, right: BotCodingThreadLink) =>
-  left.createdAt > right.createdAt;
-
-const newestFirst = (left: ScopedCodingThreadLink, right: ScopedCodingThreadLink) =>
-  isNewer(left.link, right.link) ? -1 : isNewer(right.link, left.link) ? 1 : 0;
-
-/**
- * Links whose Bot is missing from its environment's roster, or archived, are left out everywhere.
- * Archived Bots themselves stay indexed so their threads still resolve to a Bot.
- */
+/** Archived Bots stay indexed so their threads still resolve to a Bot. */
 export function indexBotsAcrossEnvironments(
   entries: ReadonlyArray<readonly [EnvironmentId, BotListResult]>,
 ): BotsIndex {
   const bots: Array<ScopedBotEntry> = [];
   const groups: Array<BotsIndex["groups"][number]> = [];
-  const botByKey = new Map<string, ScopedBotEntry>();
   const botByThreadKey = new Map<string, ScopedBotEntry>();
-  const supervisorByCodingThreadKey = new Map<string, ScopedCodingThreadSupervisor>();
-  const codingThreadsByBotKey = new Map<string, Array<ScopedCodingThreadLink>>();
   const backingProjectKeys = new Set<string>();
 
   for (const [environmentId, result] of entries) {
@@ -499,43 +423,25 @@ export function indexBotsAcrossEnvironments(
     for (const { bot, status, unread } of result.bots) {
       const entry = { environmentId, bot, status, ...(unread ? { unread } : {}) };
       bots.push(entry);
-      botByKey.set(botKey(environmentId, bot.id), entry);
       botByThreadKey.set(scopedThreadKey({ environmentId, threadId: bot.threadId }), entry);
     }
-    for (const link of result.codingThreads) {
-      const key = botKey(environmentId, link.botId);
-      const botEntry = botByKey.get(key);
-      if (botEntry === undefined || botEntry.bot.archivedAt !== null) continue;
-      const scoped = { environmentId: link.environmentId ?? environmentId, link };
-      const botLinks = codingThreadsByBotKey.get(key);
-      if (botLinks === undefined) codingThreadsByBotKey.set(key, [scoped]);
-      else botLinks.push(scoped);
-      const threadKey = scopedThreadKey({ ...scoped, threadId: link.threadId });
-      const current = supervisorByCodingThreadKey.get(threadKey);
-      if (current === undefined || isNewer(link, current.link)) {
-        supervisorByCodingThreadKey.set(threadKey, { botEntry, link });
-      }
-    }
   }
-  for (const links of codingThreadsByBotKey.values()) links.sort(newestFirst);
 
-  return {
-    bots,
-    groups,
-    botByThreadKey,
-    supervisorByCodingThreadKey,
-    codingThreadsByBotKey,
-    backingProjectKeys,
-  };
+  return { bots, groups, botByThreadKey, backingProjectKeys };
 }
 
 const EMPTY_BOTS_INDEX = indexBotsAcrossEnvironments([]);
 
-/** The Bot whose thread asks, or the Bot supervising the coding thread that asks. */
-export function askingBot(index: BotsIndex, thread: ScopedThreadRef): ScopedBotEntry | null {
-  const key = scopedThreadKey(thread);
+/** The Bot whose thread asks, or the Bot whose chat runs the thread that asks. */
+export function askingBot(
+  index: BotsIndex,
+  thread: ScopedThreadRef,
+  runningLead: ScopedThreadRef | null,
+): ScopedBotEntry | null {
   return (
-    index.botByThreadKey.get(key) ?? index.supervisorByCodingThreadKey.get(key)?.botEntry ?? null
+    index.botByThreadKey.get(scopedThreadKey(thread)) ??
+    (runningLead === null ? null : index.botByThreadKey.get(scopedThreadKey(runningLead))) ??
+    null
   );
 }
 
@@ -590,58 +496,6 @@ export function withoutBotsModeThreads<
   return kept.length === threads.length ? threads : kept;
 }
 
-/** The threads a Bot started that sit in the Bots shelf: not pinned, snoozed, settled or archived. */
-export function botsShelfThreads(
-  threads: ReadonlyArray<EnvironmentThreadShell>,
-  supervisorByCodingThreadKey: BotsIndex["supervisorByCodingThreadKey"],
-  now: string,
-): ReadonlyArray<EnvironmentThreadShell> {
-  return threads.filter(
-    (thread) =>
-      supervisorByCodingThreadKey.has(
-        scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
-      ) &&
-      thread.archivedAt === null &&
-      thread.pinnedAt == null &&
-      thread.settledOverride !== "settled" &&
-      !effectiveSnoozed(thread, { now }),
-  );
-}
-
-/** A Bot's block in the Bots shelf: the threads it started, newest activity first. */
-export interface BotShelfGroup<T> {
-  readonly key: string;
-  readonly botEntry: ScopedBotEntry;
-  readonly threads: ReadonlyArray<T>;
-}
-
-export const BOT_SHELF_PREVIEW_COUNT = 3;
-
-/** Groups threads by the Bot that started them, Bots with the newest activity first. */
-export function groupBotShelfThreads<
-  T extends Parameters<typeof resolveThreadActivityTimestamp>[0] & {
-    readonly environmentId: EnvironmentId;
-    readonly id: ThreadId;
-  },
->(
-  threads: ReadonlyArray<T>,
-  supervisorByCodingThreadKey: BotsIndex["supervisorByCodingThreadKey"],
-): ReadonlyArray<BotShelfGroup<T>> {
-  const activityMs = (thread: T) => Date.parse(resolveThreadActivityTimestamp(thread) ?? "") || 0;
-  const groups = new Map<string, { botEntry: ScopedBotEntry; threads: T[] }>();
-  for (const thread of [...threads].sort((left, right) => activityMs(right) - activityMs(left))) {
-    const supervisor = supervisorByCodingThreadKey.get(
-      scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
-    );
-    if (supervisor === undefined) continue;
-    const key = botKey(supervisor.botEntry.environmentId, supervisor.botEntry.bot.id);
-    const group = groups.get(key);
-    if (group === undefined) groups.set(key, { botEntry: supervisor.botEntry, threads: [thread] });
-    else group.threads.push(thread);
-  }
-  return [...groups].map(([key, group]) => ({ key, ...group }));
-}
-
 /** What a Bot's row says it waits on the user for. */
 export type BotWaitingFor = "approval" | "question" | "secret" | "card";
 
@@ -671,21 +525,19 @@ const WAITING_LABEL: { readonly [For in BotWaitingFor]: string } = {
   card: msg("Waiting on you: card"),
 };
 
-/** A subagent's questions go to the agent that started it, so only its cards roll up as input. */
 const SUBAGENT_WAITING_FOR: { readonly [Request in PendingSubagentRequest]: BotWaitingFor } = {
   approval: "approval",
-  user_input: "card",
+  user_input: "question",
 };
 
 type AttentionThread = Pick<EnvironmentThreadShell, "pendingSubagentRequest"> & {
-  readonly source: Pick<OrchestrationV2ThreadShell, "id" | "pendingRequests" | "delegatedFrom">;
+  readonly source: Pick<OrchestrationV2ThreadShell, "pendingRequests">;
 };
 
 /**
- * A Bot waits on the user while its thread, its subagents or its coding threads have an open
- * request, as each thread's own row does. The row names the first such request, the Bot's own
- * before a coding thread's. Otherwise it is unread when the roster says its chat shows something
- * new since the last visit.
+ * A Bot waits on the user while its thread or the threads it runs have an open request, as its
+ * thread's own row does. Otherwise it is unread when the roster says its chat shows something new
+ * since the last visit.
  */
 export type BotAttention =
   | { readonly kind: "waiting"; readonly count: number; readonly waitingFor: BotWaitingFor }
@@ -696,45 +548,24 @@ const NO_ATTENTION: BotAttention = { kind: "none" };
 const UNREAD: BotAttention = { kind: "unread" };
 
 /** A waiting subagent counts once, as its parent's row in the thread list does. */
-function waitingIn(thread: AttentionThread, countsSubagents = true) {
-  const requests = thread.source.pendingRequests.filter(
-    (request) => WAITING_FOR[request.kind] !== null,
-  );
-  const subagent = countsSubagents ? (thread.pendingSubagentRequest ?? null) : null;
-  const headline = headlinePendingRequest(requests);
-  return {
-    count: requests.length + (subagent === null ? 0 : 1),
-    waitingFor:
-      headline !== undefined
-        ? WAITING_FOR[headline.kind]
-        : subagent === null
-          ? null
-          : SUBAGENT_WAITING_FOR[subagent],
-  };
-}
-
 export function botAttention(
   entry: Pick<ScopedBotEntry, "unread">,
   botThread: AttentionThread | null,
-  codingThreads: ReadonlyArray<AttentionThread | null>,
 ): BotAttention {
-  // The Bot's thread also flags what a coding thread it launched asks, which that thread counts.
-  const askedThroughBot =
-    botThread !== null &&
-    codingThreads.some(
-      (thread) =>
-        thread?.source.delegatedFrom?.threadId === botThread.source.id &&
-        waitingIn(thread).count > 0,
-    );
-  const threads = [botThread, ...codingThreads].filter((thread) => thread !== null);
-  let count = 0;
-  let waitingFor: BotWaitingFor | null = null;
-  for (const thread of threads) {
-    const waiting = waitingIn(thread, thread !== botThread || !askedThroughBot);
-    count += waiting.count;
-    waitingFor ??= waiting.waitingFor;
+  const requests = (botThread?.source.pendingRequests ?? []).filter(
+    (request) => WAITING_FOR[request.kind] !== null,
+  );
+  const subagent = botThread?.pendingSubagentRequest ?? null;
+  const headline = headlinePendingRequest(requests);
+  const waitingFor =
+    headline !== undefined
+      ? WAITING_FOR[headline.kind]
+      : subagent === null
+        ? null
+        : SUBAGENT_WAITING_FOR[subagent];
+  if (waitingFor !== null) {
+    return { kind: "waiting", count: requests.length + (subagent === null ? 0 : 1), waitingFor };
   }
-  if (waitingFor !== null) return { kind: "waiting", count, waitingFor };
   return entry.unread === true ? UNREAD : NO_ATTENTION;
 }
 
@@ -746,13 +577,9 @@ export function botAttentionByKey(
   const attention: Record<string, BotAttention> = {};
   for (const entry of index.bots) {
     const { environmentId, bot } = entry;
-    const key = botKey(environmentId, bot.id);
-    attention[key] = botAttention(
+    attention[botKey(environmentId, bot.id)] = botAttention(
       entry,
       threadOf({ environmentId, threadId: bot.threadId }),
-      (index.codingThreadsByBotKey.get(key) ?? []).map((scoped) =>
-        threadOf({ environmentId: scoped.environmentId, threadId: scoped.link.threadId }),
-      ),
     );
   }
   return attention;
