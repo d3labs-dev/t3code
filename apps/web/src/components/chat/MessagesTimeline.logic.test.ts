@@ -2185,18 +2185,15 @@ describe("v2 run and attempt history", () => {
         call("asking", "mcp__t3-code__bot_create", "running"),
         call("asking-antigravity", "mcp_t3-code_bot_create", "running"),
         call("secret", "mcp__t3-code__request_secret", "completed"),
-        call("question", "mcp__t3-code__ask_user", "waiting"),
-        call("answered", "t3-code-thread_abc_ask_user", "completed"),
         call("listed", "mcp__t3-code__bot_list", "completed"),
       ]),
     ).toEqual(["listed"]);
     expect(
       entryIds([
         call("refused", "t3-code.bot_create", "failed"),
-        call("unasked", "mcp__t3-code__ask_user", "failed"),
         call("pasted", "mcp__t3-code__request_secret", "completed", { input: { value: "s3cret" } }),
       ]),
-    ).toEqual(["refused", "unasked", "pasted"]);
+    ).toEqual(["refused", "pasted"]);
     expect(
       entryIds([
         call("created", "mcp__t3-code__bot_create", "completed"),

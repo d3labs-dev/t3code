@@ -21,8 +21,6 @@ import {
   OrchestratorMcpDeleteScheduledTaskResult,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpRequestSecretInput,
-  OrchestratorMcpAskUserInput,
-  OrchestratorMcpAskUserResult,
   OrchestratorMcpRequestSecretResult,
   OrchestratorMcpFailure,
   OrchestratorMcpListScheduledTasksInput,
@@ -236,19 +234,6 @@ const RequestSecretTool = Tool.make("request_secret", {
   .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-const AskUserTool = Tool.make("ask_user", {
-  description:
-    "Ask the user one question on a card that holds the context to answer it: buttons, or one field and its submit button. For a choice with explained options, use a choice field whose options each carry a short description. A new card on the same `topic` replaces your pending one. The call waits for the answer; then act on it. If it times out, the card stays open and the answer arrives as a message. Dismissed means no. Secrets: request_secret.",
-  parameters: OrchestratorMcpAskUserInput,
-  success: OrchestratorMcpAskUserResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Title, "Ask the user")
-  .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideBots);
-
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
     "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `t3_thread_launch`. Project, branch, and worktree inherit.",
@@ -428,7 +413,6 @@ export const OrchestratorToolkit = Toolkit.make(
   ListScheduledTasksTool,
   DeleteScheduledTaskTool,
   RequestSecretTool,
-  AskUserTool,
   CreateThreadsTool,
   ThreadListTool,
   ThreadReadTool,

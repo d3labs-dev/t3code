@@ -52,48 +52,6 @@ async function renderThread(thread: FakeThread) {
   return render(<AppRoot router={router} />, { router: false });
 }
 
-it("turns the composer into the answer box while a card waits, then sends the answer", async () => {
-  const thread = threadWithCard("card-composer", {
-    title: "Which plan fits?",
-    body: "The trial ends Friday.",
-    topic: "plan",
-    field: {
-      type: "choice",
-      name: "plan",
-      label: "Plan",
-      options: [
-        { label: "Basic", description: "One seat, community support" },
-        { label: "Pro", description: "Five seats and priority support" },
-      ],
-    },
-    actions: [{ id: "send", label: "Send", primary: true }],
-  });
-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
-  await using _app = await renderThread(thread);
-
-  await expect.element(page.getByText("Five seats and priority support")).toBeVisible();
-  // The question is already on screen, so the composer has no reason to wait.
-  await expect
-    .element(
-      page.getByText("Type your own answer, or leave this blank to use the selected option"),
-      {
-        timeout: 2_000,
-      },
-    )
-    .toBeVisible();
-  await userEvent.fill(page.getByRole("textbox", { name: /^Message/ }), "Team of twelve");
-  await userEvent.keyboard("{Enter}");
-
-  await vi.waitFor(() =>
-    expect(dispatchedCommands()).toContainEqual(
-      expect.objectContaining({
-        type: "runtime-request.respond",
-        answers: { [CARD_QUESTION_ID]: "Team of twelve" },
-      }),
-    ),
-  );
-});
-
 it("answers a card of buttons with the user's own words", async () => {
   const thread = threadWithCard("card-own-words", {
     title: "Merge the pricing page?",

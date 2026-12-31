@@ -27,7 +27,7 @@ import {
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
   type OrchestrationV2InternalCommand,
-  type OrchestrationV2CardAnswerFiles,
+  type OrchestrationV2CardAnswer,
   type OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts/orchestrationV2";
 import {
@@ -46,8 +46,6 @@ import {
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpRequestSecretInput,
   type OrchestratorMcpRequestSecretResult,
-  type OrchestratorMcpAskUserInput,
-  type OrchestratorMcpAskUserResult,
   type OrchestratorMcpDeleteScheduledTaskResult,
   type OrchestratorMcpListScheduledTasksResult,
   type OrchestratorMcpScheduledTask,
@@ -128,7 +126,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -178,8 +175,6 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { resolveAttachmentPath } from "../attachmentStore.ts";
-import { resolveExtractedTextPath } from "../provider/DocumentText.ts";
 import {
   callerThread,
   clientModeCeiling,
@@ -269,6 +264,14 @@ type TerminalTaskStatus = Extract<
   "completed" | "failed" | "cancelled" | "interrupted"
 >;
 
+export type CardInput = Pick<
+  Extract<OrchestrationV2InternalCommand, { readonly type: "card_request.record" }>,
+  "title" | "body" | "topic" | "actions"
+>;
+
+/** `closed`: dismissed, or withdrawn by a newer card. `unanswered`: the run ended first. */
+export type CardOutcome = OrchestrationV2CardAnswer | "closed" | "unanswered";
+
 export interface OrchestratorMcpServiceShape {
   readonly capabilities: (
     scope: McpInvocationScope,
@@ -312,10 +315,10 @@ export interface OrchestratorMcpServiceShape {
     input: OrchestratorMcpRequestSecretInput,
   ) => Effect.Effect<OrchestratorMcpRequestSecretResult, OrchestratorMcpFailure>;
   /** Holds the call for the answer; once the run ends first, the answer comes as a message. */
-  readonly askUser: (
+  readonly askOnCard: (
     scope: McpInvocationScope,
-    input: OrchestratorMcpAskUserInput,
-  ) => Effect.Effect<OrchestratorMcpAskUserResult, OrchestratorMcpFailure>;
+    input: CardInput,
+  ) => Effect.Effect<CardOutcome, OrchestratorMcpFailure>;
   readonly listThreads: (
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadListInput,
@@ -1939,7 +1942,6 @@ function threadListRowsWithinBudget(
 const make = Effect.gen(function* () {
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const observe = yield* HistoryReads.HistoryReads;
-  const fileSystem = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -2542,27 +2544,6 @@ const make = Effect.gen(function* () {
         ),
       );
 
-  /** The title of the card that `requestId` withdrew, if it replaced one on its topic. */
-  const readReplacedCardTitle = (threadId: ThreadId, requestId: RuntimeRequestId) =>
-    threadManagement
-      .getThreadRecords(threadId, ["turnItems", "runtimeRequests"], {
-        turnItemTypes: ["card_request"],
-        turnItemStatuses: ["cancelled"],
-        messageRoles: [],
-      })
-      .pipe(
-        Effect.map(({ turnItems, runtimeRequests }) => {
-          const replaced = runtimeRequests.find((request) => request.replacedBy === requestId);
-          const item = turnItems.find(
-            (candidate) => "requestId" in candidate && candidate.requestId === replaced?.id,
-          );
-          return item?.title ?? undefined;
-        }),
-        Effect.mapError((error) =>
-          failure("orchestration_error", `Unable to read the cards: ${errorMessage(error)}`),
-        ),
-      );
-
   /**
    * Holds a tool call until the user answers its request. Ends with the answered record, or with
    * `ended` once the run ends or a steer replaces its root (the request belonged to that attempt).
@@ -2598,25 +2579,6 @@ const make = Effect.gen(function* () {
       yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
     }
   });
-
-  /** Where an answer's files sit on this host, which is where the asking agent runs. */
-  const attachmentPaths = (attachments: OrchestrationV2CardAnswerFiles) =>
-    Effect.forEach(attachments, (attachment) => {
-      const path = resolveAttachmentPath({ attachmentsDir, attachment });
-      if (path === null) return Effect.succeed([]);
-      return resolveExtractedTextPath(path).pipe(
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.map((extractedTextPath) => [
-          {
-            type: attachment.type,
-            name: attachment.name,
-            mimeType: attachment.mimeType,
-            path,
-            ...(extractedTextPath === undefined ? {} : { extractedTextPath }),
-          },
-        ]),
-      );
-    }).pipe(Effect.map((paths) => paths.flat()));
 
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
@@ -3620,8 +3582,8 @@ const make = Effect.gen(function* () {
       return { status, secretRef: secretRef.value };
     }),
 
-    askUser: Effect.fn("OrchestratorMcpService.askUser")(function* (scope, input) {
-      const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "ask_user");
+    askOnCard: Effect.fn("OrchestratorMcpService.askOnCard")(function* (scope, input) {
+      const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "An approval card");
       const threadId = threadScope.thread.threadId;
       const run = ThreadManagementService.latestActiveRun(parent);
       if (
@@ -3634,19 +3596,9 @@ const make = Effect.gen(function* () {
           "Asking the user requires an active run owned by this MCP provider session.",
         );
       }
-      const actionIds = input.actions.map((action) => action.id);
-      if (new Set(actionIds).size !== actionIds.length) {
-        return yield* failure("invalid_request", "Button ids must be unique.");
-      }
-      if (input.field !== undefined && input.actions.length !== 1) {
-        return yield* failure(
-          "invalid_request",
-          "A card asks one question: with a field, give one button that submits it.",
-        );
-      }
       const runId = run.id;
       const nodeId = run.rootNodeId;
-      const key = `${runId}:${yield* requestKey(input.clientRequestId)}`;
+      const key = `${runId}:${yield* random.uuidV4()}`;
       const turnItemId = TurnItemId.make(
         `turn-item:card-request:${stablePart(threadId)}:${stablePart(key)}`,
       );
@@ -3666,7 +3618,7 @@ const make = Effect.gen(function* () {
         threadId,
         requestId,
       });
-      const { replaced, waited } = yield* Effect.acquireUseRelease(
+      const waited = yield* Effect.acquireUseRelease(
         dispatch({
           type: "card_request.record",
           commandId: stableCommandId({ scope, requestKey: key, operation: "card" }),
@@ -3674,54 +3626,15 @@ const make = Effect.gen(function* () {
           runId,
           nodeId,
           turnItemId,
-          title: input.title,
-          body: input.body,
-          topic: input.topic,
-          ...(input.field === undefined ? {} : { field: input.field }),
-          actions: input.actions,
+          ...input,
         }),
-        () =>
-          Effect.all({
-            replaced: readReplacedCardTitle(threadId, requestId),
-            waited: awaitUserAnswer({ threadId, requestId, runId, nodeId }),
-          }),
-        (_, exit) =>
-          Exit.isSuccess(exit) && exit.value.waited !== "ended" ? Effect.void : release,
+        () => awaitUserAnswer({ threadId, requestId, runId, nodeId }),
+        (_, exit) => (Exit.isSuccess(exit) && exit.value !== "ended" ? Effect.void : release),
       );
-      const replacedPart = replaced === undefined ? {} : { replaced };
-      const pending = { status: "pending" as const, ...replacedPart };
-
-      const outcome = Effect.fnUntraced(function* (
-        request: OrchestrationV2RuntimeRequest | undefined,
-      ): Effect.fn.Return<OrchestratorMcpAskUserResult | undefined> {
-        if (request?.replacedBy !== undefined) return { status: "replaced" };
-        if (request?.status === "dismissed") return { status: "dismissed" };
-        const card = request?.card;
-        if (card === undefined) return undefined;
-        if (!("actionId" in card) && !("reply" in card)) {
-          return {
-            status: "answered",
-            attachments: yield* attachmentPaths(card.attachments),
-            ...replacedPart,
-          };
-        }
-        const files =
-          card.attachments === undefined
-            ? {}
-            : { attachments: yield* attachmentPaths(card.attachments) };
-        return "reply" in card
-          ? { status: "answered", reply: card.reply, ...files, ...replacedPart }
-          : {
-              status: "answered",
-              actionId: card.actionId,
-              values: card.values,
-              ...files,
-              ...replacedPart,
-            };
-      });
-      if (waited !== "ended") return (yield* outcome(waited)) ?? pending;
       // The answer may have landed before the release did.
-      return (yield* outcome(yield* readUserRequest(threadId, requestId))) ?? pending;
+      const request = waited === "ended" ? yield* readUserRequest(threadId, requestId) : waited;
+      if (request?.replacedBy !== undefined || request?.status === "dismissed") return "closed";
+      return request?.card ?? "unanswered";
     }),
 
     capabilities: Effect.fn("OrchestratorMcpService.capabilities")(function* (scope, input = {}) {
@@ -5344,6 +5257,5 @@ export const layer: Layer.Layer<
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
-  | FileSystem.FileSystem
   | SqlClient.SqlClient
 > = Layer.effect(OrchestratorMcpService, make);

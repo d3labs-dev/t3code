@@ -1746,34 +1746,6 @@ export function isQueuedProviderThreadPlaceholder(
   );
 }
 
-export const OrchestrationV2CardChoiceOption = Schema.Struct({
-  label: TrimmedNonEmptyString,
-  description: Schema.optional(TrimmedNonEmptyString),
-});
-export type OrchestrationV2CardChoiceOption = typeof OrchestrationV2CardChoiceOption.Type;
-
-const CardTextField = Schema.Struct({
-  type: Schema.Literal("text"),
-  name: TrimmedNonEmptyString,
-  label: TrimmedNonEmptyString,
-  placeholder: Schema.optional(Schema.String),
-  multiline: Schema.optional(Schema.Boolean),
-  required: Schema.optional(Schema.Boolean),
-});
-
-const CardChoiceField = Schema.Struct({
-  type: Schema.Literal("choice"),
-  name: TrimmedNonEmptyString,
-  label: TrimmedNonEmptyString,
-  options: Schema.Array(OrchestrationV2CardChoiceOption).check(Schema.isMinLength(1)),
-  multiple: Schema.optional(Schema.Boolean),
-  required: Schema.optional(Schema.Boolean),
-});
-
-/** The one input a card can ask for. A choice with `multiple` answers with a list. */
-export const OrchestrationV2CardField = Schema.Union([CardTextField, CardChoiceField]);
-export type OrchestrationV2CardField = typeof OrchestrationV2CardField.Type;
-
 export const OrchestrationV2CardAction = Schema.Struct({
   id: TrimmedNonEmptyString,
   label: TrimmedNonEmptyString,
@@ -1799,8 +1771,8 @@ const OrchestrationV2CardActionAnswer = Schema.Struct({
 });
 
 /**
- * A button pressed with the field's values, the user's own words on a card of buttons, or files
- * alone. Files can ride along with either of the first two.
+ * A button pressed, the user's own words, or files alone. Files can ride along with either of the
+ * first two. `values` is what older cards asked for in an input.
  */
 export const OrchestrationV2CardAnswer = Schema.Union([
   OrchestrationV2CardActionAnswer,
@@ -1812,7 +1784,7 @@ export const OrchestrationV2CardAnswer = Schema.Union([
 ]);
 export type OrchestrationV2CardAnswer = typeof OrchestrationV2CardAnswer.Type;
 
-/** What a card value picks: a list for a multiple choice, otherwise the trimmed text if any. */
+/** What an older card's value picks: a list, otherwise the trimmed text if any. */
 export const cardChoices = (
   value: string | ReadonlyArray<string> | undefined,
 ): ReadonlyArray<string> =>
@@ -1824,34 +1796,14 @@ export const cardChoices = (
         : [value.trim()]
       : value;
 
-/** Why `answer` does not answer a card with this field and actions, or undefined when it does. */
+/** Why `answer` does not answer a card with these actions, or undefined when it does. */
 export function cardAnswerProblem(
-  card: {
-    readonly field?: OrchestrationV2CardField | undefined;
-    readonly actions: ReadonlyArray<OrchestrationV2CardAction>;
-  },
+  card: { readonly actions: ReadonlyArray<OrchestrationV2CardAction> },
   answer: OrchestrationV2CardAnswer,
 ): string | undefined {
-  if ("reply" in answer) return undefined;
-  const { field } = card;
-  if (!("actionId" in answer)) {
-    return field?.required === true ? `"${field.label}" is required.` : undefined;
-  }
-  if (!card.actions.some((action) => action.id === answer.actionId)) {
-    return `The card has no action "${answer.actionId}".`;
-  }
-  const unknown = Object.keys(answer.values).find((name) => name !== field?.name);
-  if (unknown !== undefined) return `The card has no field "${unknown}".`;
-  if (field === undefined) return undefined;
-  const value = answer.values[field.name];
-  if (field.required === true && cardChoices(value).length === 0) {
-    return `"${field.label}" is required.`;
-  }
-  if (field.type === "text" && Array.isArray(value)) return `"${field.label}" takes text.`;
-  if (field.type === "choice" && field.multiple !== true && Array.isArray(value)) {
-    return `"${field.label}" takes one choice.`;
-  }
-  return undefined;
+  return "actionId" in answer && !card.actions.some((action) => action.id === answer.actionId)
+    ? `The card has no action "${answer.actionId}".`
+    : undefined;
 }
 
 export const OrchestrationV2LinkOutcome = Schema.Union([
@@ -2529,15 +2481,14 @@ const OrchestrationV2FeedbackRequestFields = {
 } as const;
 
 /**
- * A card an agent put in front of the user: one question, its context in Markdown, at most one
- * input, and its buttons. A newer card on the same `topic` in the thread withdraws it.
+ * A card T3 Code put in front of the user for an agent: one question, its context in Markdown and
+ * its buttons. A newer card on the same `topic` in the thread withdraws it.
  */
 const OrchestrationV2CardRequestFields = {
   type: Schema.Literal("card_request"),
   requestId: RuntimeRequestId,
   body: Schema.optional(Schema.String),
   topic: Schema.optional(TrimmedNonEmptyString),
-  field: Schema.optional(OrchestrationV2CardField),
   actions: Schema.Array(OrchestrationV2CardAction).check(Schema.isMinLength(1)),
 } as const;
 
@@ -4985,7 +4936,6 @@ const OrchestrationV2InternalCommand = Schema.Union([
     title: TrimmedNonEmptyString,
     body: TrimmedNonEmptyString,
     topic: TrimmedNonEmptyString,
-    field: OrchestrationV2CardRequestFields.field,
     actions: OrchestrationV2CardRequestFields.actions,
   }),
   /**

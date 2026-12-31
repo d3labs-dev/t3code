@@ -43,9 +43,6 @@ import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTi
 import {
   ThreadGroup,
   OrchestrationV2Actor,
-  OrchestrationV2CardAction,
-  OrchestrationV2CardField,
-  OrchestrationV2CardValues,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2FileOperation,
@@ -1277,87 +1274,6 @@ export const OrchestratorMcpRequestSecretResult = Schema.Union([
   }),
 ]);
 export type OrchestratorMcpRequestSecretResult = typeof OrchestratorMcpRequestSecretResult.Type;
-
-export const OrchestratorMcpAskUserInput = Schema.Struct({
-  title: TrimmedNonEmptyString.annotate({ description: "The one question, in one line." }),
-  body: TrimmedNonEmptyString.annotate({
-    description:
-      "Markdown context to answer without asking back: what is being decided, why now, links. Never the options again.",
-  }),
-  topic: TrimmedNonEmptyString.annotate({
-    description:
-      "Short key for what this decides, e.g. `merge-pr-418`. Your pending card on the same topic is withdrawn.",
-  }),
-  field: Schema.optional(OrchestrationV2CardField).annotate({
-    description: "The one input, when buttons can't answer. With a field, give one button.",
-  }),
-  actions: Schema.Array(OrchestrationV2CardAction)
-    .check(Schema.isMinLength(1), Schema.isMaxLength(4))
-    .annotate({
-      description:
-        "Buttons: each is an answer, or with a field the one that submits it. Dismissing the card means no.",
-    }),
-  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId).annotate({
-    description: "Retry key.",
-  }),
-});
-export type OrchestratorMcpAskUserInput = typeof OrchestratorMcpAskUserInput.Type;
-
-const AskUserReplaced = Schema.optional(Schema.String).annotate({
-  description: "Title of your pending card on this topic that this one withdrew.",
-});
-
-export const OrchestratorMcpAskUserAttachment = Schema.Struct({
-  type: Schema.Literals(["image", "file"]),
-  name: Schema.String,
-  mimeType: Schema.String,
-  path: Schema.String,
-  extractedTextPath: Schema.optional(Schema.String),
-});
-export type OrchestratorMcpAskUserAttachment = typeof OrchestratorMcpAskUserAttachment.Type;
-
-const AskUserAttachments = Schema.Array(OrchestratorMcpAskUserAttachment).annotate({
-  description:
-    "Files the user attached to the answer, such as screenshots. Open each `path` to see it.",
-});
-
-export const OrchestratorMcpAskUserResult = Schema.Union([
-  Schema.Struct({
-    status: Schema.Literal("answered"),
-    actionId: TrimmedNonEmptyString,
-    values: OrchestrationV2CardValues,
-    attachments: Schema.optional(AskUserAttachments),
-    replaced: AskUserReplaced,
-  }),
-  Schema.Struct({
-    status: Schema.Literal("answered"),
-    reply: TrimmedNonEmptyString.annotate({
-      description: "The user's own words instead of a button.",
-    }),
-    attachments: Schema.optional(AskUserAttachments),
-    replaced: AskUserReplaced,
-  }),
-  Schema.Struct({
-    status: Schema.Literal("answered"),
-    attachments: AskUserAttachments.annotate({
-      description: "The user answered with files alone. Open each `path` to see it.",
-    }),
-    replaced: AskUserReplaced,
-  }),
-  Schema.Struct({
-    status: Schema.Literal("pending").annotate({
-      description: "The run stopped waiting before an answer; it arrives as a message.",
-    }),
-    replaced: AskUserReplaced,
-  }),
-  Schema.Struct({
-    status: Schema.Literals(["dismissed", "replaced"]).annotate({
-      description:
-        "dismissed: the user dismissed it without answering; carry on and don't ask again. replaced: a newer card on this topic took its place.",
-    }),
-  }),
-]);
-export type OrchestratorMcpAskUserResult = typeof OrchestratorMcpAskUserResult.Type;
 
 export const OrchestratorMcpEnvironmentLinkInput = Schema.Struct({
   environmentId: Schema.optional(EnvironmentId).annotate({

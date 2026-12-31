@@ -287,7 +287,7 @@ export function requestDetail(item: PendingRequestItem): string | null {
     case "user_input_request":
       return oneLine(item.questions[0]?.question ?? item.title);
     case "card_request":
-      return oneLine(item.title) ?? oneLine(item.field?.label) ?? oneLine(item.body);
+      return oneLine(item.title) ?? oneLine(item.body);
     case "bot_design_request":
       return `Create Bot ${item.design.name}?`;
     case "secret_request":

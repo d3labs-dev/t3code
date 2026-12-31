@@ -63,7 +63,6 @@ import {
   type OrchestrationV2BotDesignOutcome,
   type OrchestrationV2CardAnswer,
   cardAnswerProblem,
-  cardChoices,
   isUserRequestKind,
   isQuestionKind,
   isBlockingRequest,
@@ -1237,14 +1236,7 @@ function cardAnswerText(card: CardRequestItem, answer: OrchestrationV2CardAnswer
     return `The user answered your card "${card.title}" in their own words: ${answer.reply}`;
   }
   const action = card.actions.find((candidate) => candidate.id === answer.actionId);
-  const { field } = card;
-  const chosen = field === undefined ? [] : cardChoices(answer.values[field.name]);
-  return [
-    `The user answered your card "${card.title}": ${action?.label ?? answer.actionId} (${answer.actionId}).`,
-    ...(field === undefined || chosen.length === 0
-      ? []
-      : [`- ${field.label} (${field.name}): ${chosen.join(", ")}`]),
-  ].join("\n");
+  return `The user answered your card "${card.title}": ${action?.label ?? answer.actionId} (${answer.actionId}).`;
 }
 
 // A workspace change detaches the session, which can settle the calling run at once. Queuing its
@@ -15542,7 +15534,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           type: "card_request",
           body: command.body,
           topic: command.topic,
-          ...(command.field === undefined ? {} : { field: command.field }),
           actions: command.actions,
         }),
       });

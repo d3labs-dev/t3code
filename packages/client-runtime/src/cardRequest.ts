@@ -27,7 +27,7 @@ export type CardRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: 
 
 /** The line a closed card keeps: what the user chose, or how the card ended without an answer. */
 export function cardOutcome(
-  item: Pick<CardRequestItem, "actions" | "field">,
+  item: Pick<CardRequestItem, "actions">,
   request: Pick<OrchestrationV2RuntimeRequest, "status" | "card" | "replacedBy">,
   resolve: M = mSource,
 ): { readonly answered: boolean; readonly label: string } {
@@ -70,7 +70,7 @@ export function cardOutcome(
   }
   const { actionId, values } = request.card;
   const action = item.actions.find((candidate) => candidate.id === actionId)?.label ?? actionId;
-  const picked = item.field === undefined ? [] : cardChoices(values[item.field.name]);
+  const picked = Object.values(values).flatMap(cardChoices);
   return {
     answered: true,
     label: [

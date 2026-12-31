@@ -592,29 +592,6 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
-    case "ask-user": {
-      const count = selected.length;
-      label = done
-        ? resolve(
-            msg`${plural(
-              { count },
-              {
-                one: part`Asked the user ${{ count }} question`,
-                other: part`Asked the user ${{ count }} questions`,
-              },
-            )}`,
-          )
-        : resolve(
-            msg`${plural(
-              { count },
-              {
-                one: part`Tried to ask the user ${{ count }} question`,
-                other: part`Tried to ask the user ${{ count }} questions`,
-              },
-            )}`,
-          );
-      break;
-    }
     case "secret-request": {
       const count = selected.length;
       label = done

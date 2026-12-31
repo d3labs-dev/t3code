@@ -17,7 +17,6 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import { CARD_QUESTION_ID } from "@t3tools/contracts/cardQuestions";
 import type { ChatImageAttachment } from "@t3tools/contracts/chatAttachment";
-import type { OrchestratorMcpAskUserInput } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
@@ -50,35 +49,21 @@ import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 const instanceId = ProviderInstanceId.make("codex");
 const driver = ProviderDriverKind.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
-const threadId = ThreadId.make("thread:ask-user");
-const runId = RunId.make("run:ask-user");
-const rootNode = NodeId.make("node:ask-user:root");
-const sessionId = ProviderSessionId.make("session:ask-user");
-const providerThreadId = ProviderThreadId.make("provider-thread:ask-user");
-const attemptId = RunAttemptId.make("attempt:ask-user");
+const threadId = ThreadId.make("thread:approval-card");
+const runId = RunId.make("run:approval-card");
+const rootNode = NodeId.make("node:approval-card:root");
+const sessionId = ProviderSessionId.make("session:approval-card");
+const providerThreadId = ProviderThreadId.make("provider-thread:approval-card");
+const attemptId = RunAttemptId.make("attempt:approval-card");
 const now = DateTime.makeUnsafe("2026-11-30T10:00:00.000Z");
 const scope: McpInvocationScope = {
-  environmentId: "environment:ask-user" as McpInvocationScope["environmentId"],
-  requestNamespace: "provider-session:ask-user",
+  environmentId: "environment:approval-card" as McpInvocationScope["environmentId"],
+  requestNamespace: "provider-session:approval-card",
   thread: { threadId, providerSessionId: sessionId, providerInstanceId: instanceId },
   client: undefined,
   capabilities: new Set(["orchestration"]),
   issuedAt: 1,
 };
-const form = {
-  title: "Who joins the design review?",
-  body: "The review is Thursday; pick everyone who should see the mockups first.",
-  topic: "design-review",
-  field: {
-    type: "choice",
-    name: "who",
-    label: "Who",
-    options: [{ label: "Navani" }, { label: "Shallan" }],
-    multiple: true,
-    required: true,
-  },
-  actions: [{ id: "send", label: "Send", primary: true }],
-} satisfies OrchestratorMcpAskUserInput;
 const mergeCard = {
   title: "Merge #418?",
   body: "CI is still running on #418.",
@@ -87,7 +72,7 @@ const mergeCard = {
     { id: "merge", label: "Merge", primary: true },
     { id: "wait", label: "Wait" },
   ],
-} satisfies OrchestratorMcpAskUserInput;
+} satisfies OrchestratorMcpService.CardInput;
 
 const adapter = {
   instanceId,
@@ -102,13 +87,13 @@ const orchestration = Layer.mergeAll(
   ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(database)),
   EffectOutbox.layer.pipe(Layer.provide(database)),
   ProviderReplayHarness.layerWithRegistry(
-    { name: "ask-user" },
+    { name: "approval-card" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
     { databaseLayer: database, runEffectWorker: false },
   ),
 );
 
-/** The MCP service over the real orchestrator: what an agent's `ask_user` call reaches. */
+/** The MCP service over the real orchestrator. */
 const mcpService = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   return yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
@@ -124,7 +109,7 @@ const mcpService = Effect.gen(function* () {
               dispatch: (command) => orchestrator.dispatch(command),
             }),
             ServerSettings.layerTest(),
-            ServerConfig.layerTest(process.cwd(), { prefix: "t3-ask-user-" }).pipe(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-approval-card-" }).pipe(
               Layer.provide(NodeServices.layer),
             ),
             Layer.mock(ProviderRegistry.ProviderRegistry)({}),
@@ -148,10 +133,10 @@ const seedRunningThread = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   yield* orchestrator.dispatch({
     type: "thread.create",
-    commandId: CommandId.make("create-ask-user"),
+    commandId: CommandId.make("create-approval-card"),
     threadId,
-    projectId: ProjectId.make("project:ask-user"),
-    title: "Ask user",
+    projectId: ProjectId.make("project:approval-card"),
+    title: "Approval card",
     modelSelection,
     runtimeMode: "full-access",
     interactionMode: "default",
@@ -161,7 +146,7 @@ const seedRunningThread = Effect.gen(function* () {
     creationSource: "web",
   });
   yield* projections.apply({
-    id: EventId.make("ask-user:provider-thread"),
+    id: EventId.make("approval-card:provider-thread"),
     type: "provider-thread.updated",
     threadId,
     occurredAt: now,
@@ -184,7 +169,7 @@ const seedRunningThread = Effect.gen(function* () {
     },
   });
   yield* projections.apply({
-    id: EventId.make("ask-user:root-node"),
+    id: EventId.make("approval-card:root-node"),
     type: "node.updated",
     threadId,
     occurredAt: now,
@@ -207,7 +192,7 @@ const seedRunningThread = Effect.gen(function* () {
     },
   });
   yield* projections.apply({
-    id: EventId.make("ask-user:run"),
+    id: EventId.make("approval-card:run"),
     type: "run.created",
     threadId,
     occurredAt: now,
@@ -218,7 +203,7 @@ const seedRunningThread = Effect.gen(function* () {
       providerInstanceId: instanceId,
       modelSelection,
       providerThreadId,
-      userMessageId: MessageId.make("message:ask-user"),
+      userMessageId: MessageId.make("message:approval-card"),
       rootNodeId: rootNode,
       activeAttemptId: attemptId,
       status: "running",
@@ -230,7 +215,7 @@ const seedRunningThread = Effect.gen(function* () {
     },
   });
   yield* projections.apply({
-    id: EventId.make("ask-user:session"),
+    id: EventId.make("approval-card:session"),
     type: "provider-session.attached",
     threadId,
     occurredAt: now,
@@ -248,7 +233,7 @@ const seedRunningThread = Effect.gen(function* () {
     },
   });
   yield* projections.apply({
-    id: EventId.make("ask-user:attempt"),
+    id: EventId.make("approval-card:attempt"),
     type: "run-attempt.created",
     threadId,
     occurredAt: now,
@@ -267,12 +252,12 @@ const seedRunningThread = Effect.gen(function* () {
     },
   });
   yield* projections.apply({
-    id: EventId.make("ask-user:turn"),
+    id: EventId.make("approval-card:turn"),
     type: "provider-turn.updated",
     threadId,
     occurredAt: now,
     payload: {
-      id: ProviderTurnId.make("provider-turn:ask-user"),
+      id: ProviderTurnId.make("provider-turn:approval-card"),
       providerThreadId,
       nodeId: rootNode,
       runAttemptId: attemptId,
@@ -311,7 +296,7 @@ const respond = (
 
 const screenshot: ChatImageAttachment = {
   type: "image",
-  id: "thread-ask-user-screenshot",
+  id: "thread-approval-card-screenshot",
   name: "failing-build.png",
   mimeType: "image/png",
   sizeBytes: 2048,
@@ -320,22 +305,18 @@ const screenshot: ChatImageAttachment = {
 /** Lets a held call record its card and reach its first wait. */
 const settle = TestClock.adjust(Duration.millis(1));
 
-it.effect("a card holds the run and answers it in the same run, Other as a list", () =>
+it.effect("a card holds the run and answers it in the same run", () =>
   Effect.gen(function* () {
     yield* seedRunningThread;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const service = yield* mcpService;
-    const call = yield* service.askUser(scope, form).pipe(Effect.forkChild);
+    const call = yield* service.askOnCard(scope, mergeCard).pipe(Effect.forkChild);
     yield* settle;
     const request = (yield* cardRequest)!;
     assert.deepEqual(request.responseCapability, { type: "held" });
-    yield* respond(request.id, "Kaladin");
+    yield* respond(request.id, "merge");
     yield* TestClock.adjust(Duration.seconds(1));
-    assert.deepEqual(yield* Fiber.join(call), {
-      status: "answered",
-      actionId: "send",
-      values: { who: ["Kaladin"] },
-    });
+    assert.deepEqual(yield* Fiber.join(call), { actionId: "merge", values: {} });
     const { runs, messages } = yield* orchestrator.getThreadRecords(threadId, ["runs", "messages"]);
     assert.deepEqual(
       runs.map(({ id, status }) => ({ id, status })),
@@ -349,14 +330,11 @@ it.effect("a card of buttons takes the user's own words as the answer", () =>
   Effect.gen(function* () {
     yield* seedRunningThread;
     const service = yield* mcpService;
-    const call = yield* service.askUser(scope, mergeCard).pipe(Effect.forkChild);
+    const call = yield* service.askOnCard(scope, mergeCard).pipe(Effect.forkChild);
     yield* settle;
     yield* respond((yield* cardRequest)!.id, "Wait for the e2e run");
     yield* TestClock.adjust(Duration.seconds(1));
-    assert.deepEqual(yield* Fiber.join(call), {
-      status: "answered",
-      reply: "Wait for the e2e run",
-    });
+    assert.deepEqual(yield* Fiber.join(call), { reply: "Wait for the e2e run" });
   }).pipe(Effect.provide(orchestration)),
 );
 
@@ -365,7 +343,7 @@ it.effect("dismissing a card answers the waiting call with dismissed and closes 
     yield* seedRunningThread;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const service = yield* mcpService;
-    const call = yield* service.askUser(scope, form).pipe(Effect.forkChild);
+    const call = yield* service.askOnCard(scope, mergeCard).pipe(Effect.forkChild);
     yield* settle;
     const request = (yield* cardRequest)!;
     yield* orchestrator.dispatch({
@@ -375,7 +353,7 @@ it.effect("dismissing a card answers the waiting call with dismissed and closes 
       requestId: request.id,
     });
     yield* TestClock.adjust(Duration.seconds(1));
-    assert.deepEqual(yield* Fiber.join(call), { status: "dismissed" });
+    assert.deepEqual(yield* Fiber.join(call), "closed");
     assert.equal((yield* cardRequest)?.status, "dismissed");
     const shell = yield* orchestrator.getThreadShell(threadId);
     assert.deepEqual(shell?.pendingRequests, []);
@@ -386,7 +364,7 @@ it.effect("a card outlives the run that asked, and its later answer wakes the ag
   Effect.gen(function* () {
     yield* seedRunningThread;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const call = yield* (yield* mcpService).askUser(scope, mergeCard).pipe(Effect.forkChild);
+    const call = yield* (yield* mcpService).askOnCard(scope, mergeCard).pipe(Effect.forkChild);
     yield* settle;
     yield* orchestrator.dispatch({
       type: "run.interrupt",
@@ -395,7 +373,7 @@ it.effect("a card outlives the run that asked, and its later answer wakes the ag
       runId,
     });
     yield* TestClock.adjust(Duration.seconds(1));
-    assert.deepEqual(yield* Fiber.join(call), { status: "pending" });
+    assert.deepEqual(yield* Fiber.join(call), "unanswered");
     const shell = yield* orchestrator.getThreadShell(threadId);
     assert.deepEqual(
       shell?.pendingRequests.map(({ kind, blocking }) => ({ kind, blocking })),
@@ -418,21 +396,18 @@ it.effect("a newer card on the same topic withdraws the pending one, and both as
     yield* seedRunningThread;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const service = yield* mcpService;
-    const first = yield* service
-      .askUser(scope, { ...mergeCard, clientRequestId: "merge-1" })
-      .pipe(Effect.forkChild);
+    const first = yield* service.askOnCard(scope, mergeCard).pipe(Effect.forkChild);
     yield* settle;
     const second = yield* service
-      .askUser(scope, {
+      .askOnCard(scope, {
         ...mergeCard,
         title: "Merge #418 now that CI is green?",
-        clientRequestId: "merge-2",
       })
       .pipe(Effect.forkChild);
     yield* settle;
     yield* TestClock.adjust(Duration.seconds(1));
 
-    assert.deepEqual(yield* Fiber.join(first), { status: "replaced" });
+    assert.deepEqual(yield* Fiber.join(first), "closed");
     const { runtimeRequests } = yield* orchestrator.getThreadRecords(threadId, ["runtimeRequests"]);
     const [older, newer] = runtimeRequests.filter((request) => request.kind === "card");
     assert.equal(older?.status, "cancelled");
@@ -446,40 +421,7 @@ it.effect("a newer card on the same topic withdraws the pending one, and both as
 
     yield* respond(newer!.id, "merge");
     yield* TestClock.adjust(Duration.seconds(1));
-    assert.deepEqual(yield* Fiber.join(second), {
-      status: "answered",
-      actionId: "merge",
-      values: {},
-      replaced: mergeCard.title,
-    });
-  }).pipe(Effect.provide(orchestration)),
-);
-
-it.effect("rejects a blank answer or a missing required field", () =>
-  Effect.gen(function* () {
-    yield* seedRunningThread;
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const service = yield* mcpService;
-    yield* service.askUser(scope, { ...form, clientRequestId: "form" }).pipe(Effect.forkChild);
-    yield* settle;
-    yield* service
-      .askUser(scope, { ...mergeCard, clientRequestId: "merge" })
-      .pipe(Effect.forkChild);
-    yield* settle;
-    yield* TestClock.adjust(Duration.seconds(1));
-    const { runtimeRequests } = yield* orchestrator.getThreadRecords(threadId, ["runtimeRequests"]);
-    const [formRequest, mergeRequest] = runtimeRequests.filter(
-      (request) => request.kind === "card",
-    );
-    const noOne = yield* respond(formRequest!.id, " ", 1).pipe(Effect.flip);
-    const blank = yield* respond(mergeRequest!.id, " ", 2).pipe(Effect.flip);
-    assert.instanceOf(noOne, Orchestrator.OrchestratorDispatchError);
-    assert.instanceOf(blank, Orchestrator.OrchestratorDispatchError);
-    const after = yield* orchestrator.getThreadRecords(threadId, ["runtimeRequests"]);
-    assert.deepEqual(
-      after.runtimeRequests.map(({ status }) => status),
-      ["pending", "pending"],
-    );
+    assert.deepEqual(yield* Fiber.join(second), { actionId: "merge", values: {} });
   }).pipe(Effect.provide(orchestration)),
 );
 
@@ -489,7 +431,7 @@ it.effect(
     Effect.gen(function* () {
       yield* seedRunningThread;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const call = yield* (yield* mcpService).askUser(scope, mergeCard).pipe(Effect.forkChild);
+      const call = yield* (yield* mcpService).askOnCard(scope, mergeCard).pipe(Effect.forkChild);
       yield* settle;
       const wakeMessageId = MessageId.make("message:wake");
       yield* orchestrator.dispatch({
@@ -514,7 +456,7 @@ it.effect(
       assert.deepEqual(asking, {
         id: runId,
         status: "running",
-        userMessageId: MessageId.make("message:ask-user"),
+        userMessageId: MessageId.make("message:approval-card"),
       });
       assert.deepEqual(
         { status: wake?.status, userMessageId: wake?.userMessageId },
@@ -526,11 +468,7 @@ it.effect(
 
       yield* respond((yield* cardRequest)!.id, "merge");
       yield* TestClock.adjust(Duration.seconds(1));
-      assert.deepEqual(yield* Fiber.join(call), {
-        status: "answered",
-        actionId: "merge",
-        values: {},
-      });
+      assert.deepEqual(yield* Fiber.join(call), { actionId: "merge", values: {} });
       assert.deepEqual(yield* runs, [asking, wake]);
     }).pipe(Effect.provide(orchestration)),
 );
@@ -539,7 +477,7 @@ it.effect("an answer given before the waiting call sees its run end reaches the 
   Effect.gen(function* () {
     yield* seedRunningThread;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const call = yield* (yield* mcpService).askUser(scope, mergeCard).pipe(Effect.forkChild);
+    const call = yield* (yield* mcpService).askOnCard(scope, mergeCard).pipe(Effect.forkChild);
     yield* settle;
     yield* orchestrator.dispatch({
       type: "run.interrupt",
@@ -562,7 +500,7 @@ it.effect("archiving the thread closes a waiting card, and the call does not hea
   Effect.gen(function* () {
     yield* seedRunningThread;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const call = yield* (yield* mcpService).askUser(scope, mergeCard).pipe(Effect.forkChild);
+    const call = yield* (yield* mcpService).askOnCard(scope, mergeCard).pipe(Effect.forkChild);
     yield* settle;
     yield* orchestrator.dispatch({
       type: "thread.archive",
@@ -570,30 +508,12 @@ it.effect("archiving the thread closes a waiting card, and the call does not hea
       threadId,
     });
     yield* TestClock.adjust(Duration.seconds(1));
-    assert.deepEqual(yield* Fiber.join(call), { status: "pending" });
+    assert.deepEqual(yield* Fiber.join(call), "unanswered");
 
     const { turnItems } = yield* orchestrator.getThreadRecords(threadId, ["turnItems"]);
     const card = turnItems.find((item) => item.type === "card_request");
     assert.equal(card?.status, "cancelled");
     assert.equal((yield* cardRequest)?.status, "cancelled");
-  }).pipe(Effect.provide(orchestration)),
-);
-
-it.effect("a screenshot pasted into the answer reaches the waiting agent as a path", () =>
-  Effect.gen(function* () {
-    yield* seedRunningThread;
-    const call = yield* (yield* mcpService).askUser(scope, mergeCard).pipe(Effect.forkChild);
-    yield* settle;
-    yield* respond((yield* cardRequest)!.id, "Wait, CI broke", 1, [screenshot]);
-    yield* TestClock.adjust(Duration.seconds(1));
-    const result = yield* Fiber.join(call);
-    assert.deepInclude(result, { status: "answered", reply: "Wait, CI broke" });
-    const attachments = "attachments" in result ? result.attachments : [];
-    assert.deepEqual(
-      attachments?.map(({ type, name, mimeType }) => ({ type, name, mimeType })),
-      [{ type: "image", name: "failing-build.png", mimeType: "image/png" }],
-    );
-    assert.isTrue(attachments?.[0]?.path.endsWith("/thread-ask-user-screenshot.png"));
   }).pipe(Effect.provide(orchestration)),
 );
 
@@ -603,7 +523,7 @@ it.effect(
     Effect.gen(function* () {
       yield* seedRunningThread;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const call = yield* (yield* mcpService).askUser(scope, mergeCard).pipe(Effect.forkChild);
+      const call = yield* (yield* mcpService).askOnCard(scope, mergeCard).pipe(Effect.forkChild);
       yield* settle;
       yield* orchestrator.dispatch({
         type: "run.interrupt",
@@ -612,7 +532,7 @@ it.effect(
         runId,
       });
       yield* TestClock.adjust(Duration.seconds(1));
-      assert.deepEqual(yield* Fiber.join(call), { status: "pending" });
+      assert.deepEqual(yield* Fiber.join(call), "unanswered");
 
       yield* respond((yield* cardRequest)!.id, "", 1, [screenshot]);
       assert.deepEqual((yield* cardRequest)?.card, { attachments: [screenshot] });
