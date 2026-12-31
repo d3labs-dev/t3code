@@ -45,26 +45,6 @@
   "ab38abde055d459c": "Vérifications de NOW et MEMORY",
   "f510356291976f4f": "Annuler les modifications",
   "6789c62137462fad": "Les notes ont changé depuis, l'annulation n'est donc plus possible. Vous pouvez copier l'ancien texte.",
-  "e583ceb50ad7d9b7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["A posé ", ["count"], " question à l’utilisateur"],
-        "other": ["A posé ", ["count"], " questions à l’utilisateur"]
-      }
-    ]
-  ],
-  "0fd34c7c766767f3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["A tenté de poser ", ["count"], " question à l’utilisateur"],
-        "other": ["A tenté de poser ", ["count"], " questions à l’utilisateur"]
-      }
-    ]
-  ],
   "5a6f5aa8f3765ba9": [
     [
       "status",

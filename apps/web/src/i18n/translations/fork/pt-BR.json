@@ -44,26 +44,6 @@
   "ab38abde055d459c": "Verificações de NOW e MEMORY",
   "f510356291976f4f": "Desfazer",
   "6789c62137462fad": "As notas mudaram desde então, por isso não é possível desfazer. Você pode copiar o texto antigo.",
-  "e583ceb50ad7d9b7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Fez ", ["count"], " pergunta ao usuário"],
-        "other": ["Fez ", ["count"], " perguntas ao usuário"]
-      }
-    ]
-  ],
-  "0fd34c7c766767f3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentou fazer ", ["count"], " pergunta ao usuário"],
-        "other": ["Tentou fazer ", ["count"], " perguntas ao usuário"]
-      }
-    ]
-  ],
   "5a6f5aa8f3765ba9": [
     [
       "status",

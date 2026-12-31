@@ -114,26 +114,6 @@
     ["size"],
     "). Das Android-Installationsprogramm öffnet sich, sobald der Download fertig ist."
   ],
-  "e583ceb50ad7d9b7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Nutzer ", ["count"], " Frage gestellt"],
-        "other": ["Nutzer ", ["count"], " Fragen gestellt"]
-      }
-    ]
-  ],
-  "0fd34c7c766767f3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, dem Nutzer ", ["count"], " Frage zu stellen"],
-        "other": ["Versucht, dem Nutzer ", ["count"], " Fragen zu stellen"]
-      }
-    ]
-  ],
   "5a6f5aa8f3765ba9": [
     [
       "status",

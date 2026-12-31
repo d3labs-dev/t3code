@@ -9,7 +9,6 @@ import {
 } from "@t3tools/contracts/bot";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
-  cardChoices,
   isCompactionCommandMessage,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
@@ -188,9 +187,7 @@ const cardAnswer = (card: Card, answer: OrchestrationV2RuntimeRequest["card"]) =
   if (answer === undefined) return null;
   if ("reply" in answer) return answer.reply;
   if (!("actionId" in answer)) return "(attached files)";
-  const label = card.actions.find(({ id }) => id === answer.actionId)?.label ?? answer.actionId;
-  const chosen = card.field === undefined ? [] : cardChoices(answer.values[card.field.name]);
-  return [label, ...chosen].join(": ");
+  return card.actions.find(({ id }) => id === answer.actionId)?.label ?? answer.actionId;
 };
 
 const cardEntries = (

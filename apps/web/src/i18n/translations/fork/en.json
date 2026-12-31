@@ -44,26 +44,6 @@
   "ab38abde055d459c": "Checks of NOW and MEMORY",
   "f510356291976f4f": "Undo",
   "6789c62137462fad": "The notes have changed since, so this can't be undone. You can copy the old text.",
-  "e583ceb50ad7d9b7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Asked the user ", ["count"], " question"],
-        "other": ["Asked the user ", ["count"], " questions"]
-      }
-    ]
-  ],
-  "0fd34c7c766767f3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tried to ask the user ", ["count"], " question"],
-        "other": ["Tried to ask the user ", ["count"], " questions"]
-      }
-    ]
-  ],
   "5a6f5aa8f3765ba9": [
     [
       "status",

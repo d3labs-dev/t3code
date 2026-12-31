@@ -113,26 +113,6 @@
     ["size"],
     "). Android's installer opens when the download finishes."
   ],
-  "e583ceb50ad7d9b7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Asked the user ", ["count"], " question"],
-        "other": ["Asked the user ", ["count"], " questions"]
-      }
-    ]
-  ],
-  "0fd34c7c766767f3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tried to ask the user ", ["count"], " question"],
-        "other": ["Tried to ask the user ", ["count"], " questions"]
-      }
-    ]
-  ],
   "5a6f5aa8f3765ba9": [
     [
       "status",

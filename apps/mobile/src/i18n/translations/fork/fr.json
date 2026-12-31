@@ -114,26 +114,6 @@
     ["size"],
     "). Le programme d'installation d'Android s'ouvre à la fin du téléchargement."
   ],
-  "e583ceb50ad7d9b7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["A posé ", ["count"], " question à l’utilisateur"],
-        "other": ["A posé ", ["count"], " questions à l’utilisateur"]
-      }
-    ]
-  ],
-  "0fd34c7c766767f3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["A tenté de poser ", ["count"], " question à l’utilisateur"],
-        "other": ["A tenté de poser ", ["count"], " questions à l’utilisateur"]
-      }
-    ]
-  ],
   "5a6f5aa8f3765ba9": [
     [
       "status",

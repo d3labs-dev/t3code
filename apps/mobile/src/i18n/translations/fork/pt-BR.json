@@ -114,26 +114,6 @@
     ["size"],
     "). O instalador do Android abre quando o download termina."
   ],
-  "e583ceb50ad7d9b7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Fez ", ["count"], " pergunta ao usuário"],
-        "other": ["Fez ", ["count"], " perguntas ao usuário"]
-      }
-    ]
-  ],
-  "0fd34c7c766767f3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentou fazer ", ["count"], " pergunta ao usuário"],
-        "other": ["Tentou fazer ", ["count"], " perguntas ao usuário"]
-      }
-    ]
-  ],
   "5a6f5aa8f3765ba9": [
     [
       "status",

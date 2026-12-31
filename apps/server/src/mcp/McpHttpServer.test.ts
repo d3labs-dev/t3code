@@ -2412,7 +2412,6 @@ it.effect("a lead lists and calls only lead tools, and a Bot's lead the Bot tool
       const LeadToolkit = Toolkit.make(...[...LEAD_TOOLS].map(stub));
       const OtherToolkit = Toolkit.make(
         ...Object.values(BotsToolkit.tools),
-        OrchestratorToolkit.tools.ask_user,
         ProjectToolkit.tools.t3_thread_launch,
       );
       const declines = McpToolAccess.reads(() =>
@@ -2438,7 +2437,6 @@ it.effect("a lead lists and calls only lead tools, and a Bot's lead the Bot tool
               bot_update: declines,
               bot_skill: declines,
               bot_search_history: declines,
-              ask_user: declines,
               t3_thread_launch: declines,
             }),
           ),
@@ -2518,7 +2516,6 @@ it.effect("a lead lists and calls only lead tools, and a Bot's lead the Bot tool
         [lead, "delegate_task", undefined],
         [lead, "bot_list", LEAD_TOOL_REFUSAL],
         [botLead, "bot_list", undefined],
-        [botLead, "ask_user", LEAD_TOOL_REFUSAL],
         [botLead, "t3_thread_launch", LEAD_TOOL_REFUSAL],
       ] as const) {
         expect(yield* caller.refusal(name), name).toBe(refusal);

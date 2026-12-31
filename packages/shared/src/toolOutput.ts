@@ -378,7 +378,6 @@ export function messageSentByToolItem(item: {
 
 /** Tools whose successful call shows a card as its own turn item, and which calls show one. */
 const CARD_TOOLS: Readonly<Record<string, (input: unknown) => boolean>> = {
-  ask_user: () => true,
   bot_create: () => true,
   // A secret the user already pasted is saved straight to a file, with no card.
   request_secret: (input) => !Predicate.isObject(input) || input.value === undefined,

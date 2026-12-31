@@ -49,26 +49,6 @@
   "ab38abde055d459c": "Revisiones de NOW y MEMORY",
   "f510356291976f4f": "Deshacer",
   "6789c62137462fad": "Las notas han cambiado desde entonces, así que esto no se puede deshacer. Puedes copiar el texto anterior.",
-  "e583ceb50ad7d9b7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Hizo ", ["count"], " pregunta al usuario"],
-        "other": ["Hizo ", ["count"], " preguntas al usuario"]
-      }
-    ]
-  ],
-  "0fd34c7c766767f3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Intentó hacer ", ["count"], " pregunta al usuario"],
-        "other": ["Intentó hacer ", ["count"], " preguntas al usuario"]
-      }
-    ]
-  ],
   "5a6f5aa8f3765ba9": [
     [
       "status",

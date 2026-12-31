@@ -334,7 +334,7 @@ const askOnCard = Effect.fn("mcp.askOnCard")(function* (
 ) {
   const scope = yield* McpInvocationContext.McpInvocationContext;
   const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
-  const outcome = yield* orchestrator.askUser(scope, {
+  const outcome = yield* orchestrator.askOnCard(scope, {
     title: `Approve this change from ${botChange.bot.name}?`,
     body: botChangeCardBody(botChange),
     topic,
@@ -344,11 +344,12 @@ const askOnCard = Effect.fn("mcp.askOnCard")(function* (
       { id: "approve", label: "Approve" },
     ],
   });
-  if (outcome.status === "pending") return "unconfirmed" as const;
-  if (outcome.status === "answered" && "reply" in outcome) {
+  if (outcome === "unanswered") return "unconfirmed" as const;
+  if (outcome === "closed") return "declined" as const;
+  if ("reply" in outcome) {
     return yield* capabilityDenied(`Not approved. The user replied: "${outcome.reply}"`);
   }
-  return outcome.status === "answered" && "actionId" in outcome && outcome.actionId === "approve"
+  return "actionId" in outcome && outcome.actionId === "approve"
     ? ("accepted" as const)
     : ("declined" as const);
 });

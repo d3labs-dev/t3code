@@ -14,10 +14,6 @@ import type {
   OrchestrationV2InternalCommand,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import type {
-  OrchestratorMcpAskUserInput,
-  OrchestratorMcpAskUserResult,
-} from "@t3tools/contracts/orchestratorMcp";
 import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -161,7 +157,7 @@ const withBotTools = <A, E>(
     readonly proposed: ReadonlyArray<BotDesignRecord>;
     readonly launched: ReadonlyArray<string>;
     /** The cards T3 Code posted itself. */
-    readonly cards: ReadonlyArray<OrchestratorMcpAskUserInput>;
+    readonly cards: ReadonlyArray<OrchestratorMcpService.CardInput>;
     /** The Bot folders on disk. */
     readonly folders: Effect.Effect<ReadonlyArray<string>>;
   }) => Effect.Effect<
@@ -178,10 +174,10 @@ const withBotTools = <A, E>(
     | Path.Path
     | Scope.Scope
   >,
-  cardAnswers: ReadonlyArray<OrchestratorMcpAskUserResult> = [],
+  cardAnswers: ReadonlyArray<OrchestratorMcpService.CardOutcome> = [],
 ) =>
   Effect.gen(function* () {
-    const cards: Array<OrchestratorMcpAskUserInput> = [];
+    const cards: Array<OrchestratorMcpService.CardInput> = [];
     const fileSystem = yield* FileSystem.FileSystem;
     const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-tools-" });
     const sent: Array<ThreadManagement.ThreadManagementSendInput> = [];
@@ -239,8 +235,8 @@ const withBotTools = <A, E>(
               }),
           }),
           Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({
-            askUser: (_scope, input) =>
-              Effect.sync(() => cardAnswers[cards.push(input) - 1] ?? { status: "dismissed" }),
+            askOnCard: (_scope, input) =>
+              Effect.sync(() => cardAnswers[cards.push(input) - 1] ?? "closed"),
           }),
           Layer.mock(ProviderRegistry.ProviderRegistry)({
             getProviders: Effect.succeed(providers),
@@ -871,11 +867,11 @@ it.effect("asks on T3 Code's own card when the provider would never show the app
         expect(client.asked).toEqual([]);
       }),
     [
-      { status: "answered", actionId: "decline", values: {} },
-      { status: "answered", actionId: "decline", values: {} },
-      { status: "answered", reply: "Shorter please" },
-      { status: "pending" },
-      { status: "answered", actionId: "approve", values: {} },
+      { actionId: "decline", values: {} },
+      { actionId: "decline", values: {} },
+      { reply: "Shorter please" },
+      "unanswered",
+      { actionId: "approve", values: {} },
     ],
   ),
 );
