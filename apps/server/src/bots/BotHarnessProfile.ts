@@ -200,7 +200,7 @@ const setupSections = ({ bot, documents, roster, peers, openTasks }: BotSetup) =
   tasks: openTasksSection(bot, openTasks, peers),
 });
 
-export const buildBotHarnessProfile = (
+const buildBotHarnessProfile = (
   input: BotSetup & { readonly skillPlugin: BotSkillPlugin | undefined },
 ): BotHarnessProfile => {
   const { bot } = input;

@@ -191,9 +191,9 @@ const makeTestLayer = () => {
     }),
   );
   return Layer.mergeAll(
-    McpHttpServer.layerOrchestratorToolkit.pipe(Layer.provide(McpToolAccessTestkit.layerNoBots)),
+    McpHttpServer.layerOrchestratorToolkit,
     McpHttpServer.layerThreadToolkit.pipe(Layer.provide(McpToolAccessTestkit.layerNoBots)),
-    McpHttpServer.layerProjectRegistration.pipe(Layer.provide(McpToolAccessTestkit.layerNoBots)),
+    McpHttpServer.layerProjectRegistration,
   ).pipe(
     Layer.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -478,60 +478,6 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       // Reads are not fenced.
       const read = yield* call(laptop, "t3_thread_read", { threadId: users });
       assert.equal(read.isError, false);
-    }),
-  );
-
-  it.effect("a Bot's coding thread shares no group with its chat", () =>
-    Effect.gen(function* () {
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const chat = ThreadId.make("thread:bot-chat");
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        commandId: CommandId.make("create:bot-chat"),
-        threadId: chat,
-        projectId,
-        title: "Demo Helper",
-        modelSelection: { instanceId, model: "gpt-5" },
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        createdBy: "user",
-        creationSource: "web",
-      });
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("start:bot-chat"),
-        threadId: chat,
-        messageId: MessageId.make("message:bot-chat"),
-        text: "Fix the login.",
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
-      });
-      const coding = yield* launch(
-        {
-          environmentId: EnvironmentId.make("environment:box"),
-          requestNamespace: "session:bot-chat",
-          thread: { threadId: chat, providerSessionId: "session", providerInstanceId: instanceId },
-          client: undefined,
-          bot: true,
-          capabilities: new Set(["orchestration"]),
-          issuedAt: 0,
-          threadGroups: true,
-        },
-        "Fix the login",
-      );
-      const shells = yield* Effect.forEach([chat, coding], projections.getThreadShell);
-      assert.deepEqual(
-        shells.map((shell) => [shell?.id, shell?.group ?? null]),
-        [
-          [chat, null],
-          [coding, null],
-        ],
-      );
     }),
   );
 

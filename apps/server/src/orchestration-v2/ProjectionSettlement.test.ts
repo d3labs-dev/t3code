@@ -265,20 +265,17 @@ it.effect(
           pendingBackgroundTasks: [{ taskId: "running-task", kind: "subagent" }],
         },
       });
-      // A scheduled check's blank reply is quiet; a report is not. A Bot's NO_REPLY announces
-      // nothing either, but must not settle the Bot's chat.
+      // A scheduled check's blank reply is quiet; a report is not.
       const checks = new Map<string, ThreadId>();
-      for (const [name, reply, note = ""] of [
+      for (const [name, reply] of [
         ["quiet-check", " \n\t "],
         ["reported-check", "Host is offline."],
-        ["no-reply-check", "**NO_REPLY**", "Every host is up."],
       ] as const) {
         const threadId = yield* createThread(name);
         const runId = yield* createRun(threadId);
         checks.set(name, threadId);
         for (const [id, role, text] of [
           [`message:${runId}`, "user", "Report outages only."],
-          [`message:${runId}:note`, "assistant", note],
           [`message:${runId}:reply`, "assistant", reply],
         ] as const) {
           yield* store.apply({
@@ -346,8 +343,10 @@ it.effect(
         const memory = ProjectionStore.threadShellFromProjection(
           yield* store.getThreadProjection(candidate.id),
         );
-        const quiet = candidate.latestRunQuiet || candidate.id === checks.get("no-reply-check");
-        assert.deepEqual([expected.latestRunQuiet, memory.latestRunQuiet], [quiet, quiet]);
+        assert.deepEqual(
+          [expected.latestRunQuiet, memory.latestRunQuiet],
+          [candidate.latestRunQuiet, candidate.latestRunQuiet],
+        );
         const settings = {
           pullRequest: null,
           nowMs: DateTime.toEpochMillis(now),

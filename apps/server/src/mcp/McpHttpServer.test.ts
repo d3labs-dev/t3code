@@ -66,6 +66,7 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
+import { LEAD_TOOL_REFUSAL, LEAD_TOOLS } from "./leadTools.ts";
 import * as McpClientInput from "./McpClientInput.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -75,6 +76,7 @@ import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
+import { BotsToolkit } from "./toolkits/bots/tools.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
@@ -315,7 +317,6 @@ const layerRecordingTools = (calls: Array<unknown>) => {
     }),
   ).pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provide(McpToolAccessTestkit.layerNoBots),
     Layer.provide(layerLiveThreadShell),
     Layer.provide(makeLayerMcpSupport("t3-mcp-http-server-test-")),
     Layer.provideMerge(NodeServices.layer),
@@ -2164,7 +2165,6 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         ),
       ).pipe(
         Layer.provide(layerDevice),
-        Layer.provide(McpToolAccessTestkit.layerNoBots),
         Layer.provide(layerLiveThreadShell),
         Layer.provide(makeLayerMcpSupport("t3-mcp-proxy-test-")),
         Layer.provide(Layer.succeedContext(registryContext)),
@@ -2397,47 +2397,73 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
 );
 
 // Fork-only tests stay below so upstream syncs merge cleanly.
-it.effect("offers ask_user only to a Bot's thread, and refuses it elsewhere", () =>
+it.effect("a lead lists and calls only lead tools, and a Bot's lead the Bot tools too", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const botThreadId = ThreadId.make("thread-bot");
       const registryContext = yield* Layer.build(layerSessionRegistry);
       const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
-      const tokenFor = (threadId: ThreadId) =>
-        registry
-          .issue({
-            threadId,
-            providerInstanceId: ProviderInstanceId.make("claude"),
-            capabilities: new Set(["orchestration"]),
-          })
-          .pipe(Effect.map((issued) => issued.config.authorizationHeader.slice("Bearer ".length)));
-      const AskUserToolkit = Toolkit.make(OrchestratorToolkit.tools.ask_user);
+      const stub = (name: string) =>
+        Tool.make(name, {
+          description: name,
+          success: Schema.Struct({ ok: Schema.Boolean }),
+          failure: OrchestratorMcpFailure,
+          failureMode: "return",
+        });
+      const LeadToolkit = Toolkit.make(...[...LEAD_TOOLS].map(stub));
+      const OtherToolkit = Toolkit.make(
+        ...Object.values(BotsToolkit.tools),
+        OrchestratorToolkit.tools.ask_user,
+        ProjectToolkit.tools.t3_thread_launch,
+      );
+      const declines = McpToolAccess.reads(() =>
+        Effect.fail(new OrchestratorMcpFailure({ code: "invalid_request", message: "Declined." })),
+      );
       const serverLayer = McpHttpServer.layerMcpTransport(
-        McpHttpServer.toolkitRegistration(
-          AskUserToolkit,
-          McpToolAccess.toLayer(AskUserToolkit, {
-            ask_user: McpToolAccess.actsAsCaller(() =>
-              Effect.succeed({ status: "pending" as const }),
+        Layer.mergeAll(
+          McpHttpServer.toolkitRegistration(
+            LeadToolkit,
+            McpToolAccess.toLayer(
+              LeadToolkit,
+              Object.fromEntries([...LEAD_TOOLS].map((name) => [name, declines])),
             ),
-          }),
+          ),
+          McpHttpServer.toolkitRegistration(
+            OtherToolkit,
+            McpToolAccess.toLayer(OtherToolkit, {
+              bot_list: declines,
+              bot_task: declines,
+              bot_done: declines,
+              bot_message: declines,
+              bot_create: declines,
+              bot_update: declines,
+              bot_skill: declines,
+              bot_search_history: declines,
+              ask_user: declines,
+              t3_thread_launch: declines,
+            }),
+          ),
+          McpHttpServer.layerToolSearch,
         ),
       ).pipe(
-        Layer.provide(
-          McpToolAccessTestkit.layerBots((threadId) => (threadId === botThreadId ? {} : undefined)),
-        ),
+        Layer.provide(McpToolAccessTestkit.layerNoBots),
         Layer.provide(layerLiveThreadShell),
-        Layer.provide(makeLayerMcpSupport("t3-mcp-ask-user-test-")),
+        Layer.provide(makeLayerMcpSupport("t3-mcp-lead-gate-test-")),
         Layer.provide(Layer.succeedContext(registryContext)),
       );
       yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
         Layer.build,
       );
       const httpClient = yield* HttpClient.HttpClient;
-      const session = (token: string) =>
+      const session = (capabilities: ReadonlyArray<McpInvocationContext.McpCapability>) =>
         Effect.gen(function* () {
+          const issued = yield* registry.issue({
+            threadId: ThreadId.make(`thread-${capabilities.join("-")}`),
+            providerInstanceId: ProviderInstanceId.make("claude"),
+            capabilities: new Set(["orchestration", ...capabilities]),
+          });
           const headers = {
             accept: "application/json, text/event-stream",
-            authorization: `Bearer ${token}`,
+            authorization: issued.config.authorizationHeader,
           };
           const initialize = yield* httpClient.post("/mcp", {
             headers,
@@ -2446,7 +2472,7 @@ it.effect("offers ask_user only to a Bot's thread, and refuses it elsewhere", ()
               "application/json",
             ),
           });
-          return (method: string, params: object) =>
+          const rpc = (method: string, params: object) =>
             httpClient
               .post("/mcp", {
                 headers: {
@@ -2467,26 +2493,36 @@ it.effect("offers ask_user only to a Bot's thread, and refuses it elsewhere", ()
                       readonly result?: {
                         readonly tools?: ReadonlyArray<{ readonly name: string }>;
                       };
-                      readonly error?: unknown;
+                      readonly error?: { readonly message: string };
                     },
                 ),
               );
+          return {
+            listed: rpc("tools/list", {}).pipe(
+              Effect.map((body) => body.result?.tools?.map((tool) => tool.name).sort()),
+            ),
+            refusal: (name: string) =>
+              rpc("tools/call", { name, arguments: {} }).pipe(
+                Effect.map((body) => body.error?.message),
+              ),
+          };
         });
-      const call = {
-        name: "ask_user",
-        arguments: { title: "Ship it?", actions: [{ id: "ship", label: "Ship" }] },
-      };
 
-      const regular = yield* session(yield* tokenFor(ThreadId.make("thread-regular")));
-      expect((yield* regular("tools/list", {})).result?.tools?.map((tool) => tool.name)).toEqual(
-        [],
+      const lead = yield* session(["lead"]);
+      const botLead = yield* session(["lead", "bot"]);
+      expect(yield* lead.listed).toEqual([...LEAD_TOOLS].sort());
+      expect(yield* botLead.listed).toEqual(
+        [...LEAD_TOOLS, ...Object.keys(BotsToolkit.tools)].sort(),
       );
-      expect(yield* regular("tools/call", call)).toHaveProperty("error");
-
-      const bot = yield* session(yield* tokenFor(botThreadId));
-      expect((yield* bot("tools/list", {})).result?.tools?.map((tool) => tool.name)).toEqual([
-        "ask_user",
-      ]);
+      for (const [caller, name, refusal] of [
+        [lead, "delegate_task", undefined],
+        [lead, "bot_list", LEAD_TOOL_REFUSAL],
+        [botLead, "bot_list", undefined],
+        [botLead, "ask_user", LEAD_TOOL_REFUSAL],
+        [botLead, "t3_thread_launch", LEAD_TOOL_REFUSAL],
+      ] as const) {
+        expect(yield* caller.refusal(name), name).toBe(refusal);
+      }
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -1682,12 +1682,47 @@ it.effect.each([true, false])(
       const coding = ThreadId.make("thread:bot-coding");
       const deleted = ThreadId.make("thread:bot-deleted");
       const unrelated = ThreadId.make("thread:bot-unrelated");
+      const botCreated = thread(bot, project);
+      assert(botCreated.type === "thread.created");
+      const botLead: OrchestrationV2DomainEvent = {
+        ...botCreated,
+        payload: {
+          ...botCreated.payload,
+          lead: { promotedAt: DateTime.formatIso(at(0)), bot: true },
+        },
+      };
+      const sentByBot: OrchestrationV2DomainEvent = {
+        id: EventId.make("item:sent-2"),
+        type: "turn-item.updated",
+        threadId: bot,
+        occurredAt: at(2),
+        payload: {
+          id: TurnItemId.make("sent-2"),
+          threadId: bot,
+          runId: null,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: null,
+          startedAt: at(2),
+          completedAt: at(2),
+          updatedAt: at(2),
+          type: "dynamic_tool",
+          toolName: "mcp__t3-code__message_user",
+          input: {},
+          output: { sentMessage: "The lighthouse is live" },
+        },
+      };
       yield* createProject(project);
       yield* Effect.forEach(
         [
-          thread(bot, project),
+          botLead,
           message(bot, "user-1", "user", "Deploy the lighthouse service", { minute: 1 }),
-          message(bot, "assistant-2", "assistant", "The lighthouse is live", { minute: 2 }),
+          sentByBot,
           message(
             bot,
             "from-bot-5",
@@ -1757,7 +1792,7 @@ it.effect.each([true, false])(
         ["coding-update-6", bot, "user", "agent"],
         ["from-bot-5", bot, "user", "agent"],
         ["coding-4", coding, "assistant", "agent"],
-        ["assistant-2", bot, "assistant", "agent"],
+        ["sent-2", bot, "assistant", "agent"],
         ["user-1", bot, "user", "user"],
         ["weaker-9", bot, "user", "user"],
       ]);

@@ -9,7 +9,6 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import { BotTaskId } from "@t3tools/contracts/bot";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
   OrchestrationV2InternalCommand,
@@ -55,6 +54,7 @@ import { BotsToolkit } from "./tools.ts";
 
 const environmentId = EnvironmentId.make("environment:bots");
 const userThreadId = ThreadId.make("thread:user");
+const nestedThreadId = ThreadId.make("thread:nested");
 const botModel: ModelSelection = {
   instanceId: ProviderInstanceId.make("claudeAgent"),
   model: "claude-haiku-4-5",
@@ -156,7 +156,6 @@ const withBotTools = <A, E>(
   body: (input: {
     readonly toolkit: Effect.Success<typeof BotsToolkit>;
     readonly bots: BotService.BotService["Service"];
-    readonly store: BotStore.BotStore["Service"];
     readonly sent: ReadonlyArray<ThreadManagement.ThreadManagementSendInput>;
     /** The cards `bot_create` posted. */
     readonly proposed: ReadonlyArray<BotDesignRecord>;
@@ -200,7 +199,10 @@ const withBotTools = <A, E>(
       Layer.provideMerge(
         Layer.mergeAll(
           Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
-          Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            listLiveNestedThreads: (threadId) =>
+              Effect.succeed([{ threadId: nestedThreadId, parentThreadId: threadId }]),
+          }),
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           ServerSettings.ServerSettingsService.layerTest(),
           ServerConfig.layerTest(baseDir, baseDir),
@@ -293,7 +295,6 @@ const withBotTools = <A, E>(
       return yield* body({
         toolkit: yield* BotsToolkit,
         bots: yield* BotService.BotService,
-        store: yield* BotStore.BotStore,
         sent,
         proposed,
         launched,
@@ -412,25 +413,10 @@ it.effect(
     ),
 );
 
-it.effect("searches a Bot's own thread and the coding threads it messaged, only from a Bot", () =>
-  withBotTools(({ toolkit, bots, store }) =>
+it.effect("searches a Bot's own thread and the threads it runs, only from a Bot", () =>
+  withBotTools(({ toolkit, bots }) =>
     Effect.gen(function* () {
       const scout = (yield* bots.create({ name: "Scout", modelSelection: botModel })).bot;
-      const codingThreadId = ThreadId.make("thread:coding");
-      yield* store.insertTask({
-        kind: "thread",
-        id: BotTaskId.make("task:coding"),
-        requesterBotId: scout.id,
-        targetThreadId: codingThreadId,
-        watchedEnvironmentId: null,
-        brief: "Ship the release plan.",
-        status: "open",
-        result: null,
-        watchedRunId: RunId.make("run:coding"),
-        parentTaskId: null,
-        createdAt: "2026-11-26T00:00:00.000Z",
-        closedAt: null,
-      });
       const search = (input: { readonly includeCodingThreads?: boolean }, caller: ThreadId) =>
         toolkit
           .handle("bot_search_history", { query: "release plan", ...input })
@@ -444,9 +430,9 @@ it.effect("searches a Bot's own thread and the coding threads it messaged, only 
             link: expect.stringContaining(scout.threadId),
           }),
           expect.objectContaining({
-            threadId: codingThreadId,
+            threadId: nestedThreadId,
             isBotThread: false,
-            link: expect.stringContaining(codingThreadId),
+            link: expect.stringContaining(nestedThreadId),
           }),
         ],
       });

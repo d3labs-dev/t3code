@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { BotId, type BotRecord, BotSlug, BotTaskId } from "@t3tools/contracts/bot";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BotId, type BotRecord, BotSlug, type BotTask, BotTaskId } from "@t3tools/contracts/bot";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
@@ -37,7 +37,7 @@ const bot = (slug: string): BotRecord => ({
 });
 
 it.effect(
-  "upgrades an older database: exchanges become tasks once, pending ones stay open, none list as news, Bots gain icon rules and a sidebar order and lose their own MCP servers",
+  "upgrades an older database: messages between Bots become tasks once, pending ones stay open, none list as news, Bots gain icon rules and a sidebar order and lose their own MCP servers",
   () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -132,19 +132,6 @@ it.effect(
         migrated.tasks.toSorted((left, right) => left.id.localeCompare(right.id)),
         [
           {
-            kind: "thread",
-            id: BotTaskId.make("coding"),
-            requesterBotId: engineer.id,
-            targetThreadId: codingThreadId,
-            watchedEnvironmentId: null,
-            brief,
-            status: "done",
-            result: "Fixed it.",
-            createdAt: at,
-            closedAt: at,
-          },
-          {
-            kind: "bot",
             id: BotTaskId.make("pending"),
             requesterBotId: engineer.id,
             targetBotId: reviewer.id,
@@ -157,7 +144,6 @@ it.effect(
             closedAt: null,
           },
           {
-            kind: "bot",
             id: BotTaskId.make("replied"),
             requesterBotId: engineer.id,
             targetBotId: reviewer.id,
@@ -175,7 +161,7 @@ it.effect(
         migrated.open.tasks.map(({ id }) => id),
         ["pending"],
       );
-      assert.deepStrictEqual(migrated.inbox, { items: [], olderCount: 0 });
+      assert.deepStrictEqual(migrated.inbox, { messages: [], olderCount: 0 });
       assert.deepStrictEqual(migrated.staleNow, []);
       assert.deepStrictEqual(migrated.staleNextDay, ["pending"]);
 
@@ -198,26 +184,131 @@ it.effect(
         listed: { [engineer.id]: iconRules },
         bots: [engineer, reviewer],
       });
-      const { tables, watchedRuns } = yield* Effect.gen(function* () {
+      const tables = yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        return {
-          tables: yield* sql<{ readonly name: string }>`
-            SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'bot_exchanges'
-          `,
-          // A Bot task's run comes from its brief; only a coding-thread task keeps one.
-          watchedRuns: yield* sql<{ readonly id: string; readonly run: string | null }>`
-            SELECT task_id AS "id", watched_run_id AS "run" FROM bot_tasks ORDER BY task_id
-          `,
-        };
+        return yield* sql<{ readonly name: string }>`
+          SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'bot_exchanges'
+        `;
       }).pipe(
         Effect.provide(NodeSqliteClient.layer({ filename: path.join(stateDir, "bots.sqlite") })),
       );
       assert.deepStrictEqual(tables, []);
-      assert.deepStrictEqual(watchedRuns, [
-        { id: "coding", run: "run-coding" },
-        { id: "pending", run: null },
-        { id: "replied", run: null },
-      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "upgrades a database that has coding-thread tasks: drops them and keeps the tasks between Bots",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-store-" });
+      const config = ServerConfig.layerTest(baseDir, baseDir);
+      const { stateDir } = yield* ServerConfig.ServerConfig.pipe(Effect.provide(config));
+      const withStore = <A, E>(
+        body: (store: BotStore.BotStore["Service"]) => Effect.Effect<A, E>,
+      ) =>
+        BotStore.BotStore.pipe(
+          Effect.flatMap(body),
+          Effect.provide(BotStore.layer.pipe(Layer.provide(config))),
+        );
+
+      const engineer = bot("engineer");
+      const reviewer = bot("reviewer");
+      yield* withStore((store) => Effect.all([store.insert(engineer), store.insert(reviewer)]));
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`DROP TABLE bot_tasks`;
+        yield* sql`
+          CREATE TABLE bot_tasks (
+            task_id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            requester_bot_id TEXT NOT NULL REFERENCES bots (bot_id) ON DELETE CASCADE,
+            target_bot_id TEXT,
+            target_thread_id TEXT NOT NULL,
+            parent_task_id TEXT,
+            brief TEXT NOT NULL,
+            status TEXT NOT NULL,
+            result TEXT,
+            watched_run_id TEXT,
+            watched_environment_id TEXT,
+            outcome_key TEXT,
+            outcome_run_id TEXT,
+            reasked_key TEXT,
+            late_report_at TEXT,
+            late_run_id TEXT,
+            created_at TEXT NOT NULL,
+            closed_at TEXT,
+            stale_at TEXT,
+            stale_woken_at TEXT
+          )
+        `;
+        yield* sql`
+          CREATE UNIQUE INDEX bot_tasks_thread ON bot_tasks (requester_bot_id, target_thread_id)
+          WHERE kind = 'thread'
+        `;
+        const task = (id: string, kind: "bot" | "thread", status: string, result: string | null) =>
+          sql`INSERT INTO bot_tasks ${sql.insert({
+            task_id: id,
+            kind,
+            requester_bot_id: engineer.id,
+            target_bot_id: kind === "bot" ? reviewer.id : null,
+            target_thread_id: kind === "bot" ? reviewer.threadId : `thread-${id}`,
+            brief: id,
+            status,
+            result,
+            watched_run_id: kind === "bot" ? null : `run-${id}`,
+            outcome_key: kind === "bot" ? null : "done",
+            created_at: at,
+            closed_at: result === null ? null : at,
+          })}`;
+        yield* task("coding-open", "thread", "open", null);
+        yield* task("coding-done", "thread", "done", "Fixed it.");
+        yield* task("review", "bot", "open", null);
+        // Its target was still telling the user the result, which no longer holds a task open.
+        yield* task("reported", "bot", "open", "LGTM.");
+        yield* task("shipped", "bot", "done", "Shipped.");
+      }).pipe(
+        Effect.provide(NodeSqliteClient.layer({ filename: path.join(stateDir, "bots.sqlite") })),
+      );
+
+      const peerTask = (id: string, status: BotTask["status"], result: string | null) => ({
+        id: BotTaskId.make(id),
+        requesterBotId: engineer.id,
+        targetBotId: reviewer.id,
+        targetThreadId: reviewer.threadId,
+        parentTaskId: null,
+        brief: id,
+        status,
+        result,
+        createdAt: at,
+        closedAt: result === null ? null : at,
+      });
+      const upgraded = yield* withStore((store) =>
+        Effect.all({
+          tasks: store.listTasksForBot(engineer.id),
+          open: store.listOpenTasks(),
+          added: store.insertTask(peerTask("next", "open", null)),
+        }),
+      );
+      assert.deepStrictEqual(
+        upgraded.tasks.toSorted((left, right) => left.id.localeCompare(right.id)),
+        [
+          peerTask("reported", "done", "LGTM."),
+          peerTask("review", "open", null),
+          peerTask("shipped", "done", "Shipped."),
+        ],
+      );
+      assert.deepStrictEqual(
+        upgraded.open.map(({ id }) => id),
+        ["review"],
+      );
+      assert.isTrue(upgraded.added);
+      const reopened = yield* withStore((store) => store.listOpenTasks());
+      assert.deepStrictEqual(
+        reopened.map(({ id }) => id),
+        ["review", "next"],
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -279,8 +370,7 @@ it.effect("never shows a Bot news again when an older turn records after a newer
     yield* store.markInboxSeen({ botId: engineer.id, seenAt: "2026-11-26T02:00:00.000Z" });
     yield* store.markInboxSeen({ botId: engineer.id, seenAt: "2026-11-26T01:00:00.000Z" });
 
-    const { items, olderCount } = yield* store.readInbox(engineer.id);
-    assert.deepStrictEqual({ items, olderCount }, { items: [], olderCount: 0 });
+    assert.deepStrictEqual(yield* store.readInbox(engineer.id), { messages: [], olderCount: 0 });
   }).pipe(Effect.provide(BotStore.layerMemory)),
 );
 
@@ -488,36 +578,6 @@ it.effect("lists and moves a group that only a Bot names, until its last Bot lea
         at,
       );
       assert.deepStrictEqual(yield* store.listGroups(), ["Creative", "Engineering"]);
-    }),
-  ),
-);
-
-it.effect("still lists a Bot's oldest coding thread after it opens hundreds more", () =>
-  withFreshStore((store) =>
-    Effect.gen(function* () {
-      const launcher = bot("launcher");
-      yield* store.insert(launcher);
-      const opened = Array.from({ length: 202 }, (_, index) =>
-        ThreadId.make(`coding-${String(index)}`),
-      );
-      yield* Effect.forEach(opened, (threadId, index) =>
-        store.openThreadTask({
-          kind: "thread",
-          id: BotTaskId.make(`task-${threadId}`),
-          requesterBotId: launcher.id,
-          targetThreadId: threadId,
-          parentTaskId: null,
-          watchedEnvironmentId: null,
-          brief: "Fix the login redirect.",
-          status: "open",
-          result: null,
-          watchedRunId: RunId.make(`run-${threadId}`),
-          createdAt: DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(at), { minutes: index })),
-          closedAt: null,
-        }),
-      );
-      const links = yield* store.listCodingThreadLinks({ includeArchived: false });
-      assert.strictEqual(links.at(-1)?.threadId, opened[0]);
     }),
   ),
 );

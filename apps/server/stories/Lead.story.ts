@@ -794,4 +794,44 @@ describe("Spec: Leads", () => {
       ),
     );
   });
+
+  // Fork-only tests stay below so upstream syncs merge cleanly.
+  it.effect("makes a Bot's chat a lead while the lab is off, with no marker and for good", () => {
+    const botChat = Thread.ref("bot-chat");
+    return Story.make({ name: "bot-lead-off" })(
+      Story.when(Thread.create(botChat)),
+      Story.when(Thread.botLead(botChat)),
+      Story.shell(botChat, (shell) => {
+        assert.isTrue(shell?.lead?.bot);
+      }),
+      Story.when(Thread.send(botChat, "what is next?")),
+      Story.turnStarts(botChat, /^what is next\?\n[\s\S]*You are this thread's lead/),
+      Story.emit(Provider.turnCompleted(botChat)),
+      Story.projection(botChat, (projection) => {
+        assert.notInclude(
+          projection.turnItems.map((item) => item.type),
+          "system_notice",
+        );
+      }),
+      Story.when(Thread.lead(botChat, false)),
+      Story.rejected("OrchestratorDispatchError", /A Bot's chat is always a lead/),
+    );
+  });
+
+  it.effect("keeps when a lead was promoted once it becomes a Bot's chat", () => {
+    let promotedAt: string | undefined;
+    return story(
+      Story.when(Thread.create(lead, { lead: true })),
+      Story.shell(lead, (shell) => {
+        promotedAt = shell?.lead?.promotedAt;
+        assert.isDefined(promotedAt);
+      }),
+      Story.advance("1 minute"),
+      Story.when(Thread.botLead(lead)),
+      Story.shell(lead, (shell) => {
+        assert.strictEqual(shell?.lead?.promotedAt, promotedAt);
+        assert.isTrue(shell?.lead?.bot);
+      }),
+    );
+  });
 });

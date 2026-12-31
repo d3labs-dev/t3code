@@ -525,10 +525,9 @@ const WAITING_LABEL: { readonly [For in BotWaitingFor]: string } = {
   card: msg("Waiting on you: card"),
 };
 
-/** A subagent's questions go to the agent that started it, so only its cards roll up as input. */
 const SUBAGENT_WAITING_FOR: { readonly [Request in PendingSubagentRequest]: BotWaitingFor } = {
   approval: "approval",
-  user_input: "card",
+  user_input: "question",
 };
 
 type AttentionThread = Pick<EnvironmentThreadShell, "pendingSubagentRequest"> & {

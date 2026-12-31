@@ -1,12 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import {
-  CommandId,
-  EnvironmentId,
-  MessageId,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts/baseSchemas";
+import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -1141,39 +1135,4 @@ it.live(
         }).pipe(Effect.provide(layerTaskFolders));
       }),
     ),
-);
-
-it.live(
-  "an agent's launch here keeps the thread it was delegated from; an unstamped one drops it",
-  () =>
-    withGitRepo("launch-delegated-here-", ({ repo }) => {
-      const fixture = makeLaunchFixture({ workspaceRoot: repo });
-      const delegatedFrom = {
-        environmentId: EnvironmentId.make("environment:here"),
-        threadId: ThreadId.make("thread:bot"),
-        title: "Manet",
-      };
-      return Effect.gen(function* () {
-        const launches = yield* ThreadLaunch.ThreadLaunchService;
-        const threads = yield* ThreadManagement.ThreadManagementService;
-        const launched = yield* launches.launch({
-          ...launchInput({ command: "command:launch:by-bot", thread: "thread:by-bot" }),
-          createdBy: "agent",
-          creationSource: "mcp",
-          launchedBy: delegatedFrom.threadId,
-          delegatedFrom,
-        });
-        const unstamped = yield* launches.launch({
-          ...launchInput({ command: "command:launch:unstamped", thread: "thread:unstamped" }),
-          createdBy: "agent",
-          creationSource: "mcp",
-          delegatedFrom,
-        });
-        assert.deepEqual(
-          (yield* threads.getThreadShell(launched.threadId))?.delegatedFrom,
-          delegatedFrom,
-        );
-        assert.isUndefined((yield* threads.getThreadShell(unstamped.threadId))?.delegatedFrom);
-      }).pipe(Effect.provide(fixture.layer));
-    }),
 );

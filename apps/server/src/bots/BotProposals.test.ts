@@ -97,12 +97,27 @@ const withLead = <A, E>(
           ServerConfig.layerTest(baseDir, baseDir),
           Layer.mock(ThreadLaunch.ThreadLaunchService)({
             launch: (input) =>
-              Effect.succeed({
-                threadId:
-                  input.title === "Lead" ? leadThreadId : ThreadId.make(`thread:${input.title}`),
-                projection: {} as never,
-                resumed: false,
-              }),
+              Effect.gen(function* () {
+                if (input.title === "Lead") {
+                  return { threadId: leadThreadId, projection: {} as never, resumed: false };
+                }
+                const threadId = ThreadId.make(`thread:${input.commandId}`);
+                yield* orchestrator.dispatch({
+                  type: "thread.create",
+                  commandId: input.commandId,
+                  threadId,
+                  projectId: input.projectId,
+                  title: input.title,
+                  modelSelection: input.modelSelection,
+                  runtimeMode: input.runtimeMode,
+                  interactionMode: input.interactionMode,
+                  branch: null,
+                  worktreePath: null,
+                  createdBy: input.createdBy,
+                  creationSource: input.creationSource,
+                });
+                return { threadId, projection: {} as never, resumed: false };
+              }).pipe(Effect.orDie),
           }),
           Layer.mock(ProjectService.ProjectService)({
             bootstrap: (input) =>
@@ -377,7 +392,9 @@ it.effect(
         yield* say("Reply from a peer.", 1, { senderThreadId: ThreadId.make("thread:peer") })(
           orchestrator,
         );
-        yield* say("[Coding thread update]", 2, { createdBy: "agent" })(orchestrator);
+        yield* say("[Help from Bot: Scout (scout), task 1, done.]", 2, { createdBy: "agent" })(
+          orchestrator,
+        );
         yield* say("Daily run, 08:00.", 3, { scheduledTaskId: ScheduledTaskId.make("task:daily") })(
           orchestrator,
         );

@@ -205,18 +205,18 @@ function botTurnShell(
   });
 }
 
-const launchedFix: OrchestrationV2AwaitedBotTask = {
+const fixTask: OrchestrationV2AwaitedBotTask = {
   taskId: BotTaskId.make("task-1"),
   description: "Fix the login redirect.",
 };
 
 function botTask(threadId: ThreadId, id: BotTaskId, createdAt: DateTime.Utc): BotTask {
   return {
-    kind: "thread",
     id,
     requesterBotId: BotId.make(`bot-${threadId}`),
-    targetThreadId: ThreadId.make(`job-${id}`),
-    watchedEnvironmentId: null,
+    targetBotId: BotId.make("bot-helper"),
+    targetThreadId: ThreadId.make("helper-thread"),
+    parentTaskId: null,
     brief: "Do the job.",
     status: "open",
     result: null,
@@ -224,6 +224,45 @@ function botTask(threadId: ThreadId, id: BotTaskId, createdAt: DateTime.Utc): Bo
     closedAt: null,
   };
 }
+
+/** A T3 Code tool call that finished in a Bot's thread. */
+function toolCall(
+  threadId: ThreadId,
+  runId: RunId,
+  tool: string,
+  call: { readonly input: Record<string, unknown>; readonly output: Record<string, unknown> },
+  at: DateTime.Utc,
+): OrchestrationV2TurnItem {
+  return {
+    id: TurnItemId.make(`${tool}-${runId}`),
+    threadId,
+    runId,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 1,
+    status: "completed",
+    title: null,
+    startedAt: at,
+    completedAt: at,
+    updatedAt: at,
+    type: "dynamic_tool",
+    toolName: `mcp__t3-code__${tool}`,
+    ...call,
+  };
+}
+
+/** What a Bot's chat, which is a lead, sends the user. */
+const sentMessage = (threadId: ThreadId, runId: RunId, text: string, at: DateTime.Utc) =>
+  toolCall(
+    threadId,
+    runId,
+    "message_user",
+    { input: { message: text }, output: { sentMessage: text } },
+    at,
+  );
 
 /** A pending question's turn item, which ServerPush reads for the alert's text. */
 function questionItem(
@@ -298,6 +337,12 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
     }),
   );
 
+  // BotService makes every Bot's thread a lead for as long as the Bot exists.
+  const shown = (shell: OrchestrationV2ThreadShell): OrchestrationV2ThreadShell =>
+    bots.has(shell.id)
+      ? { ...shell, lead: { promotedAt: DateTime.formatIso(shell.createdAt), bot: true } }
+      : shell;
+
   const layer = ServerPush.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -307,8 +352,12 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
         }),
         Layer.mock(ThreadManagementService)({
           streamDomainEvents: Stream.fromQueue(events),
-          getThreadShell: (threadId) =>
-            Queue.offer(threadReads, threadId).pipe(Effect.as(threads.get(threadId) ?? null)),
+          getThreadShell: (threadId) => {
+            const shell = threads.get(threadId);
+            return Queue.offer(threadReads, threadId).pipe(
+              Effect.as(shell === undefined ? null : shown(shell)),
+            );
+          },
           // ServerPush reads only messages and turn items.
           getThreadRecords: (threadId) =>
             Effect.succeed({
@@ -319,7 +368,7 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
             Effect.sync(() => ({
               schemaVersion: 2,
               snapshotSequence: 1,
-              threads: [...threads.values()],
+              threads: [...threads.values()].map(shown),
               archivedThreads: [],
             })),
         }),
@@ -337,7 +386,6 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
               Stream.map((list) => ({
                 bots: list.map((bot) => ({ bot, status: "idle" as const, since: 0 })),
                 backingProjectId: null,
-                codingThreads: [],
                 groups: [],
               })),
             ),
@@ -501,77 +549,122 @@ describe("ServerPush", { concurrent: false }, () => {
       ),
   );
 
-  it.effect("names Bot alerts after the Bot, shows replies, skips NO_REPLY and its subagents", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const baseDir = yield* tempBaseDir;
-        const harness = yield* makeHarness(baseDir);
-        const now = yield* DateTime.now;
-        const justNow = DateTime.add(now, { seconds: 1 });
-        const replying = ThreadId.make("bot-replying");
-        const silent = ThreadId.make("bot-silent");
-        const toolOnly = ThreadId.make("bot-tool-only");
-        const runId = RunId.make("run-1");
-        harness.bots.set(replying, bot(replying));
-        harness.bots.set(silent, bot(silent, { id: BotId.make("bot-silent"), name: "Vin" }));
-        harness.bots.set(
-          toolOnly,
-          bot(toolOnly, { id: BotId.make("bot-tool-only"), name: "Sazed" }),
-        );
-        harness.messages.set(replying, [
-          assistantReply(
-            replying,
-            runId,
-            `## Update\nShipped the **[release notes](https://example.com/notes)** for \`v2\`.\n\n${"More detail. ".repeat(20)}`,
-            justNow,
-          ),
-        ]);
-        harness.messages.set(silent, [assistantReply(silent, runId, "NO_REPLY", justNow)]);
-
-        yield* Effect.gen(function* () {
-          const serverPush = yield* ServerPush.ServerPush;
-          yield* serverPush.registerDevice(phone);
-          yield* serverPush.drain;
-
-          yield* harness.publish(threadShell(replying, now));
-          yield* harness.publish(
-            threadShell(replying, justNow, { ...completed(justNow), latestRunId: runId }),
+  it.effect(
+    "names Bot alerts after the Bot, alerts with what it sent the user, and speaks for its threads that need approval",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const baseDir = yield* tempBaseDir;
+          const harness = yield* makeHarness(baseDir);
+          const now = yield* DateTime.now;
+          const justNow = DateTime.add(now, { seconds: 1 });
+          const replying = ThreadId.make("bot-replying");
+          const silent = ThreadId.make("bot-silent");
+          const toolOnly = ThreadId.make("bot-tool-only");
+          const runId = RunId.make("run-1");
+          harness.bots.set(replying, bot(replying));
+          harness.bots.set(silent, bot(silent, { id: BotId.make("bot-silent"), name: "Vin" }));
+          harness.bots.set(
+            toolOnly,
+            bot(toolOnly, { id: BotId.make("bot-tool-only"), name: "Sazed" }),
           );
-          const [done] = harness.requests[1]!;
-          expect(done!.data).toMatchObject({
-            alert_title: "Kelsier",
-            activity_line_0: "Done\tKelsier\tChief of Staff",
-          });
-          expect(done!.data.alert_body).toBe("Shipped the release notes for v2.");
+          harness.turnItems.set(replying, [
+            sentMessage(
+              replying,
+              runId,
+              `## Update\nShipped the **[release notes](https://example.com/notes)** for \`v2\`.\n\n${"More detail. ".repeat(20)}`,
+              justNow,
+            ),
+          ]);
+          // A lead's own text never reaches the user, so a turn that sent nothing says nothing.
+          harness.messages.set(silent, [
+            assistantReply(silent, runId, "Checked the release. Nothing changed.", justNow),
+          ]);
+          harness.turnItems.set(toolOnly, [
+            toolCall(
+              toolOnly,
+              runId,
+              "delegate_task",
+              { input: { prompt: "Check the release." }, output: {} },
+              justNow,
+            ),
+          ]);
 
-          for (const quiet of [silent, toolOnly]) {
-            yield* harness.publish(threadShell(quiet, now));
-            const shown = harness.requests.length;
-            yield* harness.publish(
-              threadShell(quiet, justNow, { ...completed(justNow), latestRunId: runId }),
-            );
-            yield* TestClock.adjust("5 seconds");
-            yield* Queue.take(harness.threadReads);
+          yield* Effect.gen(function* () {
+            const serverPush = yield* ServerPush.ServerPush;
+            yield* serverPush.registerDevice(phone);
             yield* serverPush.drain;
-            expect(harness.requests).toHaveLength(shown + 1);
-            expect(harness.requests[shown]![0]!.data.alert_id).toBeUndefined();
-          }
 
-          const subagent = ThreadId.make("bot-subagent");
-          const lineage = {
-            rootThreadId: replying,
-            parentThreadId: replying,
-            relationshipToParent: "subagent" as const,
-          };
-          const shown = harness.requests.length;
-          yield* harness.publish(threadShell(subagent, now, { lineage }));
-          yield* harness.publish(
-            threadShell(subagent, justNow, { ...completed(justNow), latestRunId: runId, lineage }),
-          );
-          expect(harness.requests).toHaveLength(shown);
-        }).pipe(Effect.provide(harness.layer));
-      }),
-    ),
+            yield* harness.publish(threadShell(replying, now));
+            yield* harness.publish(
+              threadShell(replying, justNow, { ...completed(justNow), latestRunId: runId }),
+            );
+            const [done] = harness.requests[1]!;
+            expect(done!.data).toMatchObject({
+              alert_title: "Kelsier",
+              activity_line_0: "Done\tKelsier\tChief of Staff",
+            });
+            expect(done!.data.alert_body).toBe("Shipped the release notes for v2.");
+
+            for (const quiet of [silent, toolOnly]) {
+              yield* harness.publish(threadShell(quiet, now));
+              const shown = harness.requests.length;
+              yield* harness.publish(
+                threadShell(quiet, justNow, { ...completed(justNow), latestRunId: runId }),
+              );
+              yield* TestClock.adjust("5 seconds");
+              yield* Queue.take(harness.threadReads);
+              yield* serverPush.drain;
+              expect(harness.requests).toHaveLength(shown + 1);
+              expect(harness.requests[shown]![0]!.data.alert_id).toBeUndefined();
+            }
+
+            const ofBot = (threadId: ThreadId) => ({
+              lineage: {
+                rootThreadId: replying,
+                parentThreadId: replying,
+                relationshipToParent: "subagent" as const,
+              },
+              createdBy: "agent" as const,
+              creationSource: "mcp" as const,
+              title: `Task ${threadId}`,
+            });
+            const finished = ThreadId.make("bot-finished-thread");
+            const shown = harness.requests.length;
+            yield* harness.publish(threadShell(finished, now, ofBot(finished)));
+            yield* harness.publish(
+              threadShell(finished, justNow, {
+                ...ofBot(finished),
+                ...completed(justNow),
+                latestRunId: runId,
+              }),
+            );
+            expect(harness.requests).toHaveLength(shown);
+
+            const asking = ThreadId.make("bot-asking-thread");
+            yield* harness.publish(
+              threadShell(asking, justNow, {
+                ...ofBot(asking),
+                activityRunStatus: "running",
+                pendingRequests: [
+                  {
+                    id: RuntimeRequestId.make("request-1"),
+                    kind: "dynamic_tool_call",
+                    createdAt: justNow,
+                    blocking: true,
+                  },
+                ],
+              }),
+            );
+            const alerts = harness.requests
+              .slice(shown)
+              .flat()
+              .filter((message) => message.data.alert_id !== undefined)
+              .map(({ data }) => [data.alert_title, data.alert_body, data.alert_bot]);
+            expect(alerts).toEqual([["Kelsier", "Approval: Chief of Staff", "bot-bot-replying"]]);
+          }).pipe(Effect.provide(harness.layer));
+        }),
+      ),
   );
 
   it.effect(
@@ -727,93 +820,6 @@ describe("ServerPush", { concurrent: false }, () => {
   );
 
   it.effect(
-    "a Bot's coding threads alert only when they need the user; the Bot reports the rest",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const baseDir = yield* tempBaseDir;
-          const harness = yield* makeHarness(baseDir);
-          const now = yield* DateTime.now;
-          const justNow = DateTime.add(now, { seconds: 1 });
-          const runId = RunId.make("run-1");
-          const botThread = ThreadId.make("bot-thread");
-          harness.bots.set(botThread, bot(botThread));
-          harness.messages.set(botThread, [
-            assistantReply(botThread, runId, "Shipped it.", justNow),
-          ]);
-          const launchedHere = ThreadId.make("launched-here");
-          const launchedFromLink = ThreadId.make("launched-from-link");
-          const byBot = (environment: EnvironmentId): Partial<OrchestrationV2ThreadShell> => ({
-            createdBy: "agent",
-            creationSource: "mcp",
-            delegatedFrom: { environmentId: environment, threadId: botThread, title: "Kelsier" },
-          });
-          const runs: ReadonlyArray<readonly [ThreadId, Partial<OrchestrationV2ThreadShell>]> = [
-            [ThreadId.make("user-thread"), {}],
-            [
-              launchedHere,
-              {
-                ...byBot(environmentId),
-                lineage: {
-                  rootThreadId: launchedHere,
-                  parentThreadId: botThread,
-                  relationshipToParent: null,
-                },
-              },
-            ],
-            [
-              launchedFromLink,
-              {
-                ...byBot(EnvironmentId.make("env-omarchy")),
-                linkOrigin: { sessionId: "session-1", label: "omarchy", access: "full-access" },
-              },
-            ],
-            [botThread, { latestRunId: runId }],
-          ];
-          const approval = (at: DateTime.Utc): Partial<OrchestrationV2ThreadShell> => ({
-            pendingRequests: [
-              {
-                id: RuntimeRequestId.make(`request-${DateTime.toEpochMillis(at)}`),
-                kind: "dynamic_tool_call",
-                createdAt: at,
-                blocking: true,
-              },
-            ],
-          });
-
-          yield* Effect.gen(function* () {
-            const serverPush = yield* ServerPush.ServerPush;
-            yield* serverPush.registerDevice(phone);
-            yield* serverPush.drain;
-
-            for (const [threadId, overrides] of runs) {
-              yield* harness.publish(threadShell(threadId, now, overrides));
-              if (threadId !== botThread && threadId !== runs[0]![0]) {
-                yield* harness.publish(
-                  threadShell(threadId, now, { ...overrides, ...approval(now) }),
-                );
-                yield* harness.publish(threadShell(threadId, now, overrides));
-              }
-              yield* harness.publish(
-                threadShell(threadId, justNow, { ...overrides, ...completed(justNow) }),
-              );
-            }
-            const alerts = harness.requests
-              .flat()
-              .filter((message) => message.data.alert_id !== undefined)
-              .map((message) => [message.data.alert_title, message.data.alert_body]);
-            expect(alerts).toEqual([
-              ["Task user-thread", "Done: T3 Code"],
-              ["Task launched-here", "Approval: T3 Code"],
-              ["Task launched-from-link", "Approval: T3 Code"],
-              ["Kelsier", "Shipped it."],
-            ]);
-          }).pipe(Effect.provide(harness.layer));
-        }),
-      ),
-  );
-
-  it.effect(
     "names a Bot on its alerts, and its portrait when it has one, so the phone can show a chat",
     () =>
       Effect.scoped(
@@ -836,9 +842,7 @@ describe("ServerPush", { concurrent: false }, () => {
             bot(withShape, { id: BotId.make("bot-shape"), name: "Vin", icon: "squircle" }),
           );
           for (const threadId of [withPortrait, withShape]) {
-            harness.messages.set(threadId, [
-              assistantReply(threadId, runId, "Shipped it.", justNow),
-            ]);
+            harness.turnItems.set(threadId, [sentMessage(threadId, runId, "Shipped it.", justNow)]);
           }
 
           yield* Effect.gen(function* () {
@@ -870,33 +874,40 @@ describe("ServerPush", { concurrent: false }, () => {
       ),
   );
 
-  it.effect("does not announce a Bot's turn as done while it waits on a task it launched", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const baseDir = yield* tempBaseDir;
-        const harness = yield* makeHarness(baseDir);
-        const now = yield* DateTime.now;
-        const justNow = DateTime.add(now, { seconds: 1 });
-        const threadId = ThreadId.make("bot-thread");
-        const runId = RunId.make("run-1");
-        harness.bots.set(threadId, bot(threadId));
-        harness.messages.set(threadId, [
-          assistantReply(threadId, runId, "Launched the fix. I'll tell you when it's done.", now),
-        ]);
+  it.effect(
+    "does not announce a Bot's turn as done while it waits on a task it handed a peer",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const baseDir = yield* tempBaseDir;
+          const harness = yield* makeHarness(baseDir);
+          const now = yield* DateTime.now;
+          const justNow = DateTime.add(now, { seconds: 1 });
+          const threadId = ThreadId.make("bot-thread");
+          const runId = RunId.make("run-1");
+          harness.bots.set(threadId, bot(threadId));
+          harness.turnItems.set(threadId, [
+            sentMessage(
+              threadId,
+              runId,
+              "Asked Vin for the fix. I'll tell you when it's done.",
+              now,
+            ),
+          ]);
 
-        yield* Effect.gen(function* () {
-          const serverPush = yield* ServerPush.ServerPush;
-          yield* serverPush.registerDevice(phone);
-          yield* serverPush.drain;
+          yield* Effect.gen(function* () {
+            const serverPush = yield* ServerPush.ServerPush;
+            yield* serverPush.registerDevice(phone);
+            yield* serverPush.drain;
 
-          yield* harness.publish(threadShell(threadId, now));
-          yield* harness.publish(botTurnShell(threadId, runId, justNow, [launchedFix]));
-          yield* TestClock.adjust("5 seconds");
-          yield* serverPush.drain;
-          expect(alertBodies(harness.requests)).toEqual([]);
-        }).pipe(Effect.provide(harness.layer));
-      }),
-    ),
+            yield* harness.publish(threadShell(threadId, now));
+            yield* harness.publish(botTurnShell(threadId, runId, justNow, [fixTask]));
+            yield* TestClock.adjust("5 seconds");
+            yield* serverPush.drain;
+            expect(alertBodies(harness.requests)).toEqual([]);
+          }).pipe(Effect.provide(harness.layer));
+        }),
+      ),
   );
 
   it.effect("announces only the Bot's report once the task it waited on closes", () =>
@@ -910,13 +921,13 @@ describe("ServerPush", { concurrent: false }, () => {
         const launchRunId = RunId.make("run-1");
         const reportRunId = RunId.make("run-2");
         harness.bots.set(threadId, bot(threadId));
-        const launched = assistantReply(
+        const handedOff = sentMessage(
           threadId,
           launchRunId,
-          "Launched the fix. I'll tell you when it's done.",
+          "Asked Vin for the fix. I'll tell you when it's done.",
           now,
         );
-        harness.messages.set(threadId, [launched]);
+        harness.turnItems.set(threadId, [handedOff]);
 
         yield* Effect.gen(function* () {
           const serverPush = yield* ServerPush.ServerPush;
@@ -924,12 +935,12 @@ describe("ServerPush", { concurrent: false }, () => {
           yield* serverPush.drain;
 
           yield* harness.publish(threadShell(threadId, now));
-          yield* harness.publish(botTurnShell(threadId, launchRunId, now, [launchedFix]));
+          yield* harness.publish(botTurnShell(threadId, launchRunId, now, [fixTask]));
           // The task closes once its wake run exists, so the wake run is what the shell shows.
           yield* harness.publish(threadShell(threadId, later, { latestRunId: reportRunId }));
-          harness.messages.set(threadId, [
-            launched,
-            assistantReply(threadId, reportRunId, "The login fix is merged.", later),
+          harness.turnItems.set(threadId, [
+            handedOff,
+            sentMessage(threadId, reportRunId, "The login fix is merged.", later),
           ]);
           yield* harness.publish(botTurnShell(threadId, reportRunId, later, []));
           expect(alertBodies(harness.requests)).toEqual(["The login fix is merged."]);
@@ -947,8 +958,8 @@ describe("ServerPush", { concurrent: false }, () => {
         const threadId = ThreadId.make("bot-thread");
         const runId = RunId.make("run-1");
         harness.bots.set(threadId, bot(threadId));
-        harness.messages.set(threadId, [
-          assistantReply(threadId, runId, "Launched the fix. I'll tell you when it's done.", now),
+        harness.turnItems.set(threadId, [
+          sentMessage(threadId, runId, "Asked Vin for the fix. I'll tell you when it's done.", now),
         ]);
 
         yield* Effect.gen(function* () {
@@ -957,9 +968,9 @@ describe("ServerPush", { concurrent: false }, () => {
           yield* serverPush.drain;
 
           yield* harness.publish(threadShell(threadId, now));
-          yield* harness.publish(botTurnShell(threadId, runId, now, [launchedFix]));
+          yield* harness.publish(botTurnShell(threadId, runId, now, [fixTask]));
           yield* harness.publish(
-            botTurnShell(threadId, runId, now, [launchedFix], {
+            botTurnShell(threadId, runId, now, [fixTask], {
               pendingRequests: [
                 {
                   id: RuntimeRequestId.make("request-1"),
@@ -985,8 +996,8 @@ describe("ServerPush", { concurrent: false }, () => {
         const threadId = ThreadId.make("bot-thread");
         const runId = RunId.make("run-1");
         harness.bots.set(threadId, bot(threadId));
-        harness.messages.set(threadId, [
-          assistantReply(threadId, runId, "The preview runs on port 3000.", now),
+        harness.turnItems.set(threadId, [
+          sentMessage(threadId, runId, "The preview runs on port 3000.", now),
         ]);
 
         yield* Effect.gen(function* () {
@@ -1008,7 +1019,7 @@ describe("ServerPush", { concurrent: false }, () => {
 
   it.effect.each<{
     readonly turn: string;
-    readonly reply: string;
+    readonly reply?: string;
     readonly wake?: string;
     readonly startsJob?: true;
     readonly muted?: true;
@@ -1023,20 +1034,13 @@ describe("ServerPush", { concurrent: false }, () => {
     },
     {
       turn: "reports a job and starts the next",
-      wake: "bot-wake:task-2:run-9",
+      wake: "bot-task-update:task-2:done",
       reply: "The notes are ready. Now I'm sending them.",
       startsJob: true,
       alerts: ["The notes are ready. Now I'm sending them."],
     },
-    {
-      turn: "continues after a helper reported",
-      wake: "bot-task-update:task-2:followed",
-      reply: "I started the next part.",
-      startsJob: true,
-      alerts: [],
-    },
     { turn: "starts a job", reply: "I started it.", startsJob: true, alerts: [] },
-    { turn: "says nothing", reply: "NO_REPLY", alerts: [] },
+    { turn: "says nothing", alerts: [] },
     { turn: "is muted", reply: "It is blue.", muted: true, alerts: [] },
   ])(
     "a Bot's turn that $turn while an older job is open alerts at most once",
@@ -1052,7 +1056,7 @@ describe("ServerPush", { concurrent: false }, () => {
           const runId = RunId.make("run-2");
           const nextJob = { taskId: BotTaskId.make("task-3"), description: "Send the notes." };
           harness.bots.set(threadId, bot(threadId, { muted: muted === true }));
-          harness.tasks.set(launchedFix.taskId, botTask(threadId, launchedFix.taskId, now));
+          harness.tasks.set(fixTask.taskId, botTask(threadId, fixTask.taskId, now));
           harness.tasks.set(nextJob.taskId, botTask(threadId, nextJob.taskId, done));
           harness.messages.set(threadId, [
             {
@@ -1061,8 +1065,10 @@ describe("ServerPush", { concurrent: false }, () => {
               role: "user",
               createdBy: wake === undefined ? "user" : "agent",
             },
-            assistantReply(threadId, runId, reply, done),
           ]);
+          if (reply !== undefined) {
+            harness.turnItems.set(threadId, [sentMessage(threadId, runId, reply, done)]);
+          }
           const turn = { latestRunId: runId, latestRunStartedAt: started };
 
           yield* Effect.gen(function* () {
@@ -1071,7 +1077,7 @@ describe("ServerPush", { concurrent: false }, () => {
             yield* serverPush.drain;
 
             yield* harness.publish(threadShell(threadId, started, turn));
-            const open = startsJob ? [launchedFix, nextJob] : [launchedFix];
+            const open = startsJob ? [fixTask, nextJob] : [fixTask];
             yield* harness.publish(botTurnShell(threadId, runId, done, open, turn));
             expect(alertBodies(harness.requests)).toEqual(alerts);
             if (alerts.length === 0) return;
@@ -1098,8 +1104,8 @@ describe("ServerPush", { concurrent: false }, () => {
         const threadId = ThreadId.make("bot-thread");
         const runId = RunId.make("run-2");
         harness.bots.set(threadId, bot(threadId));
-        harness.messages.set(threadId, [
-          assistantReply(threadId, runId, "It is blue.", beforeRestart),
+        harness.turnItems.set(threadId, [
+          sentMessage(threadId, runId, "It is blue.", beforeRestart),
         ]);
 
         yield* Effect.gen(function* () {
@@ -1107,7 +1113,7 @@ describe("ServerPush", { concurrent: false }, () => {
           yield* serverPush.registerDevice(phone);
           yield* serverPush.drain;
 
-          yield* harness.publish(botTurnShell(threadId, runId, beforeRestart, [launchedFix]));
+          yield* harness.publish(botTurnShell(threadId, runId, beforeRestart, [fixTask]));
           yield* harness.publish(botTurnShell(threadId, runId, beforeRestart, []));
           expect(harness.requests).toHaveLength(2);
           expect(alertBodies(harness.requests)).toEqual([]);
@@ -1151,12 +1157,6 @@ describe("ServerPush", { concurrent: false }, () => {
       changes: ["Input: Chief of Staff", `clear ${chatGroup}`],
     },
     {
-      how: "is answered and the turn ends with NO_REPLY",
-      turnEnds: true,
-      reply: "NO_REPLY",
-      changes: ["Input: Chief of Staff", `clear ${chatGroup}`],
-    },
-    {
       how: "is answered and the turn ends with a reply",
       turnEnds: true,
       reply: "Shipped it.",
@@ -1177,7 +1177,7 @@ describe("ServerPush", { concurrent: false }, () => {
         const runId = RunId.make("run-1");
         harness.bots.set(chat, bot(chat));
         if (reply !== undefined) {
-          harness.messages.set(chat, [assistantReply(chat, runId, reply, later)]);
+          harness.turnItems.set(chat, [sentMessage(chat, runId, reply, later)]);
         }
 
         yield* Effect.gen(function* () {

@@ -298,7 +298,6 @@ it.effect(
           const { bot: lead } = yield* bots.create({ name: "Lead", modelSelection });
           const receivedTask = (id: string, status: "open" | "done") =>
             store.insertTask({
-              kind: "bot",
               id: BotTaskId.make(id),
               requesterBotId: lead.id,
               targetBotId: bot.id,
@@ -344,6 +343,7 @@ it.effect(
             modelSelection,
             runtimeMode: oldShell.runtimeMode,
             interactionMode: oldShell.interactionMode,
+            lead: { bot: true },
           });
           expect(yield* orchestrator.getThreadShell(oldThreadId)).toBeNull();
           expect(yield* orchestrator.getThreadShell(sideChatId)).toBeNull();

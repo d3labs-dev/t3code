@@ -988,6 +988,19 @@ export const Thread = {
       }),
   }),
 
+  /** What BotService does to each Bot's thread. */
+  botLead: (threadId: ThreadId): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: "thread.bot-lead.ensure",
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "thread.bot-lead.ensure",
+        commandId: ctx.nextCommandId("bot-lead"),
+        threadId: tid,
+      }),
+  }),
+
   mergeBack: (sourceThreadId: ThreadId, targetThreadId: ThreadId): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: `thread.merge_back (${sourceThreadId} → ${targetThreadId})`,

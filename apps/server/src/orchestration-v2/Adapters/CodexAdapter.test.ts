@@ -8932,4 +8932,95 @@ describe("CodexAdapter file-change approval paths", () => {
       Effect.provide(layerAdapterTest),
     ),
   );
+
+  it.effect(
+    "gives a Bot's lead the user's MCP servers and apps, read-only and without a shell",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
+        const openLead = Effect.fn("openLead")(function* (scenario: string, bot: boolean) {
+          yield* sessions.set({
+            environmentId: EnvironmentId.make("environment-codex-mcp"),
+            threadId: ThreadId.make(`thread-${scenario}`),
+            providerSessionId: `provider-session-${scenario}`,
+            providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+            endpoint: "http://127.0.0.1:43123/mcp",
+            authorizationHeader: "Bearer test",
+            browserToolsAvailable: false,
+            capabilities: new Set(bot ? ["lead", "bot"] : ["lead"]),
+            tools: agentTools([], [], ["calendar"]),
+          });
+          const { thread, controller } = yield* openCodexHarness({
+            scenario,
+            client: {
+              onRequest: (method, _params, _ctrl, fallback) =>
+                method === "config/read"
+                  ? Effect.succeed({
+                      config: {
+                        mcp_servers: {
+                          gmail: { command: "gmail-mcp" },
+                          calendar: { command: "calendar-mcp" },
+                        },
+                      },
+                      origins: {},
+                    })
+                  : fallback(),
+            },
+          });
+          yield* thread.turn("Check my inbox.");
+          const paramsOf = (method: string) =>
+            controller.requests().find((request) => request.method === method)?.params as Record<
+              string,
+              unknown
+            >;
+          const config = paramsOf("thread/start").config as Record<string, unknown>;
+          const turn = paramsOf("turn/start");
+          return {
+            shell: config["features.shell_tool"],
+            apps: config["features.apps"],
+            gmail: config["mcp_servers.gmail.enabled"],
+            calendar: config["mcp_servers.calendar.enabled"],
+            approvalPolicy: turn.approvalPolicy,
+            sandboxPolicy: turn.sandboxPolicy,
+          };
+        });
+
+        assert.deepEqual(yield* openLead("lead", false), {
+          shell: false,
+          apps: false,
+          gmail: false,
+          calendar: false,
+          approvalPolicy: "never",
+          sandboxPolicy: { type: "readOnly" },
+        });
+        assert.deepEqual(yield* openLead("bot-lead", true), {
+          shell: false,
+          apps: undefined,
+          gmail: undefined,
+          calendar: false,
+          approvalPolicy: {
+            granular: {
+              mcp_elicitations: true,
+              request_permissions: false,
+              rules: false,
+              sandbox_approval: false,
+              skill_approval: false,
+            },
+          },
+          sandboxPolicy: { type: "readOnly" },
+        });
+      }).pipe(
+        Effect.provideService(BotHarnessResolver.BotHarnessResolver, {
+          resolve: ({ threadId }) =>
+            Effect.succeed(
+              threadId === ThreadId.make("thread-bot-lead")
+                ? Option.some(CODEX_BOT_PROFILE)
+                : Option.none(),
+            ),
+          pendingUpdate: () => Effect.succeedNone,
+        }),
+        Effect.scoped,
+        Effect.provide(layerAdapterTest),
+      ),
+  );
 });
