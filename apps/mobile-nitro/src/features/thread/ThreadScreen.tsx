@@ -1587,7 +1587,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           workingThreads={counts.working}
           threadsNeedingYou={counts.needsYou}
           leadAsks={counts.asks}
-          hasSubagents={hasSubagents}
+          hasSubagents={!isLead && hasSubagents}
           cwd={cwd}
           canQuoteBase={hasComposer && canOperate}
           openAgents={openAgents}

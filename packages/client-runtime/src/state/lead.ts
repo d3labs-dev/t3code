@@ -182,14 +182,15 @@ export function selectLeadConversation(
 
 /**
  * Whether the user's last message still has no answer below it. One from before the promotion
- * was not the lead's to answer, so the marker of a role change ends the search too. Schedules
- * and commands such as /compact want no answer.
+ * was not the lead's to answer, so a reply from then or the marker of a role change ends the
+ * search too. Schedules and commands such as /compact want no answer.
  */
 function awaitsReply(shown: ReadonlyArray<Row>): boolean {
   const last = shown.findLast(
     ({ item }) =>
       (item.type === "user_message" && awaitsLeadReply(item)) ||
       item.type === "dynamic_tool" ||
+      item.type === "assistant_message" ||
       (item.type === "system_notice" && item.leadThread === undefined),
   );
   return last?.item.type === "user_message";
