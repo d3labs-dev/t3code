@@ -126,7 +126,6 @@ import * as TerminalManager from "./terminal/Manager.ts";
 import * as LaunchNotices from "./mcp/LaunchNotices.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
-import * as LinkedRunFollower from "./peer/LinkedRunFollower.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerClientPairingHttp from "./peer/http.ts";
@@ -1150,10 +1149,6 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
-  // Wakes Bots when runs they started in linked environments end, including after a restart.
-  Layer.effectDiscard(
-    LinkedRunFollower.LinkedRunFollower.pipe(Effect.flatMap((follower) => follower.start())),
-  ),
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
@@ -1164,12 +1159,11 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
   ),
-  // delegate_task, and runs Bots start, in a linked environment, from /mcp and the followers above,
-  // and what t3_thread_launch owes its caller when the launch ends.
+  // delegate_task to a linked environment, from /mcp and the follower above, and what
+  // t3_thread_launch owes its caller when the launch ends.
   Layer.provide(
     Layer.mergeAll(
       RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
-      LinkedRunFollower.layer,
       LaunchNotices.layer,
     ),
   ),

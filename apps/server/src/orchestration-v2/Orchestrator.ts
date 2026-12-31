@@ -132,7 +132,7 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { Quiescence } from "@t3tools/shared/Quiescence";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
-import { isBotHelpMessage, isBotMentionNotice, isHumanInput } from "@t3tools/shared/botPrompts";
+import { isHumanInput } from "@t3tools/shared/botPrompts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -1064,6 +1064,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.handoff.update":
     case "thread.link-origin.adopt":
     case "thread.awaited-bot-tasks.set":
+    case "thread.bot-lead.ensure":
     case "provider.switch":
       return command.threadId;
     case "delegated_task.request":
@@ -3398,15 +3399,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         thread.unsettledAt != null &&
         DateTime.isLessThanOrEqualTo(previous.completedAt, thread.unsettledAt));
     if (putAway) return thread;
-    // Outside a lead only a check, an idle compaction or a silent Bot turn can end quiet, so other runs need no read.
+    // Outside a lead only a check or an idle compaction can end quiet, so other runs need no read.
     const prompt = messages.find((candidate) => candidate.id === previous.userMessageId);
     if (
       thread.lead == null &&
       prompt !== undefined &&
       prompt.scheduledTaskId === undefined &&
-      idleCompactionOf(prompt) === undefined &&
-      !isBotMentionNotice(prompt) &&
-      !isBotHelpMessage(prompt)
+      idleCompactionOf(prompt) === undefined
     ) {
       return { ...thread, lastResultAt: previous.completedAt };
     }
@@ -5707,9 +5706,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               },
             ],
       ...(command.linkOrigin === undefined ? {} : { linkOrigin: command.linkOrigin }),
-      // Only stamped work names a parent: a link's task, or a launch by an agent here.
-      ...((command.linkOrigin !== undefined || command.launchedBy !== undefined) &&
-      command.delegatedFrom !== undefined
+      // Only stamped work names a remote parent, so a client cannot claim one.
+      ...(command.linkOrigin !== undefined && command.delegatedFrom !== undefined
         ? { delegatedFrom: command.delegatedFrom }
         : command.launchedFrom === undefined
           ? {}
@@ -6280,6 +6278,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandType: command.type,
           cause,
         });
+      if (thread.lead?.bot === true) return yield* refuse("A Bot's chat is always a lead.");
       if (command.lead === (thread.lead != null)) {
         return yield* refuse(
           command.lead ? "This thread is already a lead." : "This thread is not a lead.",
@@ -13908,6 +13907,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** Makes a Bot's thread the lead it always is; see the command. */
+  const dispatchBotLeadEnsure = Effect.fn("orchestrationV2.dispatch.botLeadEnsure")(function* (
+    command: Extract<OrchestrationV2InternalCommand, { readonly type: "thread.bot-lead.ensure" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const thread = yield* projectionStore
+      .getThread(command.threadId)
+      .pipe(mapDispatchError(command));
+    if (thread.deletedAt !== null || thread.lead?.bot === true) return;
+    const now = yield* DateTime.now;
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.tool-overrides-updated",
+      threadId: command.threadId,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: {
+        ...thread,
+        lead: { ...(thread.lead ?? { promotedAt: DateTime.formatIso(now) }), bot: true },
+      },
+    });
+  });
+
   /** Moves a thread through a handoff to a linked environment; see the command. */
   const dispatchThreadHandoffUpdate = Effect.fn("orchestrationV2.dispatch.threadHandoffUpdate")(
     function* (
@@ -18314,7 +18338,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     let { thread } = input.projection;
     // A stopped lead works on nothing, and it cannot say so itself.
     if (thread.lead?.status !== undefined) {
-      thread = { ...thread, lead: { promotedAt: thread.lead.promotedAt } };
+      const { status: _status, ...lead } = thread.lead;
+      thread = { ...thread, lead };
       yield* emitEvent({
         type: "thread.tags-updated",
         threadId: thread.id,
@@ -22343,6 +22368,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.awaited-bot-tasks.set":
         yield* dispatchAwaitedBotTasksSet(command, events);
         break;
+      case "thread.bot-lead.ensure":
+        yield* dispatchBotLeadEnsure(command, events);
+        break;
       case "delegated_task.remote.complete":
         yield* dispatchRemoteDelegatedTaskComplete(command, events);
         break;
@@ -22595,6 +22623,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "thread.group.set" ||
           // BotService resends the whole list after every task change.
           command.type === "thread.awaited-bot-tasks.set" ||
+          command.type === "thread.bot-lead.ensure" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({

@@ -3250,7 +3250,8 @@ export function makeClaudeQueryOptions(input: {
         };
   // A lead has no ToolSearch tool. Unless the setting is off, Claude tells the fork of a chat
   // that had it that the lead's tools are gone.
-  const toolSearchOverride = input.lead ? "false" : input.toolSearchOverride;
+  const toolSearchOverride =
+    input.lead && input.botProfile === undefined ? "false" : input.toolSearchOverride;
   // A settings file path cannot take extra keys, so it goes through unchanged.
   const effectiveQuerySettings =
     (toolSearchOverride === undefined &&
@@ -3276,7 +3277,7 @@ export function makeClaudeQueryOptions(input: {
   const environment =
     input.claudeInChrome === true && browserInstructions && input.environment !== undefined
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
-      : input.lead === true
+      : input.lead === true && input.botProfile === undefined
         ? // Claude finds the account's own servers outside its MCP config.
           { ...input.environment, ENABLE_CLAUDEAI_MCP_SERVERS: "false" }
         : input.environment;
@@ -3400,30 +3401,17 @@ export function makeClaudeQueryOptions(input: {
     : claudeBotQueryOptions(input.botProfile, withCwd);
 }
 
-/** The built-in tools every Bot gets on Claude. */
-export const CLAUDE_BOT_TOOLS = [
-  "Read",
-  "Write",
-  "Edit",
-  "Glob",
-  "Grep",
-  "Bash",
-  "WebSearch",
-  "WebFetch",
-  "AskUserQuestion",
-];
-
 function claudeBotQueryOptions(
   profile: BotHarnessProfile,
   options: ClaudeAgentSdkQueryOptions,
 ): ClaudeAgentSdkQueryOptions {
-  const policyTools = options.tools;
   const settings = claudeBotSettings(options.settings, profile.authSettings);
-  const mcpServers = options.mcpServers ?? {};
-  // A sandbox that narrowed the tool list keeps it narrowed for a bot.
-  const grantedTools = Array.isArray(policyTools)
-    ? CLAUDE_BOT_TOOLS.filter((tool) => policyTools.includes(tool))
-    : CLAUDE_BOT_TOOLS;
+  const { [CLAUDE_T3_MCP_SERVER]: t3Server, ...apps } = options.mcpServers ?? {};
+  // A lead has its tools from the first request; only the user's apps wait behind ToolSearch.
+  const mcpServers =
+    t3Server === undefined
+      ? apps
+      : { ...apps, [CLAUDE_T3_MCP_SERVER]: { ...t3Server, alwaysLoad: true } };
   // Without ToolSearch, Claude Code sends every MCP schema on every request. It grants no capability.
   const deferMcpSchemas = Object.keys(mcpServers).length > 0;
   const { skillPlugin } = profile;
@@ -3431,25 +3419,16 @@ function claudeBotQueryOptions(
   return {
     ...botOptions,
     systemPrompt: claudeBotSystemPrompt(profile),
-    tools: Array.from(
-      new Set([
-        ...grantedTools,
-        ...(deferMcpSchemas ? ["ToolSearch"] : []),
-        ...(skillPlugin === undefined ? [] : ["Skill"]),
-      ]),
-    ),
+    tools: [
+      ...(deferMcpSchemas ? ["ToolSearch"] : []),
+      ...(skillPlugin === undefined ? [] : ["Skill"]),
+    ],
     settingSources: [],
     strictMcpConfig: true,
     mcpServers,
     ...(skillPlugin === undefined
       ? {}
-      : {
-          plugins: [{ type: "local" as const, path: skillPlugin.path }],
-          allowedTools: [
-            ...(options.allowedTools ?? []),
-            ...skillPlugin.readRoots.map((root) => `Read(/${root}/**)`),
-          ],
-        }),
+      : { plugins: [{ type: "local" as const, path: skillPlugin.path }] }),
     additionalDirectories: Array.from(
       new Set([...(options.additionalDirectories ?? []), ...profile.additionalDirectories]),
     ),

@@ -1,5 +1,4 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
-import { isBotNoReplyMessage } from "./botPrompts.ts";
 import { looksLikeInterimNarration } from "./orchestrationV2Timeline.ts";
 
 type AssistantMessagePhase = Extract<
@@ -62,8 +61,6 @@ const MAX_HOUSEKEEPING_TOOLS = 4;
 // A long answer stays visible across one real tool call before the sign-off, e.g. a notes edit.
 const MAX_WORK_AFTER_LONG_ANSWER = 1;
 const MIN_ANSWER_LENGTH = 180;
-/** ProjectionStore's unread SQL uses the same bar for an answer a steer followed. */
-export const SUBSTANTIVE_REPLY_MIN_LENGTH = 120;
 // Trimmed replies longer than this fail isThinReply (<=260) and isShortInterimNarration (<320)
 // and exceed the max 1.5x thin-reply ratio (260 * 1.5 = 390). Server paging bounds longer
 // replies to exactly this length, so it doubles as the long-answer bar both sides agree on.
@@ -192,12 +189,7 @@ function replyBefore(
 /** A reply long enough to be an answer rather than narration between tool calls. */
 export function isSubstantiveReply(reply: { readonly text: string }): boolean {
   const text = reply.text.trim();
-  return text.length >= SUBSTANTIVE_REPLY_MIN_LENGTH && !isShortInterimNarration(text);
-}
-
-/** An empty reply is unfinished text, not NO_REPLY. */
-function declinesToAnswer(text: string): boolean {
-  return text.trim() !== "" && isBotNoReplyMessage(text);
+  return text.length >= 120 && !isShortInterimNarration(text);
 }
 
 function isBriefUpdate(reply: AssistantReply): boolean {
@@ -241,8 +233,7 @@ export function selectSupersededTurnFoldUpdateIds(
     } else if (
       entry.kind === "assistant" &&
       !isAsyncAssistantReply(entry) &&
-      entry.phase !== "commentary" &&
-      !declinesToAnswer(entry.text)
+      entry.phase !== "commentary"
     ) {
       answered = replied = true;
       if (inWakeRun && isBriefUpdate(entry)) runUpdates.push(entry.id);
@@ -350,8 +341,7 @@ function answerBeforeSignOff(
   const signOff = entries[signOffIndex];
   if (signOff?.kind !== "assistant") return null;
   const signOffText = signOff.text.trim();
-  // NO_REPLY declines to answer, so what came before it was a note, not the answer it signs off.
-  if (!isThinReply(signOffText) || declinesToAnswer(signOffText)) return null;
+  if (!isThinReply(signOffText)) return null;
   let housekeepingTools = 0;
   let workItems = 0;
   const reply = replyBefore(entries, signOffIndex, (skipped) => {

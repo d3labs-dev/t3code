@@ -39,7 +39,6 @@ import * as BotService from "../../../bots/BotService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
-import * as McpToolExposure from "../../McpToolExposure.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 
 const shared = {
@@ -112,7 +111,7 @@ const BotTaskTool = Tool.make("bot_task", {
     ...Struct.pick(BotTaskInput.fields, ["parentTaskId", "staleAfterMinutes"]),
   }),
   success: Schema.Struct({
-    taskId: BotTask.members[0].fields.id,
+    taskId: BotTask.fields.id,
     status: BotTaskStatus,
     targetSlug: BotSlug,
     targetThreadId: ThreadId,
@@ -124,20 +123,22 @@ const BotTaskTool = Tool.make("bot_task", {
   .annotate(Tool.Title, "Hand a Bot a task")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
-  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideBots);
 
 const BotDoneTool = Tool.make("bot_done", {
   ...shared,
   description:
-    "Close a task you received, once: with its result, a question that blocks it, or why you stopped. The Bot that asked gets `result` (cut at 1,000 characters) and `link`. With `userFollowedHere: true` your reply gives the user the result; otherwise that Bot tells them. Also drops a task you put on hold, waking nobody.",
+    "Close a task you received, once: with its result, a question that blocks it, or why you stopped. The Bot that asked gets `result` (cut at 1,000 characters) and `link`. With `userFollowedHere: true` you tell the user the result here; otherwise that Bot tells them. Also drops a task you put on hold, waking nobody.",
   parameters: Schema.Struct(Struct.omit(BotDoneInput.fields, ["fromBotId"])),
-  success: Schema.Struct({ taskId: BotDoneInput.fields.taskId, status: BotTaskStatus }),
+  success: Schema.Struct({
+    taskId: BotDoneInput.fields.taskId,
+    status: BotTaskStatus,
+    note: Schema.optionalKey(Schema.String),
+  }),
 })
   .annotate(Tool.Title, "Close a Bot task")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, true)
-  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideBots);
 
 const BotMessageTool = Tool.make("bot_message", {
@@ -154,8 +155,7 @@ const BotMessageTool = Tool.make("bot_message", {
 })
   .annotate(Tool.Title, "Message a Bot")
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true)
-  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD);
+  .annotate(Tool.OpenWorld, true);
 
 const BotCreateTool = Tool.make("bot_create", {
   ...shared,
@@ -217,7 +217,7 @@ const BotSkillTool = Tool.make("bot_skill", {
     OrchestratorMcpService.OrchestratorMcpService,
   ],
   description:
-    "Save a skill for this Bot or every Bot. Only when the user asks for a skill, and then instead of writing its file or following a skill-creation guide. `description` says when to use it, `text` is its Markdown without frontmatter. Creates `name` (lowercase-with-hyphens) or replaces it: read its SKILL.md first and send all of the new text. The user approves the exact text on a card. It loads from your next turn. This Bot's own skill wins over one for every Bot with the same name.",
+    "Save a skill for this Bot or every Bot. Only when the user asks for a skill, and then instead of writing its file or following a skill-creation guide. `description` says when to use it, `text` is its Markdown without frontmatter. Creates `name` (lowercase-with-hyphens) or replaces it: load the skill first and send all of the new text. The user approves the exact text on a card. It loads from your next turn. This Bot's own skill wins over one for every Bot with the same name.",
   parameters: Schema.Struct({
     name: TrimmedNonEmptyString,
     // Codex drops a skill whose description is longer, and small models probe a tool with "x".
@@ -234,7 +234,7 @@ const BotSkillTool = Tool.make("bot_skill", {
 
 const BotSearchHistoryTool = Tool.make("bot_search_history", {
   ...shared,
-  description: "Search this Bot's thread and the coding threads it messaged.",
+  description: "Search this Bot's thread and the threads it runs.",
   parameters: Schema.Struct({
     query: TrimmedNonEmptyString,
     limit: Schema.optionalKey(clampedPositiveInt(50)),

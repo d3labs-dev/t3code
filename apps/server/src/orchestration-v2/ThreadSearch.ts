@@ -142,6 +142,7 @@ const ThreadMessageRow = SearchRow.mapFields(Struct.omit(["projectId", "hasSearc
 const LeadMessagesRequest = Schema.Struct({
   projectIds: Schema.NullOr(TokenList),
   excludedThreadIds: TokenList,
+  threadIds: Schema.optionalKey(TokenList),
 });
 const LeadMessageRow = Schema.Struct({
   itemId: Schema.String,
@@ -820,7 +821,7 @@ const LEAD_MESSAGE_LIMIT = 1000;
 /** What leads told the user. The item index passes over every other item without its payload. */
 const leadMessagesQuery = (
   sql: SqlClient.SqlClient,
-  { projectIds, excludedThreadIds }: typeof LeadMessagesRequest.Encoded,
+  { projectIds, excludedThreadIds, threadIds }: typeof LeadMessagesRequest.Encoded,
 ) => sql`
   SELECT
     item.turn_item_id AS "itemId",
@@ -843,6 +844,7 @@ const leadMessagesQuery = (
     AND projects.deleted_at IS NULL
     ${projectIds === null ? sql`` : sql`AND threads.project_id IN (SELECT value FROM json_each(${projectIds}))`}
     AND threads.thread_id NOT IN (SELECT value FROM json_each(${excludedThreadIds}))
+    ${threadIds === undefined ? sql`` : sql`AND threads.thread_id IN (SELECT value FROM json_each(${threadIds}))`}
     -- Spelled as the partial index's predicate, so it serves this read.
     AND item.inline_work_output >= 0
     AND item.inline_work_output = 1
@@ -1668,7 +1670,27 @@ export const make = Effect.gen(function* () {
           shortSpellings: handoffSearch.shortSpellings,
           threadIds,
         });
-        return [...indexed, ...handoffs];
+        const sent = yield* leadMessages({ projectIds: null, excludedThreadIds: [], threadIds });
+        return [
+          ...indexed,
+          ...handoffs,
+          ...sent.flatMap((row): ReadonlyArray<typeof ThreadMessageRow.Type> => {
+            const [toolName, output] = row.call;
+            const text = sentMessageFromToolItem({ toolName, output });
+            return text === undefined
+              ? []
+              : [
+                  {
+                    messageId: MessageId.make(row.itemId),
+                    threadId: row.threadId,
+                    source: "assistant",
+                    createdBy: "agent",
+                    text,
+                    messageCreatedAt: row.sentAt,
+                  },
+                ];
+          }),
+        ];
       }),
     );
     const matchMessage = messageMatcher(input.query);

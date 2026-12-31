@@ -28,6 +28,7 @@ const ALL_MCP_CAPABILITIES = [
   "issues",
   "background-wait",
   "lead",
+  "bot",
 ] as const;
 export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 
@@ -186,8 +187,6 @@ export interface McpInvocationScope {
   readonly origin?: string | undefined;
   /** False when the calling thread's project is on no forge T3 reads; `/mcp` reads it per request. */
   readonly forge?: boolean;
-  /** Set when the calling thread is a Bot's; `/mcp` reads it per request. */
-  readonly bot?: true | undefined;
   /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
@@ -257,7 +256,7 @@ export const hiddenWithoutBackgroundWait = (): boolean => {
 export const hiddenOutsideBots = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope?.bot !== undefined;
+  return scope?.capabilities.has("bot") === true;
 };
 
 /** `McpSchema.EnabledWhen` for the one way a lead speaks to the user. */

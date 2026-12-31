@@ -53,7 +53,6 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as PendingUploadOwners from "../assets/PendingUploadOwners.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
-import * as BotService from "../bots/BotService.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
@@ -407,7 +406,6 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
-  const bots = yield* Effect.serviceOption(BotService.BotService);
   const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
   // The descriptor reads files, and every forwarded call passes here.
   const environmentLabel = yield* Effect.cachedWithTTL(
@@ -570,16 +568,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const forge =
       limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
-    const bot =
-      limited.thread !== undefined && Option.isSome(bots)
-        ? yield* bots.value.getByThreadId(limited.thread.threadId).pipe(
-            Effect.map((bot) => (Option.isSome(bot) ? (true as const) : undefined)),
-            Effect.orElseSucceed(() => undefined),
-          )
-        : undefined;
     return {
       ...limited,
-      bot,
       questionCursor:
         limited.client?.linked === true
           ? request.headers[McpInvocationContext.QUESTION_CURSOR_HEADER]
@@ -2139,18 +2129,24 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
   });
 });
 
-const isLead = Effect.map(
-  Effect.serviceOption(McpInvocationContext.McpInvocationContext),
-  Option.exists((scope) => scope.capabilities.has("lead")),
-);
+const refusesLead = (tool: string) =>
+  Effect.map(
+    Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+    Option.exists((scope) => scope.capabilities.has("lead") && !leadHasTool(scope, tool)),
+  );
+
+const leadHasTool = ({ capabilities }: McpInvocationContext.McpInvocationScope, tool: string) =>
+  LEAD_TOOLS.has(tool) || (capabilities.has("bot") && Object.hasOwn(BotsToolkit.tools, tool));
 
 /** A thread that became a lead can still name a tool from its earlier turns. */
 const layerLeadCalls = McpServer.middleware()(
   (effect, { method, target }) =>
-    method !== "tools/call" || LEAD_TOOLS.has(target)
+    method !== "tools/call"
       ? effect
-      : Effect.flatMap(isLead, (lead) =>
-          lead ? Effect.fail(new McpSchema.InvalidParams({ message: LEAD_TOOL_REFUSAL })) : effect,
+      : Effect.flatMap(refusesLead(target), (refused) =>
+          refused
+            ? Effect.fail(new McpSchema.InvalidParams({ message: LEAD_TOOL_REFUSAL }))
+            : effect,
         ),
   { global: true },
 );
@@ -2176,8 +2172,8 @@ const layerDeferredListing = McpServer.visibility(
       ) {
         return false;
       }
-      if (Option.exists(scope, ({ capabilities }) => capabilities.has("lead"))) {
-        return LEAD_TOOLS.has(target);
+      if (Option.isSome(scope) && scope.value.capabilities.has("lead")) {
+        return leadHasTool(scope.value, target);
       }
       const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
       if (mode === undefined || providerSessionId === undefined) {

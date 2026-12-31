@@ -13,7 +13,6 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
-import * as McpToolExposure from "../../McpToolExposure.ts";
 
 // Claude 5.1+ returns text written before a tool call only as a short summary; tool input arrives intact.
 // It affects only the caller's thread, so read-only sandboxes and plan mode may use it.
@@ -43,7 +42,8 @@ const SendToUserTool = Tool.make(SEND_TO_USER_TOOL_NAME, {
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
-  .annotate(Tool.Meta, McpToolExposure.ALWAYS_LOAD);
+  // Claude Code defers MCP tools behind ToolSearch; Anthropic says to declare this from the first request.
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true });
 
 const MessageUserTool = Tool.make(MESSAGE_USER_TOOL_NAME, {
   description:

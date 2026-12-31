@@ -632,9 +632,8 @@ export const sameThreadGroup = (
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
 /**
- * A Bot task its Bot's thread waits on: help it asked a peer for, or a coding thread it set
- * working. Each holds the thread's finished turn the way background work does, so the turn that
- * says "I'll tell you when it's done" is not announced as done.
+ * Help a Bot asked a peer for. It holds the Bot's finished turn the way background work does, so
+ * the turn that says "I'll tell you when it's done" is not announced as done.
  */
 export const OrchestrationV2AwaitedBotTask = Schema.Struct({
   taskId: BotTaskId,
@@ -650,6 +649,8 @@ export const ThreadLead = Schema.Struct({
   promotedAt: IsoDateTime,
   /** Where its work stands, in its own words, for its card in the thread lists. */
   status: Schema.optional(TrimmedNonEmptyString),
+  /** This is a Bot's own chat, which is a lead for as long as the Bot exists. */
+  bot: Schema.optional(Schema.Literal(true)),
 });
 export type ThreadLead = typeof ThreadLead.Type;
 
@@ -5012,6 +5013,15 @@ const OrchestrationV2InternalCommand = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     awaitedBotTasks: Schema.Array(OrchestrationV2AwaitedBotTask),
+  }),
+  /**
+   * Makes a Bot's own thread a lead for good, whatever Labs says and with no marker in the chat.
+   * Internal so only BotService does; it changes nothing on a thread that is one.
+   */
+  Schema.Struct({
+    type: Schema.Literal("thread.bot-lead.ensure"),
+    commandId: CommandId,
+    threadId: ThreadId,
   }),
   /** The tool call that waited on a card stopped waiting, so its answer comes as a message. */
   Schema.Struct({

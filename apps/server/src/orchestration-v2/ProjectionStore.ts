@@ -87,16 +87,6 @@ import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullReq
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
-import {
-  BOT_HELP_MESSAGE_PREFIX,
-  BOT_MENTION_NOTICE_PREFIX,
-  BOT_NO_REPLY_LEADING_MARKS,
-  BOT_NO_REPLY_TOKEN,
-  BOT_NO_REPLY_TRAILING_MARKS,
-  isBotHelpMessage,
-  isBotMentionNotice,
-  isBotNoReplyMessage,
-} from "@t3tools/shared/botPrompts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { HANDOFF_COMMAND_OUTPUT_CHARS } from "@t3tools/provider-core/server/handoffBudget";
 import { makeThreadFind } from "./ThreadFind.ts";
@@ -143,10 +133,7 @@ import {
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
-import {
-  SUBSTANTIVE_REPLY_MIN_LENGTH,
-  TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS,
-} from "@t3tools/shared/turnFoldReplies";
+import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
@@ -1145,16 +1132,6 @@ export interface ProjectionStoreV2Shape {
   readonly getThreadTitles: (
     threadIds: ReadonlyArray<ThreadId>,
   ) => Effect.Effect<Record<ThreadId, string>, ProjectionStoreV2Error>;
-  readonly getLatestShownReplyRunCompletedAt: (
-    threadId: ThreadId,
-  ) => Effect.Effect<DateTime.Utc | null, ProjectionStoreV2Error>;
-  /** Titles of the given threads that exist, with their project's title while it exists. */
-  readonly getThreadAndProjectTitles: (
-    threadIds: ReadonlyArray<ThreadId>,
-  ) => Effect.Effect<
-    Record<ThreadId, { readonly title: string; readonly projectTitle: string | null }>,
-    ProjectionStoreV2Error
-  >;
   readonly getThreadWorktreePaths: (options?: {
     readonly includeArchived?: boolean;
   }) => Effect.Effect<
@@ -2603,9 +2580,8 @@ export function threadShellFromProjection(
         (left, right) =>
           DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
       )[0] ?? null;
-  // T3 Code's own idle compactions, quietly answered Bot mentions and a helper's turns on a help
-  // task stay out of the shell unless they fail, so thread lists, notifications and the relay
-  // keep presenting the user's last turn.
+  // T3 Code's own idle compactions stay out of the shell unless they fail, so thread lists,
+  // notifications and the relay keep presenting the user's last turn.
   const runs = projection.runs.filter((run) => !isSilentRunForShell(run, projection));
   const latestRun =
     usageLimitRunPresentedAsLatest(
@@ -2613,10 +2589,8 @@ export function threadShellFromProjection(
       projection.turnItems,
       providerSession?.lastError ?? null,
     ) ?? latestUnheldRun(runs);
-  // A help run stays the active run: MCP access needs it live to let the helper call bot_done.
   const activeRun =
-    projection.runs
-      .filter((run) => !isSilentRunForShell(run, projection) || isHelpRunForShell(run, projection))
+    runs
       .filter(isInterruptibleRunForShell)
       .toSorted((left, right) => right.ordinal - left.ordinal)[0] ?? null;
   const activityRun =
@@ -2630,7 +2604,7 @@ export function threadShellFromProjection(
   const runlessWorkStatus = runlessWorkActivityStatus(runlessWork?.status ?? null);
 
   const userMessages = projection.messages
-    .filter((message) => message.role === "user" && !isSilentShellPrompt(message))
+    .filter((message) => message.role === "user" && idleCompactionOf(message) === undefined)
     .toSorted(
       (left, right) =>
         DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
@@ -2818,51 +2792,15 @@ function activeProviderGoalForShell(
   return providerThreads.find((thread) => thread.id === activeProviderThreadId)?.goal ?? null;
 }
 
-function isSilentShellPrompt(message: OrchestrationV2ThreadProjection["messages"][number]) {
-  return idleCompactionOf(message) !== undefined || isBotMentionNotice(message);
-}
-
-/** A mention the Bot answered with a real message reaches the user like any reply. */
-function isAnsweredRun(
-  run: OrchestrationV2ThreadProjection["runs"][number],
-  messages: OrchestrationV2ThreadProjection["messages"],
-): boolean {
-  if (run.status !== "completed") return false;
-  const reply = messages
-    .filter(
-      (message) => message.runId === run.id && message.role === "assistant" && !message.streaming,
-    )
-    .toSorted(
-      (left, right) =>
-        DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
-    )[0];
-  return reply !== undefined && !isBotNoReplyMessage(reply.text);
-}
-
-/** A helper's run on a help task, which its requester reports, unless the user joined it. */
-function isHelpRunForShell(
-  run: OrchestrationV2ThreadProjection["runs"][number],
-  projection: Pick<OrchestrationV2ThreadProjection, "messages">,
-): boolean {
-  const prompt = projection.messages.find((message) => message.id === run.userMessageId);
-  return (
-    prompt !== undefined &&
-    isBotHelpMessage(prompt) &&
-    !projection.messages.some((message) => message.runId === run.id && message.createdBy === "user")
-  );
-}
-
 export function isSilentRunForShell(
   run: OrchestrationV2ThreadProjection["runs"][number],
   projection: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems">,
 ): boolean {
-  const prompt = projection.messages.find((message) => message.id === run.userMessageId);
   return (
     run.status !== "failed" &&
-    prompt !== undefined &&
-    (isHelpRunForShell(run, projection) ||
-      (isSilentShellPrompt(prompt) &&
-        !(isBotMentionNotice(prompt) && isAnsweredRun(run, projection.messages)))) &&
+    projection.messages.some(
+      (message) => message.id === run.userMessageId && idleCompactionOf(message) !== undefined,
+    ) &&
     !projection.turnItems.some(
       (item) => item.runId === run.id && item.type === "compaction" && item.status === "failed",
     )
@@ -2888,31 +2826,9 @@ function isBackgroundWakeRunForShell(
   );
 }
 
-/** Whether a run's last words are NO_REPLY. A blank message says nothing either way. */
-function endsInNoReply(
-  run: OrchestrationV2ThreadProjection["runs"][number],
-  messages: OrchestrationV2ThreadProjection["messages"],
-): boolean {
-  const last = messages
-    .filter(
-      (message) =>
-        message.runId === run.id &&
-        message.role === "assistant" &&
-        !message.streaming &&
-        message.text.trim() !== "",
-    )
-    .toSorted(
-      (left, right) =>
-        DateTime.toEpochMillis(left.createdAt) - DateTime.toEpochMillis(right.createdAt),
-    )
-    .at(-1);
-  return last !== undefined && isBotNoReplyMessage(last.text);
-}
-
 /**
- * A scheduled task run that completed and said nothing: no text unless it ends in NO_REPLY, and
- * no attachment, steer, output, sent message or rendered page. A lead's own text is hidden, so
- * only a sent message counts.
+ * A scheduled task run that completed and said nothing: no text, attachment, steer, output,
+ * sent message or rendered page. A lead's own text is hidden, so only a sent message counts.
  */
 export function isQuietRunForShell(
   run: OrchestrationV2ThreadProjection["runs"][number],
@@ -2926,7 +2842,6 @@ export function isQuietRunForShell(
       isToolReply(item),
   );
   if (projection.thread.lead != null) return run.status === "completed" && !showedSomething;
-  const declinedToReply = endsInNoReply(run, projection.messages);
   return (
     !showedSomething &&
     run.status === "completed" &&
@@ -2938,8 +2853,7 @@ export function isQuietRunForShell(
       (message) =>
         message.runId === run.id &&
         message.id !== run.userMessageId &&
-        ((message.text.trim() !== "" && !(declinedToReply && message.role === "assistant")) ||
-          message.attachments.length > 0),
+        (message.text.trim() !== "" || message.attachments.length > 0),
     )
   );
 }
@@ -13410,110 +13324,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         )
       )`;
     };
-    const whitespace = sql.literal(
-      "char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)",
-    );
-    // Mirrors isBotMentionNotice; JavaScript trimStart drops the same whitespace.
-    const isMentionNoticeMessage = (alias: string) => {
-      const payload = sql.literal(`${alias}.payload_json`);
-      return sql`(
-        ${sql.literal(`${alias}.role`)} = 'user'
-        AND json_extract(${payload}, '$.createdBy') = 'agent'
-        AND json_extract(${payload}, '$.creationSource') = 'server'
-        AND substr(
-          ltrim(json_extract(${payload}, '$.text'), ${whitespace}),
-          1,
-          ${BOT_MENTION_NOTICE_PREFIX.length}
-        ) = ${BOT_MENTION_NOTICE_PREFIX}
-      )`;
-    };
-    // Mirrors isHelpRunForShell.
-    const isHelpShellRun = (alias: string) => {
-      const run = sql.literal(alias);
-      return sql`(
-        EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_messages help
-          WHERE help.message_id = json_extract(${run}.payload_json, '$.userMessageId')
-            AND help.role = 'user'
-            AND json_extract(help.payload_json, '$.createdBy') = 'agent'
-            AND substr(help.message_id, 1, ${BOT_HELP_MESSAGE_PREFIX.length}) = ${BOT_HELP_MESSAGE_PREFIX}
-        ) AND NOT EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_messages steer
-          WHERE steer.run_id = ${run}.run_id
-            AND json_extract(steer.payload_json, '$.createdBy') = 'user'
-        )
-      )`;
-    };
-    // Mirrors isSilentShellPrompt.
-    const isSilentShellMessage = (alias: string) => sql`(
-      ${isIdleCompactionMessage(alias)}
-      OR ${isMentionNoticeMessage(alias)}
-    )`;
-    const isShownReply = (alias: string) => {
-      const text = sql`trim(json_extract(${sql.literal(`${alias}.payload_json`)}, '$.text'), ${whitespace})`;
-      return sql`(
-        ${text} <> ''
-        AND upper(rtrim(
-          ltrim(${text}, ${BOT_NO_REPLY_LEADING_MARKS} || ${whitespace}),
-          ${BOT_NO_REPLY_TRAILING_MARKS} || ${whitespace}
-        )) <> ${BOT_NO_REPLY_TOKEN}
-      )`;
-    };
-    // Mirrors endsInNoReply.
-    const endsInNoReplyShellRun = (alias: string) => sql`coalesce((
-      SELECT NOT ${isShownReply("last")}
-      FROM orchestration_v2_projection_messages last
-      WHERE last.run_id = ${sql.literal(alias)}.run_id
-        AND last.role = 'assistant'
-        AND last.streaming = 0
-        AND ${trimmedMessageText("last")} <> ''
-      ORDER BY last.created_at DESC, last.message_id DESC
-      LIMIT 1
-    ), 0)`;
-    const isAnsweredShellRun = (alias: string) => {
-      const run = sql.literal(alias);
-      return sql`(
-        ${run}.status = 'completed'
-        AND EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_messages mention
-          WHERE mention.message_id = json_extract(${run}.payload_json, '$.userMessageId')
-            AND ${isMentionNoticeMessage("mention")}
-        )
-        AND EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_messages latest
-          WHERE latest.run_id = ${run}.run_id
-            AND latest.role = 'assistant'
-            AND latest.streaming = 0
-            AND ${isShownReply("latest")}
-            AND NOT EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_messages later
-              WHERE later.run_id = latest.run_id
-                AND later.role = 'assistant'
-                AND later.streaming = 0
-                AND (
-                  later.created_at > latest.created_at
-                  OR (later.created_at = latest.created_at AND later.message_id > latest.message_id)
-                )
-            )
-        )
-      )`;
-    };
     // Mirrors isSilentRunForShell.
     const isSilentShellRun = (alias: string) => {
       const run = sql.literal(alias);
       return sql`(
         ${run}.status <> 'failed'
-        AND (
-          ${isHelpShellRun(alias)}
-          OR (
-            EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_messages prompt
-              WHERE prompt.message_id = json_extract(${run}.payload_json, '$.userMessageId')
-                AND ${isSilentShellMessage("prompt")}
-            ) AND NOT ${isAnsweredShellRun(alias)}
-          )
-        )
-        AND NOT EXISTS (
+        AND EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_messages prompt
+          WHERE prompt.message_id = json_extract(${run}.payload_json, '$.userMessageId')
+            AND ${isIdleCompactionMessage("prompt")}
+        ) AND NOT EXISTS (
           SELECT 1 FROM orchestration_v2_projection_turn_items compaction
           WHERE compaction.thread_id = ${run}.thread_id AND compaction.run_id = ${run}.run_id
             AND compaction.type = 'compaction'
@@ -13597,37 +13417,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       )`;
     };
 
-    // In a run that ends in NO_REPLY the Bot's chat shows only what selectRetainedTurnFoldAssistantIds
-    // keeps: an async note, or an answer someone followed up on. Any other reply was a working note.
-    const isAnswerBeforeNoReply = (alias: string) => {
-      const reply = sql.literal(alias);
-      return sql`EXISTS (
-        SELECT 1 FROM orchestration_v2_projection_turn_items answer
-        WHERE answer.run_id = ${reply}.run_id
-          AND answer.type = 'assistant_message'
-          AND json_extract(answer.payload_json, '$.messageId') = ${reply}.message_id
-          AND (
-            json_extract(answer.payload_json, '$.delivery') = 'async'
-            OR (
-              length(${trimmedMessageText("answer")}) >= ${SUBSTANTIVE_REPLY_MIN_LENGTH}
-              AND 'user_message' = (
-                SELECT next.type FROM orchestration_v2_projection_turn_items next
-                WHERE next.run_id = answer.run_id
-                  AND next.ordinal > answer.ordinal
-                  AND next.type <> 'reasoning'
-                ORDER BY next.ordinal
-                LIMIT 1
-              )
-            )
-          )
-      )`;
-    };
-
     // Mirrors isQuietRunForShell up to the tool check, which quietRunFromToolsJson finishes.
     // NULL when the run is not a quiet candidate, else a JSON array of its possible tool replies.
     // A sent message or rendered page always sets inline_work_output, and the markers keep
     // ordinary tool bodies off this path.
-    const quietShellRunTools = (alias: string, quiet: "blank" | "blank-or-no-reply") => {
+    const quietShellRunTools = (alias: string) => {
       const run = sql.literal(alias);
       const shownByTools = sql`(
         SELECT json_group_array(json_object(
@@ -13661,10 +13455,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE said.run_id = ${run}.run_id
             AND said.message_id <> json_extract(${run}.payload_json, '$.userMessageId')
             AND (
-              (
-                ${trimmedMessageText("said")} <> ''
-                ${quiet === "blank" ? sql`` : sql`AND NOT (said.role = 'assistant' AND ${endsInNoReplyShellRun(alias)})`}
-              )
+              ${trimmedMessageText("said")} <> ''
               OR coalesce(json_array_length(said.payload_json, '$.attachments'), 0) > 0
             )
         ) THEN NULL
@@ -13726,7 +13517,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND json_extract(message.payload_json, '$.scheduledTaskId') IS NULL`
             : sql``
         }
-        AND NOT ${isSilentShellMessage("message")}
+        AND NOT ${isIdleCompactionMessage("message")}
       ORDER BY message.updated_at DESC, message.message_id DESC
       LIMIT 1
     )`;
@@ -13770,7 +13561,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND stop_request.type = 'run_interrupt_request' AND stop_request.status <> 'cancelled'
               ) AS latest_run_stop_requested,
               ${isBackgroundWakeShellRun("presented")} AS latest_run_background_wake,
-              ${quietShellRunTools("presented", "blank-or-no-reply")} AS latest_run_quiet_tools_json,
+              ${quietShellRunTools("presented")} AS latest_run_quiet_tools_json,
               ${permissionDeniedShellRun("presented")} AS latest_run_permission_denied,
               active.run_id AS active_run_id,
               active.status AS active_run_status,
@@ -13854,7 +13645,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 INDEXED BY orchestration_v2_projection_runs_thread_status_idx
               WHERE r.thread_id = t.thread_id
                 AND r.status IN ('preparing', 'starting', 'running')
-                AND (NOT ${isSilentShellRun("r")} OR ${isHelpShellRun("r")})
+                AND NOT ${isSilentShellRun("r")}
               ORDER BY r.ordinal DESC, r.run_id DESC
               LIMIT 1
             )
@@ -14185,8 +13976,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               r.requested_at AS latest_run_requested_at,
               json_extract(r.payload_json, '$.startedAt') AS latest_run_started_at,
               r.completed_at AS latest_run_completed_at,
-              -- A quiet run settles its thread, and a Bot's NO_REPLY must not settle its chat.
-              ${quietShellRunTools("r", "blank")} AS latest_run_quiet_tools_json,
+              ${quietShellRunTools("r")} AS latest_run_quiet_tools_json,
               (
                 ${unseenPermissionDenial("r")}
                 -- The sidebar shows the run before a held or never-started one. Only those look it up.
@@ -14203,7 +13993,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 SELECT message.updated_at
                 FROM orchestration_v2_projection_messages message
                 WHERE message.thread_id = t.thread_id AND message.role = 'user'
-                  AND NOT ${isSilentShellMessage("message")}
+                  AND NOT ${isIdleCompactionMessage("message")}
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
               ) AS latest_user_message_at,
@@ -14211,7 +14001,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 SELECT message.updated_at
                 FROM orchestration_v2_projection_messages message
                 WHERE message.thread_id = t.thread_id AND message.role = 'user'
-                  AND NOT ${isSilentShellMessage("message")}
+                  AND NOT ${isIdleCompactionMessage("message")}
                   AND ${sql.literal(resumingMessageCondition("message.payload_json"))}
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
@@ -15494,48 +15284,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return Object.fromEntries(rows.map((row) => [row.thread_id, row.title]));
     }, Effect.mapError(shellSnapshotReadError));
 
-    const getLatestShownReplyRunCompletedAt = Effect.fn(
-      "ProjectionStore.getLatestShownReplyRunCompletedAt",
-    )(function* (threadId: ThreadId) {
-      const rows = yield* sql<{ readonly completed_at: string }>`
-        SELECT run.completed_at
-        FROM orchestration_v2_projection_messages reply
-        JOIN orchestration_v2_projection_runs run ON run.run_id = reply.run_id
-        WHERE reply.thread_id = ${threadId}
-          AND reply.role = 'assistant'
-          AND reply.streaming = 0
-          AND run.completed_at IS NOT NULL
-          AND run.status <> 'rolled_back'
-          AND ${isShownReply("reply")}
-          AND NOT ${isHelpShellRun("run")}
-          AND (NOT ${endsInNoReplyShellRun("run")} OR ${isAnswerBeforeNoReply("reply")})
-        ORDER BY reply.created_at DESC, reply.message_id DESC
-        LIMIT 1
-      `;
-      return rows[0] === undefined ? null : DateTime.makeUnsafe(rows[0].completed_at);
-    }, Effect.mapError(shellSnapshotReadError));
-
-    const getThreadAndProjectTitles = Effect.fn("ProjectionStore.getThreadAndProjectTitles")(
-      function* (threadIds: ReadonlyArray<ThreadId>) {
-        if (threadIds.length === 0) return {};
-        const rows = yield* sql<{
-          readonly thread_id: ThreadId;
-          readonly title: string;
-          readonly project_title: string | null;
-        }>`
-          SELECT t.thread_id, t.title, p.title AS project_title
-          FROM orchestration_v2_projection_threads t
-          LEFT JOIN projection_projects p
-            ON p.project_id = t.project_id AND p.deleted_at IS NULL
-          WHERE t.deleted_at IS NULL AND t.thread_id IN ${sql.in(threadIds)}
-        `;
-        return Object.fromEntries(
-          rows.map((row) => [row.thread_id, { title: row.title, projectTitle: row.project_title }]),
-        );
-      },
-      Effect.mapError(shellSnapshotReadError),
-    );
-
     const findGuestShareThreadId = Effect.fn("ProjectionStore.findGuestShareThreadId")(function* (
       shareId: GuestShareId,
     ) {
@@ -15742,8 +15490,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
-      getLatestShownReplyRunCompletedAt: readOnReader(getLatestShownReplyRunCompletedAt),
-      getThreadAndProjectTitles: readOnReader(getThreadAndProjectTitles),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),
       getOpenRemoteDelegatedTasks: getOpenRemoteDelegatedTasks.pipe(NodeSqliteClient.readOnly),

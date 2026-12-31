@@ -107,6 +107,11 @@ export const isLeadSession = (
   session: Pick<McpProviderSessionConfig, "capabilities"> | undefined,
 ): boolean => session?.capabilities?.has("lead") === true;
 
+/** A Bot's own chat: a lead that also uses the user's connected apps. */
+export const isBotSession = (
+  session: Pick<McpProviderSessionConfig, "capabilities"> | undefined,
+): boolean => session?.capabilities?.has("bot") === true;
+
 export function withAgentDeviceEnvironment(
   base: NodeJS.ProcessEnv,
   config: Pick<McpProviderSessionConfig, "agentDeviceEnvironment"> | undefined,

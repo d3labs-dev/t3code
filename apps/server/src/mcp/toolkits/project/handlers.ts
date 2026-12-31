@@ -29,7 +29,6 @@ import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
-import * as LinkedRunFollower from "../../../peer/LinkedRunFollower.ts";
 import { resolveTarget } from "../../../pullRequest/pullRequestTarget.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
@@ -56,7 +55,6 @@ import {
   refuseAgentModePick,
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
-import { launchesScratch } from "../../botCaller.ts";
 import * as LaunchNotices from "../../LaunchNotices.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -344,25 +342,28 @@ const launchesThread = McpToolAccess.startsThreads(
           message:
             "A new thread accepts only pending attachment uploads. Upload each file with t3_attachment_prepare_upload and pass the returned id; ids from sent messages cannot be reused. No thread was created.",
         });
-      const scratch = launchesScratch(scope, input);
-      if (scratch && (input.projectId !== undefined || input.workspaceStrategy !== undefined))
+      if (
+        input.scratch === true &&
+        (input.projectId !== undefined || input.workspaceStrategy !== undefined)
+      )
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message:
             "scratch:true picks its own project and folder; omit projectId and workspaceStrategy.",
         });
-      const projectId = scratch
-        ? (yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
-            Effect.flatMap((folders) => folders.ensureScratchProject),
-            Effect.mapError(
-              (error) =>
-                new OrchestratorMcpFailure({
-                  code: "orchestration_error",
-                  message: error.message,
-                }),
-            ),
-          )).projectId
-        : yield* resolveProjectId(context, input.projectId);
+      const projectId =
+        input.scratch === true
+          ? (yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
+              Effect.flatMap((folders) => folders.ensureScratchProject),
+              Effect.mapError(
+                (error) =>
+                  new OrchestratorMcpFailure({
+                    code: "orchestration_error",
+                    message: error.message,
+                  }),
+              ),
+            )).projectId
+          : yield* resolveProjectId(context, input.projectId);
       // A retry of an accepted launch replays it: it keeps the model it started
       // with and skips the checks only a new launch needs, which the project
       // may no longer pass, such as a base branch deleted since.
@@ -623,12 +624,6 @@ const launchesThread = McpToolAccess.startsThreads(
           )?.supportedRuntimeModes,
         });
       }
-      // A link names its own delegating thread; a Bot's coding thread is the Bot's delegated task.
-      const delegatedFrom =
-        (linkOrigin === undefined ? undefined : input.delegatedFrom) ??
-        (scope.bot === undefined || caller === undefined
-          ? undefined
-          : { environmentId: scope.environmentId, threadId: caller.id, title: caller.title });
       const launchedFrom = McpInvocationContext.callerThread(scope);
       const launch = ThreadMessageIntake.launchThread({
         commandId,
@@ -663,7 +658,8 @@ const launchesThread = McpToolAccess.startsThreads(
         createdBy: "agent",
         creationSource: "mcp",
         ...(linkOrigin === undefined ? {} : { linkOrigin }),
-        ...(delegatedFrom === undefined ? {} : { delegatedFrom }),
+        // Kept only alongside linkOrigin: thread.create drops it otherwise.
+        ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
         ...(caller === undefined ? {} : { launchedBy: caller.id }),
         ...(launchedFrom === undefined ? {} : { launchedFrom }),
         // A link's word for it, like `delegatedFrom`: nothing else may name a run.
@@ -707,13 +703,7 @@ const launchesThread = McpToolAccess.startsThreads(
       const thread = result.projection.thread;
       const run = result.projection.runs.find((run) => run.userMessageId === messageId);
       const link = McpInvocationContext.threadLinkFor(scope, thread.id, thread.title);
-      // A Bot hears about a thread it launched once, from BotService's at-rest wake.
-      if (
-        input.notifyOnCompletion === true &&
-        scope.bot === undefined &&
-        caller !== undefined &&
-        run !== undefined
-      )
+      if (input.notifyOnCompletion === true && caller !== undefined && run !== undefined)
         yield* (yield* LaunchNotices.LaunchNotices).watch({
           callerId: caller.id,
           environmentId: null,
@@ -740,15 +730,9 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     launchesThread,
     (input, environmentId, launched) =>
       Effect.gen(function* () {
-        yield* LinkedRunFollower.afterForwarded(environmentId, launched);
         const { scope, threads, caller } = yield* loadCaller();
         const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
-        if (
-          input.notifyOnCompletion === true &&
-          scope.bot === undefined &&
-          caller !== undefined &&
-          launched.runId !== null
-        )
+        if (input.notifyOnCompletion === true && caller !== undefined && launched.runId !== null)
           yield* (yield* LaunchNotices.LaunchNotices).watch({
             callerId: caller.id,
             environmentId,
@@ -757,11 +741,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             runId: launched.runId,
             link: launched.link ?? null,
           });
-        // A task, a Bot's coding thread or a workflow step there belongs to its parent here, not to a group.
+        // A task or a workflow step there belongs to its run here, not to a group.
         if (
           caller === undefined ||
           Option.isNone(forwarding) ||
-          scope.bot !== undefined ||
           input.delegatedFrom !== undefined ||
           input.workflowRun !== undefined
         )

@@ -68,6 +68,7 @@ import { isUnreachableFolder } from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   EMPTY_MCP_PROVIDER_SESSION_TOOLS,
+  isBotSession,
   isLeadSession,
   type McpProviderSessionConfig,
   type McpProviderSessionTools,
@@ -708,7 +709,7 @@ export const layerWithOptions = (
             settingsRead = settings;
             const thread = yield* projectionStore.getThread(threadId);
             // Its threads use the user's servers; a lead only runs them. What is off stays off.
-            if (thread.lead != null) {
+            if (thread.lead != null && thread.lead.bot !== true) {
               const off = resolveAgentTools(settings, thread.projectId, thread.toolOverrides);
               return {
                 mcpProject: undefined,
@@ -722,6 +723,7 @@ export const layerWithOptions = (
               mcpProject: mcpProjectFor(settings, thread),
               tools: resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
             };
+            if (thread.lead != null) return { ...mcp, browser: false, device: false };
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
               (entry) => entry.enableAgentBrowserAccess !== undefined,
@@ -944,7 +946,8 @@ export const layerWithOptions = (
             const settings = yield* serverSettings.value.getSettings.pipe(
               Effect.orElseSucceed(() => undefined),
             );
-            if (!mcpGatewayEnabled || settings === undefined || thread.lead != null) return session;
+            if (!mcpGatewayEnabled || settings === undefined) return session;
+            if (thread.lead != null && thread.lead.bot !== true) return session;
             const configured = resolveAgentTools(settings, thread.projectId, thread.toolOverrides);
             // Compare before shell expansion and OAuth routing so unchanged turns do neither.
             if (configured.fingerprint === fingerprint) return session;
@@ -999,7 +1002,7 @@ export const layerWithOptions = (
             ]);
             if (browserToolsAvailable) capabilities.add("preview");
             if (deviceToolsAvailable) capabilities.add("device");
-            const { subagent, lead } = yield* Effect.gen(function* () {
+            const { subagent, lead, bot } = yield* Effect.gen(function* () {
               const { lead, lineage } = yield* projectionStore.getThread(threadId);
               const parentId =
                 lineage.relationshipToParent === "subagent" ? lineage.parentThreadId : null;
@@ -1008,6 +1011,7 @@ export const layerWithOptions = (
                 subagent:
                   parentId !== null && (yield* projectionStore.getThread(parentId)).lead == null,
                 lead: lead != null,
+                bot: lead?.bot === true,
               };
             }).pipe(
               // A failed read must not hand a lead every tool.
@@ -1022,11 +1026,13 @@ export const layerWithOptions = (
                     : Effect.succeed({
                         subagent: last?.subagent === true,
                         lead: isLeadSession(last),
+                        bot: isBotSession(last),
                       }),
                 ),
               ),
             );
             if (lead) capabilities.add("lead");
+            if (bot) capabilities.add("bot");
             const backgroundWait = yield* registry.get(providerInstanceId).pipe(
               Effect.flatMap((adapter) => adapter.getCapabilities()),
               Effect.map((adapter) => !lead && adapter.tools.supportsBackgroundWait === true),

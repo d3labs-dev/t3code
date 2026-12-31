@@ -32,7 +32,6 @@ import {
   callerLinkOrigin,
 } from "./linkOrigin.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
-import { BOT_THREAD_READ_DEFAULTS } from "./botCaller.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import {
   assertBroadestAccess,
@@ -122,15 +121,17 @@ export class Declaration<out Handler> {
   }
 }
 
-const readOnlyClientDenied = new OrchestratorMcpFailure({
-  code: "capability_denied",
-  message:
-    "This tool changes the environment, and this MCP client was approved for read-only access.",
-});
-
 const refuseReadOnlyClient = McpInvocationContext.McpInvocationContext.pipe(
   Effect.flatMap((scope) =>
-    scope.client?.access === "read-only" ? Effect.fail(readOnlyClientDenied) : Effect.void,
+    scope.client?.access === "read-only"
+      ? Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message:
+              "This tool changes the environment, and this MCP client was approved for read-only access.",
+          }),
+        )
+      : Effect.void,
   ),
 );
 
@@ -465,13 +466,6 @@ const takesLinkedEnvironment = (tool: Tool.Any) => {
   );
 };
 
-// A Bot's subagent would run in the Bot's own folder; a thread it launches runs in a project or scratch.
-const botsDoNotDelegate = new OrchestratorMcpFailure({
-  code: "capability_denied",
-  message:
-    "A Bot doesn't delegate tasks. Do the work yourself, or launch a thread with t3_thread_launch.",
-});
-
 const linksUnavailable = new OrchestratorMcpFailure({
   code: "orchestration_error",
   message: "This environment cannot reach linked environments.",
@@ -509,18 +503,6 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
       return yield* Effect.die(
         `${name} acts as its calling thread, so outside clients must not be offered it.`,
       );
-    if (name === "delegate_task") {
-      const handle = handlers[name] as (
-        params: object,
-      ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>;
-      handlers[name] = (params: object) =>
-        Effect.gen(function* () {
-          const scope = yield* McpInvocationContext.McpInvocationContext;
-          if (scope.bot !== undefined) return yield* botsDoNotDelegate;
-          return yield* handle(params);
-        });
-      continue;
-    }
     if (!takesLinkedEnvironment(tool)) continue;
     const forwarded = forwardedOf(declaration) as
       | Forwarded<object, unknown, Tool.Failure<Tools[keyof Tools]>, never>
@@ -532,13 +514,9 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
     const here = handlers[name] as (
       params: object,
     ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>;
-    handlers[name] = (input: { readonly environmentId?: EnvironmentId }) =>
+    handlers[name] = ({ environmentId, ...params }: { readonly environmentId?: EnvironmentId }) =>
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
-        const { environmentId, ...params } =
-          scope.bot !== undefined && name === "t3_thread_read"
-            ? { ...BOT_THREAD_READ_DEFAULTS, ...input }
-            : input;
         const target = PeerForwarding.remoteTarget(scope, environmentId);
         if (target === undefined) return yield* here(params);
         const failure = yield* ToolFailures.ToolCallFailure;

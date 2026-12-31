@@ -100,13 +100,6 @@ export const materializeBotSkills = Effect.fn("BotSkills.materialize")(function*
   const plugin: BotSkillPlugin = {
     path: pluginPath,
     skills: yield* discoverClaudePluginSkills(pluginPath),
-    readRoots: [
-      pluginPath,
-      ...(yield* Effect.forEach(
-        [...targets.values(), ...(hasDocs ? [libraryDocs] : [])],
-        (folder) => fileSystem.realPath(folder),
-      )),
-    ],
     textHash: Hash.array(
       yield* Effect.forEach(skills, (skill) => fileSystem.readFileString(skill.path)),
     ),

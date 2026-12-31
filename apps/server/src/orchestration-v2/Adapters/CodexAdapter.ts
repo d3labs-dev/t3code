@@ -873,6 +873,17 @@ const isProviderAdapterRuntimeRequestResponseError = Schema.is(
   ProviderAdapter.ProviderAdapterRuntimeRequestResponseError,
 );
 
+// `never` also rejects browser and app access prompts before the client sees them.
+const CODEX_APP_PROMPTS_ONLY = {
+  granular: {
+    mcp_elicitations: true,
+    request_permissions: false,
+    rules: false,
+    sandbox_approval: false,
+    skill_approval: false,
+  },
+} satisfies CodexSchema.V2AskForApproval;
+
 function codexRuntimeModeTurnDefaults(runtimeMode: RuntimeMode): {
   readonly approvalPolicy: CodexSchema.V2AskForApproval;
   readonly approvalsReviewer: CodexSchema.V2ApprovalsReviewer;
@@ -905,16 +916,7 @@ function codexRuntimeModeTurnDefaults(runtimeMode: RuntimeMode): {
       };
     case "full-access":
       return {
-        // `never` also rejects browser and app access prompts before the client sees them.
-        approvalPolicy: {
-          granular: {
-            mcp_elicitations: true,
-            request_permissions: false,
-            rules: false,
-            sandbox_approval: false,
-            skill_approval: false,
-          },
-        },
+        approvalPolicy: CODEX_APP_PROMPTS_ONLY,
         approvalsReviewer: "user",
         sandboxPolicy: {
           type: "dangerFullAccess",
@@ -926,11 +928,12 @@ function codexRuntimeModeTurnDefaults(runtimeMode: RuntimeMode): {
 const codexTurnPermissions = Effect.fnUntraced(function* (
   runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
   lead = false,
+  bot = false,
 ) {
   // Codex always offers `apply_patch`; only the sandbox keeps a lead from editing.
   if (lead) {
     return {
-      approvalPolicy: "never" as const,
+      approvalPolicy: bot ? CODEX_APP_PROMPTS_ONLY : ("never" as const),
       approvalsReviewer: "user" as const,
       sandboxPolicy: { type: "readOnly" as const },
     };
@@ -968,10 +971,12 @@ const codexTurnPermissions = Effect.fnUntraced(function* (
 const codexLoadPermissions = Effect.fnUntraced(function* (
   runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
   lead: boolean,
+  bot: boolean,
 ) {
   const { approvalPolicy, approvalsReviewer, sandboxPolicy } = yield* codexTurnPermissions(
     runtimePolicy,
     lead,
+    bot,
   );
   return {
     approvalsReviewer,
@@ -1040,6 +1045,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
     readonly models?: ReadonlyArray<ServerProviderModel>;
     readonly hasT3Mcp?: boolean;
     readonly lead?: boolean;
+    readonly bot?: boolean;
     readonly agentFeedback?: AgentFeedbackMode;
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
@@ -1054,6 +1060,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
     const { approvalPolicy, approvalsReviewer, sandboxPolicy } = yield* codexTurnPermissions(
       input.runtimePolicy,
       input.lead,
+      input.bot,
     );
     const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection);
     const effort =
@@ -1866,6 +1873,8 @@ const CODEX_LEAD_CONFIG = {
   web_search: "disabled",
 } as const;
 
+const { "features.apps": _apps, ...CODEX_BOT_CONFIG } = CODEX_LEAD_CONFIG;
+
 /** MCP startup grace in milliseconds; the 1 s default excludes cold npx/uvx servers from the first model request. */
 export const CODEX_THREAD_CONFIG = {
   "tools.update_plan.enabled": true,
@@ -2062,7 +2071,7 @@ function codexThreadRuntimeParams(input: {
     ...(isBot ? { developerInstructions: input.botInstructions } : {}),
     config: {
       ...CODEX_THREAD_CONFIG,
-      ...(lead ? CODEX_LEAD_CONFIG : {}),
+      ...(lead ? (isBot ? CODEX_BOT_CONFIG : CODEX_LEAD_CONFIG) : {}),
       ...(input.mcpToolRefresh ? CODEX_MCP_TOOL_REFRESH_CONFIG : {}),
       ...(!input.backgroundCompaction
         ? {}
@@ -2114,7 +2123,7 @@ function codexThreadRuntimeParams(input: {
       // A partial entry for a server Codex has no definition of fails the thread, so only the
       // names its config defines are switched off.
       ...Object.fromEntries(
-        (lead ? (input.mcpServerNames?.all ?? []) : (tools.disabledAgentMcpServers ?? []))
+        (lead && !isBot ? (input.mcpServerNames?.all ?? []) : (tools.disabledAgentMcpServers ?? []))
           .filter(
             (name) =>
               (input.mcpServerNames?.all ?? []).includes(name) &&
@@ -9752,6 +9761,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               modelSelection: turnInput.modelSelection,
               hasT3Mcp: mcpSession !== undefined,
               lead: McpProviderSession.isLeadSession(mcpSession),
+              bot: McpProviderSession.isBotSession(mcpSession),
               agentFeedback: turnInput.agentFeedback ?? "off",
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
@@ -10538,6 +10548,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   : yield* codexLoadPermissions(
                       threadInput.runtimePolicy,
                       McpProviderSession.isLeadSession(mcpSession),
+                      McpProviderSession.isBotSession(mcpSession),
                     )),
               });
               // Codex resumes an active goal's turns right after the response; own them before it.
