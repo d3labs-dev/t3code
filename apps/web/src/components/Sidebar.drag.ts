@@ -27,7 +27,6 @@ type Layout = Parameters<SortingStrategy>[0];
 const isShelfHeader = (item: SidebarListItem | undefined) =>
   item?.kind === "marker" &&
   (item.marker === "working-header" ||
-    item.marker === "bots-header" ||
     item.marker === "snoozed-header" ||
     item.marker === "settled-header");
 
@@ -244,7 +243,6 @@ export function createSidebarSortingStrategy(input: {
       pinned: [],
       active: [],
       working: [],
-      bots: [],
       snoozed: [],
       settled: [],
     };
@@ -332,9 +330,6 @@ export function createSidebarSortingStrategy(input: {
     if (items.some((item) => item.kind === "marker" && item.marker === "working-header")) {
       marker("working-header");
       projected.push(...groups.working);
-    }
-    if (items.some((item) => item.kind === "marker" && item.marker === "bots-header")) {
-      marker("bots-header");
     }
     if (
       groups.snoozed.length > 0 ||

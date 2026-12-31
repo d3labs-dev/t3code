@@ -218,6 +218,7 @@ import { CommandReceiptStoreV2, type CommandReceiptV2 } from "./CommandReceiptSt
 import {
   compactionMessageIdFor,
   compactsBeforeMessage,
+  isBotFirstMessageAsLead,
   serverMayCompactBefore,
 } from "./CompactBeforeMessage.ts";
 import { idleCompactionWindow, isStaleReturnCompaction } from "./IdleCompaction.ts";
@@ -10751,21 +10752,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.threadId} is still preparing its worktree. Send the message once its worktree is set up.`,
       });
     }
+    const isUpgradedBot = isBotFirstMessageAsLead(projection, command);
     if (
       activeRun === undefined &&
       worktreeMissingRun === undefined &&
       (dispatchMode.type === "queue_after_active" || dispatchMode.type === "start_immediately") &&
-      serverMayCompactBefore(command) &&
       // A pending merge-back belongs to the message, not to the compaction.
       pendingMergeBackTransfersForThread(projection).length === 0 &&
-      Option.isSome(providerRegistry) &&
-      (yield* compactsBeforeMessage({
-        store: projectionStore,
-        command,
-        selection: modelSelection,
-        providers: yield* providerRegistry.value.getProviders,
-        settings: yield* serverSettings.getSettings.pipe(Effect.orDie),
-      }).pipe(mapDispatchError(command)))
+      (isUpgradedBot ||
+        (serverMayCompactBefore(command) &&
+          Option.isSome(providerRegistry) &&
+          (yield* compactsBeforeMessage({
+            store: projectionStore,
+            command,
+            selection: modelSelection,
+            providers: yield* providerRegistry.value.getProviders,
+            settings: yield* serverSettings.getSettings.pipe(Effect.orDie),
+          }).pipe(mapDispatchError(command)))))
     ) {
       // One command commits both, so the message always queues behind its compaction.
       yield* dispatchMessage(
@@ -10781,7 +10784,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           attachments: [],
           createdBy: "agent",
           creationSource: "server",
-          idleCompaction: "onReturn",
+          // An "onReturn" compaction is dropped in a thread that was just at work.
+          ...(isUpgradedBot ? {} : { idleCompaction: "onReturn" as const }),
           dispatchMode: { type: "start_immediately" },
         },
         events,
@@ -13755,8 +13759,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* dropLeadTasks(command, lead.id, [thread.id], events);
       }
 
-      yield* ensureLeadsOn(command);
       const lead = yield* findThread(command.leadThreadId);
+      if (lead?.lead?.bot !== true) yield* ensureLeadsOn(command);
       if (lead === null || lead.deletedAt !== null || lead.lead == null) {
         return yield* refuse("The other thread is not a lead.");
       }

@@ -2,9 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import {
   type BotWorkItem,
-  botKey,
   botWorkToday,
-  codingThreadWork,
   isActiveWork,
   type OwnedBotWorkItem,
   peerTaskWork,
@@ -27,7 +25,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { Note, SETTINGS_SECTION_GAP } from "../settings/controls.tsx";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
-import { runningCodingThreadKeysAtom } from "./botActivity.ts";
+import { workersAtom } from "./botActivity.ts";
 import { BotAvatar } from "./BotAvatar.tsx";
 
 type OpenThread = (environmentId: EnvironmentId, threadId: ThreadId) => void;
@@ -43,7 +41,7 @@ export function BotWorkList(props: {
   const { entry, onOpen } = props;
   const { environmentId, bot } = entry;
   const index = useAtomValue(botsEnvironment.indexAtom);
-  const running = useAtomValue(runningCodingThreadKeysAtom);
+  const workers = useAtomValue(workersAtom);
   const nowMs = useNowMinuteMs();
   const tasks = AsyncResult.getOrElse(
     useAtomValue(
@@ -55,7 +53,7 @@ export function BotWorkList(props: {
     () => null,
   )?.tasks;
   if (bot.isPrimary) {
-    const work = botWorkToday(index, environmentId, tasks ?? [], running, nowMs);
+    const work = botWorkToday(index, environmentId, tasks ?? [], workers, nowMs);
     if (work.busy.length + work.held.length + work.finishedToday.length === 0) {
       return <Note>{m(msg("No work today."))}</Note>;
     }
@@ -85,13 +83,7 @@ export function BotWorkList(props: {
       </View>
     );
   }
-  const work = splitBotWork([
-    ...codingThreadWork(
-      index.codingThreadsByBotKey.get(botKey(environmentId, bot.id)) ?? [],
-      running,
-    ),
-    ...peerTaskWork(index.bots, entry, tasks ?? []),
-  ]);
+  const work = splitBotWork(peerTaskWork(index.bots, entry, tasks ?? []));
   if (work.active.length + work.held.length + work.finished.length === 0) {
     return <Note>{m(msg("No work yet."))}</Note>;
   }

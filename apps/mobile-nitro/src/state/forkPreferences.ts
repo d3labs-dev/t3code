@@ -8,7 +8,6 @@ const ScreenFraction = Schema.Number.check(Schema.isBetween({ minimum: 0, maximu
 
 /** The settings only this fork has, under the names its React Native app saved them. */
 export const ForkPreferences = Schema.Struct({
-  threadListBotsShelfExpanded: Schema.Boolean,
   /** Avatar finish for every Bot on this device. */
   botVisualStyle: Schema.Literals(["flat", "glass", "minimal"]),
   /** The wallpaper behind home and threads; its pictures are `phone-background/<id>.webp`. */
@@ -26,7 +25,6 @@ export const ForkPreferences = Schema.Struct({
 export type ForkPreferences = typeof ForkPreferences.Type;
 
 export const DEFAULT_FORK_PREFERENCES: ForkPreferences = {
-  threadListBotsShelfExpanded: false,
   botVisualStyle: DEFAULT_BOT_VISUAL_STYLE,
   phoneBackground: null,
   phoneBackgroundEnabled: true,

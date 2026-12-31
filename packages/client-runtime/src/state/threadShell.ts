@@ -1467,11 +1467,17 @@ export function createEnvironmentThreadShellAtoms(input: {
     readListedGroups(get(navigationThreadShellsAtom)),
   );
 
-  /** Every lead in the lists, the newest first. Their activity changes neither names nor order. */
+  /**
+   * Every lead in the lists, the newest first. Their activity changes neither names nor order. A
+   * Bot's chat lists among the Bots instead.
+   */
   const listedLeadsAtom = Atom.make((get): ReadonlyArray<ListedLead> => {
     const leads = get(navigationThreadShellsAtom).filter(
       (thread) =>
-        thread.lead != null && thread.archivedAt === null && thread.settledOverride !== "settled",
+        thread.lead != null &&
+        thread.lead.bot !== true &&
+        thread.archivedAt === null &&
+        thread.settledOverride !== "settled",
     );
     return leads
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt))

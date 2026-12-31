@@ -172,12 +172,24 @@ export function SentMessageTimelineRow({
   row: Extract<TimelineRow, { kind: "sent-message" }>;
 }) {
   const ctx = use(TimelineRowCtx);
+  const gt = useGT();
   const isReply = use(LeadTimelineContext);
+  const readAloudId = `${ctx.routeThreadKey}:${row.id}`;
 
   return (
     <div className={cn("min-w-0 px-1 py-0.5", isReply && "group/assistant pb-2.5")}>
       <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
-      <div data-thread-find-text="true">
+      <div
+        data-thread-find-text="true"
+        ref={readAloudHighlightRoot(readAloudId)}
+        onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
+        onMouseLeave={() => clearReadAloudHover(readAloudId)}
+        onClick={(event) => {
+          const reading = jumpReadAloudOnClick(readAloudId, row.text, event.nativeEvent);
+          if (reading)
+            void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
+        }}
+      >
         {/* Sent messages have no message id; citations name their turn item instead. */}
         <AssistantCitationSource
           messageId={MessageId.make(row.id)}
@@ -188,6 +200,7 @@ export function SentMessageTimelineRow({
         >
           <ChatMarkdown
             text={row.text}
+            speechOffsets={ctx.readAloudEnabled}
             previewMarkdownFences
             cwd={ctx.markdownCwd}
             threadRef={ctx.threadRef ?? undefined}

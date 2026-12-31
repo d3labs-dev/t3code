@@ -2,8 +2,6 @@ import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
-import type { ScopedCodingThreadSupervisor } from "@t3tools/client-runtime/state/bots";
-import { BotAvatar } from "../bots/BotAvatar";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
@@ -66,7 +64,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type ComponentProps,
   type CSSProperties,
   type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -723,39 +720,15 @@ export function SortableThreadRow(
   const liveThread = useQuietThreadShell(
     scopeThreadRef(rowProps.thread.environmentId, rowProps.thread.id),
   );
-  const thread = liveArrangedThread(rowProps.thread, liveThread);
+  // A runtime on the arranged copy but not the run-less live shell is the list's launch overlay.
+  const thread =
+    liveThread === null
+      ? rowProps.thread
+      : rowProps.thread.runtime !== null
+        ? asLaunchingThread(liveThread)
+        : liveThread;
   // Keyed by variant so a card/slim switch remounts the row.
   return <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
-}
-
-// A runtime on the arranged copy but not the run-less live shell is the list's launch overlay.
-function liveArrangedThread(
-  arranged: SidebarThreadSummary,
-  live: ReturnType<typeof useQuietThreadShell>,
-): SidebarThreadSummary {
-  if (live === null) return arranged;
-  return arranged.runtime !== null ? asLaunchingThread(live) : live;
-}
-
-/** A row outside the sortable list, as live as the sortable rows. Takes a sortable row's props so
- * the sidebar renders either one from the same element. */
-export function LiveThreadRow(props: ComponentProps<typeof SortableThreadRow>) {
-  const {
-    sortableId: _sortableId,
-    sortableDisabled: _sortableDisabled,
-    contextDrag: _contextDrag,
-    ...rowProps
-  } = props;
-  const liveThread = useQuietThreadShell(
-    scopeThreadRef(rowProps.thread.environmentId, rowProps.thread.id),
-  );
-  return (
-    <SidebarThreadRow
-      key={rowProps.variant}
-      {...rowProps}
-      thread={liveArrangedThread(rowProps.thread, liveThread)}
-    />
-  );
 }
 export type SidebarSweepAction = "settle" | "unsettle" | "unsnooze";
 const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
@@ -966,12 +939,10 @@ export function ThreadTopStatusLabel(props: {
 
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
-  supervisorBot?: ScopedCodingThreadSupervisor | null | undefined;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
-  // "shelf" is a one-line row in the Bots shelf, whose status takes the time slot.
-  variant: "card" | "slim" | "shelf" | "folder" | "folder-multiline" | "outline";
+  variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -1763,18 +1734,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {environmentIcon}
       </SharedTooltipTrigger>
     );
-  const supervisorBot = props.supervisorBot?.botEntry.bot ?? null;
-  const supervisorPill = supervisorBot ? (
-    <span className="inline-flex min-w-0 max-w-1/2 items-center gap-1 rounded-full bg-sidebar-control-surface/60 py-px ps-0.5 pe-1.5 text-2xs text-sidebar-muted-foreground">
-      <BotAvatar
-        icon={supervisorBot.icon}
-        color={supervisorBot.color}
-        owner={props.supervisorBot?.botEntry ?? null}
-        size="xs"
-      />
-      <span className="min-w-0 truncate">via {supervisorBot.name}</span>
-    </span>
-  ) : null;
   const worktreePath = props.project?.isScratch
     ? null
     : checkoutThread.worktreePath?.trim() || null;
@@ -1960,19 +1919,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   };
   // Each item is built once per render, though line folding asks for it before the line draws it.
   const builtNodes = new Map<string, ReactNode>();
-  // The layout has no item for the Bot pill, so it follows the environment.
-  const withSupervisorPill = (token: SidebarRowToken, node: ReactNode) =>
-    token.id === "environment" && supervisorPill !== null ? (
-      <>
-        {node}
-        {supervisorPill}
-      </>
-    ) : (
-      node
-    );
   const nodeFor = (token: SidebarRowToken) => {
-    if (!builtNodes.has(token.key))
-      builtNodes.set(token.key, withSupervisorPill(token, itemNode(token)));
+    if (!builtNodes.has(token.key)) builtNodes.set(token.key, itemNode(token));
     return builtNodes.get(token.key) ?? null;
   };
   const renderLine = (
@@ -2229,8 +2177,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
-                  variant !== "shelf" &&
-                    (!props.isActive || variantAction === "unsettle") &&
+                  (!props.isActive || variantAction === "unsettle") &&
                     DIMMED_PROJECT_ICON_CLASS_NAME,
                 )}
               >
@@ -2297,8 +2244,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <AlarmClockIcon aria-hidden className="size-3" />
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
-                  ) : (inFolder || variant === "shelf" || isWokeStatus) && topStatus ? (
-                    // Folder and shelf rows have no status line, so the status takes the time slot.
+                  ) : (inFolder || isWokeStatus) && topStatus ? (
+                    // Folder rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.
                     <span
                       className={cn(

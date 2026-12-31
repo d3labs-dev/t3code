@@ -148,7 +148,8 @@ export function createVoiceTalkSession(platform: VoiceTalkPlatform) {
   const readMessages = (ref: ScopedThreadRef) =>
     voiceMessages(
       registry.get(platform.turnItemsAtom(ref)),
-      (messageId) => `${scopedThreadKey(ref)}:${messageId}`,
+      registry.get(platform.threadShellAtom(ref))?.lead,
+      (id) => `${scopedThreadKey(ref)}:${id}`,
     );
 
   const waitForReply = ({ threadRef }: VoiceTalkHost, runId: string) =>

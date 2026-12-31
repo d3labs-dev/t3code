@@ -1,4 +1,5 @@
 {
+  "a69ef1bf80bed595": "Trådar som botten startar visas här.",
   "c7ea1a5320124cc4": ["Alternativ: ", ["options"], "."],
   "9c57f4fa97703f6c": "En behörighetsbegäran väntar. Svara på den på skärmen.",
   "22c8a03f2744b6db": "Avsluta röstläge",
@@ -174,8 +175,6 @@
   "94187f95b40855da": "Blockerad",
   "c909f56a07599fa1": "Avbruten",
   "153dca26049e2574": "Avslutad",
-  "d12694f37c0e6c4b": "Stoppad",
-  "b0246e6a66aa33fa": "Bevakas inte längre",
   "ff2ca6f10afbb8bc": "Väntar på dig: godkännande",
   "5a64072276946ff7": "Väntar på dig: fråga",
   "f8b5f6860f249a1d": "Väntar på dig: hemlighet",
@@ -282,10 +281,10 @@
   "a2160d42d5f2334c": "Kunde inte arkivera Bot",
   "1bbad09862e3b73f": "Kunde inte återställa Bot",
   "19e364bb2d4494e4": [["name"], " arkiverades"],
-  "4c875102c1e6be4f": [
+  "a21342682f0ed0a4": [
     "Ta bort ",
     ["name"],
-    "? Dess chatt tas bort och den slutar bevaka sina kodtrådar. Dess mapp finns kvar på disken."
+    "? Dess chatt tas bort. Dess mapp finns kvar på disken."
   ],
   "379182f512bb8549": "Kunde inte ta bort Bot",
   "92850ad3addd39a1": "Återställ Bot",
@@ -310,18 +309,6 @@
     {
       "i": 2,
       "v": "v"
-    }
-  ],
-  "187834d342d41e2d": [
-    "Övervakas av",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
     }
   ],
   "53f9c8e2d790a3a5": "Work",
@@ -382,6 +369,5 @@
   "ff2cd403ef269551": "Meddelandebubblor",
   "2ff823daf2dd515c": "läsbarhet kort assistent svar ditt användare skickat meddelande bakgrundsbild bakgrund oskärpa opacitet utfyllnad avstånd",
   "fb6b97cb0b9d1787": "Läsbarhet för svarstext",
-  "9cc18bde3fad8aa3": "bakgrund bakgrundsbild skugga fetare ljusare betoning läsbarhet kontrast",
-  "8e706a5da83d8c91": "Bots"
+  "9cc18bde3fad8aa3": "bakgrund bakgrundsbild skugga fetare ljusare betoning läsbarhet kontrast"
 }

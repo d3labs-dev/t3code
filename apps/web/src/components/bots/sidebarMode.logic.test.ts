@@ -39,7 +39,6 @@ const roster = (...bots: ReadonlyArray<BotRecord>) =>
       {
         bots: bots.map((record) => ({ bot: record, status: "idle" as const, since: 0 })),
         backingProjectId: null,
-        codingThreads: [],
         groups: [],
       },
     ],

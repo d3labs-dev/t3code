@@ -216,7 +216,6 @@ import {
   type ThreadInspectorPreviewTarget,
 } from "./threadInspectorContext.ts";
 import { useBotFaceSvg } from "../bots/BotAvatar.tsx";
-import { BotSupervisedBar } from "../bots/BotSupervisedBar.tsx";
 import { botPeerMessage } from "../bots/BotMessageCard.tsx";
 import { useBotChatVisits } from "../bots/useBotChatVisits.ts";
 import { BackgroundWorkLines } from "./ThreadBackgroundWorkScreen.tsx";
@@ -1325,7 +1324,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ) ?? null)
       : null;
 
-  const askingBotName = useAskingBotName(threadRef);
+  const askingBotName = useAskingBotName(threadRef, runningLead);
   useBotChatVisits(threadRef, botEntry !== null);
   const botImage = useBotFaceSvg({
     environmentId,
@@ -1425,7 +1424,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             environmentId={environmentId}
           />
         ) : null}
-        <BotSupervisedBar threadRef={threadRef} />
         {isLead ? (
           // The lead's own question takes the composer's place, so its threads' wait.
           userInput === null ? (
@@ -1727,7 +1725,6 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
 
   const bot = useBotForThread(threadRef)?.bot ?? null;
-  const botThread = bot !== null;
   const items = useAtomValue(
     environmentThreadDetails.isolatedTimelineVisibleTurnItemsAtom(threadRef),
   );
@@ -1746,9 +1743,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   const threadError = useAtomValue(environmentThreadDetails.errorAtom(threadRef));
   const loadError =
     projection === null && threadError !== null ? threadErrorText(threadError, m) : null;
-  const toolCallVisibility = useAtomValue(preferencesAtom, (p) =>
-    botThread ? "showAll" : p.toolCallVisibility,
-  );
+  const toolCallVisibility = useAtomValue(preferencesAtom, (p) => p.toolCallVisibility);
   const foldBackgroundUpdates = useAtomValue(preferencesAtom, (p) => p.foldBackgroundUpdates);
   const openAtLastUserMessage = useAtomValue(
     preferencesAtom,
@@ -1930,7 +1925,6 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     const everyEntry = buildThreadFeed(shownItems, {
       ...(projection ? { attempts: projection.attempts, nodes: projection.nodes } : {}),
       cache: feedCache,
-      botThread,
       resolve: m,
       locale,
     });
@@ -1953,7 +1947,6 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       {
         toolCallVisibility,
         foldBackgroundUpdates,
-        botThread,
         revealedMessageId,
         windowsHost,
         cutOffRun: cutOffRun(hasMoreHistory ? items[0]?.item : undefined, projection?.runs ?? []),
@@ -1965,9 +1958,9 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       locale,
     );
     foldExpansion.syncPresentedFolds(presented);
-    // A page of nothing but a Bot's silent turns draws no row to scroll, so keep loading past it.
+    // A page of nothing but a lead's hidden turns draws no row to scroll, so keep loading past it.
     if (
-      botThread &&
+      lead !== null &&
       presented.length === 0 &&
       hasMoreHistory &&
       !historyLoading &&
@@ -2298,7 +2291,6 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     };
   }, [
     activeWorkStartedAt,
-    botThread,
     workingThreads,
     threadsNeedingYou,
     leadAsks,

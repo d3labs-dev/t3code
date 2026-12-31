@@ -54,8 +54,6 @@ import {
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "./threadDetailsPanelStyles";
 import { Menu, MenuPopup } from "../ui/menu";
-import { useBotForThread } from "../../state/bots";
-import { BotDetailsPanel } from "../bots/BotDetailsPanel";
 
 interface ThreadDetailsPanelProps extends Pick<
   ComponentProps<typeof ThreadDetailsCard>,
@@ -121,9 +119,6 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   );
   const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
   const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
-  const activeBot = useBotForThread(
-    !props.draftId && props.isServerThread ? activeThreadRef : null,
-  );
   const scratchWorkspaceRoot = useAtomValue(scratchWorkspaceRootAtomFamily(props.environmentId));
   const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
   // A worktree thread reaches tracked repositories only through its own task folder.
@@ -178,27 +173,6 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       ? { onCheckoutPullRequestRequest: props.onCheckoutPullRequestRequest }
       : {}),
   };
-
-  if (activeBot !== null) {
-    return (
-      <ThreadDetailsCard
-        threadRef={activeThreadRef}
-        anchor={props.anchor}
-        handle={props.handle}
-        contentKey={`bot:${activeBot.environmentId}:${activeBot.bot.id}`}
-      >
-        {() => (
-          <BotDetailsPanel
-            entry={activeBot}
-            keybindings={props.keybindings}
-            availableEditors={props.availableEditors}
-            showOpenInPicker={props.showOpenInPicker}
-            openInShortcutEnabled={props.openInShortcutEnabled}
-          />
-        )}
-      </ThreadDetailsCard>
-    );
-  }
 
   return (
     <ThreadDetailsCard

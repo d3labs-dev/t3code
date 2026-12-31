@@ -1,7 +1,11 @@
 import { compactBeforeSendTokens } from "@t3tools/client-runtime/state/context-window";
 import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import {
+  isCompactionCommandMessage,
+  type OrchestrationV2Command,
+  type OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
@@ -12,13 +16,9 @@ import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 
 type MessageDispatch = Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
 
-/**
- * Whether the server decides on compacting before this message. The apps decide for a person's
- * messages, and a continuation resumes a cut-off run, which the apps' Resume never compacts.
- */
-export function serverMayCompactBefore(command: MessageDispatch): boolean {
+/** False for a continuation, which resumes a cut-off run that the apps' Resume never compacts. */
+const canFollowCompaction = (command: MessageDispatch): boolean => {
   return (
-    (command.createdBy === "agent" || command.scheduledTaskId !== undefined) &&
     // A buffered wake drains a turn its provider already produced.
     command.creationSource !== "provider" &&
     command.idleCompaction === undefined &&
@@ -28,7 +28,36 @@ export function serverMayCompactBefore(command: MessageDispatch): boolean {
     command.usageLimitContinuationOfRunId === undefined &&
     command.manualContinuationOfRunId === undefined
   );
-}
+};
+
+/**
+ * Whether the server decides on compacting before this message. The apps decide for a person's
+ * messages.
+ */
+export const serverMayCompactBefore = (command: MessageDispatch): boolean =>
+  (command.createdBy === "agent" || command.scheduledTaskId !== undefined) &&
+  canFollowCompaction(command);
+
+/**
+ * Claude records a conversation's prompt and tools until it compacts, so the conversation of a Bot
+ * from before Bots were leads keeps the old ones, where `delegate_task` is missing.
+ */
+export const isBotFirstMessageAsLead = (
+  { thread, runs }: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+  command: MessageDispatch,
+): boolean => {
+  if (thread.lead?.bot !== true) return false;
+  const promotedAtMs = Date.parse(thread.lead.promotedAt);
+  const starts = runs.flatMap(({ startedAt }) =>
+    startedAt === null ? [] : [DateTime.toEpochMillis(startedAt)],
+  );
+  return (
+    starts.length > 0 &&
+    starts.every((startedAtMs) => startedAtMs < promotedAtMs) &&
+    canFollowCompaction(command) &&
+    !isCompactionCommandMessage({ ...command, role: "user" })
+  );
+};
 
 /** The compaction added for a message names it, so a failed one can let that message run. */
 export const compactionMessageIdFor = (messageId: MessageId) =>

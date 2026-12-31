@@ -8,7 +8,6 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import {
   BotId,
-  type BotCodingThreadLink,
   type BotListResult,
   type BotRecord,
   BotSlug,
@@ -39,14 +38,12 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { scopedThreadKey } from "../environment/scoped.ts";
 import type * as RpcSession from "../rpc/session.ts";
-import { previewThreads } from "../threadRowPreviewThreads.ts";
 import { EnvironmentQueryStore } from "./queryPersistence.ts";
 import {
   type BotAttention,
   botAttention,
   botAttentionByKey,
   botKey,
-  botsShelfThreads,
   botWorkToday,
   createBotsEnvironmentAtoms,
   groupBotsForSidebar,
@@ -56,7 +53,6 @@ import {
   type ScopedBotEntry,
   withoutBotsModeThreads,
 } from "./bots.ts";
-import { threadDragAction } from "./threadOrder.ts";
 
 const local = EnvironmentId.make("local");
 const remote = EnvironmentId.make("remote");
@@ -86,24 +82,9 @@ const bot = (
   ...overrides,
 });
 
-const link = (
-  owner: BotRecord,
-  threadId: string,
-  status: BotCodingThreadLink["status"],
-  minute: number,
-): BotCodingThreadLink => ({
-  botId: owner.id,
-  threadId: ThreadId.make(threadId),
-  status,
-  createdAt: `2026-11-26T00:${String(minute).padStart(2, "0")}:00.000Z`,
-  closedAt: status === "open" ? null : "2026-11-26T01:00:00.000Z",
-  environmentId: null,
-});
-
 const listResult = (overrides: Partial<BotListResult>): BotListResult => ({
   bots: [],
   backingProjectId: null,
-  codingThreads: [],
   groups: [],
   ...overrides,
 });
@@ -116,7 +97,6 @@ const entry = (environmentId: EnvironmentId, record: BotRecord): ScopedBotEntry 
 
 describe("indexBotsAcrossEnvironments", () => {
   const scout = bot("scout");
-  const planner = bot("planner");
 
   it("scopes bots and backing projects to their environment", () => {
     const sameThreadElsewhere = { ...scout, id: BotId.make("bot-remote-scout") };
@@ -147,96 +127,16 @@ describe("indexBotsAcrossEnvironments", () => {
     ]);
   });
 
-  it("resolves each coding thread to its newest supervising active bot and counts open links", () => {
-    const retired = bot("retired", { archivedAt: "2026-11-25T00:00:00.000Z" });
-    const index = indexBotsAcrossEnvironments([
-      [
-        local,
-        listResult({
-          bots: [
-            { bot: scout, status: "idle", since: 0 },
-            { bot: planner, status: "idle", since: 0 },
-            { bot: retired, status: "idle", since: 0 },
-          ],
-          codingThreads: [
-            link(planner, "thread-shared", "open", 30),
-            link(scout, "thread-fix", "done", 10),
-            link(scout, "thread-shared", "done", 5),
-            link(scout, "thread-docs", "open", 20),
-            link(bot("deleted"), "thread-orphan", "open", 40),
-            link(retired, "thread-shared", "open", 50),
-            link(retired, "thread-retired", "open", 45),
-          ],
-        }),
-      ],
-      [remote, listResult({ bots: [{ bot: scout, status: "idle", since: 0 }] })],
-    ]);
-
-    const supervisor = (environmentId: EnvironmentId, threadId: string) =>
-      index.supervisorByCodingThreadKey.get(
-        scopedThreadKey({ environmentId, threadId: ThreadId.make(threadId) }),
-      );
-    expect(supervisor(local, "thread-shared")?.botEntry.bot.id).toBe(planner.id);
-    expect(supervisor(local, "thread-shared")?.link.status).toBe("open");
-    expect(supervisor(local, "thread-fix")?.botEntry).toEqual(entry(local, scout));
-    expect(supervisor(local, "thread-orphan")).toBeUndefined();
-    expect(supervisor(local, "thread-retired")).toBeUndefined();
-    expect(supervisor(remote, "thread-fix")).toBeUndefined();
-    expect(index.codingThreadsByBotKey.get(botKey(local, retired.id))).toBeUndefined();
-    expect(
-      index.botByThreadKey.get(
-        scopedThreadKey({ environmentId: local, threadId: retired.threadId }),
-      )?.bot.id,
-    ).toBe(retired.id);
-
-    expect(
-      index.codingThreadsByBotKey
-        .get(botKey(local, scout.id))
-        ?.map(({ environmentId, link }) => [environmentId, link.threadId]),
-    ).toEqual([
-      [local, "thread-docs"],
-      [local, "thread-fix"],
-      [local, "thread-shared"],
-    ]);
-    expect(index.codingThreadsByBotKey.get(botKey(remote, scout.id))).toBeUndefined();
-  });
-
-  it("files a link to a thread in another environment under that environment", () => {
-    const onRemote = { ...link(scout, "thread-on-remote", "open", 10), environmentId: remote };
-    const index = indexBotsAcrossEnvironments([
-      [
-        local,
-        listResult({ bots: [{ bot: scout, status: "idle", since: 0 }], codingThreads: [onRemote] }),
-      ],
-    ]);
-
-    expect(
-      index.supervisorByCodingThreadKey.get(
-        scopedThreadKey({ environmentId: remote, threadId: onRemote.threadId }),
-      )?.botEntry,
-    ).toEqual(entry(local, scout));
-    expect(
-      index.supervisorByCodingThreadKey.has(
-        scopedThreadKey({ environmentId: local, threadId: onRemote.threadId }),
-      ),
-    ).toBe(false);
-    expect(
-      index.codingThreadsByBotKey
-        .get(botKey(local, scout.id))
-        ?.map(({ environmentId, link }) => [environmentId, link.threadId]),
-    ).toEqual([[remote, "thread-on-remote"]]);
-  });
-
   it("indexes nothing for environments without bots", () => {
     const index = indexBotsAcrossEnvironments([[local, listResult({})]]);
     expect(index.bots).toEqual([]);
-    expect(index.supervisorByCodingThreadKey.size).toBe(0);
     expect(index.backingProjectKeys.size).toBe(0);
   });
 });
 
 describe("botWorkToday", () => {
-  it("groups each Bot's open work, peer tasks it was given included, with what it finished today", () => {
+  it("groups each other Bot's threads at work and the peer tasks it was given, with what finished today", () => {
+    const jasnah = bot("jasnah", { isPrimary: true });
     const navani = bot("navani");
     const sigzil = bot("sigzil");
     const rushu = bot("rushu");
@@ -244,39 +144,48 @@ describe("botWorkToday", () => {
       [
         local,
         listResult({
-          bots: [navani, sigzil, rushu].map((record) => ({
+          bots: [jasnah, navani, sigzil, rushu].map((record) => ({
             bot: record,
             status: "idle",
             since: 0,
           })),
-          codingThreads: [
-            link(navani, "sync", "open", 10),
-            link(navani, "dock", "done", 5),
-            { ...link(rushu, "old", "done", 1), closedAt: "2026-11-20T01:00:00.000Z" },
-            { ...link(rushu, "ship", "done", 7), closedAt: "2026-11-26T01:10:00.000Z" },
-          ],
         }),
       ],
     ]);
-    const navaniAsksSigzil = {
-      kind: "bot" as const,
-      id: BotTaskId.make("task"),
+    const worker = (threadId: string, minute: number) => ({
+      environmentId: local,
+      threadId: ThreadId.make(threadId),
+      since: `2026-11-26T00:${String(minute).padStart(2, "0")}:00.000Z`,
+    });
+    const task = (
+      id: string,
+      target: BotRecord,
+      status: "open" | "done",
+      closedAt: string | null,
+    ) => ({
+      id: BotTaskId.make(id),
       requesterBotId: navani.id,
-      targetBotId: sigzil.id,
+      targetBotId: target.id,
       parentTaskId: null,
-      targetThreadId: sigzil.threadId,
-      brief: "Review the webhook retries",
-      status: "open" as const,
+      targetThreadId: target.threadId,
+      brief: id,
+      status,
       result: null,
-      createdAt: "2026-11-26T00:20:00.000Z",
-      closedAt: null,
-    };
-
+      createdAt: "2026-11-26T00:05:00.000Z",
+      closedAt,
+    });
     const today = botWorkToday(
       index,
       local,
-      [navaniAsksSigzil],
-      new Set(),
+      [
+        task("task", sigzil, "open", null),
+        task("old", rushu, "done", "2026-11-20T01:00:00.000Z"),
+        task("ship", rushu, "done", "2026-11-26T01:10:00.000Z"),
+      ],
+      {
+        [botKey(local, jasnah.id)]: [worker("own", 12)],
+        [botKey(local, navani.id)]: [worker("sync", 10)],
+      },
       Date.parse("2026-11-26T01:30:00.000Z"),
     );
 
@@ -287,8 +196,7 @@ describe("botWorkToday", () => {
       ["sigzil", ["peer:task"]],
     ]);
     expect(today.finishedToday.map((item) => [item.owner.bot.slug, item.key])).toEqual([
-      ["rushu", "thread:ship"],
-      ["navani", "thread:dock"],
+      ["rushu", "peer:ship"],
     ]);
   });
 });
@@ -420,14 +328,7 @@ describe("withoutBotsModeThreads", () => {
 
   it("drops Bot threads and backing-project threads but keeps Bot-started coding threads", () => {
     const index = indexBotsAcrossEnvironments([
-      [
-        local,
-        listResult({
-          bots: [{ bot: scout, status: "idle", since: 0 }],
-          backingProjectId,
-          codingThreads: [link(scout, "thread-fix", "open", 10)],
-        }),
-      ],
+      [local, listResult({ bots: [{ bot: scout, status: "idle", since: 0 }], backingProjectId })],
     ]);
     const botThread = shell(local, repoProjectId, scout.threadId);
     const backingThread = shell(local, backingProjectId, "thread-scratch");
@@ -437,61 +338,6 @@ describe("withoutBotsModeThreads", () => {
     expect(
       withoutBotsModeThreads([botThread, backingThread, codingThread, sameIdsElsewhere], index),
     ).toEqual([codingThread, sameIdsElsewhere]);
-  });
-});
-
-describe("Bots shelf", () => {
-  const now = "2026-11-26T12:00:00.000Z";
-
-  it("holds a Bot's open threads until they are pinned, snoozed, settled or archived", () => {
-    const scout = bot("scout");
-    const [sample] = previewThreads({
-      environmentId: local,
-      providerInstanceId: ProviderInstanceId.make("codex"),
-      now: Date.parse(now),
-      random: null,
-    });
-    const thread = (id: string, state: Partial<(typeof sample & {})["thread"]> = {}) => ({
-      ...sample!.thread,
-      id: ThreadId.make(id),
-      pinnedAt: null,
-      settledOverride: null,
-      archivedAt: null,
-      ...state,
-    });
-    const threads = [
-      thread("mine"),
-      thread("open"),
-      thread("pinned", { pinnedAt: now }),
-      thread("snoozed", { snoozedUntil: "2026-11-27T12:00:00.000Z", snoozedAt: now }),
-      thread("settled", { settledOverride: "settled" }),
-      thread("archived", { archivedAt: now }),
-    ];
-    const { supervisorByCodingThreadKey } = indexBotsAcrossEnvironments([
-      [
-        local,
-        listResult({
-          bots: [{ bot: scout, status: "idle", since: 0 }],
-          codingThreads: threads.slice(1).map(({ id }) => link(scout, id, "open", 10)),
-        }),
-      ],
-    ]);
-
-    expect(botsShelfThreads(threads, supervisorByCodingThreadKey, now).map(({ id }) => id)).toEqual(
-      ["open"],
-    );
-  });
-
-  it("lets its threads be dragged to Pinned or Settled, and nothing be dragged in", () => {
-    const from = (source: "pinned" | "active" | "bots" | "snoozed" | "settled") =>
-      (["pinned", "active", "bots", "settled"] as const).filter(
-        (destination) => threadDragAction(source, destination) !== null,
-      );
-
-    expect(from("bots")).toEqual(["pinned", "settled"]);
-    for (const source of ["pinned", "active", "snoozed", "settled"] as const) {
-      expect(from(source)).not.toContain("bots");
-    }
   });
 });
 
@@ -580,7 +426,6 @@ describe("botAttention", () => {
       readonly pendingRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>;
       readonly status: "idle" | "running";
       readonly latestRunCompletedAt: DateTime.Utc;
-      readonly delegatedFrom: { environmentId: EnvironmentId; threadId: ThreadId; title: string };
     }> = {},
     id = ThreadId.make("thread"),
   ) => ({
@@ -595,28 +440,36 @@ describe("botAttention", () => {
   });
   it("counts a pending card, approval and secret, and drops them once answered or hidden", () => {
     const live = { type: "live", providerSessionId: ProviderSessionId.make("session") } as const;
-    const own = [record("card"), record("secret")];
-    const coding = [record("command", live)];
-    const attentionFor = (
-      ownRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
-      codingRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
-    ) =>
-      botAttention({}, shell({ pendingRequests: ownRequests }), [
-        shell({ pendingRequests: codingRequests }),
-        null,
-      ]);
-    const answered = (requests: ReadonlyArray<OrchestrationV2RuntimeRequest>) =>
-      requests.map((request) => ({
-        ...request,
-        status: request.kind === "card" ? ("dismissed" as const) : ("resolved" as const),
-      }));
+    const requests = [record("card"), record("secret"), record("command", live)];
+    const answered = requests.map((request) => ({
+      ...request,
+      status: request.kind === "card" ? ("dismissed" as const) : ("resolved" as const),
+    }));
 
-    expect(attentionFor(own, coding)).toEqual({ kind: "waiting", count: 3, waitingFor: "secret" });
-    expect(attentionFor(answered(own), answered(coding))).toEqual({ kind: "none" });
+    expect(botAttention({}, shell({ pendingRequests: requests }))).toEqual({
+      kind: "waiting",
+      count: 3,
+      waitingFor: "approval",
+    });
+    expect(botAttention({}, shell({ pendingRequests: answered }))).toEqual({ kind: "none" });
+  });
+
+  it("counts a thread it runs that asks once, after its own requests", () => {
+    expect(
+      botAttention(
+        {},
+        { ...shell({ pendingRequests: [offer] }), pendingSubagentRequest: "approval" },
+      ),
+    ).toEqual({ kind: "waiting", count: 2, waitingFor: "card" });
+    expect(botAttention({}, { ...shell(), pendingSubagentRequest: "approval" })).toEqual({
+      kind: "waiting",
+      count: 1,
+      waitingFor: "approval",
+    });
   });
 
   it("waits on the user for a card the Bot asked without stopping, as a thread row does", () => {
-    expect(botAttention({}, shell({ pendingRequests: [offer] }), [])).toEqual({
+    expect(botAttention({}, shell({ pendingRequests: [offer] }))).toEqual({
       kind: "waiting",
       count: 1,
       waitingFor: "card",
@@ -634,14 +487,11 @@ describe("botAttention", () => {
     ];
     const shells: Readonly<Record<string, ReturnType<typeof shell>>> = {
       [working.threadId]: shell({ status: "running" }),
-      coding: shell(),
       [quiet.threadId]: shell({ latestRunCompletedAt: at(30) }),
       [flagged.threadId]: shell(),
     };
     const attention = botAttentionByKey(
-      indexBotsAcrossEnvironments([
-        [local, listResult({ bots: roster, codingThreads: [link(working, "coding", "open", 1)] })],
-      ]),
+      indexBotsAcrossEnvironments([[local, listResult({ bots: roster })]]),
       ({ threadId }) => shells[threadId] ?? null,
     );
     expect(roster.map(({ bot: record }) => attention[botKey(local, record.id)])).toEqual([
@@ -649,43 +499,6 @@ describe("botAttention", () => {
       { kind: "none" },
       { kind: "unread" },
     ]);
-  });
-
-  it("counts a coding thread it launched once, though the Bot's thread hears it ask too", () => {
-    const launcher = bot("launcher");
-    const command = record("command", {
-      type: "live",
-      providerSessionId: ProviderSessionId.make("session"),
-    });
-    const fromLauncher = { environmentId: local, threadId: launcher.threadId, title: "launcher" };
-    const attentionWith = (codingThread: ReturnType<typeof shell>) =>
-      botAttentionByKey(
-        indexBotsAcrossEnvironments([
-          [
-            local,
-            listResult({
-              bots: [{ bot: launcher, status: "idle", since: 0 }],
-              codingThreads: [link(launcher, "coding", "open", 1)],
-            }),
-          ],
-        ]),
-        ({ threadId }) =>
-          threadId === launcher.threadId
-            ? { ...shell({}, launcher.threadId), pendingSubagentRequest: "approval" as const }
-            : codingThread,
-      )[botKey(local, launcher.id)];
-
-    expect(
-      attentionWith(
-        shell({ pendingRequests: [command], delegatedFrom: fromLauncher }, ThreadId.make("coding")),
-      ),
-    ).toEqual({ kind: "waiting", count: 1, waitingFor: "approval" });
-    // A thread it only watches asks elsewhere, so the Bot's own subagent still counts.
-    expect(attentionWith(shell({ pendingRequests: [command] }, ThreadId.make("coding")))).toEqual({
-      kind: "waiting",
-      count: 2,
-      waitingFor: "approval",
-    });
   });
 });
 

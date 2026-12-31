@@ -23,7 +23,6 @@ import type { ChatAttachment as ContractChatAttachment } from "@t3tools/contract
 import type { KeybindingShortcut } from "@t3tools/contracts/keybindings";
 import { parseGoalCommand } from "@t3tools/contracts/orchestrationV2";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
-import { isBotWorkWake } from "@t3tools/shared/botPrompts";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowUpIcon,
@@ -165,31 +164,28 @@ export function QueuedRunsControl({
     (message) => message.inputIntent === "queued_turn" && !acknowledgedMessageIds.has(message.id),
   );
   const items = [
-    ...queued
-      .map(({ run, text, attachments, context, message }, serverIndex) => ({
-        key: run.id,
-        message,
-        runId: run.id,
-        messageId: run.userMessageId,
-        startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
-        stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
-        serverIndex,
-        text,
-        // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
-        editable: context?.guest === undefined,
-        attachments,
-        thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
-          const previewUrl = queuedImageUrlById.get(attachment.id);
-          return {
-            ...attachment,
-            type: "image",
-            ...(previewUrl ? { previewUrl } : {}),
-          };
-        }),
-        pending: false,
-      }))
-      // A Bot's reply is the update, so the wake it will answer stays out of its chat.
-      .filter((item) => item.message === undefined || !isBotWorkWake(item.message)),
+    ...queued.map(({ run, text, attachments, context, message }, serverIndex) => ({
+      key: run.id,
+      message,
+      runId: run.id,
+      messageId: run.userMessageId,
+      startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
+      stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
+      serverIndex,
+      text,
+      // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
+      editable: context?.guest === undefined,
+      attachments,
+      thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
+        const previewUrl = queuedImageUrlById.get(attachment.id);
+        return {
+          ...attachment,
+          type: "image",
+          ...(previewUrl ? { previewUrl } : {}),
+        };
+      }),
+      pending: false,
+    })),
     ...optimisticQueued.map((message) => ({
       key: message.id,
       message: undefined,

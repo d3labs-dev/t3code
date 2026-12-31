@@ -124,7 +124,6 @@ import {
   timelineRowHistoryEndOrdinal,
   timelineRowSpanIndices,
   liveAnswerPreview,
-  withoutBotQuietMessages,
   type MessagesTimelineRow,
   type TimelineLatestRun,
   timelineEntryRunId,
@@ -395,7 +394,6 @@ interface MessagesTimelineProps {
   findQuery?: string;
   activeFindMatch?: ThreadFindMatch | null;
   findNavigationId?: number;
-  botThread?: boolean;
   turnNavigationRef?: Ref<TimelineTurnNavigation>;
 }
 
@@ -459,7 +457,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   findQuery = "",
   activeFindMatch = null,
   findNavigationId = 0,
-  botThread = false,
   turnNavigationRef,
   latestRun,
   announcedRun = null,
@@ -657,14 +654,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
   }
 
-  const entriesWithoutQuietMessages = botThread
-    ? withoutBotQuietMessages(timelineEntries)
-    : timelineEntries;
-  const settingsToolCallVisibility = useClientSettings((settings) => settings.toolCallVisibility);
-  const preferredToolCallVisibility = botThread ? "showAll" : settingsToolCallVisibility;
+  const preferredToolCallVisibility = useClientSettings((settings) => settings.toolCallVisibility);
   // Find shows Zen as `hideAll`, but Zen ignores this toggle either way.
   const foldBackgroundUpdates = useClientSettings(
-    (settings) => settings.foldBackgroundUpdates && preferredToolCallVisibility !== "zen",
+    (settings) => settings.foldBackgroundUpdates && settings.toolCallVisibility !== "zen",
   );
   const screenReaderAnnouncements = useClientSettings(
     (settings) => settings.screenReaderAnnouncements,
@@ -684,7 +677,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
           toolCallVisibility,
           foldBackgroundUpdates,
           revealedMessageId,
-          botThread,
         },
         m,
       )
@@ -734,7 +726,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
           toolCallVisibility,
           foldBackgroundUpdates,
           revealedMessageId,
-          botThread,
         },
         m,
       )
@@ -803,7 +794,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     toolCallVisibility,
     foldBackgroundUpdates,
     revealedMessageId,
-    botThread,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
   // A long turn can page its user message out; that thread opens at the end like any other.
@@ -1582,9 +1572,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     providerStarting,
     latestRunId: latestRun?.runId ?? null,
     liveAnswerPreview:
-      isWorking && (toolCallVisibility === "zen" || botThread)
-        ? liveAnswerPreview(entriesWithoutQuietMessages)
-        : null,
+      isWorking && toolCallVisibility === "zen" ? liveAnswerPreview(timelineEntries) : null,
   };
   // Mounted in both the empty and filled timeline so a thread's first turn
   // starts from a baseline instead of a fresh, silent region.
@@ -1597,11 +1585,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       runStatus={announcedRun?.status ?? null}
       detailBehind={detailBehindShell}
       level={screenReaderAnnouncements}
-      entries={
-        screenReaderAnnouncements === "status"
-          ? EMPTY_TIMELINE_ENTRIES
-          : entriesWithoutQuietMessages
-      }
+      entries={screenReaderAnnouncements === "status" ? EMPTY_TIMELINE_ENTRIES : timelineEntries}
       workspaceRoot={workspaceRoot}
       windowsHost={windowsHost}
     />
@@ -1757,7 +1741,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     runlessWorkActive,
     toolCallVisibility,
     foldBackgroundUpdates,
-    botThread,
     rows,
     contentInsetEndAdjustment,
   });

@@ -1,5 +1,6 @@
 {
   "b1ce6149856a7fd3": "Esperando tu respuesta",
+  "a69ef1bf80bed595": "Los hilos que inicia el Bot aparecen aquí.",
   "c7ea1a5320124cc4": ["Opciones: ", ["options"], "."],
   "9c57f4fa97703f6c": "Hay una solicitud de permiso pendiente. Respóndela en la pantalla.",
   "22c8a03f2744b6db": "Terminar modo de voz",
@@ -175,8 +176,6 @@
   "94187f95b40855da": "Bloqueada",
   "c909f56a07599fa1": "Cancelada",
   "153dca26049e2574": "Terminado",
-  "d12694f37c0e6c4b": "Detenido",
-  "b0246e6a66aa33fa": "Seguimiento detenido",
   "ff2ca6f10afbb8bc": "Esperando tu respuesta: aprobación",
   "5a64072276946ff7": "Esperando tu respuesta: pregunta",
   "f8b5f6860f249a1d": "Esperando tu respuesta: secreto",
@@ -283,10 +282,10 @@
   "a2160d42d5f2334c": "No se pudo archivar el Bot",
   "1bbad09862e3b73f": "No se pudo restaurar el Bot",
   "19e364bb2d4494e4": [["name"], " archivado"],
-  "4c875102c1e6be4f": [
+  "a21342682f0ed0a4": [
     "¿Eliminar ",
     ["name"],
-    "? Se elimina su chat y deja de vigilar sus hilos de código. Su carpeta se queda en el disco."
+    "? Se elimina su chat. Su carpeta se queda en el disco."
   ],
   "379182f512bb8549": "No se pudo eliminar el Bot",
   "92850ad3addd39a1": "Restaurar Bot",
@@ -311,18 +310,6 @@
     {
       "i": 2,
       "v": "v"
-    }
-  ],
-  "187834d342d41e2d": [
-    "Supervisado por",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
     }
   ],
   "53f9c8e2d790a3a5": "Work",
@@ -383,6 +370,5 @@
   "ff2cd403ef269551": "Burbujas de mensajes",
   "2ff823daf2dd515c": "legibilidad tarjeta asistente respuesta tu usuario mensaje enviado fondo de pantalla fondo desenfoque opacidad relleno espaciado",
   "fb6b97cb0b9d1787": "Legibilidad del texto de respuesta",
-  "9cc18bde3fad8aa3": "fondo fondo de pantalla sombra más negrita más brillante énfasis legibilidad contraste",
-  "8e706a5da83d8c91": "Bots"
+  "9cc18bde3fad8aa3": "fondo fondo de pantalla sombra más negrita más brillante énfasis legibilidad contraste"
 }

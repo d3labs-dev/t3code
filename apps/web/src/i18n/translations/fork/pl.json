@@ -1,5 +1,6 @@
 {
   "b1ce6149856a7fd3": "Czeka na Ciebie",
+  "a69ef1bf80bed595": "Tutaj pojawiają się wątki uruchomione przez Bota.",
   "c7ea1a5320124cc4": ["Opcje: ", ["options"], "."],
   "9c57f4fa97703f6c": "Czeka prośba o pozwolenie. Odpowiedz na nią na ekranie.",
   "22c8a03f2744b6db": "Zakończ tryb głosowy",
@@ -177,8 +178,6 @@
   "94187f95b40855da": "Zablokowane",
   "c909f56a07599fa1": "Anulowane",
   "153dca26049e2574": "Zakończony",
-  "d12694f37c0e6c4b": "Zatrzymany",
-  "b0246e6a66aa33fa": "Nieobserwowany",
   "ff2ca6f10afbb8bc": "Czeka na Ciebie: zatwierdzenie",
   "5a64072276946ff7": "Czeka na Ciebie: pytanie",
   "f8b5f6860f249a1d": "Czeka na Ciebie: sekret",
@@ -287,10 +286,10 @@
   "a2160d42d5f2334c": "Nie udało się zarchiwizować Bota",
   "1bbad09862e3b73f": "Nie udało się przywrócić Bota",
   "19e364bb2d4494e4": ["Zarchiwizowano: ", ["name"]],
-  "4c875102c1e6be4f": [
+  "a21342682f0ed0a4": [
     "Usunąć ",
     ["name"],
-    "? Jego czat zostanie usunięty i przestanie on obserwować swoje wątki kodowania. Jego folder zostanie na dysku."
+    "? Jego czat zostanie usunięty. Jego folder zostanie na dysku."
   ],
   "379182f512bb8549": "Nie udało się usunąć Bota",
   "92850ad3addd39a1": "Przywróć Bota",
@@ -315,18 +314,6 @@
     {
       "i": 2,
       "v": "v"
-    }
-  ],
-  "187834d342d41e2d": [
-    "Nadzorowany przez",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
     }
   ],
   "53f9c8e2d790a3a5": "Work",
@@ -387,6 +374,5 @@
   "ff2cd403ef269551": "Dymki wiadomości",
   "2ff823daf2dd515c": "czytelność karta asystent odpowiedź twoja użytkownik wysłana wiadomość tapeta tło rozmycie krycie dopełnienie odstępy",
   "fb6b97cb0b9d1787": "Czytelność tekstu odpowiedzi",
-  "9cc18bde3fad8aa3": "tło tapeta cień pogrubienie jaśniejszy wyróżnienie czytelność kontrast",
-  "8e706a5da83d8c91": "Boty"
+  "9cc18bde3fad8aa3": "tło tapeta cień pogrubienie jaśniejszy wyróżnienie czytelność kontrast"
 }

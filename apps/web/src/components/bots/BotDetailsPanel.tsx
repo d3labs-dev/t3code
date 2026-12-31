@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { BOT_STATUS_LABEL, type ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
 import type { BotStatus } from "@t3tools/contracts/bot";
 import type { EditorId } from "@t3tools/contracts/editor";
@@ -9,6 +10,7 @@ import { BellIcon, BellOffIcon, Settings2Icon, SettingsIcon, StarIcon } from "lu
 import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { botsEnvironment } from "../../state/bots";
+import { LeadThreadsPanel } from "../chat/LeadThreadsPanel";
 import { OpenInPicker } from "../chat/OpenInPicker";
 import { ThreadAutomationsPanel } from "../chat/ThreadAutomationsPanel";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
@@ -84,6 +86,9 @@ export function BotDetailsPanel({
           </ThreadDetailsControl>
         </div>
       </ThreadDetailsSection>
+      <div className="border-t border-border/65">
+        <LeadThreadsPanel threadRef={scopeThreadRef(entry.environmentId, entry.bot.threadId)} />
+      </div>
       <BotWorkSection entry={entry} />
       <ThreadAutomationsPanel environmentId={entry.environmentId} threadId={entry.bot.threadId} />
       <ThreadRelationshipsPanel

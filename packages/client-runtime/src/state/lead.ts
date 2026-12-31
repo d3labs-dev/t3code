@@ -38,14 +38,16 @@ import type { ThreadSubagentOverviewRow } from "./threadSubagents.ts";
 
 /**
  * What a thread's menus offer: true to end the role, false to take it, undefined for neither. A
- * lead can always go back, also after Labs turns the feature off.
+ * lead can always go back, also after Labs turns the feature off. A Bot's chat stays a lead.
  */
 export const leadMenuState = (
   thread: Pick<EnvironmentThreadShell, "lead" | "lineage" | "delegatedFrom">,
   leadsEnabled: boolean,
 ): boolean | undefined =>
   thread.lead
-    ? true
+    ? thread.lead.bot
+      ? undefined
+      : true
     : leadsEnabled && isListedThreadLineage(thread.lineage) && thread.delegatedFrom == null
       ? false
       : undefined;
@@ -124,6 +126,8 @@ type Row = OrchestrationV2ProjectedTurnItem;
 
 /** Cards only the user can answer, failures, and the user's own Stop: T3 shows these, not the lead. */
 const SHOWN_TYPES: ReadonlySet<Row["item"]["type"]> = new Set([
+  "bot_design_request",
+  "card_request",
   "error",
   "feedback_request",
   "handoff_request",

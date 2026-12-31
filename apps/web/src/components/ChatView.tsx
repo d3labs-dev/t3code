@@ -138,7 +138,6 @@ import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
 import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
-import { BotSupervisedBanner } from "./bots/BotSupervisedBanner";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
@@ -381,7 +380,7 @@ import {
   useThreadCheckpointSummaries,
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
-import { useBotForThread, useSupervisorForThread } from "../state/bots";
+import { useBotForThread } from "../state/bots";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import {
   buildComposerPromptHistoryEntries,
@@ -426,6 +425,7 @@ import {
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { LeadThreadsPanel } from "./chat/LeadThreadsPanel";
+import { BotDetailsPanel } from "./bots/BotDetailsPanel";
 import { ThreadDetailsCard } from "./chat/ThreadDetailsCard";
 import { useLeadActivityStore } from "../leadActivityStore";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
@@ -1210,22 +1210,19 @@ export default function ChatView(props: ChatViewProps) {
   const activeThreadRef = useActiveThreadRef(activeThread);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
   const activeBot = useBotForThread(isServerThread ? activeThreadRef : null);
-  const supervisorBot = useSupervisorForThread(isServerThread ? activeThreadRef : null);
   const delegatedFrom = activeThread?.delegatedFrom ?? null;
-  // A Bot's coding thread names its Bot in the supervised banner already.
-  const origin =
-    activeThread && !supervisorBot
-      ? resolveThreadOrigin(
-          {
-            lineage: activeThread.lineage,
-            forkedFrom: activeThread.forkedFrom,
-            delegatedFrom,
-            workflowRun: activeThread.workflowRun,
-            launchedFrom: serverProjection?.thread.launchedFrom ?? null,
-          },
-          environmentId,
-        )
-      : null;
+  const origin = activeThread
+    ? resolveThreadOrigin(
+        {
+          lineage: activeThread.lineage,
+          forkedFrom: activeThread.forkedFrom,
+          delegatedFrom,
+          workflowRun: activeThread.workflowRun,
+          launchedFrom: serverProjection?.thread.launchedFrom ?? null,
+        },
+        environmentId,
+      )
+    : null;
   const originRef = origin === null || origin.kind === "workflow" ? null : origin.ref;
   const originTitle = useThreadTitle(originRef, environmentId);
   // Named beside the thread when it is on another machine.
@@ -4343,6 +4340,11 @@ export default function ChatView(props: ChatViewProps) {
   } = activeThread;
   const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
 
+  const openInShortcutEnabled = !(
+    rightPanelOpen &&
+    renderedRightPanelSurface?.kind === "file" &&
+    renderedRightPanelSurface.attachment === undefined
+  );
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
@@ -4465,9 +4467,7 @@ export default function ChatView(props: ChatViewProps) {
               threadErrorBannerKey={threadErrorBannerKey}
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
-            >
-              {supervisorBot ? <BotSupervisedBanner supervisor={supervisorBot} /> : null}
-            </ChatBannerLane>
+            />
             <div
               {...conversationArea}
               onPointerDownCapture={(event) => {
@@ -4489,7 +4489,6 @@ export default function ChatView(props: ChatViewProps) {
                   activeThreadKey={activeThreadKey}
                   syncing={threadSyncPhase !== null}
                   detailLoading={threadDetailLoading}
-                  botThread={activeBot !== null}
                   lead={leadView}
                   leadWorking={isWorking}
                   leadCounts={activeLeadCounts}
@@ -5029,7 +5028,20 @@ export default function ChatView(props: ChatViewProps) {
                     handle={threadPanelPopoverHandle}
                     contentKey="lead"
                   >
-                    {() => <LeadThreadsPanel key={routeThreadKey} threadRef={activeThreadRef} />}
+                    {() =>
+                      activeBot === null ? (
+                        <LeadThreadsPanel key={routeThreadKey} threadRef={activeThreadRef} />
+                      ) : (
+                        <BotDetailsPanel
+                          key={routeThreadKey}
+                          entry={activeBot}
+                          keybindings={keybindings}
+                          availableEditors={availableEditors}
+                          showOpenInPicker={showOpenInPicker}
+                          openInShortcutEnabled={openInShortcutEnabled}
+                        />
+                      )
+                    }
                   </ThreadDetailsCard>
                 ) : null}
                 <BranchRestoreConfirmHost
@@ -5061,13 +5073,7 @@ export default function ChatView(props: ChatViewProps) {
                     keybindings={keybindings}
                     availableEditors={availableEditors}
                     showOpenInPicker={showOpenInPicker}
-                    openInShortcutEnabled={
-                      !(
-                        rightPanelOpen &&
-                        renderedRightPanelSurface?.kind === "file" &&
-                        renderedRightPanelSurface.attachment === undefined
-                      )
-                    }
+                    openInShortcutEnabled={openInShortcutEnabled}
                     gitCwd={gitCwd}
                     workspace={threadWorkspace}
                     isGitRepo={isGitRepo}

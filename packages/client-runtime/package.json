@@ -102,7 +102,6 @@
     "./bot-avatar": "./src/botAvatar.ts",
     "./bot-avatar-paint": "./src/botAvatarPaint.ts",
     "./bot-avatar-cache": "./src/botAvatarCache.ts",
-    "./bot-background-runs": "./src/botBackgroundRuns.ts",
     "./bot-form": "./src/botForm.ts",
     "./bot-handoff-message": "./src/botHandoffMessage.ts",
     "./project-content-search": "./src/projectContentSearch.ts",

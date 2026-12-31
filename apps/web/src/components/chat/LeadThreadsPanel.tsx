@@ -54,6 +54,7 @@ import {
   useDescendantSubagentShells,
   useHiddenThreadKeys,
   useQuietThreadProjection,
+  useQuietThreadShellSelector,
   useReopenedRemoteTasks,
 } from "~/state/entities";
 import { useEnvironmentProvidersIgnoringCheckedAt } from "~/state/environments";
@@ -252,6 +253,7 @@ export function LeadThreadsPanel({ threadRef }: { readonly threadRef: ScopedThre
     useAtomValue(threadFamilies.familyAtom(environmentId, threadId)),
   );
   const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
+  const isBotChat = useQuietThreadShellSelector(threadRef, (shell) => shell?.lead?.bot === true);
   const shells = useDescendantSubagentShells(threadRef);
   const hiddenKeys = useHiddenThreadKeys();
   const reopenedRemoteTasks = useReopenedRemoteTasks(threadRef);
@@ -421,6 +423,8 @@ export function LeadThreadsPanel({ threadRef }: { readonly threadRef: ScopedThre
             >
               <T>Could not load threads. Retry</T>
             </Button>
+          ) : isBotChat ? (
+            <T>Threads the Bot starts show up here.</T>
           ) : (
             <T>
               Threads the lead starts show up here. To hand it one of yours, drag the thread onto

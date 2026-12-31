@@ -83,7 +83,6 @@ import {
   scheduledResponseContext,
   withInlineContext,
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
-import { botProfileInstructions } from "@t3tools/provider-core/server/BotHarnessResolver";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { BotsToolkit } from "../../apps/server/src/mcp/toolkits/bots/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
@@ -115,7 +114,6 @@ import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidget
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../apps/server/src/mcp/toolkits/worktree/tools.ts";
 import {
-  CLAUDE_BOT_TOOLS,
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
 } from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts";
@@ -128,10 +126,8 @@ import {
   SNOOZED_WAKE_NOTE,
 } from "../../apps/server/src/orchestration-v2/pullRequestWatch.ts";
 import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";
-import { BOT_FOLDER, botProfile } from "./bot.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import { FileLinksExpect, gradeFileLinks } from "./file-link-grading.ts";
-import { gradeReply, ReplyExpect } from "./reply-grading.ts";
 import {
   AGENT_DEVICE_SHELL,
   deviceFailure,
@@ -333,8 +329,6 @@ const McpToolUseExpect = Schema.Struct({
   secret: Schema.optional(SecretExpect),
   /** File pills in the final answer resolve against the thread cwd to `world.files` entries. */
   fileLinks: Schema.optional(FileLinksExpect),
-  /** Bounds on the final answer's length and shape, and a page card. See reply-grading.ts. */
-  reply: Schema.optional(ReplyExpect),
 });
 
 /**
@@ -449,11 +443,6 @@ export const McpToolUseCase = Schema.Struct({
     harness: Schema.optional(Schema.Literals(["claude", "codex"])),
     /** false: the project is on no forge T3 reads, so T3 hides its forge tools. */
     forge: Schema.optional(Schema.Boolean),
-    /**
-     * The thread is the DM of bot.ts's Bot, whose folder is the cwd: T3's Bot profile replaces the
-     * harness prompt as each adapter sends it, and Bot-only tools are listed.
-     */
-    bot: Schema.optional(Schema.Boolean),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     /** The linked thread that delegated here, and this environment's name, for T3's sender note. */
@@ -718,14 +707,13 @@ const visibleT3Tools = (options: {
   readonly forge?: boolean;
   readonly agentFeedback?: AgentFeedbackMode;
   readonly arm?: Arm;
-  readonly bot?: boolean;
 }) =>
   t3Tools.filter(
     (tool) =>
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
-      (options.bot === true || !hiddenOutsideBots.has(tool.name)) &&
       ((options.agentFeedback ?? defaultAgentFeedback) !== "off" ||
         !hiddenWhileFeedbackOff.has(tool.name)) &&
+      !hiddenOutsideBots.has(tool.name) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
       !(options.subagent === true && hiddenFromSubagents.has(tool.name)) &&
       !(options.outsideClient === true && hiddenFromOutsideClients.has(tool.name)),
@@ -813,15 +801,11 @@ const t3ContextReport = (model: Model) => {
   const size = (chars: number) => `${chars} chars (~${Math.round(chars / 4)} tokens)`;
   const descriptions = t3Tools.reduce((sum, tool) => sum + valueText(tool.description).length, 0);
   const schemas = JSON.stringify(t3Tools).length;
-  const bot = botProfile();
   return [
-    [
-      `- T3 context: system text ${size((isCodex(model) ? JSON.stringify(buildCodexAdditionalContext({ model, agentFeedback: defaultAgentFeedback }, { browser: true, device: true })) : t3SystemAppend(model)).length)}`,
-      `tool descriptions ${size(descriptions)}`,
-      `full tool schemas ${size(schemas)} across ${t3Tools.length} tools.`,
-    ].join(", "),
-    `- Bot DM: static instructions ${size(bot.staticInstructions.length)}, the fixture Bot's context ${size(bot.dynamicContext.length)}.`,
-  ].join("\n");
+    `- T3 context: system text ${size((isCodex(model) ? JSON.stringify(buildCodexAdditionalContext({ model, agentFeedback: defaultAgentFeedback }, { browser: true, device: true })) : t3SystemAppend(model)).length)}`,
+    `tool descriptions ${size(descriptions)}`,
+    `full tool schemas ${size(schemas)} across ${t3Tools.length} tools.`,
+  ].join(", ");
 };
 
 const stringProperty = (description: string) => ({ type: "string", description });
@@ -876,7 +860,6 @@ export const buildBase = (
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: AgentFeedbackMode;
     readonly arm?: Arm;
-    readonly bot?: boolean;
   },
 ) => {
   const t3 = visibleT3Tools(options);
@@ -951,52 +934,10 @@ export const buildBase = (
   };
 };
 
-type Base = Omit<ReturnType<typeof buildBase>, "gitStatusAt"> & {
-  /** Where the case's gitStatus reminder goes; none outside a git checkout. */
-  readonly gitStatusAt: number | undefined;
+type Base = ReturnType<typeof buildBase> & {
   readonly codex?: typeof ResponsesRequest.Type;
   /** What T3's SubagentStart hooks give a native subagent. */
   readonly subagentContext?: string;
-};
-
-/**
- * A Bot's DM on Claude in custom mode, as `claudeBotQueryOptions` sends it: the Bot profile
- * replaces Claude Code's prompt and T3's append, and T3's list of Bot tools replaces Claude Code's. Claude
- * Code still sends one identity line, the date, and the deferred tool list; with no preset prompt
- * to hold that list, it goes in the first message here.
- */
-export const buildBotBase = (template: typeof MessagesRequest.Type, model: Model): Base => {
-  const profile = botProfile();
-  const base = buildBase(template, { model, keepUserInstructions: false, forge: false, bot: true });
-  const granted = (name: string) => {
-    const bare = normalizeToolName(name);
-    return (
-      isT3Name(name) ||
-      CLAUDE_BOT_TOOLS.includes(bare) ||
-      bare === "ToolSearch" ||
-      bare === "DeferredToolPlaceholder" ||
-      (bare === "Skill" && profile.skillPlugin !== undefined)
-    );
-  };
-  const deferred = base.deferred.filter((tool) => granted(tool.name));
-  const list = DEFERRED_LIST.exec(base.system.map((block) => valueText(block.text)).join("\n"));
-  const names = deferred.filter((tool) => !alwaysLoaded.has(tool.name)).map((tool) => tool.name);
-  return {
-    ...base,
-    system: [
-      text(NEUTRAL_IDENTITY),
-      text(profile.staticInstructions),
-      text(profile.dynamicContext),
-    ],
-    reminders: [
-      ...base.reminders.filter((block) => valueText(block.text).includes("# currentDate")),
-      reminder(`${list?.[1] ?? ""}${names.toSorted().join("\n")}`),
-    ],
-    gitStatusAt: undefined,
-    environment: { ...base.environment, cwd: BOT_FOLDER },
-    nativeTools: base.nativeTools.filter((tool) => granted(tool.name)),
-    deferred,
-  };
 };
 
 /** Keep the captured harness prompt and tools; replace app-owned context and the real user. */
@@ -1017,8 +958,6 @@ const buildCodexBase = (
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: AgentFeedbackMode;
     readonly arm?: Arm;
-    /** A Bot's DM: T3 sends the Bot profile as developer instructions, and the cwd is its folder. */
-    readonly bot?: boolean;
   },
 ): Base => {
   const t3 = visibleT3Tools(options);
@@ -1039,19 +978,12 @@ const buildCodexBase = (
     content: [{ type: "input_text", text: value }],
   });
   // The captured <collaboration_mode> message stays: Codex supplies its own mode text natively.
-  const botCwd = options.bot ? BOT_FOLDER : undefined;
   const input = template.input.flatMap((item) => {
     const content = contentText(item);
     if (content.includes("<t3_code_")) return [];
     if (item.role === "user") {
       const env = /<environment_context>[\s\S]*?<\/environment_context>/.exec(content)?.[0];
-      if (!env) return [];
-      const environment = clean(options.keepUserInstructions ? content : env);
-      if (botCwd === undefined) return [message(environment, "user")];
-      return [
-        message(botProfileInstructions(botProfile())),
-        message(environment.replace(/<cwd>.*?<\/cwd>/, `<cwd>${botCwd}</cwd>`), "user"),
-      ];
+      return env ? [message(clean(options.keepUserInstructions ? content : env), "user")] : [];
     }
     // Only harness messages and tools. A captured turn's answers and tool calls would leak into
     // every case.
@@ -1091,9 +1023,9 @@ const buildCodexBase = (
     model: options.model,
     system: [],
     reminders: [],
-    gitStatusAt: botCwd === undefined ? 0 : undefined,
+    gitStatusAt: 0,
     environment: {
-      cwd: botCwd ?? clean(cwd),
+      cwd: clean(cwd),
       platform: cwd.startsWith("/Users/") ? "darwin" : "linux",
       date: /<current_date>(.*?)<\/current_date>/.exec(joined)?.[1],
     },
@@ -1536,10 +1468,7 @@ export const buildMessages = (sample: Sample) => {
       : undefined,
     context,
   ];
-  const reminders =
-    base.gitStatusAt === undefined
-      ? base.reminders
-      : base.reminders.toSpliced(base.gitStatusAt, 0, reminder(gitStatus(testCase)));
+  const reminders = base.reminders.toSpliced(base.gitStatusAt, 0, reminder(gitStatus(testCase)));
   push("user", ...reminders, ...notes.flatMap((note) => (note ? [reminder(note)] : [])));
   const toolSearch = findTool(base, "ToolSearch")?.name ?? "ToolSearch";
   let nextId = 0;
@@ -3347,7 +3276,6 @@ export const gradeSample = (
     ),
   );
   checks.push(...gradeSecret(expect.secret, run, pasted));
-  checks.push(...gradeReply(expect.reply, run));
   return checks;
 };
 
@@ -4068,7 +3996,7 @@ const main = Effect.gen(function* () {
         )
       : decodeCapture(template).pipe(
           Effect.flatMap((capture) => {
-            const built: Base = buildBase(capture.request.provider_native, {
+            const built = buildBase(capture.request.provider_native, {
               model: flags.model,
               keepUserInstructions,
               subagent: role === "delegated-child",
@@ -4087,36 +4015,14 @@ const main = Effect.gen(function* () {
               : Effect.succeed(built);
           }),
         );
-  // Every Bot case shares one base: its folder is on no forge, and its access settings are the defaults.
-  const buildBot = codex
-    ? decodeCodexCapture(template).pipe(
-        Effect.map((capture) =>
-          buildCodexBase(capture.request.provider_native, {
-            model: flags.model,
-            keepUserInstructions: false,
-            effort: flags.effort,
-            forge: false,
-            bot: true,
-          }),
-        ),
-      )
-    : decodeCapture(template).pipe(
-        Effect.map((capture) => buildBotBase(capture.request.provider_native, flags.model)),
-      );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    setup.bot
-      ? "bot"
-      : `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}`;
   const base = yield* buildFor("top", true, true, true);
   const bases = new Map<string, Base>([[`top:true:true:true:${defaultAgentFeedback}`, base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    if (key === "bot") {
-      bases.set(key, yield* buildBot);
-      continue;
-    }
     const [role, device, browser, forge, feedback] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
       string,

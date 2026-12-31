@@ -3,7 +3,6 @@ import type { BotAvatarOwner } from "@t3tools/client-runtime/bot-avatar";
 import {
   type BotsIndex,
   type ScopedBotEntry,
-  type ScopedCodingThreadSupervisor,
   createBotsEnvironmentAtoms,
 } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -61,12 +60,6 @@ export function useBotForThread(ref: ScopedThreadRef | null): ScopedBotEntry | n
 
 export function useIsBotChat(ref: ScopedThreadRef | null): boolean | null {
   return useAtomValue(botsEnvironment.isBotChatAtom(ref));
-}
-
-export function useSupervisorForThread(
-  ref: ScopedThreadRef | null,
-): ScopedCodingThreadSupervisor | null {
-  return useAtomValue(botsEnvironment.supervisorForThreadAtom(ref));
 }
 
 export function useBotDetail(environmentId: EnvironmentId, botId: BotId) {

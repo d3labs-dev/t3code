@@ -1,8 +1,7 @@
-import { codingThreadWork, isActiveWork } from "@t3tools/client-runtime/state/bots";
 import { msg, useGT, useMessages } from "gt-react";
 
 import { cn } from "../../lib/utils";
-import { useRunningCodingThreadKeys } from "../../state/botActivity";
+import { useBotWorkers } from "../../state/botActivity";
 import { useBotsIndex } from "../../state/bots";
 import { useSwitchSidebarMode } from "./botActions";
 import { type BotsSidebarMode, useBotsUiStore } from "./botsUiStore";
@@ -14,14 +13,12 @@ const MODES = [
 
 function useActiveBotWork(): number {
   const index = useBotsIndex();
-  const running = useRunningCodingThreadKeys();
+  const workers = useBotWorkers();
   let busy = 0;
   for (const { bot, status } of index.bots) {
     if (bot.archivedAt === null && (status === "working" || status === "waiting")) busy++;
   }
-  for (const links of index.codingThreadsByBotKey.values()) {
-    busy += codingThreadWork(links, running).filter(isActiveWork).length;
-  }
+  for (const threads of Object.values(workers)) busy += threads.length;
   return busy;
 }
 

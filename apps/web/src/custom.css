@@ -271,8 +271,7 @@ html[data-theme-id]:not([data-theme-id=""]) {
       [data-assistant-citation-source],
       [data-user-message-bubble],
       [data-v2-item-type="approval_request"],
-      [data-chat-composer-stack],
-      [data-bot-supervised-banner]
+      [data-chat-composer-stack]
     ) {
     text-shadow: none;
   }
@@ -380,8 +379,7 @@ html[data-theme-id="t3-chat"] {
   --wallpaper-bubble-padding: 10px;
 
   & [data-app-sidebar] [data-slot="sidebar-inner"],
-  & [data-thread-details-card],
-  & [data-bot-supervised-banner] {
+  & [data-thread-details-card] {
     background: var(--wallpaper-glass);
     -webkit-backdrop-filter: blur(4px) saturate(var(--glass-saturation));
     backdrop-filter: blur(4px) saturate(var(--glass-saturation));

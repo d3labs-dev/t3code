@@ -4,7 +4,6 @@ import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { issueChoiceLabels } from "@t3tools/client-runtime/issue-presentation";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
-import type { ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import {
@@ -98,7 +97,6 @@ import { type SwipeActionSpec, SwipeActions } from "../../ui/SwipeActions.tsx";
 import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { alert, chooseOption, copyText } from "../../ui/uikit.ts";
-import { ViaBotLabel } from "../bots/ViaBotLabel.tsx";
 import { ProviderIcon, ProviderInstanceIcon } from "../modelPicker/ProviderIcon.tsx";
 import {
   ThreadHostPressureIcon,
@@ -424,8 +422,6 @@ export interface ThreadRowContext {
   readonly titleQuery: string;
   readonly rowLayout: SidebarRowLayout;
   readonly threadSwipes: ThreadSwipePreferences;
-  /** The Bot that started the thread, unless the row is listed under it. */
-  readonly supervisedBy: ScopedBotEntry | null;
   readonly selected: boolean;
   readonly selectionMode: boolean;
   readonly multiSelected: boolean;
@@ -782,7 +778,6 @@ type CardContext = Pick<
   | "syncing"
 > & {
   readonly multiSelected?: boolean;
-  readonly supervisedBy?: ScopedBotEntry | null;
   /** The threads a lead runs that need the user. */
   readonly leadNeeds?: ReadonlyArray<EnvironmentThreadShell>;
   /** The threads a lead has at work. */
@@ -973,15 +968,6 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
               },
         environmentLabel: context.environmentLabel,
         environmentMachine: context.machine,
-        viaBot: context.supervisedBy ? (
-          <View style={fadeStyle}>
-            <ViaBotLabel
-              entry={context.supervisedBy}
-              color={tone.tertiary}
-              selectedColor={tone.status}
-            />
-          </View>
-        ) : null,
         agents: provider,
         // A lead's own line counts its threads.
         subagents: thread.lead ? 0 : (thread.runningSubagentCount ?? 0),
@@ -1379,8 +1365,6 @@ function ThreadListRowView(props: ThreadRowData) {
   const splitRole = useSplitRole();
   const { item } = props;
   const { thread, variant } = item.item;
-  // The Bots shelf holds open threads, so its rows offer what a card does.
-  const actionVariant = variant === "shelf" ? "card" : variant;
   const leadNeeds = useAtomValue(
     thread.lead
       ? leadRequestThreadsAtom({ environmentId: thread.environmentId, threadId: thread.id })
@@ -1412,7 +1396,7 @@ function ThreadListRowView(props: ThreadRowData) {
   const snoozeGateNowMs = useNowAfter(snoozeGateExpiryMs === null ? null : snoozeGateExpiryMs + 1);
   const resolveSwipeActions = () =>
     resolveThreadListSwipeActions({
-      variant: actionVariant,
+      variant,
       settlementSupported: context.settlementSupported,
       snoozeSupported: context.snoozeSupported,
       snoozable: canSnooze(thread, { now: new Date(snoozeGateNowMs).toISOString() }),
@@ -1631,7 +1615,7 @@ function ThreadListRowView(props: ThreadRowData) {
     const snoozeEntries = showSnoozeMenu("menu", resolveSnoozeMenu(swipeActions));
     const menu = threadRowMenu({
       thread,
-      variant: actionVariant,
+      variant,
       snoozed: snoozedRow,
       context,
       regenerating,
@@ -1801,18 +1785,14 @@ function ThreadListRowView(props: ThreadRowData) {
       : rowStyles.sidebarTone;
   preloadRowIcons(theme, tone);
   const inFolder = variant === "folder";
-  // Bots shelf rows read like a folder's: one line, with the status in the time's place.
-  const folderCard =
-    inFolder || variant === "shelf" ? threadCardStatus(thread, item.item.wokeAt, context) : null;
+  const folderCard = inFolder ? threadCardStatus(thread, item.item.wokeAt, context) : null;
   const syncDimmed =
     context.syncing === true &&
     (folderCard?.syncDimmed ?? resolveThreadListRowStatus(thread) === "ready");
   const syncStyle = syncDimmed ? OPACITY_SYNC_STYLE : OPACITY_FULL_STYLE;
-  // The default card has no place for the Bot that started its thread.
   const usesCustomLayout =
     variant === "card" &&
-    (context.supervisedBy !== null ||
-      !isDefaultSidebarRowLayout(context.rowLayout, MOBILE_DEFAULT_STORED_LAYOUT));
+    !isDefaultSidebarRowLayout(context.rowLayout, MOBILE_DEFAULT_STORED_LAYOUT);
   const showsSlimIssues =
     variant !== "card" &&
     firstIssue !== undefined &&
@@ -1909,9 +1889,7 @@ function ThreadListRowView(props: ThreadRowData) {
                 faviconPath={project.faviconPath}
                 projectIcon={project.projectIcon}
                 size={PROJECT_ICON_SIZE}
-                opacity={
-                  variant === "shelf" || (context.selected && snoozedRow) ? 1 : SLIM_ICON_OPACITY
-                }
+                opacity={context.selected && snoozedRow ? 1 : SLIM_ICON_OPACITY}
                 {...(context.projectIconFallbacks === undefined
                   ? {}
                   : { fallbackProjects: context.projectIconFallbacks })}
@@ -1925,7 +1903,7 @@ function ThreadListRowView(props: ThreadRowData) {
               fontSize={16}
               lineHeight={TITLE_LINE_HEIGHT}
               color={
-                tone.status ?? (folderCard?.muteTitle === false ? tone.foreground : tone.muted)
+                tone.status ?? (inFolder && !folderCard?.muteTitle ? tone.foreground : tone.muted)
               }
               numberOfLines={1}
               iosRenderer="core-text"
@@ -1937,7 +1915,7 @@ function ThreadListRowView(props: ThreadRowData) {
             <HighlightedTitle
               parts={folderTitleParts}
               color={
-                tone.status ?? (folderCard?.muteTitle === false ? tone.foreground : tone.muted)
+                tone.status ?? (inFolder && !folderCard?.muteTitle ? tone.foreground : tone.muted)
               }
               style={regenerating || folderCard?.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
             />

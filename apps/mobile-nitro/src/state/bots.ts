@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   askingBot,
   createBotsEnvironmentAtoms,
@@ -30,11 +30,6 @@ export const botChatsAtom = Atom.make((get) =>
   })),
 ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("nitro:bot-chats"));
 
-/** The Bot that started each coding thread, by scoped thread key. */
-export const supervisorByThreadKeyAtom = Atom.make(
-  (get) => get(botsEnvironment.indexAtom).supervisorByCodingThreadKey,
-).pipe(Atom.withLabel("nitro:supervisor-by-thread-key"));
-
 export const withoutBotChats = (threads: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>) =>
   Atom.make((get) => withoutBotsModeThreads(get(threads), get(botsEnvironment.indexAtom))).pipe(
     Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
@@ -49,14 +44,30 @@ export function useBotForThread(ref: ScopedThreadRef | null): ScopedBotEntry | n
   return useAtomValue(botsEnvironment.botForThreadAtom(ref));
 }
 
-/** The Bot behind a thread's cards and questions: its own, or the one that supervises it. */
-export function useAskingBot(ref: ScopedThreadRef): ScopedBotEntry | null {
-  return useAtomValue(botsEnvironment.indexAtom, (index) => askingBot(index, ref));
+type RunningLead = Pick<EnvironmentThreadShell, "environmentId" | "id"> | null;
+
+const runningLeadRef = (lead: RunningLead): ScopedThreadRef | null =>
+  lead === null ? null : scopeThreadRef(lead.environmentId, lead.id);
+
+/** The Bot behind a thread's cards and questions: its own, or the one whose chat runs it. */
+export function useAskingBot(
+  ref: ScopedThreadRef,
+  runningLead: RunningLead,
+): ScopedBotEntry | null {
+  return useAtomValue(botsEnvironment.indexAtom, (index) =>
+    askingBot(index, ref, runningLeadRef(runningLead)),
+  );
 }
 
 /** Its name alone, which holds while any Bot's status changes. */
-export function useAskingBotName(ref: ScopedThreadRef): string | undefined {
-  return useAtomValue(botsEnvironment.indexAtom, (index) => askingBot(index, ref)?.bot.name);
+export function useAskingBotName(
+  ref: ScopedThreadRef,
+  runningLead: RunningLead,
+): string | undefined {
+  return useAtomValue(
+    botsEnvironment.indexAtom,
+    (index) => askingBot(index, ref, runningLeadRef(runningLead))?.bot.name,
+  );
 }
 
 const ROSTER_WAIT_MS = 2_000;
