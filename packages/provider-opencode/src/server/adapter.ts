@@ -66,9 +66,9 @@ import * as Stream from "effect/Stream";
 
 import { brokenVersionDetail } from "@t3tools/provider-core/server/compatibility";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import {
   structuralProtocolMethod,
@@ -242,7 +242,9 @@ function accumulateOpenCodeStepUsage(
   accumulator.cacheCreationTokens += part.tokens.cache.write;
   accumulator.outputTokens += part.tokens.output + part.tokens.reasoning;
   accumulator.reasoningTokens += part.tokens.reasoning;
-  accumulator.lastStep = part;
+  const { input, output, reasoning, cache } = part.tokens;
+  // A step without a model request reports zeros, which are not the context's size.
+  if (input + output + reasoning + cache.read + cache.write > 0) accumulator.lastStep = part;
 }
 
 // The last step's prompt plus output is the context the next request starts from.
@@ -1347,8 +1349,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
 
         const mcpSession = yield* mcpSessions.read(input.threadId);
         const hasT3Mcp = mcpSession !== undefined && !connection.external;
+        const lead = McpProviderSession.isLeadSession(mcpSession);
         const orchestrationSystemPrompt = t3OrchestrationSystemPrompt(
-          hasT3Mcp,
+          hasT3Mcp && !lead,
           mcpSession?.capabilities?.has("device") === true,
           mcpSession?.capabilities?.has("preview") === true,
         );
@@ -4097,6 +4100,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               reasoningEffort: variant,
               agentFeedback: hasT3Mcp ? turn.agentFeedback : "off",
               runtimePolicy: turn.runtimePolicy,
+              pullRequestLinking: !lead,
             }),
             turn.botInstructions,
           ]

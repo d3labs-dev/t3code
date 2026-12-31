@@ -172,6 +172,7 @@ export const Thread = {
       readonly interactionMode?: ProviderInteractionMode;
       readonly branch?: string;
       readonly worktreePath?: string;
+      readonly lead?: boolean;
       readonly importedNativeThread?: Extract<
         OrchestrationV2Command,
         { type: "thread.create" }
@@ -193,6 +194,7 @@ export const Thread = {
         interactionMode: options.interactionMode ?? "default",
         branch: options.branch ?? null,
         worktreePath: options.worktreePath ?? null,
+        ...(options.lead === undefined ? {} : { lead: options.lead }),
         ...(options.importedNativeThread === undefined
           ? {}
           : { importedNativeThread: options.importedNativeThread }),
@@ -516,6 +518,19 @@ export const Thread = {
       }),
   }),
 
+  snooze: (threadId: ThreadId, snoozedUntil: string): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `thread.snooze (${snoozedUntil})`,
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "thread.snooze",
+        commandId: ctx.nextCommandId("snooze"),
+        threadId: tid,
+        snoozedUntil,
+      }),
+  }),
+
   /** `as` names the child thread so later steps can address it before its id is known. */
   delegate: (
     parentThreadId: ThreadId,
@@ -584,6 +599,7 @@ export const Thread = {
     index: number,
     remoteResultRunId: RunId,
     result: string,
+    openQuestionRequestIds?: ReadonlyArray<RuntimeRequestId>,
   ): CommandBuilder =>
     delegatedTaskCommand("completeRemote", parentThreadId, index, (ctx, projection, taskId) =>
       Effect.succeed({
@@ -594,6 +610,7 @@ export const Thread = {
         status: "completed" as const,
         result,
         remoteResultRunId,
+        ...(openQuestionRequestIds === undefined ? {} : { openQuestionRequestIds }),
         stoppedThere: "ran-out" as const,
       }),
     ),
@@ -621,6 +638,21 @@ export const Thread = {
         commandId: ctx.nextCommandId("dispose-delegated"),
         parentThreadId: projection.thread.id,
         taskId,
+      }),
+    ),
+
+  setDelegatedWakePolicy: (
+    parentThreadId: ThreadId,
+    child: ThreadId | number = 0,
+    completionWake: "always" | "settled_only" = "always",
+  ): CommandBuilder =>
+    delegatedTaskCommand("wake-policy", parentThreadId, child, (ctx, projection, taskId) =>
+      Effect.succeed({
+        type: "delegated_task.wake-policy" as const,
+        commandId: ctx.nextCommandId("wake-policy"),
+        parentThreadId: projection.thread.id,
+        taskId,
+        completionWake,
       }),
     ),
 
@@ -700,6 +732,44 @@ export const Thread = {
         watching: true,
         link: { url: `https://github.com/pingdotgg/t3code/pull/${number}`, source: "agent" },
       }),
+  }),
+
+  /** What the pull request watch reactor records after it read the host. */
+  prNews: (
+    threadId: ThreadId,
+    number: number,
+    text: string,
+    options: { readonly outcome: "failed" | "updated"; readonly checksPending: boolean },
+  ): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `prNews (#${number}: ${text})`,
+    threadId,
+    build: (ctx, tid) =>
+      projectionOf(ctx.orchestrator, tid).pipe(
+        Effect.flatMap(({ thread }) => {
+          const watch = thread.pullRequests?.find((link) => link.number === number)?.watch;
+          return orFail(watch, `prNews: #${number} is not watched on ${tid}`);
+        }),
+        Effect.map((watch) => ({
+          type: "thread.pull-request-watch.sync" as const,
+          commandId: ctx.nextCommandId("pr-news"),
+          threadId: tid,
+          host: "github.com",
+          repository: "pingdotgg/t3code",
+          number,
+          startedAt: watch.startedAt,
+          watch: { ...watch, checksPending: options.checksPending },
+          wake: {
+            messageId: ctx.nextMessageId("pr-news"),
+            text,
+            notification: {
+              source: { kind: "monitor" as const },
+              outcome: options.outcome,
+              summary: text,
+            },
+          },
+        })),
+      ),
   }),
 
   unwatchPr: (threadId: ThreadId, number: number): CommandBuilder => ({
@@ -810,6 +880,114 @@ export const Thread = {
       }),
   }),
 
+  /** What a lead's `message_user` call does with its `question`. */
+  askUser: (
+    threadId: ThreadId,
+    question: string,
+    choices: ReadonlyArray<string>,
+  ): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `lead_question.record ${quote(question)}`,
+    threadId,
+    build: Effect.fnUntraced(function* (ctx, tid) {
+      const runId = yield* orFail(
+        activeRunId(yield* projectionOf(ctx.orchestrator, tid)),
+        "a lead asks from a running turn",
+      );
+      return {
+        type: "lead_question.record" as const,
+        commandId: ctx.nextCommandId("ask-user"),
+        threadId: tid,
+        runId,
+        question,
+        choices,
+      };
+    }),
+  }),
+
+  /** What a lead's `user_status_update` call does. */
+  setStatus: (threadId: ThreadId, status: string): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `lead_status.record ${quote(status)}`,
+    threadId,
+    build: Effect.fnUntraced(function* (ctx, tid) {
+      const runId = yield* orFail(
+        activeRunId(yield* projectionOf(ctx.orchestrator, tid)),
+        "a lead sets its status from a running turn",
+      );
+      return {
+        type: "lead_status.record" as const,
+        commandId: ctx.nextCommandId("set-status"),
+        threadId: tid,
+        runId,
+        status,
+      };
+    }),
+  }),
+
+  /** Answers the thread's open question. */
+  answer: (threadId: ThreadId, answer: string): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `answer ${quote(answer)}`,
+    threadId,
+    build: Effect.fnUntraced(function* (ctx, tid) {
+      const projection = yield* projectionOf(ctx.orchestrator, tid);
+      const request = yield* orFail(
+        projection.runtimeRequests.find((candidate) => candidate.status === "pending"),
+        "an open question to answer",
+      );
+      return {
+        type: "runtime-request.respond" as const,
+        commandId: ctx.nextCommandId("answer"),
+        threadId: tid,
+        requestId: request.id,
+        answers: { question: answer },
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+      };
+    }),
+  }),
+
+  lead: (threadId: ThreadId, lead: boolean): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `thread.lead.set (${String(lead)})`,
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "thread.lead.set",
+        commandId: ctx.nextCommandId("lead"),
+        threadId: tid,
+        lead,
+      }),
+  }),
+
+  moveToLead: (threadId: ThreadId, leadThreadId: ThreadId): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `thread.lead.assign (${threadId} → ${leadThreadId})`,
+    threadId,
+    peerId: leadThreadId,
+    build: (ctx, tid, lead) =>
+      Effect.succeed({
+        type: "thread.lead.assign",
+        commandId: ctx.nextCommandId("move-to-lead"),
+        threadId: tid,
+        leadThreadId: lead,
+      }),
+  }),
+
+  removeFromLead: (threadId: ThreadId): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: "thread.lead.assign (none)",
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "thread.lead.assign",
+        commandId: ctx.nextCommandId("remove-from-lead"),
+        threadId: tid,
+        leadThreadId: null,
+      }),
+  }),
+
   mergeBack: (sourceThreadId: ThreadId, targetThreadId: ThreadId): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: `thread.merge_back (${sourceThreadId} → ${targetThreadId})`,
@@ -891,7 +1069,7 @@ export const Thread = {
 };
 
 function delegatedTaskCommand(
-  action: "acknowledge" | "dispose" | "completeRemote",
+  action: "acknowledge" | "dispose" | "completeRemote" | "wake-policy",
   parentThreadId: ThreadId,
   child: ThreadId | number,
   build: (

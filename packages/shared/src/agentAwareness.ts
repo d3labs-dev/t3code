@@ -98,6 +98,40 @@ export function subagentUserWait(
   };
 }
 
+/** What a subagent asks its coordinator. A question it doesn't wait for outlives the run. */
+export function subagentQuestion(
+  thread: Pick<
+    OrchestrationV2ThreadShell,
+    "activityRunStatus" | "creationSource" | "lineage" | "pendingRequests"
+  >,
+): OrchestrationV2PendingRequestSummary | null {
+  if (
+    thread.lineage.relationshipToParent !== "subagent" ||
+    isProviderNativeSubagentThread(thread)
+  ) {
+    return null;
+  }
+  return (
+    thread.pendingRequests.findLast(
+      (request) =>
+        request.kind === "user_input" && (thread.activityRunStatus != null || !request.blocking),
+    ) ?? null
+  );
+}
+
+/**
+ * Whether a lead can still answer what its thread asked at `askedAt`. It is told to leave open
+ * what only the user can decide, so the end of a turn after the question makes it the user's.
+ */
+export const leadMayAnswer = (
+  lead: Pick<OrchestrationV2ThreadShell, "activityRunStatus" | "latestRunCompletedAt" | "status">,
+  askedAt: DateTime.Utc,
+): boolean =>
+  lead.activityRunStatus != null ||
+  lead.status === "queued" ||
+  lead.latestRunCompletedAt == null ||
+  DateTime.isLessThan(lead.latestRunCompletedAt, askedAt);
+
 export interface AgentAwarenessState {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;

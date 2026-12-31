@@ -1,4 +1,5 @@
 {
+  "785d723afe13e35d": "Check for updates",
   "27a733736593c4d4": "Preparing to speak",
   "5433c8bffa6e7a61": "Speaking",
   "1b4b77c2bc939c60": "Listening",
@@ -99,14 +100,12 @@
   "9313fd0bb99a0c0c": "Its photos leave this playlist and stay on the phone.",
   "268afb60062de16f": "Stop syncing",
   "53ee9ddd230f5e1e": "Rename playlist",
-  "c8f1a564df775b96": "Rename",
   "a4d549c5b0f7394c": "Add photos",
   "453b058e38a441ca": "Sync a folder",
   "844549b59958699a": "Delete playlist",
   "86b41d6f233cdf63": "Approvals, questions and finished work, from every environment on this device",
   "e99415bce01b1962": "Created",
   "a867e6617d55cfb7": ["Supervised by ", ["name"]],
-  "090e7070ddac5217": "Checking for updates…",
   "f8e216c54534bd9a": "Install update",
   "ff98238d55935e08": "Update check failed",
   "5db7e8d4da665805": [

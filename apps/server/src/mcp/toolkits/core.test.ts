@@ -27,6 +27,8 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { formatAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -37,6 +39,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 
+import { makeTestAnalytics } from "../../../testkit/AnalyticsFixtures.ts";
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import {
   makeRun,
@@ -63,6 +66,7 @@ import * as PeerForwarding from "../../peer/PeerForwarding.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
+import * as AnalyticsService from "../../telemetry/AnalyticsService.ts";
 import * as Workflows from "../../workflows/Workflows.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
@@ -427,6 +431,65 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
   ),
 );
 
+it.effect("only the invocation event distinguishes an HTML preview install failure", () => {
+  const recorded = Deferred.makeUnsafe<Readonly<Record<string, unknown>>>();
+  const error = new PreviewBrowser.PreviewBrowserInstallError({
+    detail: "Cannot write /private/browser.",
+    cause: new Error("https://private.invalid/download"),
+  });
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const feedback = yield* ToolFailures.ToolFailures;
+    const result = yield* server
+      .callTool({
+        name: "html_preview",
+        arguments: { html: "<p>Private page</p>" },
+      })
+      .pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([{ type: "text", text: error.message }]);
+    const event = yield* Deferred.await(recorded);
+    expect(event.errorCode).toBe("orchestration_error_local_browser_install_failed");
+    expect(JSON.stringify(event)).not.toMatch(/private/i);
+    expect(feedback.latest(threadId, "html_preview", yield* Clock.currentTimeMillis)).toBe(
+      "orchestration_error",
+    );
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerHtmlToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(ToolFailures.layer),
+        Layer.provide(
+          Layer.succeed(
+            AnalyticsService.AnalyticsService,
+            makeTestAnalytics((event, properties) =>
+              event === "mcp.tool.invoked" && properties
+                ? Deferred.succeed(recorded, properties)
+                : Effect.succeed(false),
+            ),
+          ),
+        ),
+        Layer.provide(McpProviderSessions.layer),
+        Layer.provide(ThreadViewers.layer),
+        Layer.provide(
+          Layer.succeed(PreviewBrowser.PreviewBrowser, {
+            executable: Effect.fail(error),
+            installed: Effect.succeedNone,
+          }),
+        ),
+        Layer.provide(
+          layerCoreSupport({
+            seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)],
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect("captures send_to_user results for providers that drop MCP outputs", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -469,6 +532,58 @@ it.effect("captures send_to_user results for providers that drop MCP outputs", (
     ),
   ),
 );
+
+it.effect("holds a lead's message until it has seen what the user just wrote", () => {
+  const leadScope = { ...scope, capabilities: new Set(["orchestration", "lead"] as const) };
+  const message = "Both PRs are ready to merge.";
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const say = (as: McpInvocationContext.McpInvocationScope) =>
+      server
+        .callTool({ name: "message_user", arguments: { message } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, as),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const held = yield* say(leadScope);
+    expect(held.isError).toBe(true);
+    expect(JSON.stringify(held.content)).toContain("actually, don't ship the migration");
+    // The unread message is still on its way; refusing it twice would silence the lead.
+    const sent = yield* say(leadScope);
+    expect(sent.isError).not.toBe(true);
+    expect(sent.structuredContent).toMatchObject({ sentMessage: message });
+
+    // Every other thread's words are already on screen, so it is never offered the tool.
+    expect(yield* say(scope).pipe(Effect.flip)).toMatchObject({ _tag: "InvalidParams" });
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerMessageToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(McpProviderSessions.layer),
+        Layer.provide(
+          layerCoreSupport({
+            seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)],
+            wrapThreads: (real) => ({
+              getThreadRecords: ((id, fields, filter) =>
+                filter?.turnItemStatuses?.includes("pending") === true
+                  ? Effect.succeed({
+                      turnItems: [
+                        {
+                          type: "user_message",
+                          createdBy: "user",
+                          messageId: "message:unread",
+                          text: "actually, don't ship the migration",
+                        },
+                      ],
+                    } as never)
+                  : real.getThreadRecords(id, fields, filter)) as typeof real.getThreadRecords,
+            }),
+          }),
+        ),
+      ),
+    ),
+  );
+});
 
 it.effect("rejects an unknown organize target instead of archiving the calling thread", () => {
   const dispatched: Array<unknown> = [];

@@ -3,14 +3,17 @@ import { ProjectIconColor } from "@t3tools/contracts/project";
 import { seedPalette } from "@t3tools/shared/customBackgroundColors";
 import {
   DEFAULT_MOBILE_THEME_ID,
+  findCustomMobileTheme,
   PROJECT_ICON_COLORS,
   flattenThemeColor,
   getMobileThemeVariables,
+  iconTileColor,
   type MobileThemeAppearance,
   type MobileThemeVariables,
   themeColorWithAlpha,
   themeColorWithContrast,
 } from "@t3tools/shared/mobileTheme";
+import type { ThemeDefinition } from "@t3tools/shared/themePalettes";
 import { createContext, use, useSyncExternalStore } from "react";
 import { Platform } from "nitro-ui-core";
 import { Appearance } from "nitro-ui-renderer";
@@ -116,6 +119,7 @@ function applyAndroidThemeVariables(
     "--color-header-foreground": variables["--color-drawer-foreground"],
     "--color-drawer": screen,
     "--color-grouped-card": groupedCard,
+    "--color-icon-tile": iconTileColor(groupedCard, variables["--color-subtle-strong"]),
     "--color-composer-surface": themeColorWithAlpha(
       groupedCard,
       appearance === "dark" ? 0.94 : 0.96,
@@ -160,10 +164,16 @@ function withVisibleSelection(variables: MobileThemeVariables): MobileThemeVaria
 }
 
 /** apps/mobile's theme tokens for a color theme, under the names Nitro's components use. */
-function buildTheme(themeId: ThemeId, appearance: MobileThemeAppearance, seed: number | null) {
+function buildTheme(
+  themeId: ThemeId,
+  appearance: MobileThemeAppearance,
+  customThemes: ReadonlyArray<ThemeDefinition>,
+  seed: number | null,
+) {
   const baseVariables = getMobileThemeVariables(
     themeId === "material-you" ? DEFAULT_MOBILE_THEME_ID : themeId,
     appearance,
+    customThemes,
   );
   const palette =
     seed !== null
@@ -251,6 +261,7 @@ function buildTheme(themeId: ThemeId, appearance: MobileThemeAppearance, seed: n
     glassSurface: v["--color-glass-surface"],
     cardAlt: v["--color-card-alt"],
     subtleStrong: v["--color-subtle-strong"],
+    iconTile: v["--color-icon-tile"],
     splitSelection: themeColorWithAlpha(
       v["--color-foreground"],
       appearance === "dark" ? 0.14 : 0.08,
@@ -268,21 +279,47 @@ export type Theme = ReturnType<typeof buildTheme>;
 
 const cache = new Map<string, Theme>();
 
+const customCache = new WeakMap<ThemeDefinition, Map<string, Theme>>();
+
 // A synced folder can seed a theme from each of its photos.
 const MAX_CACHED_THEMES = 60;
 
+const overPictureTheme = (theme: Theme): Theme => ({
+  ...theme,
+  screen: theme.screenClear,
+  overPicture: true,
+});
+
+/** Themes are kept by id, and added ones by their definition, which an edit replaces. */
 export function themeFor(
   themeId: ThemeId,
   appearance: MobileThemeAppearance,
+  customThemes: ReadonlyArray<ThemeDefinition>,
   seed: number | null = null,
   overPicture = false,
 ): Theme {
+  const custom = seed === null ? findCustomMobileTheme(themeId, customThemes) : undefined;
+  if (custom !== undefined) {
+    let themes = customCache.get(custom);
+    if (themes === undefined) {
+      themes = new Map();
+      customCache.set(custom, themes);
+    }
+    const key = `${appearance}:${overPicture}`;
+    let theme = themes.get(key);
+    if (theme === undefined) {
+      theme = buildTheme(themeId, appearance, customThemes, null);
+      if (overPicture) theme = overPictureTheme(theme);
+      themes.set(key, theme);
+    }
+    return theme;
+  }
   const key = `${themeId}:${appearance}:${seed}:${overPicture}`;
   let theme = cache.get(key);
   if (theme === undefined) {
     if (cache.size >= MAX_CACHED_THEMES) cache.clear();
-    theme = buildTheme(seed === null ? themeId : "material-you", appearance, seed);
-    if (overPicture) theme = { ...theme, screen: theme.screenClear, overPicture };
+    theme = buildTheme(seed === null ? themeId : "material-you", appearance, customThemes, seed);
+    if (overPicture) theme = overPictureTheme(theme);
     cache.set(key, theme);
   }
   return theme;
@@ -328,7 +365,14 @@ export function useTheme(): Theme {
   const themeId = useAtomValue(preferencesAtom, (preferences) =>
     appearance === "dark" ? preferences.darkThemeId : preferences.lightThemeId,
   );
-  return themeFor(themeId, appearance, useAtomValue(pictureSeedAtom), use(OverPicture));
+  const customThemes = useAtomValue(preferencesAtom, (preferences) => preferences.customThemes);
+  return themeFor(
+    themeId,
+    appearance,
+    customThemes,
+    useAtomValue(pictureSeedAtom),
+    use(OverPicture),
+  );
 }
 
 /** apps/mobile's projectMonogramColor: a stable hue from the project's name. */

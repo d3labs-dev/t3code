@@ -13,7 +13,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useWaitingCardAnswer } from "../../state/savedCardAnswers";
 import { useEnvironmentScopeDenied } from "../../state/session";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
@@ -25,12 +25,14 @@ import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 import { SavedCardAnswerNote } from "./SavedCardAnswerNote";
 
-function ChildApproval({
+/** What a child asks to do and the answers to it, without saying which child. */
+export function ChildApprovalBody({
   entry,
-  onOpenThread,
+  staleNote,
 }: {
-  entry: ChildThreadApproval;
-  onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+  entry: Pick<ChildThreadApproval, "thread" | "approval">;
+  /** What to do when the session that asked is gone. */
+  staleNote?: ReactNode;
 }) {
   const canRespond = !useEnvironmentScopeDenied(
     entry.thread.environmentId,
@@ -44,11 +46,6 @@ function ChildApproval({
   const responding = sending || saved !== null;
   const [error, setError] = useState<string | null>(null);
   const { approval } = entry;
-  const childLink = (
-    <InlineButton onClick={() => onOpenThread(entry.thread.threadId, entry.thread.environmentId)}>
-      {entry.title}
-    </InlineButton>
-  );
   const respondTo = async (requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => {
     if (!canRespond || responding) return;
     setSending(true);
@@ -70,44 +67,29 @@ function ChildApproval({
     return result;
   };
   const live = approval.responseCapability === "live";
+  const stale = live
+    ? null
+    : (staleNote ?? (
+        <T>Provider process is gone. Interrupt or restart the child thread to respond.</T>
+      ));
   if (approval.botChange) {
     return (
-      <section aria-label={gt`Approval from ${{ title: entry.title }}`} className="text-xs">
-        <p className="mb-2 font-medium">
-          <T>
-            Approval needed from <Var>{childLink}</Var>
-          </T>
-        </p>
-        <BotChangeApprovalCard
-          environmentId={entry.thread.environmentId}
-          change={approval.botChange}
-          busy={responding}
-          saved={saved}
-          onRespond={
-            live && canRespond
-              ? (decision) => void respondTo(approval.requestId, decision)
-              : undefined
-          }
-          error={
-            error ??
-            (live ? null : (
-              <T>Provider process is gone. Interrupt or restart the child thread to respond.</T>
-            ))
-          }
-        />
-      </section>
+      <BotChangeApprovalCard
+        environmentId={entry.thread.environmentId}
+        change={approval.botChange}
+        busy={responding}
+        saved={saved}
+        onRespond={
+          live && canRespond
+            ? (decision) => void respondTo(approval.requestId, decision)
+            : undefined
+        }
+        error={error ?? stale}
+      />
     );
   }
   return (
-    <section
-      aria-label={gt`Approval from ${{ title: entry.title }}`}
-      className="rounded-lg border border-border bg-background p-3 text-xs"
-    >
-      <p className="mb-2 font-medium">
-        <T>
-          Approval needed from <Var>{childLink}</Var>
-        </T>
-      </p>
+    <>
       {approval.pushHooks ? (
         <>
           <p className="mb-1">{messages(PUSH_HOOKS_APPROVAL_QUESTION)}</p>
@@ -117,11 +99,7 @@ function ChildApproval({
         <ApprovalText text={approval.detail || approval.requestKind} />
       )}
       {approval.appName ? <p className="mt-2 text-muted-foreground">{approval.appName}</p> : null}
-      {approval.responseCapability !== "live" ? (
-        <p className="mt-2 text-warning">
-          <T>Provider process is gone. Interrupt or restart the child thread to respond.</T>
-        </p>
-      ) : null}
+      {stale === null ? null : <p className="mt-2 text-warning">{stale}</p>}
       {approval.reason ? <p className="mt-2 text-muted-foreground">{approval.reason}</p> : null}
       {approval.fullAccessOverride ? (
         <p className="mt-2 text-muted-foreground">
@@ -138,7 +116,7 @@ function ChildApproval({
           environmentId={entry.thread.environmentId}
           requestId={approval.requestId}
           isResponding={responding}
-          canRespond={approval.responseCapability === "live"}
+          canRespond={live}
           disabled={!canRespond}
           options={approval.options}
           onRespondToApproval={respondTo}
@@ -149,6 +127,38 @@ function ChildApproval({
           {error}
         </p>
       ) : null}
+    </>
+  );
+}
+
+function ChildApproval({
+  entry,
+  onOpenThread,
+}: {
+  entry: ChildThreadApproval;
+  onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+}) {
+  const gt = useGT();
+  const childLink = (
+    <InlineButton onClick={() => onOpenThread(entry.thread.threadId, entry.thread.environmentId)}>
+      {entry.title}
+    </InlineButton>
+  );
+  return (
+    <section
+      aria-label={gt`Approval from ${{ title: entry.title }}`}
+      className={
+        entry.approval.botChange
+          ? "text-xs"
+          : "rounded-lg border border-border bg-background p-3 text-xs"
+      }
+    >
+      <p className="mb-2 font-medium">
+        <T>
+          Approval needed from <Var>{childLink}</Var>
+        </T>
+      </p>
+      <ChildApprovalBody entry={entry} />
     </section>
   );
 }

@@ -1,3 +1,4 @@
+import { LISTENER_OWNER_ENV, listenerOwner } from "@t3tools/provider-core/server/listenerOwner";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { mcpServerVariableRecord } from "@t3tools/contracts/agentTools";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -682,6 +683,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
         ...workspaceEnvironment(input.runtimePolicy, options.environment),
         // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
         T3CODE_THREAD_ID: input.threadId,
+        [LISTENER_OWNER_ENV]: listenerOwner(input.providerSessionId),
       };
       const client = yield* sdk
         .open({ binaryPath: options.binaryPath, environment, cwd, threadId: input.threadId })
@@ -1724,7 +1726,9 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
                   : {}),
               }
             : null,
-          failed ? yield* host.settings.get.pipe(Effect.orElseSucceed(() => undefined)) : undefined,
+          failed
+            ? { settings: yield* host.settings.get.pipe(Effect.orElseSucceed(() => undefined)) }
+            : undefined,
         );
       });
 
@@ -2028,6 +2032,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
         /** What the user allowed for a running call: Copilot asks for a path, then for the call itself. */
         const approved = new Map<string, string>();
         const autoTier = copilotAutoTier(selection);
+        const lead = McpProviderSession.isLeadSession(config.mcp);
         return {
           model: copilotModel(selection),
           ...(needsExperimentalMode(autoTier)
@@ -2038,7 +2043,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           ...(autoTier === undefined ? {} : { github: { capi: { autoTier } } }),
           clientName: "t3-code",
           workingDirectory: config.cwd,
-          enableConfigDiscovery: true,
+          enableConfigDiscovery: !lead,
           systemMessage: {
             mode: "append",
             content: [config.systemMessage, config.botInstructions]
@@ -2259,7 +2264,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
             disabledServers: [...disabledServers(config.mcp), ...withheldServers],
           },
           skills: {
-            enabled: true,
+            enabled: !lead,
             directories: config.user.skillDirectories,
             disabledSkills: [
               ...config.user.disabledSkills,
@@ -2275,6 +2280,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
               : { programmaticToolCalling: { enabled: config.user.programmaticToolCalling } }),
             // It starts whatever command the project's `.github/lsp.json` names.
             ...(config.trusted ? {} : { excludedTools: ["lsp"] }),
+            ...(lead ? { availableTools: ["mcp:*"] } : {}),
           },
           hooks: { enableRepositoryHooks: config.trusted },
           filesystem: {
@@ -2325,6 +2331,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           Effect.map((settings) => settings.agentFeedback.mode),
           Effect.orElseSucceed(() => "off" as const),
         );
+        const lead = McpProviderSession.isLeadSession(mcp);
         const config: SessionConfig = {
           cwd: threadCwd,
           trusted: policy.runtimeMode === "full-access",
@@ -2335,12 +2342,13 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           ),
           systemMessage: [
             t3OrchestrationSystemPrompt(
-              mcp !== undefined,
+              mcp !== undefined && !lead,
               mcp?.capabilities?.has("device") === true,
               mcp?.capabilities?.has("preview") === true,
             ),
-            mcp === undefined ? undefined : BACKGROUND_WAIT_INSTRUCTIONS,
+            mcp === undefined || lead ? undefined : BACKGROUND_WAIT_INSTRUCTIONS,
             buildRuntimeInstructions({
+              pullRequestLinking: !lead,
               harness: "GitHub Copilot CLI",
               agentFeedback: mcp === undefined ? "off" : agentFeedback,
               runtimePolicy: policy,
@@ -2888,33 +2896,62 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
               Effect.ignore({ log: true }),
             );
 
+      /** Copilot does not always report a cancelled shell, so its task list is read again. */
+      const cancelShells = (state: ThreadState) =>
+        state.shells.size === 0
+          ? Effect.void
+          : Effect.forEach(
+              [...state.shells.keys()],
+              (id) => stopTask(state, id).pipe(Effect.ignore({ log: true })),
+              { concurrency: "unbounded", discard: true },
+            ).pipe(
+              Effect.andThen(Effect.suspend(() => readTasks(state))),
+              Effect.forkIn(scope),
+              Effect.asVoid,
+            );
+
       const stopBackgroundWork = Effect.fnUntraced(function* (state: ThreadState) {
         yield* endShells(state);
         yield* settleAgents(state, "interrupted");
         yield* interruptCommands(state);
-        yield* cancelTasks(state, [...state.shells.keys()]);
+        yield* cancelShells(state);
         yield* dropWake(state);
       });
 
       /** Files are restored once this returns, so nothing may still be writing to them. */
       const confirmBackgroundWorkStopped = Effect.fnUntraced(function* (state: ThreadState) {
         const { session } = state;
-        const ids = [...state.agents.keys(), ...state.shells.keys()];
-        if (session === null || ids.length === 0) return;
+        if (session === null) return;
         yield* endShells(state);
-        const unconfirmed = yield* Effect.filter(
-          ids,
-          (id) => stopTask(state, id).pipe(Effect.isFailure),
+        const readRunning = copilotCall("tasks.list", () => session.tasks()).pipe(
+          Effect.timeout(INTERRUPT_TIMEOUT_MS),
+          Effect.map((tasks) =>
+            tasks.flatMap(({ id, status }) => (status === "running" ? id : [])),
+          ),
+        );
+        // A shell can run before the first task list that names it has been handled.
+        const running = yield* readRunning;
+        const stopped = yield* Effect.filter(
+          running,
+          (id) => stopTask(state, id).pipe(Effect.isSuccess),
           { concurrency: "unbounded" },
         );
-        if (unconfirmed.length === 0) return;
-        // Work that ended by itself cannot be cancelled either.
-        const tasks = yield* copilotCall("tasks.list", () => session.tasks());
-        if (tasks.some(({ id, status }) => status === "running" && unconfirmed.includes(id))) {
+        // Work that ended by itself cannot be cancelled, and an agent can start more until it stops.
+        if (running.length > 0 && (yield* readRunning).some((id) => !stopped.includes(id))) {
           return yield* protocolError(
             "GitHub Copilot did not stop its background work, so nothing was rewound. Try again.",
           );
         }
+        yield* Effect.forEach(
+          new Set([...state.shells.keys(), ...running]),
+          (id) => projection.settleBackgroundCommand(id, { interrupted: true }),
+          { discard: true },
+        );
+        // A list requested before the shells ended must not bring them back.
+        state.taskRevision += 1;
+        if (state.shells.size === 0) return;
+        state.shells.clear();
+        yield* publishThread(state);
       });
 
       const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {

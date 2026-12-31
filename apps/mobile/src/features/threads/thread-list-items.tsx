@@ -1,3 +1,4 @@
+import * as Atom from "effect/reactivity/Atom";
 import {
   threadGroupRowLayout,
   type ThreadGroupDestination,
@@ -23,7 +24,12 @@ import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
-import { staleThreadRowEnvironmentIdsAtom, threadEnvironment } from "../../state/threads";
+import {
+  leadRequestThreadsAtom,
+  environmentThreadShells,
+  staleThreadRowEnvironmentIdsAtom,
+  threadEnvironment,
+} from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import type { ThreadMoveDestination } from "./threadOrder";
@@ -89,7 +95,7 @@ import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
-import { ThreadGroupIcon, ThreadGroupTint } from "./ThreadGroupEditSheet";
+import { ThreadGroupIcon } from "./ThreadGroupEditSheet";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { groupIconFallbacks, sameProjects } from "@t3tools/client-runtime/state/project-grouping";
 import type {
@@ -140,6 +146,19 @@ import {
 } from "./threadGroupActions";
 import type { BulkThreadListHandlers } from "./ThreadListSelectionBar";
 import {
+  leadMenuState,
+  leadMoveMenu,
+  leadOfMenu,
+  leadRowLine,
+  leadRowStatus,
+  leadsFor,
+  leadWork,
+  type LeadWorker,
+  withLeadRequests,
+} from "@t3tools/client-runtime/state/lead";
+import { moveThreadToLead, setThreadLead } from "./threadLeadActions";
+import {
+  canSettleSnoozedThread,
   layoutThreadListRowMenuActions,
   resolveThreadListProviderStack,
   resolveThreadListRowStatus,
@@ -268,6 +287,8 @@ const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListStatus, StatusLabel>> = {
 };
 // Android's Tabler glyphs fill 20 of their 24 units (the filled alarm only 18); SF Symbols and
 // Nitro's Pierre icons fill the whole box, so Android draws a size up to match them.
+const NO_REQUEST_THREADS_ATOM = Atom.make<ReadonlyArray<EnvironmentThreadShell>>([]);
+const NO_LEAD_WORKERS_ATOM = Atom.make<ReadonlyArray<LeadWorker>>([]);
 const STATUS_ICON_SIZE = Platform.OS === "android" ? (13 * 24) / 20 : 13;
 const WOKE_ICON_SIZE = Platform.OS === "android" ? (13 * 24) / 18 : 13;
 /** A row whose environment is checking in, so its content can be out of date. */
@@ -960,13 +981,6 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
         ...(sidebarPane ? { paddingLeft: THREAD_LIST_SIDEBAR_ROW_STYLE.paddingHorizontal } : {}),
       }}
     >
-      {heading.group.icon && heading.group.icon.kind !== "emoji" ? (
-        <ThreadGroupTint
-          color={heading.group.icon.color}
-          heading
-          end={heading.collapsed && !heading.active}
-        />
-      ) : null}
       <Menu
         accessibilityLabel={accessibilityLabel}
         actions={menuActions}
@@ -1538,6 +1552,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly canMoveThreads: boolean;
   /** The thread's machine has Thread groups on and this connection may change its threads. */
   readonly canGroupThreads?: boolean;
+  readonly leadsEnabled?: boolean;
   /** The listed groups by name, for Add to group. */
   readonly threadGroups?: ReadonlyArray<ThreadGroup>;
   readonly reorderSupported?: boolean;
@@ -1628,8 +1643,26 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       ? { ...rowAppearance.swipeContainerStyle, marginVertical: 0 }
       : rowAppearance.swipeContainerStyle;
 
-  const rawStatus = resolveThreadListStatus(thread);
-  const status = resolveThreadListRowStatus(thread);
+  const leadNeeds = useAtomValue(
+    thread.lead && !props.preview
+      ? leadRequestThreadsAtom({ environmentId: thread.environmentId, threadId: thread.id })
+      : NO_REQUEST_THREADS_ATOM,
+  );
+  const statusThread = withLeadRequests(thread, leadNeeds);
+  const rawStatus = resolveThreadListStatus(statusThread);
+  const ownStatus = resolveThreadListRowStatus(statusThread);
+  const leadWorkers = useAtomValue(
+    thread.lead && !props.preview
+      ? environmentThreadShells.leadWorkersAtom({
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+        })
+      : NO_LEAD_WORKERS_ATOM,
+  );
+  const { status, workingSince } = thread.lead
+    ? leadRowStatus(ownStatus, thread, leadWork(leadWorkers, leadNeeds))
+    : { status: ownStatus, workingSince: null };
+  const leadLine = leadRowLine(thread, leadNeeds, m);
   const isUnread = status === "ready" && threadHasUnseenCompletion(thread);
   const showsWoke = status === "ready" && props.wokeAt !== null;
   const liveSyncing = useAtomValue(staleThreadRowEnvironmentIdsAtom, (ids) =>
@@ -1645,14 +1678,17 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ...statusEntry,
     label: statusEntry.label === null ? null : m(statusEntry.label),
   };
-  const recede = shouldRecedeThreadListRow({
-    status,
-    isUnread,
-    isWoke: showsWoke,
-    isActive: false,
-    isSelected: selected,
-  });
-  const fadeCard = shouldFadeThreadRow({ status, selected });
+  // A lead's line is there to be read while its threads work.
+  const recede =
+    !thread.lead &&
+    shouldRecedeThreadListRow({
+      status,
+      isUnread,
+      isWoke: showsWoke,
+      isActive: false,
+      isSelected: selected,
+    });
+  const fadeCard = !thread.lead && shouldFadeThreadRow({ status, selected });
   const livePendingSync = useAtomValue(
     threadEnvironment.pendingSyncAtom(thread.environmentId),
     (threads) => threads.has(thread.id),
@@ -1694,10 +1730,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     },
     m,
   );
-  const rowAccessibilityLabel =
-    hostPressure === null
-      ? baseAccessibilityLabel
-      : `${baseAccessibilityLabel}, ${hostPressure.title}`;
+  const rowAccessibilityLabel = [baseAccessibilityLabel, leadLine?.text, hostPressure?.title]
+    .filter(Boolean)
+    .join(", ");
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
@@ -1951,6 +1986,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       ...(grouped ? [{ id: "group:remove", title: gt`Remove from group`, image: "minus" }] : []),
     ];
   }, [gt, props.canGroupThreads, props.threadGroups, thread.group]);
+  const lead = leadMenuState(thread, props.leadsEnabled === true);
+  const listedLeads = useAtomValue(environmentThreadShells.listedLeadsAtom);
+  const leadMove = useMemo(
+    () => (props.leadsEnabled === true ? leadMoveMenu(leadsFor([thread], listedLeads), m) : null),
+    [listedLeads, m, props.leadsEnabled, thread],
+  );
   const canMarkUnread = canMarkThreadUnread(thread);
   const secondaryMetaItems = useMemo<MenuAction[]>(
     () => [
@@ -1964,8 +2005,27 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         },
         m,
       ),
+      ...(leadMove === null
+        ? []
+        : [
+            {
+              id: leadMove.id,
+              title: leadMove.title,
+              image: "square.stack.3d.up",
+              ...(leadMove.choices.length === 0 ? {} : { subactions: [...leadMove.choices] }),
+            },
+          ]),
+      ...(lead === undefined
+        ? []
+        : [
+            {
+              id: lead ? "end-lead" : "make-lead",
+              title: lead ? gt`Stop being lead` : gt`Make lead`,
+              image: "square.stack.3d.up",
+            },
+          ]),
     ],
-    [canMarkUnread, gt, m, props.titleRegenerationSupported, isRegeneratingTitle],
+    [canMarkUnread, lead, leadMove, gt, m, props.titleRegenerationSupported, isRegeneratingTitle],
   );
   const menuActions = useMemo<MenuAction[]>(() => {
     const localized = (action: UnresolvedMenuAction): MenuAction => ({
@@ -2053,7 +2113,16 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       return layoutThreadListRowMenuActions(
         {
           ...shared,
-          direct: [localized(SNOOZED_MENU_ACTIONS[0]!), ...quickTail],
+          direct: [
+            localized(SNOOZED_MENU_ACTIONS[0]!),
+            ...(canSettleSnoozedThread({
+              settledOverride: thread.settledOverride,
+              settlementSupported: props.settlementSupported,
+            })
+              ? [localized(CARD_MENU_ACTIONS[0]!)]
+              : []),
+            ...quickTail,
+          ],
           organize: organizeBase,
           trailing: trailingWithArchive,
           destructive: [localized(SNOOZED_MENU_ACTIONS[1]!)],
@@ -2134,6 +2203,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     m,
     swipeActions.secondary,
     thread.branch,
+    thread.settledOverride,
   ]);
   const handleMenuAction = useCallback(
     (
@@ -2165,6 +2235,18 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       if (nativeEvent.event === "rename") handleRename();
       if (nativeEvent.event === "regenerate-title") handleRegenerateTitle();
       if (nativeEvent.event === "turn-into-project") void turnThreadIntoProject(thread);
+      if (nativeEvent.event === "make-lead" || nativeEvent.event === "end-lead") {
+        void setThreadLead(thread, nativeEvent.event === "make-lead", m);
+        return;
+      }
+      const target = leadOfMenu(
+        nativeEvent.event,
+        appAtomRegistry.get(environmentThreadShells.listedLeadsAtom),
+      );
+      if (target) {
+        void moveThreadToLead(thread, { to: target.id }, m);
+        return;
+      }
       if (nativeEvent.event === "mark-unread") {
         void markThreadUnread({
           environmentId: thread.environmentId,
@@ -2376,12 +2458,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const rowItemContent: ThreadRowItemContent = {
     environmentId: thread.environmentId,
     title: thread.title,
-    titleClassName: cn(
-      "text-base",
-      !recede && "font-t3-medium",
-      titleColor,
-      isRegeneratingTitle && "opacity-55",
-    ),
+    // One weight in every state: a heavier selected or unread title can wrap and resize the row.
+    titleClassName: cn("text-base", titleColor, isRegeneratingTitle && "opacity-55"),
     project: props.project,
     projectDisplayName: props.projectDisplayName,
     projectIconFallbacks,
@@ -2407,7 +2485,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           earlier: providerStack.slice(0, -1),
         }
       : null,
-    subagents: thread.runningSubagentCount ?? 0,
+    // A lead's own line counts its threads.
+    subagents: thread.lead ? 0 : (thread.runningSubagentCount ?? 0),
     timeLabel,
     metrics,
     tone: {
@@ -2443,11 +2522,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         kind: "run",
         label: statusEntry,
         timerStartedAt:
-          status === "preparing" || status === "working"
+          workingSince ??
+          (status === "preparing" || status === "working"
             ? resolveThreadWorkingStartedAt(thread)
             : status === "waiting"
               ? (thread.latestRun?.completedAt ?? null)
-              : null,
+              : null),
       }}
     />
   ) : undefined;
@@ -2550,6 +2630,23 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             query={props.searchQuery ?? ""}
             selected={selected}
           />
+        ) : leadLine ? (
+          <View className="flex-row items-center gap-2">
+            <Text
+              className={cn("min-w-0 flex-1 text-xs", rowItemContent.tone.time)}
+              numberOfLines={1}
+            >
+              {leadLine.text}
+            </Text>
+            {leadLine.working > 0 ? (
+              <View className="flex-row items-center gap-1">
+                <SymbolView name="robot" size={12} tintColorClassName={rowItemContent.tone.icon} />
+                <Text className={cn("text-xs tabular-nums", rowItemContent.tone.text)}>
+                  {leadLine.working}
+                </Text>
+              </View>
+            ) : null}
+          </View>
         ) : null
       }
     />
@@ -2682,9 +2779,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         {...rowPress(close)}
         style={cardStyle}
       >
-        {props.outline?.color ? (
-          <ThreadGroupTint color={props.outline.color} end={props.groupEnd === true} />
-        ) : null}
         {grouped ? (
           <ThreadGroupRail
             end={props.groupEnd === true}
@@ -2762,7 +2856,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             <Text
               className={cn(
                 "text-base",
-                inFolder && !recede && "font-t3-medium",
                 inFolder || selected ? titleColor : rowAppearance.mutedForegroundClassName,
                 (isRegeneratingTitle || (inFolder && fadeCard)) && "opacity-55",
               )}

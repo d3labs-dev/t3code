@@ -24,7 +24,6 @@ import {
   runStopRequested,
   threadSteersDuringCompaction,
 } from "@t3tools/client-runtime/state/thread-workflows";
-import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
 import {
   announcedRun,
   isDetailBehindShell,
@@ -111,7 +110,13 @@ import {
   useComposerDraft,
   useComposerDraftSettings,
 } from "./use-composer-drafts";
-import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
+import { leadMenuState } from "@t3tools/client-runtime/state/lead";
+import {
+  isClearComposerCommand,
+  parseLeadCommand,
+  parseSideChatCommand,
+} from "@t3tools/shared/composerTrigger";
+import { setThreadLead } from "../features/threads/threadLeadActions";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import {
   compactionBlocksSteering,
@@ -310,6 +315,7 @@ export function useThreadComposerState(input: {
   const [isSavingQueuedEdit, setIsSavingQueuedEdit] = useState(false);
   const savingQueuedEditRef = useRef(false);
   const startingSideChatRef = useRef(false);
+  const becomingLeadRef = useRef(false);
 
   const selectedThreadKey = selectedThreadShell
     ? scopedThreadKey(selectedThreadShell.environmentId, selectedThreadShell.id)
@@ -387,21 +393,7 @@ export function useThreadComposerState(input: {
     ? resolveThreadModelSelection(serverConfig, selectedThread)
     : null;
   const modelSelection = selectedDraft.modelSelection ?? threadModelSelection;
-  const handoffSelection = isModelSelectionUnavailable(
-    serverConfig,
-    modelSelection,
-    selectedThread?.projectId ?? null,
-  )
-    ? null
-    : modelSelection;
   const providers = serverConfig?.providers;
-  const freshContext = selectedDraft.freshContext === true;
-  const selectPendingHandoff = useMemo(
-    () => (structure: ThreadStructure | null) =>
-      resolvePendingHandoff(structure, handoffSelection, providers ?? [], freshContext),
-    [handoffSelection, providers, freshContext],
-  );
-  const pendingHandoff = useThreadStructureValue(selectedThreadDetailRef, selectPendingHandoff);
   const runtimeMode = threadDraftSettings.runtimeMode ?? selectedThread?.runtimeMode ?? null;
   // Plan mode is not offered to users; every send runs in build mode.
   const interactionMode = selectedThread ? DEFAULT_PROVIDER_INTERACTION_MODE : null;
@@ -551,11 +543,11 @@ export function useThreadComposerState(input: {
     queuedRunEdit !== null ||
     selectedDraft.freshContext === true
       ? null
-      : (offeredPromptSuggestion(
+      : offeredPromptSuggestion(
           promptSuggestionQuery.data,
           latestRun,
           selectedThreadProjection?.projection.runs ?? [],
-        )?.text ?? null);
+        );
   const nowMinuteMs = useNowMinuteMs();
   const compactTokens =
     selectedDraft.freshContext === true
@@ -703,7 +695,7 @@ export function useThreadComposerState(input: {
       hasAttachmentsOrContext: boolean,
     ) => Promise<boolean | "responded">,
     onWillEnqueue?: () => void,
-  ) => {
+  ): Promise<MessageId | null> => {
     if (
       selectedThreadShell &&
       selectedEnvironmentRuntime?.connectionState === "connected" &&
@@ -731,6 +723,26 @@ export function useThreadComposerState(input: {
     const draft = getComposerDraftSnapshot(threadKey);
     if (appAtomRegistry.get(composerContextImportsAtom)[threadKey]) return null;
     const thread = selectedThreadShell;
+    const leadCommand = beforeDispatch === undefined ? parseLeadCommand(draft.text) : null;
+    if (
+      leadCommand &&
+      leadMenuState(
+        thread,
+        selectedEnvironmentRuntime?.serverConfig?.settings.leadsEnabled === true,
+      ) === false
+    ) {
+      if (becomingLeadRef.current) return null;
+      becomingLeadRef.current = true;
+      const became = await setThreadLead(thread, true, resolve);
+      becomingLeadRef.current = false;
+      const current = getComposerDraftSnapshot(threadKey);
+      if (!became || current.text !== draft.text || current.attachments !== draft.attachments) {
+        return null;
+      }
+      // The role is set, so only the words after the command are left to send, now or on a retry.
+      setComposerDraftText(threadKey, leadCommand.prompt);
+      return onSendMessage(followUpOverride, beforeDispatch, onWillEnqueue);
+    }
     const text = trimMessageText(draft.text);
     const attachments = draft.attachments;
     if (
@@ -1184,7 +1196,6 @@ export function useThreadComposerState(input: {
     cancelQueuedRunEdit,
     onRemoveQueuedEditAttachment,
     modelSelection,
-    pendingHandoff,
     canSwitchThreadProvider,
     runtimeMode,
     interactionMode,

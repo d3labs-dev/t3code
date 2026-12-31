@@ -138,7 +138,7 @@ export interface PreviewBrowserRelease {
   readonly sha256: string;
 }
 
-const previewBrowserRelease = (
+export const previewBrowserRelease = (
   build: ChromeBuild,
   platform: NodeJS.Platform,
   arch: NodeJS.Architecture,

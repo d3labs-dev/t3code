@@ -1,3 +1,4 @@
+import { leadMoveMenu, type ListedLead } from "@t3tools/client-runtime/state/lead";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
@@ -23,6 +24,9 @@ export type ThreadActionMenuId =
   | `snooze:${string}`
   | "unsnooze"
   | GroupMenuId
+  | "make-lead"
+  | "end-lead"
+  | LeadMoveMenuId
   | "rename"
   | "regenerate-title"
   | "mark-unread"
@@ -41,6 +45,9 @@ export type ThreadActionMenuId =
 
 /** `group` opens the dialog. `group:<id>` joins that group. `groups` is the submenu itself. */
 export type GroupMenuId = "groups" | "group" | `group:${string}` | "ungroup";
+
+/** `lead:<id>` moves the thread there. `leads` is the submenu itself. */
+export type LeadMoveMenuId = "leads" | `lead:${string}` | "leave-lead";
 
 export type DraftActionMenuId =
   | "copy"
@@ -114,6 +121,12 @@ export interface ThreadActionMenuState {
   /** False where no inline title editor is rendered, such as sidebar search results. */
   readonly canRename?: boolean;
   readonly grouped?: boolean;
+  /** Whether the thread is a lead. Omitted where it can neither become nor stop being one. */
+  readonly lead?: boolean | undefined;
+  /** The leads this thread can move to. */
+  readonly leads?: ReadonlyArray<ListedLead>;
+  /** A lead runs this thread and can give it back. */
+  readonly canLeaveLead?: boolean;
   /** The groups this thread can join. */
   readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
@@ -205,6 +218,53 @@ export function isThreadTriageAction(action: string): boolean {
     action === "unsnooze" ||
     action.startsWith("snooze:")
   );
+}
+
+export function buildLeadMoveItems(
+  leads: ReadonlyArray<ListedLead>,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<LeadMoveMenuId>> {
+  const menu = leadMoveMenu(leads, resolve);
+  if (menu === null) return [];
+  return [
+    {
+      id: menu.id,
+      label: menu.title,
+      icon: "ship-wheel",
+      ...(menu.choices.length === 0
+        ? {}
+        : { children: menu.choices.map(({ id, title }) => ({ id, label: title })) }),
+    },
+  ];
+}
+
+/** A lead's tools come with its session, so the role changes only between turns. */
+function leadMenuItems(
+  state: Pick<ThreadActionMenuState, "lead" | "leads" | "canLeaveLead" | "isRunning">,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  return [
+    ...buildLeadMoveItems(state.leads ?? [], resolve),
+    ...(state.canLeaveLead
+      ? [
+          {
+            id: "leave-lead" as const,
+            label: resolve(msg("Remove from lead")),
+            icon: "ship-wheel",
+          },
+        ]
+      : []),
+    ...(state.lead === undefined
+      ? []
+      : [
+          {
+            id: state.lead ? ("end-lead" as const) : ("make-lead" as const),
+            label: state.lead ? resolve(msg("Stop being lead")) : resolve(msg("Make lead")),
+            icon: "ship-wheel",
+            disabled: state.isRunning,
+          },
+        ]),
+  ];
 }
 
 /** Lists the groups to join. With none to join, the entry opens the dialog for a new group. */
@@ -366,11 +426,14 @@ function lockForReadOnly(
   });
 }
 
-/**
- * The sidebar row menu: text only, in four groups (status, edit and organize, transfer and copy,
- * remove). Header-only actions such as New thread on branch and Auto-settle stay in the thread
- * header and command palette, and project settings and filters stay in the project controls.
- */
+function newThreadOnBranchItem(branch: string, resolve: MessageResolver) {
+  return {
+    id: "new-thread-on-branch" as const,
+    label: resolve(msg`New thread on ${{ branch }}`),
+  };
+}
+
+/** The sidebar row menu uses text only. Project settings and filters live in the project controls. */
 export function buildSidebarThreadMenuItems(
   state: SidebarThreadMenuState,
   resolve: MessageResolver = mSource,
@@ -490,8 +553,10 @@ export function buildSidebarThreadMenuItems(
         },
         organize,
       ),
+      ...leadMenuItems(state, resolve).map(({ icon: _icon, ...item }) => item),
     ],
     [
+      ...(state.branch ? [newThreadOnBranchItem(state.branch, resolve)] : []),
       ...(state.canPopout
         ? [
             {
@@ -563,13 +628,7 @@ export function buildThreadActionMenuItems(
         ]
       : []),
     ...(state.branch
-      ? [
-          {
-            id: "new-thread-on-branch" as const,
-            label: resolve(msg`New thread on ${{ branch: state.branch }}`),
-            icon: "message-square-plus",
-          },
-        ]
+      ? [{ ...newThreadOnBranchItem(state.branch, resolve), icon: "message-square-plus" }]
       : []),
     ...(state.supports.pinning
       ? [
@@ -605,6 +664,7 @@ export function buildThreadActionMenuItems(
     ...(state.grouped !== undefined
       ? buildGroupMenuItems({ grouped: state.grouped, groups: state.groups ?? [] }, resolve)
       : []),
+    ...leadMenuItems(state, resolve),
     {
       id: "rename",
       label: resolve(msg("Rename thread")),

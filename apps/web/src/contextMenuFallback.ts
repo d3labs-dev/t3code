@@ -4,7 +4,7 @@ import { type M, mSource, msg } from "gt-react";
 import { watchBack } from "./components/ui/open-popups";
 import { trackSafePolygon, type SafePolygonSide } from "./lib/safePolygon";
 import { windowControlsOverlayHeight } from "./lib/windowControlsOverlay";
-import { focusedThreadPopout } from "./threadPopoutStore";
+import { lastInputThreadPopout, onInputWindowChange } from "./threadPopoutStore";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -61,6 +61,18 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "line", attrs: { x1: "4", x2: "20", y1: "15", y2: "15" } },
     { tag: "line", attrs: { x1: "10", x2: "8", y1: "3", y2: "21" } },
     { tag: "line", attrs: { x1: "16", x2: "14", y1: "3", y2: "21" } },
+  ],
+  "ship-wheel": [
+    { tag: "circle", attrs: { cx: "12", cy: "12", r: "8" } },
+    { tag: "path", attrs: { d: "M12 2v7.5" } },
+    { tag: "path", attrs: { d: "m19 5-5.23 5.23" } },
+    { tag: "path", attrs: { d: "M22 12h-7.5" } },
+    { tag: "path", attrs: { d: "m19 19-5.23-5.23" } },
+    { tag: "path", attrs: { d: "M12 14.5V22" } },
+    { tag: "path", attrs: { d: "M10.23 13.77 5 19" } },
+    { tag: "path", attrs: { d: "M9.5 12H2" } },
+    { tag: "path", attrs: { d: "M10.23 10.23 5 5" } },
+    { tag: "circle", attrs: { cx: "12", cy: "12", r: "2.5" } },
   ],
   "list-tree": [
     { tag: "path", attrs: { d: "M21 12h-8" } },
@@ -292,7 +304,7 @@ export function showContextMenuFallback<T extends string>(
   dismissContextMenu();
   return new Promise<T | null>((resolve) => {
     // A thread pop-out's chat runs in this page, so the globals name the main window.
-    const popout = focusedThreadPopout();
+    const popout = lastInputThreadPopout();
     const view = popout?.window ?? window;
     const ownerDocument = popout?.window.document ?? document;
     let focusedElement = ownerDocument.activeElement;
@@ -341,6 +353,7 @@ export function showContextMenuFallback<T extends string>(
       ownerDocument.removeEventListener("contextmenu", onContextMenu, true);
       ownerDocument.removeEventListener("focusin", onFocusIn);
       view.removeEventListener("blur", onWindowBlur);
+      stopWatchingInputWindow();
       menuButton?.setAttribute("aria-expanded", "false");
       const shouldRestoreFocus =
         restoreFocus && isNodeWithinMenuStack(ownerDocument.activeElement, menuStack);
@@ -430,9 +443,12 @@ export function showContextMenuFallback<T extends string>(
     };
 
     const onContextMenu = (event: MouseEvent) => {
-      if (!canDismissFromPointer || isNodeWithinMenuStack(event.target, menuStack)) {
+      if (isNodeWithinMenuStack(event.target, menuStack)) {
+        // Windows sends this when the Applications key that opened the menu is released.
+        event.preventDefault();
         return;
       }
+      if (!canDismissFromPointer) return;
       event.preventDefault();
       cleanup(null);
     };
@@ -794,6 +810,8 @@ export function showContextMenuFallback<T extends string>(
       });
     };
 
+    // An inactive window can hold the menu, and reports no blur when the user moves on.
+    const stopWatchingInputWindow = onInputWindowChange(onWindowBlur);
     ownerDocument.addEventListener("keydown", onKeyDown, true);
     ownerDocument.addEventListener("pointerdown", onPointerDown, true);
     ownerDocument.addEventListener("contextmenu", onContextMenu, true);

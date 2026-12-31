@@ -457,3 +457,17 @@ html[data-theme-id="t3-chat"] {
   border-radius: var(--radius-lg);
   background-color: var(--wallpaper-glass);
 }
+
+/* With no mask there is no gap to stick below, and the header's cover would be an opaque band
+   over the picture. */
+[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop="source"])
+  [data-assistant-citation-viewport]
+  .chat-markdown
+  .chat-markdown-codeblock-header {
+  top: 0;
+
+  &::before,
+  &::after {
+    display: none;
+  }
+}

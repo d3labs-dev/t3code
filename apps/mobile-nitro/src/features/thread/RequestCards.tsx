@@ -232,6 +232,8 @@ export function RequestField(props: {
 export function PendingApprovalCard(props: {
   readonly threadRef: ScopedThreadRef;
   readonly approval: ThreadPendingApproval;
+  /** What to do about an approval nobody can answer any more. */
+  readonly staleNote?: string;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -265,7 +267,7 @@ export function PendingApprovalCard(props: {
         change={approval.botChange}
         problem={
           !canRespond
-            ? m(NO_LONGER_AVAILABLE)
+            ? (props.staleNote ?? m(NO_LONGER_AVAILABLE))
             : canOperate
               ? null
               : m(msg("This connection cannot respond to approvals."))
@@ -336,7 +338,7 @@ export function PendingApprovalCard(props: {
       ) : null}
       {canRespond ? null : (
         <Text fontSize={14} lineHeight={20} color={theme.muted}>
-          {m(NO_LONGER_AVAILABLE)}
+          {props.staleNote ?? m(NO_LONGER_AVAILABLE)}
         </Text>
       )}
       {warning ? (

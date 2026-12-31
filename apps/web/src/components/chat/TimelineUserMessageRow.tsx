@@ -99,6 +99,7 @@ import { WorkflowOpeningBlock } from "./WorkflowOpeningBlock";
 import { useTallEnoughToFold } from "./useTallEnoughToFold";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import {
+  LeadTimelineContext,
   MESSAGE_HEADING_LEVEL,
   MessageAuthorHeading,
   OwnerMessageAuthorContext,
@@ -557,7 +558,7 @@ function AutomationMessageRow({
       <UserMessageDeliveryMarker row={row} />
       <div
         className={cn(
-          "min-w-0 max-w-[80%] rounded-2xl bg-message text-message-foreground",
+          "min-w-0 max-w-[80%] rounded-2xl bg-message text-message-foreground [--code-block-backdrop:var(--message-surface)]",
           BUBBLE_CHIP_CLASS_NAME,
           expanded && "w-full",
         )}
@@ -1248,7 +1249,7 @@ function UserTimelineRow({
             : !mediaOnly &&
                 !fileCardsOnly &&
                 !audioOnly &&
-                "surface-glass [--glass-fill:var(--message-surface)]",
+                "surface-glass [--glass-fill:var(--message-surface)] [--code-block-backdrop:var(--message-surface)]",
           !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
           folded && expanded && "w-full",
         )}
@@ -1456,6 +1457,7 @@ const ACTIONS_REVEAL_CLASS_NAME =
 
 function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const gt = useGT();
+  const isLead = use(LeadTimelineContext);
   const intent = row.message.inputIntent;
   const delivery = resolveUserMessageDelivery({
     intent,
@@ -1473,7 +1475,10 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
   ) : cancelled ? (
     <span className="text-destructive">{gt({ context: "steer status" })`Cancelled`}</span>
   ) : null;
-  if (!delivery.isSteer) return <div className={className}>{problem}</div>;
+  // A lead takes every message at once, so how one reached it is not worth a label.
+  if (!delivery.isSteer || (isLead && problem === null)) {
+    return problem === null ? null : <div className={className}>{problem}</div>;
+  }
   return (
     <SharedTooltipTrigger
       render={<div className={className} data-user-message-intent={intent} />}

@@ -42,6 +42,11 @@ import {
   type ThreadSearchSubject,
 } from "@t3tools/shared/paletteSearch";
 import { scriptNumber } from "@t3tools/shared/scriptNumber";
+import {
+  MESSAGE_USER_TOOL_NAME,
+  SEND_TO_USER_TOOL_NAME,
+  sentMessageFromToolItem,
+} from "@t3tools/shared/toolOutput";
 import { threadSearchPullRequests } from "@t3tools/shared/threadPullRequests";
 import {
   unaccentedMessageSearchText,
@@ -133,6 +138,18 @@ const ThreadHandoffsRequest = ThreadMessagesRequest.mapFields(Struct.omit(["matc
 const ThreadMessageRow = SearchRow.mapFields(Struct.omit(["projectId", "hasSearchText"])).mapFields(
   Struct.assign({ createdBy: Schema.Literals(["user", "agent"]) }),
 );
+
+const LeadMessagesRequest = Schema.Struct({
+  projectIds: Schema.NullOr(TokenList),
+  excludedThreadIds: TokenList,
+});
+const LeadMessageRow = Schema.Struct({
+  itemId: Schema.String,
+  threadId: ThreadId,
+  projectId: ProjectId,
+  call: Schema.fromJsonString(Schema.Tuple([Schema.NullOr(Schema.String), Schema.Unknown])),
+  sentAt: IsoDateTime,
+});
 
 const ThreadOpensRow = Schema.Struct({
   threadId: ThreadId,
@@ -490,6 +507,16 @@ const shownMessageCondition = (
   -- Answers to an agent's question show inside its question card, where
   -- neither find nor a jump can reach them.
   messages.message_id NOT LIKE 'async-answer:%'
+  -- What a lead writes is hidden from the user, so a hit there would show text they never
+  -- saw. leadMessagesQuery reads what it sent them.
+  AND NOT (
+    messages.role = 'assistant'
+    AND EXISTS (
+      SELECT 1 FROM orchestration_v2_projection_threads AS lead
+      WHERE lead.thread_id = messages.thread_id
+        AND messages.created_at >= json_extract(lead.payload_json, '$.lead.promotedAt')
+    )
+  )
   -- Nor can they reach a rolled-back turn, or a message of a stopped turn
   -- that no shown item carries, such as a queued prompt that never ran.
   AND NOT EXISTS (
@@ -786,6 +813,52 @@ export const threadHandoffHitsQuery = (
   LIMIT ${MESSAGE_HIT_LIMIT}
 `;
 
+// How many of the newest messages leads sent a search reads. They sit in tool items, outside
+// the message indexes, and only leads have them.
+const LEAD_MESSAGE_LIMIT = 1000;
+
+/** What leads told the user. The item index passes over every other item without its payload. */
+const leadMessagesQuery = (
+  sql: SqlClient.SqlClient,
+  { projectIds, excludedThreadIds }: typeof LeadMessagesRequest.Encoded,
+) => sql`
+  SELECT
+    item.turn_item_id AS "itemId",
+    item.thread_id AS "threadId",
+    threads.project_id AS "projectId",
+    json_extract(item.payload_json, '$.toolName', '$.output') AS call,
+    item.updated_at AS "sentAt"
+  FROM orchestration_v2_projection_threads AS threads
+  CROSS JOIN projection_projects AS projects
+    ON projects.project_id = threads.project_id
+  CROSS JOIN orchestration_v2_projection_turn_items AS item
+    ON item.thread_id = threads.thread_id
+  LEFT JOIN orchestration_v2_projection_runs AS runs
+    ON runs.run_id = item.run_id
+  WHERE ${searchableThreadCondition(sql, "threads")}
+    AND (
+      json_type(threads.payload_json, '$.lead') = 'object'
+      OR json_type(threads.payload_json, '$.leadEndedAt') = 'text'
+    )
+    AND projects.deleted_at IS NULL
+    ${projectIds === null ? sql`` : sql`AND threads.project_id IN (SELECT value FROM json_each(${projectIds}))`}
+    AND threads.thread_id NOT IN (SELECT value FROM json_each(${excludedThreadIds}))
+    -- Spelled as the partial index's predicate, so it serves this read.
+    AND item.inline_work_output >= 0
+    AND item.inline_work_output = 1
+    AND item.type = 'dynamic_tool'
+    AND item.status = 'completed'
+    AND runs.status IS NOT 'rolled_back'
+    -- Other tools' output must not use up the limit. OpenCode sends through "execute".
+    AND (
+      json_extract(item.payload_json, '$.toolName') LIKE ${`%${MESSAGE_USER_TOOL_NAME}%`}
+      OR json_extract(item.payload_json, '$.toolName') LIKE ${`%${SEND_TO_USER_TOOL_NAME}%`}
+      OR json_extract(item.payload_json, '$.toolName') = 'execute'
+    )
+  ORDER BY item.updated_at DESC
+  LIMIT ${LEAD_MESSAGE_LIMIT}
+`;
+
 const LatestUserMessageRow = Schema.Struct({
   threadId: ThreadId,
   latestUserMessageAt: Schema.NullOr(IsoDateTime),
@@ -1028,6 +1101,12 @@ export const make = Effect.gen(function* () {
     execute: (request) => threadHandoffHitsQuery(sql, request),
   });
 
+  const leadMessages = SqlSchema.findAll({
+    Request: LeadMessagesRequest,
+    Result: LeadMessageRow,
+    execute: (request) => leadMessagesQuery(sql, request),
+  });
+
   const threadOpens = SqlSchema.findAll({
     Request: Schema.Struct({ threadIds: TokenList }),
     Result: ThreadOpensRow,
@@ -1159,13 +1238,32 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const indexes = yield* messageIndexes;
         const messageSearch = buildMessageSearch(input.query, indexes.trigram, indexes.cjk);
-        return messageSearch === null
-          ? []
-          : yield* searchRows({
-              ...messageSearch,
-              projectIds: input.projectIds,
-              excludedThreadIds: [...(input.excludedThreadIds ?? [])],
-            });
+        if (messageSearch === null) return [];
+        const scope = {
+          projectIds: input.projectIds,
+          excludedThreadIds: [...(input.excludedThreadIds ?? [])],
+        };
+        const sent = yield* leadMessages(scope);
+        return [
+          ...(yield* searchRows({ ...messageSearch, ...scope })),
+          ...sent.flatMap((row): ReadonlyArray<typeof SearchRow.Type> => {
+            const [toolName, output] = row.call;
+            const text = sentMessageFromToolItem({ toolName, output });
+            return text === undefined
+              ? []
+              : [
+                  {
+                    messageId: MessageId.make(row.itemId),
+                    threadId: row.threadId,
+                    projectId: row.projectId,
+                    source: "assistant",
+                    text,
+                    hasSearchText: 0,
+                    messageCreatedAt: row.sentAt,
+                  },
+                ];
+          }),
+        ];
       }),
     );
     const best = new Map<ThreadId, Hit>();

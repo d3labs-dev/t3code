@@ -2573,16 +2573,12 @@ it.effect("ending a wait on or stopping a subagent does not read old records", (
     )!;
     yield* addOldRun(parentThreadId);
     assert.deepEqual(yield* stop("stop-follow-up", followUp.delegatedTaskId!), []);
-    const { delegatedTaskId, ...unboundRun } = followUp;
+    const { delegatedTaskId } = followUp;
     const event = { threadId: parentThreadId, runId: parentRun.id, occurredAt: now };
-    yield* projections.apply({
-      ...event,
-      id: EventId.make("event:ended-wait-unbound"),
-      type: "run.updated",
-      threadId: childThreadId,
-      runId: followUp.id,
-      payload: unboundRun,
-    });
+    // Run updates keep the binding, so only the stored row can lose it.
+    yield* sql`UPDATE orchestration_v2_projection_runs
+      SET payload_json = json_remove(payload_json, '$.delegatedTaskId')
+      WHERE run_id = ${followUp.id}`;
     assert.deepEqual(yield* stop("stop-orphaned-follow-up", delegatedTaskId!), ["cancelled"]);
 
     // A native stop goes to the latest turn of the provider thread its run used.
@@ -2902,6 +2898,7 @@ it.effect("records a new thread and delegates work without reading the parent's 
     const started = yield* projections.getThreadRecords(parentThreadId, ["subagents", "turnItems"]);
     const task = started.subagents[0]!;
     const childThreadId = task.childThreadId!;
+    assert.equal((yield* orchestrator.getThreadShell(childThreadId))?.title, "Do the work");
     assert.equal(
       started.turnItems.find((item) => item.type === "subagent")?.providerTurnId,
       providerTurnId,
@@ -2990,13 +2987,15 @@ it.effect("records a new thread and delegates work without reading the parent's 
       [parentRun.id, providerTurnId],
     );
 
-    // SQLite VM steps must stay flat as parent history grows. Exclude the counts that number
-    // the task and its wake, which walk one index.
+    // SQLite VM steps must stay flat as parent history grows. Exclude the message count
+    // that numbers the wake, which walks one index.
     const copyPath = "file:/delegated-task-reads?vfs=memdb";
     using copy = new NodeSqlite.DatabaseSync(copyPath);
     yield* sql`VACUUM INTO ${copyPath}`;
     const reads = statements.filter(
-      ([query]) => /^\s*(SELECT|WITH)\b/.test(query) && !query.includes("COUNT(*)"),
+      ([query]) =>
+        /^\s*(SELECT|WITH)\b/.test(query) &&
+        !query.includes("COUNT(*) AS count FROM orchestration_v2_projection_messages"),
     );
     const readSteps = () =>
       reads.reduce((steps, [query, params]) => {
