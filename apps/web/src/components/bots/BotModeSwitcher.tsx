@@ -1,7 +1,8 @@
+import { activityOf, botKey } from "@t3tools/client-runtime/state/bots";
 import { msg, useGT, useMessages } from "gt-react";
 
 import { cn } from "../../lib/utils";
-import { useBotWorkers } from "../../state/botActivity";
+import { useBotActivity, useBotWorkers } from "../../state/botActivity";
 import { useBotsIndex } from "../../state/bots";
 import { useSwitchSidebarMode } from "./botActions";
 import { type BotsSidebarMode, useBotsUiStore } from "./botsUiStore";
@@ -13,12 +14,16 @@ const MODES = [
 
 function useActiveBotWork(): number {
   const index = useBotsIndex();
+  const activity = useBotActivity();
   const workers = useBotWorkers();
   let busy = 0;
-  for (const { bot, status } of index.bots) {
-    if (bot.archivedAt === null && (status === "working" || status === "waiting")) busy++;
+  for (const entry of index.bots) {
+    if (entry.bot.archivedAt !== null) continue;
+    const { status } = activityOf(activity, entry);
+    const threads = workers[botKey(entry.environmentId, entry.bot.id)]?.length ?? 0;
+    // A Bot's threads at work already make it read as working.
+    busy += Math.max(threads, status === "working" || status === "waiting" ? 1 : 0);
   }
-  for (const threads of Object.values(workers)) busy += threads.length;
   return busy;
 }
 

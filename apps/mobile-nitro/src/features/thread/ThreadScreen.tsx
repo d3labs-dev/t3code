@@ -7,6 +7,7 @@ import {
   captainStatusText,
   selectCaptainConversation,
 } from "@t3tools/client-runtime/state/captain";
+import { activityOf } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { cutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
@@ -219,6 +220,7 @@ import {
   type ThreadInspectorPreviewTarget,
 } from "./threadInspectorContext.ts";
 import { useBotFaceSvg } from "../bots/BotAvatar.tsx";
+import { activityAtom } from "../bots/botActivity.ts";
 import { botPeerMessage } from "../bots/BotMessageCard.tsx";
 import { BackgroundWorkLines } from "./ThreadBackgroundWorkScreen.tsx";
 import { ThreadGuestShareBar, useThreadGuestShare } from "./ThreadGuestShareBar.tsx";
@@ -1369,11 +1371,14 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       : null;
 
   const askingBotName = useAskingBotName(threadRef, runningCaptain);
+  const botStatus = useAtomValue(activityAtom, (activity) =>
+    botEntry === null ? null : activityOf(activity, botEntry).status,
+  );
   const botImage = useBotFaceSvg({
     environmentId,
     bot: botEntry?.bot ?? null,
     size: 32,
-    status: botEntry?.status ?? null,
+    status: botStatus,
     muted: botEntry?.bot.muted ?? false,
   });
   const title = botEntry?.bot.name ?? shell?.title ?? params.title;

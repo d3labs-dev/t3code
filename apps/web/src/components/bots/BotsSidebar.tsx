@@ -5,7 +5,7 @@ import {
   type BotSidebarGroup,
   type BotsIndex,
   type ScopedBotEntry,
-  attentionOf,
+  activityOf,
   botKey,
   botSubtitle,
   groupBotsForSidebar,
@@ -46,7 +46,7 @@ import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useThreadRouteRef } from "../../hooks/useThreadRouteTarget";
 import { readLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
-import { useBotAttention } from "../../state/botActivity";
+import { useBotActivity } from "../../state/botActivity";
 import { botsEnvironment, useBotsIndex } from "../../state/bots";
 import { SIDEBAR_AUTO_SCROLL, SIDEBAR_DRAG_DISTANCE } from "../Sidebar";
 import {
@@ -132,7 +132,7 @@ function BotsSidebarHeader() {
 function BotsSidebarBody() {
   const gt = useGT();
   const index = useBotsIndex();
-  const attention = useBotAttention();
+  const attention = useBotActivity();
   const openNewBotDialog = useBotsUiStore((state) => state.openNewBotDialog);
   const defaultEnvironmentId = useDefaultBotEnvironmentId();
   const canCreate = useCanCreateBot(defaultEnvironmentId);
@@ -730,15 +730,16 @@ function BotEntry(props: { readonly entry: ScopedBotEntry; readonly featured: bo
   const gt = useGT();
   const resolve = useMessages();
   const { entry, featured } = props;
-  const { bot, status, environmentId } = entry;
-  const attention = attentionOf(useBotAttention(), entry);
+  const { bot, environmentId } = entry;
+  const activity = activityOf(useBotActivity(), entry);
+  const { status, attention } = activity;
   const openBotSettings = useBotsUiStore((state) => state.openBotSettings);
   const canUpdate = useAtomValue(botsEnvironment.updateBot.permissionAtom(environmentId));
   const toggleMuted = useToggleBotMuted();
   const openThread = useOpenThreadInMode();
   const routeRef = useThreadRouteRef();
   const active = isSameThread(routeRef, scopeThreadRef(environmentId, bot.threadId));
-  const subtitle = botSubtitle(entry, attention, resolve);
+  const subtitle = botSubtitle(entry, activity, resolve);
   return (
     <div className="group/bot-row relative min-w-0">
       <button

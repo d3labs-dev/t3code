@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { BotAvatarOwner } from "@t3tools/client-runtime/bot-avatar";
 import {
   type BotsIndex,
   type ScopedBotEntry,
@@ -48,10 +47,6 @@ export function mentionedBotContexts(
     const record = botContextRecord(entry.bot);
     return mentioned.has(record.contextId) ? [record] : [];
   });
-}
-
-export function useResolvedBotIcon(owner: BotAvatarOwner | null): string | null {
-  return useAtomValue(botsEnvironment.resolvedBotIconAtom(owner));
 }
 
 export function useBotForThread(ref: ScopedThreadRef | null): ScopedBotEntry | null {

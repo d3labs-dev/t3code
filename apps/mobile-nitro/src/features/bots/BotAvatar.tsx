@@ -25,7 +25,6 @@ import { Image } from "nitro-ui-renderer";
 
 import { imageStore } from "../../connection/cache.ts";
 import { assetEnvironment } from "../../state/assets.ts";
-import { botsEnvironment } from "../../state/bots.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -33,6 +32,7 @@ import { environmentSession } from "../../state/server.ts";
 import { downloadImage, svgImageLoaderFor } from "../../ui/RemoteImage.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { serverPush } from "../notifications/serverPushNative.ts";
+import { resolvedBotIconAtom } from "./botActivity.ts";
 import { type BotPicture, botFaceSvg } from "./botFace.ts";
 
 const PIXELS_PER_POINT = 3;
@@ -113,7 +113,7 @@ export function useBotFaceSvg(props: BotFaceProps): string {
   const botId = bot?.id;
   const visualStyle = useAtomValue(preferencesAtom, (preferences) => preferences.botVisualStyle);
   const ruleIcon = useAtomValue(
-    botsEnvironment.resolvedBotIconAtom(
+    resolvedBotIconAtom(
       botId === undefined || props.preview === true ? null : { environmentId, bot: { id: botId } },
     ),
   );

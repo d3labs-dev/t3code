@@ -41,7 +41,7 @@ describe("BotSlug", () => {
 });
 
 describe("BotListResult", () => {
-  it("decodes a roster from a server that predates avatar states", () => {
+  it("ignores what older servers add to a roster, and sends what installed apps require", () => {
     const decoded = decodeListResult({
       bots: [
         {
@@ -71,9 +71,7 @@ describe("BotListResult", () => {
       ],
       backingProjectId: null,
     });
-    expect(decoded.bots.map(({ status, since }) => ({ status, since }))).toEqual([
-      { status: "working", since: 0 },
-    ]);
+    expect(decoded.bots[0]).not.toHaveProperty("status");
     // Apps installed before every Bot had the same tools and skills drop a Bot without these fields.
     expect(decoded.bots[0]?.bot).not.toHaveProperty("tools");
     expect(decoded.bots[0]?.bot).not.toHaveProperty("skills");

@@ -6,7 +6,6 @@ import {
   type BotIconRules,
   type BotIconStep,
   type BotRecord,
-  type BotRosterEntry,
   type BotStatus,
   isBotAvatarReference,
 } from "@t3tools/contracts/bot";
@@ -172,13 +171,13 @@ export function resolveBotAvatarGlyph(icon: string): BotAvatarGlyph {
 
 /** Null while icon rules pause: a muted or archived Bot shows its base icon. */
 export function botAvatarState(
-  entry: Pick<BotRosterEntry, "status" | "unread"> & {
-    readonly bot: Pick<BotRecord, "muted" | "archivedAt">;
-  },
+  bot: Pick<BotRecord, "muted" | "archivedAt">,
+  status: BotStatus,
+  unread: boolean,
 ): BotAvatarState | null {
-  if (entry.bot.muted || entry.bot.archivedAt !== null) return null;
-  if (entry.status === "waiting" || entry.unread === true) return "needsYou";
-  return entry.status;
+  if (bot.muted || bot.archivedAt !== null) return null;
+  if (status === "waiting" || unread) return "needsYou";
+  return status;
 }
 
 const MINUTE_MS = 60_000;

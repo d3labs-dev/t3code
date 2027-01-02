@@ -33,6 +33,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
+import { useBotStatus } from "../../state/botActivity";
 import { useProjects } from "../../state/entities";
 import { useProjectIconFallbacks } from "../../state/projects";
 import { threadEnvironment } from "../../state/threads";
@@ -123,6 +124,7 @@ export const ChatHeader = memo(function ChatHeader({
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
   const switchSidebarMode = useSwitchSidebarMode();
   const openBotSettings = useBotsUiStore((state) => state.openBotSettings);
+  const activeBotStatus = useBotStatus(activeBot);
   const shownTitle = activeBot?.bot.name ?? activeThreadTitle;
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
@@ -482,7 +484,7 @@ export const ChatHeader = memo(function ChatHeader({
                   color={activeBot.bot.color}
                   owner={activeBot}
                   size="sm"
-                  status={activeBot.status}
+                  status={activeBotStatus}
                   muted={activeBot.bot.muted}
                 />
               ) : null}

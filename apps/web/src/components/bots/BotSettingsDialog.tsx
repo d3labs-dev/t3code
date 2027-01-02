@@ -29,6 +29,7 @@ import { type ComponentProps, type ReactNode, useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { namedClipboardTarget, useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useBotStatus } from "../../state/botActivity";
 import { botsEnvironment, useBotDetail, useBotIconRules, useBotsIndex } from "../../state/bots";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { cn } from "../../lib/utils";
@@ -93,6 +94,7 @@ function BotSettingsDialogBody(props: {
   const gt = useGT();
   const resolve = useMessages();
   const { bot, environmentId } = props.entry;
+  const status = useBotStatus(props.entry);
   const open = useBotsUiStore((state) => state.botSettingsOpen);
   const close = useBotsUiStore((state) => state.closeBotSettings);
   const clear = useBotsUiStore((state) => state.clearBotSettings);
@@ -166,7 +168,7 @@ function BotSettingsDialogBody(props: {
                 owner={props.entry}
                 staticPreview
                 size="lg"
-                status={props.entry.status}
+                status={status}
                 muted={shown.muted}
               />
               <div className="flex min-w-0 flex-col">

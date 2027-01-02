@@ -31,6 +31,10 @@ vi.mock(import("../../state/bots"), async (original) => ({
     isPending: false,
     refresh: () => {},
   })) as never,
+}));
+vi.mock(import("../../state/botActivity"), async (original) => ({
+  ...(await original()),
+  useBotActivity: (() => ({})) as never,
   useResolvedBotIcon: (() => null) as never,
 }));
 vi.mock(import("../chat/CaptainThreadsPanel"), () => ({ CaptainThreadsPanel: () => <></> }));

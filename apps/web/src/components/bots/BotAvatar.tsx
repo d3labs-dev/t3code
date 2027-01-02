@@ -16,7 +16,7 @@ import { type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { botAvatarUrlAtom } from "../../state/assets";
-import { useResolvedBotIcon } from "../../state/bots";
+import { useResolvedBotIcon } from "../../state/botActivity";
 import { botAvatarPaint } from "./botAvatarPaint";
 import { useBotsUiStore } from "./botsUiStore";
 

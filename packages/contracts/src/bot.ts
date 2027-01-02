@@ -7,7 +7,6 @@ import * as Struct from "effect/Struct";
 import {
   ForwardCompatibleArray,
   IsoDateTime,
-  NonNegativeInt,
   ProjectId,
   RunId,
   ThreadId,
@@ -270,13 +269,9 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
   cause: Schema.optional(Schema.Defect()),
 }) {}
 
+/** What a Bot is doing comes from its thread in the thread list. */
 export const BotRosterEntry = Schema.Struct({
   bot: BotRecord,
-  status: BotStatus,
-  /** Server epoch seconds when the Bot entered its current avatar state. Older servers omit it. */
-  since: NonNegativeInt.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
-  /** An idle Bot whose chat shows a reply or card that came after the last visit to it. */
-  unread: Schema.optionalKey(Schema.Literal(true)),
 });
 export type BotRosterEntry = typeof BotRosterEntry.Type;
 

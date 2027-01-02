@@ -1,8 +1,7 @@
 import {
   EnvironmentId,
-  NodeId,
   ProjectId,
-  ProviderSessionId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
@@ -13,9 +12,9 @@ import {
   BotSlug,
   BotTaskId,
 } from "@t3tools/contracts/bot";
-import {
-  type OrchestrationV2RuntimeRequest,
-  pendingRequestSummaries,
+import type {
+  OrchestrationV2PendingRequestSummary,
+  OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -38,11 +37,12 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { scopedThreadKey } from "../environment/scoped.ts";
 import type * as RpcSession from "../rpc/session.ts";
+import { type PendingSubagentRequest, presentThreadShell } from "./models.ts";
+import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { EnvironmentQueryStore } from "./queryPersistence.ts";
 import {
-  type BotAttention,
-  botAttention,
-  botAttentionByKey,
+  type BotActivity,
+  botActivity,
   botKey,
   botWorkToday,
   createBotsEnvironmentAtoms,
@@ -92,7 +92,6 @@ const listResult = (overrides: Partial<BotListResult>): BotListResult => ({
 const entry = (environmentId: EnvironmentId, record: BotRecord): ScopedBotEntry => ({
   environmentId,
   bot: record,
-  status: "idle",
 });
 
 describe("indexBotsAcrossEnvironments", () => {
@@ -104,11 +103,11 @@ describe("indexBotsAcrossEnvironments", () => {
       [
         local,
         listResult({
-          bots: [{ bot: scout, status: "working", since: 0 }],
+          bots: [{ bot: scout }],
           backingProjectId: ProjectId.make("bots-project"),
         }),
       ],
-      [remote, listResult({ bots: [{ bot: sameThreadElsewhere, status: "idle", since: 0 }] })],
+      [remote, listResult({ bots: [{ bot: sameThreadElsewhere }] })],
     ]);
 
     expect(index.bots.map(({ environmentId, bot }) => [environmentId, bot.id])).toEqual([
@@ -117,7 +116,7 @@ describe("indexBotsAcrossEnvironments", () => {
     ]);
     expect(
       index.botByThreadKey.get(scopedThreadKey({ environmentId: local, threadId: scout.threadId })),
-    ).toEqual({ environmentId: local, bot: scout, status: "working" });
+    ).toEqual({ environmentId: local, bot: scout });
     expect(
       index.botByThreadKey.get(scopedThreadKey({ environmentId: remote, threadId: scout.threadId }))
         ?.bot.id,
@@ -144,11 +143,7 @@ describe("botWorkToday", () => {
       [
         local,
         listResult({
-          bots: [jasnah, navani, sigzil, rushu].map((record) => ({
-            bot: record,
-            status: "idle",
-            since: 0,
-          })),
+          bots: [jasnah, navani, sigzil, rushu].map((record) => ({ bot: record })),
         }),
       ],
     ]);
@@ -242,7 +237,7 @@ describe("botsLive", () => {
       (result) => {
         if (!AsyncResult.isSuccess(result)) return;
         shown.push(result.value);
-        if (result.value.bots[0]?.status === serverRoster.bots[0]?.status) {
+        if (result.value.bots[0]?.bot.name === serverRoster.bots[0]?.bot.name) {
           Deferred.doneUnsafe(serverAnswered, Exit.void);
         }
       },
@@ -269,9 +264,9 @@ describe("botsLive", () => {
   it.effect("shows the roster an environment last reported before it reconnects", () =>
     Effect.gen(function* () {
       const deviceStore = new Map<string, string>();
-      const lastSeen = listResult({ bots: [{ bot: bot("scout"), status: "idle", since: 0 }] });
+      const lastSeen = listResult({ bots: [{ bot: bot("scout") }] });
       const reconnected = listResult({
-        bots: [{ bot: bot("scout"), status: "working", since: 0 }],
+        bots: [{ bot: { ...bot("scout"), name: "Renamed" } }],
       });
 
       const first = yield* launch(deviceStore, lastSeen);
@@ -289,7 +284,6 @@ describe("mentionableBotItems", () => {
     const entry = (environmentId: EnvironmentId, record: BotRecord): ScopedBotEntry => ({
       environmentId,
       bot: record,
-      status: "idle",
     });
     const designer = { ...bot("design"), name: "Review Designer" };
     const reviewer = { ...bot("reviewer"), name: "Reviewer", role: " Reviews PRs " };
@@ -328,7 +322,7 @@ describe("withoutBotsModeThreads", () => {
 
   it("drops Bot threads and backing-project threads but keeps Bot-started coding threads", () => {
     const index = indexBotsAcrossEnvironments([
-      [local, listResult({ bots: [{ bot: scout, status: "idle", since: 0 }], backingProjectId })],
+      [local, listResult({ bots: [{ bot: scout }], backingProjectId })],
     ]);
     const botThread = shell(local, repoProjectId, scout.threadId);
     const backingThread = shell(local, backingProjectId, "thread-scratch");
@@ -389,14 +383,18 @@ describe("groupBotsForSidebar", () => {
     const writer = entry(local, bot("writer"));
     const reviewer = entry(local, bot("reviewer"));
     const reader = entry(local, bot("reader"));
-    const waiting = { kind: "waiting", waitingFor: "approval" } as const;
-    const attention: Record<string, BotAttention> = {
-      [botKey(local, chief.bot.id)]: { ...waiting, count: 1 },
-      [botKey(local, reviewer.bot.id)]: { ...waiting, count: 3 },
-      [botKey(local, reader.bot.id)]: { kind: "unread" },
+    const waiting = (count: number): BotActivity => ({
+      status: "waiting",
+      sinceMs: 0,
+      attention: { kind: "waiting", waitingFor: "approval", count },
+    });
+    const activity: Record<string, BotActivity> = {
+      [botKey(local, chief.bot.id)]: waiting(1),
+      [botKey(local, reviewer.bot.id)]: waiting(3),
+      [botKey(local, reader.bot.id)]: { status: "idle", sinceMs: 0, attention: { kind: "unread" } },
     };
 
-    expect(groupBotsForSidebar([chief, writer, reviewer, reader], attention)).toEqual({
+    expect(groupBotsForSidebar([chief, writer, reviewer, reader], activity)).toEqual({
       waiting: [reviewer, chief],
       primary: null,
       groups: [{ name: null, bots: [writer, reader] }],
@@ -404,101 +402,95 @@ describe("groupBotsForSidebar", () => {
   });
 });
 
-describe("botAttention", () => {
-  const at = (minute: number) => DateTime.makeUnsafe(`2026-11-26T00:${minute}:00.000Z`);
-  const record = (
-    kind: OrchestrationV2RuntimeRequest["kind"],
-    responseCapability: OrchestrationV2RuntimeRequest["responseCapability"] = { type: "held" },
-  ): OrchestrationV2RuntimeRequest => ({
+describe("botActivity", () => {
+  const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 10, 26, 0, minute));
+  const run = RunId.make("run");
+  const request = (
+    kind: OrchestrationV2PendingRequestSummary["kind"],
+    minute: number,
+  ): OrchestrationV2PendingRequestSummary => ({
     id: RuntimeRequestId.make(kind),
-    nodeId: NodeId.make(kind),
-    providerTurnId: null,
-    nativeRequestRef: null,
     kind,
-    status: "pending",
-    responseCapability,
-    createdAt: at(10),
-    resolvedAt: null,
+    createdAt: at(minute),
+    blocking: true,
   });
-  const offer = record("card", { type: "message" });
   const shell = (
-    overrides: Partial<{
-      readonly pendingRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>;
-      readonly status: "idle" | "running";
-      readonly latestRunCompletedAt: DateTime.Utc;
-    }> = {},
-    id = ThreadId.make("thread"),
-  ) => ({
-    source: {
-      id,
-      status: "idle" as const,
-      latestRunCompletedAt: at(15),
-      lastVisitedAt: at(20),
-      ...overrides,
-      pendingRequests: pendingRequestSummaries(overrides.pendingRequests ?? []),
-    },
+    overrides: Partial<OrchestrationV2ThreadShell>,
+    subagentRequest: PendingSubagentRequest | null = null,
+  ) =>
+    presentThreadShell(
+      local,
+      { ...v2ThreadShell, latestRunId: run, lastVisitedAt: at(5), ...overrides },
+      subagentRequest,
+    );
+  const working = shell({
+    status: "running",
+    activeRunId: run,
+    latestRunRequestedAt: at(6),
+    latestRunCompletedAt: null,
+    activityRunStartedAt: at(7),
   });
-  it("counts a pending card, approval and secret, and drops them once answered or hidden", () => {
-    const live = { type: "live", providerSessionId: ProviderSessionId.make("session") } as const;
-    const requests = [record("card"), record("secret"), record("command", live)];
-    const answered = requests.map((request) => ({
-      ...request,
-      status: request.kind === "card" ? ("dismissed" as const) : ("resolved" as const),
-    }));
+  const replied = { status: "completed", latestRunCompletedAt: at(10) } as const;
 
-    expect(botAttention({}, shell({ pendingRequests: requests }))).toEqual({
+  it.each([
+    [
+      "working",
+      working,
+      { status: "working", sinceMs: at(7).epochMilliseconds, attention: { kind: "none" } },
+    ],
+    [
+      "waiting for an answer",
+      shell({ status: "waiting", activeRunId: run, pendingRequests: [request("user_input", 8)] }),
+      {
+        status: "waiting",
+        sinceMs: at(8).epochMilliseconds,
+        attention: { kind: "waiting", count: 1, waitingFor: "question" },
+      },
+    ],
+    [
+      "unread",
+      shell(replied),
+      { status: "idle", sinceMs: at(10).epochMilliseconds, attention: { kind: "unread" } },
+    ],
+    [
+      "idle once its chat was opened",
+      shell({ ...replied, lastVisitedAt: at(12) }),
+      { status: "idle", sinceMs: at(10).epochMilliseconds, attention: { kind: "none" } },
+    ],
+    [
+      "failed",
+      shell({ status: "failed", latestRunCompletedAt: at(10) }),
+      { status: "error", sinceMs: at(10).epochMilliseconds, attention: { kind: "none" } },
+    ],
+  ])("reads %s from the Bot's thread", (_name, thread, expected) => {
+    expect(botActivity(thread, [], [])).toEqual(expected);
+  });
+
+  it("reads working while a thread it runs does, and keeps the dot of its own reply", () => {
+    const worker = {
+      environmentId: local,
+      threadId: ThreadId.make("worker"),
+      since: DateTime.formatIso(at(9)),
+    };
+    expect(botActivity(shell(replied), [worker], [])).toEqual({
+      status: "working",
+      sinceMs: at(9).epochMilliseconds,
+      attention: { kind: "unread" },
+    });
+  });
+
+  it("counts every open request, and a thread it runs that asks once", () => {
+    const pendingRequests = [request("card", 8), request("secret", 9), request("command", 9)];
+    expect(botActivity(shell({ ...replied, pendingRequests }), [], []).attention).toEqual({
       kind: "waiting",
       count: 3,
       waitingFor: "approval",
     });
-    expect(botAttention({}, shell({ pendingRequests: answered }))).toEqual({ kind: "none" });
-  });
-
-  it("counts a thread it runs that asks once, after its own requests", () => {
-    expect(
-      botAttention(
-        {},
-        { ...shell({ pendingRequests: [offer] }), pendingSubagentRequest: "approval" },
-      ),
-    ).toEqual({ kind: "waiting", count: 2, waitingFor: "card" });
-    expect(botAttention({}, { ...shell(), pendingSubagentRequest: "approval" })).toEqual({
+    expect(botActivity(shell(replied, "approval"), [], []).attention).toEqual({
       kind: "waiting",
       count: 1,
       waitingFor: "approval",
     });
-  });
-
-  it("waits on the user for a card the Bot asked without stopping, as a thread row does", () => {
-    expect(botAttention({}, shell({ pendingRequests: [offer] }))).toEqual({
-      kind: "waiting",
-      count: 1,
-      waitingFor: "card",
-    });
-  });
-
-  it("shows the dot only when the roster says the Bot's chat has something new", () => {
-    const working = bot("working");
-    const quiet = bot("quiet");
-    const flagged = bot("flagged");
-    const roster: BotListResult["bots"] = [
-      { bot: working, status: "working", since: 0 },
-      { bot: quiet, status: "idle", since: 0 },
-      { bot: flagged, status: "idle", since: 0, unread: true },
-    ];
-    const shells: Readonly<Record<string, ReturnType<typeof shell>>> = {
-      [working.threadId]: shell({ status: "running" }),
-      [quiet.threadId]: shell({ latestRunCompletedAt: at(30) }),
-      [flagged.threadId]: shell(),
-    };
-    const attention = botAttentionByKey(
-      indexBotsAcrossEnvironments([[local, listResult({ bots: roster })]]),
-      ({ threadId }) => shells[threadId] ?? null,
-    );
-    expect(roster.map(({ bot: record }) => attention[botKey(local, record.id)])).toEqual([
-      { kind: "none" },
-      { kind: "none" },
-      { kind: "unread" },
-    ]);
   });
 });
 
