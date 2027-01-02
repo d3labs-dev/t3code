@@ -20,7 +20,6 @@ import { msg } from "gt-i18n";
 
 import { translatableMessage } from "../errors/translatable.ts";
 import { EnvironmentRpcUnavailableError, isLostTransportCause } from "../rpc/client.ts";
-import { createCardAnswerCommands } from "./cardAnswers.ts";
 import { createOptimisticThreadLifecycle } from "./threadLifecycle.ts";
 import { type EnvironmentShellState, shellCommandHistoryInvalidated } from "./environmentShells.ts";
 
@@ -55,6 +54,10 @@ import {
   retryWorkspacePreparation,
   linkThreadPullRequest,
   linkThreadIssue,
+  respondToThreadApproval,
+  respondToThreadUserInput,
+  createProposedBot,
+  dismissThreadRequest,
   revertThreadCheckpoint,
   setThreadInteractionMode,
   setThreadRuntimeMode,
@@ -360,6 +363,10 @@ export function createThreadEnvironmentAtoms<R, E>(
     confirmSideChatTurn: threadCommand("confirm-side-chat-turn", confirmSideChatTurn),
     startTurn: threadCommand("start-turn", startTurn),
     interruptTurn: threadCommand("interrupt-turn", interruptTurn),
+    respondToApproval: threadCommand("respond-to-approval", respondToThreadApproval),
+    respondToUserInput: threadCommand("respond-to-user-input", respondToThreadUserInput),
+    dismissRequest: threadCommand("dismiss-request", dismissThreadRequest),
+    createProposedBot: threadCommand("create-proposed-bot", createProposedBot),
     revertCheckpoint: threadCommand("revert-checkpoint", revertThreadCheckpoint),
     stopSession: threadCommand("stop-session", stopThreadSession),
     forkFromRun: threadCommand("fork-from-run", forkThreadFromRun, (input) => input.sourceThreadId),
@@ -522,7 +529,6 @@ export function createThreadEnvironmentAtoms<R, E>(
   };
   return {
     ...commands,
-    ...createCardAnswerCommands(runtime),
     regenerateTitle,
     rowActionsAtom,
     mcpSignedInAtom,

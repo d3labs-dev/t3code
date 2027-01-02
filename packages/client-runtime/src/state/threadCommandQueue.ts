@@ -27,8 +27,6 @@ import type {
   ThreadTriageOutboxStorageError,
 } from "../platform/threadTriageOutboxStore.ts";
 import { request } from "../rpc/client.ts";
-import { type CardAnswerOutbox, makeCardAnswerOutbox, sendCardAnswer } from "./cardAnswerOutbox.ts";
-import * as EnvironmentSessions from "./environmentSessions.ts";
 import * as EnvironmentShells from "./environmentShells.ts";
 import { type ShellCommandDispatch, shellCommandHistoryInvalidated } from "./environmentShells.ts";
 import {
@@ -36,7 +34,6 @@ import {
   type CANCELLED_ON_DEVICE,
   makeThreadTriageOutbox,
 } from "./threadTriageOutbox.ts";
-import { runEnvironmentCommand } from "./runtime.ts";
 import * as ThreadShellUpdates from "./threadShellUpdates.ts";
 
 /** What a command does to its thread's row; `accepted` once the server has taken it. */
@@ -131,11 +128,6 @@ export class ThreadCommandQueue extends Context.Service<
       cancels: PendingThreadTriage["action"]["type"],
       send: Effect.Effect<A, E, R>,
     ) => Effect.Effect<A | typeof CANCELLED_ON_DEVICE, E | ThreadTriageOutboxStorageError, R>;
-    /** Answers to cards, kept on the device while the environment is unreachable. */
-    readonly cardAnswers: CardAnswerOutbox<
-      | Effect.Error<ReturnType<typeof sendCardAnswer>>
-      | EnvironmentRegistry.EnvironmentNotRegisteredError
-    >;
     /** The environment's changes kept on the device, then each change. */
     readonly queued: (environmentId: EnvironmentId) => Stream.Stream<PendingThreadTriages>;
     /** The environment's updates its shell may not reflect yet, then each change. */
@@ -152,7 +144,6 @@ export class ThreadCommandQueue extends Context.Service<
 const make = Effect.gen(function* () {
   const shells = yield* EnvironmentShells.EnvironmentShells;
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-  const sessions = yield* EnvironmentSessions.EnvironmentSessions;
   const random = yield* SecureRandom.SecureRandom;
   // Watches that outlive their command: each forgets an accepted update once the shell has it.
   const confirmations = yield* FiberSet.make();
@@ -300,19 +291,6 @@ const make = Effect.gen(function* () {
       ),
   });
 
-  const cardAnswers = yield* makeCardAnswerOutbox({
-    shells,
-    runInLane: serial,
-    send: (entry) =>
-      runEnvironmentCommand(
-        entry.environmentId,
-        Effect.provideService(sendCardAnswer(entry), SecureRandom.SecureRandom, random),
-      ).pipe(
-        Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
-        Effect.provideService(EnvironmentSessions.EnvironmentSessions, sessions),
-      ),
-  });
-
   const pending = (environmentId: EnvironmentId) =>
     SubscriptionRef.changes(pendingByEnvironment).pipe(
       Stream.map((current) => current.get(environmentId) ?? EMPTY_PENDING),
@@ -324,10 +302,7 @@ const make = Effect.gen(function* () {
     optimistic,
     queueWhenOffline: outbox.queueWhenOffline,
     cancelQueued: outbox.cancelQueued,
-    cardAnswers,
-    // Followed for as long as the environment is shown, which is when saved answers must sync too.
-    queued: (environmentId) =>
-      Stream.unwrap(Effect.as(cardAnswers.sync(environmentId), outbox.queued(environmentId))),
+    queued: outbox.queued,
     pending,
     snapshots: (environmentId) =>
       shells.changes(environmentId).pipe(

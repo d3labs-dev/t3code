@@ -15,8 +15,6 @@ import { ApprovalText } from "./ApprovalText";
 import { BotChangeApprovalCard } from "./BotProposalCards";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
-import { SavedCardAnswerNote } from "./SavedCardAnswerNote";
-import { useWaitingCardAnswer } from "../../state/savedCardAnswers";
 import type { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 
@@ -51,7 +49,6 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
     | undefined;
 }) {
   const m = useMessages();
-  const saved = useWaitingCardAnswer(environmentId, approval.requestId);
   const canRespond = approval.responseCapability === "live";
   if (approval.botChange) {
     return (
@@ -70,7 +67,6 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
               <T>Provider process is gone. Interrupt or restart the run to respond.</T>
             )
           }
-          saved={saved}
         />
       </div>
     );
@@ -137,7 +133,6 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
       {approval.reason ? (
         <p className="text-muted-foreground select-text wrap-anywhere">{approval.reason}</p>
       ) : null}
-      <SavedCardAnswerNote saved={saved} />
       {canRespond ? (
         onRespondToApproval ? (
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">

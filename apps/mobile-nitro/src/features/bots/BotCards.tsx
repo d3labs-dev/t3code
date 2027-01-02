@@ -13,7 +13,6 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { SavedCardAnswer } from "@t3tools/client-runtime/state/threads";
 import type { ApprovalTextPart } from "@t3tools/client-runtime/state/thread-requests";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { BOT_DEFAULT_COLOR, type ProviderApprovalBotChange } from "@t3tools/contracts/bot";
@@ -29,7 +28,6 @@ import monoFont from "../../assets/fonts/MesloLGS-NF-Regular.ttf";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
-import { useWaitingCardAnswer } from "../../state/threadRequests.ts";
 import { threadEnvironment } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -37,7 +35,6 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { MessageMarkdown } from "../thread/MessageMarkdown.tsx";
 import { Card, RequestError, RequestNote, useRuntimeRequest } from "../thread/RequestCards.tsx";
-import { SavedCardAnswerNote } from "../thread/SavedCardAnswerNote.tsx";
 import { BotAvatar } from "./BotAvatar.tsx";
 
 const DOCUMENTS_MAX_HEIGHT = 260;
@@ -111,7 +108,6 @@ function WaitingProposal(props: {
   } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const card = botProposalCard(item.design, m, providers);
-  const saved = useWaitingCardAnswer(environmentId, item.requestId);
   const creating = createdFrom !== null && createdFrom.outcome === request.botDesign;
 
   const send = async (action: "create" | "hide") => {
@@ -119,23 +115,13 @@ function WaitingProposal(props: {
     setSendError(null);
     const result = await runAtomCommand(
       appAtomRegistry,
-      threadEnvironment.answerCard,
-      {
-        environmentId,
-        input: {
-          threadId: item.threadId,
-          answer: {
-            type: action === "create" ? "create-bot" : "dismiss",
-            requestId: item.requestId,
-          },
-        },
-      },
+      action === "create" ? threadEnvironment.createProposedBot : threadEnvironment.dismissRequest,
+      { environmentId, input: { threadId: item.threadId, requestId: item.requestId } },
       { reportFailure: false },
     );
     setSending(false);
     if (result._tag === "Success") {
-      if (action === "create" && !result.value.savedOnDevice)
-        setCreatedFrom({ outcome: request.botDesign });
+      if (action === "create") setCreatedFrom({ outcome: request.botDesign });
     } else if (!isAtomCommandInterrupted(result)) {
       setSendError(
         errorDisplayMessage(squashAtomCommandFailure(result), mNow) ??
@@ -155,8 +141,7 @@ function WaitingProposal(props: {
       facts={card.facts}
       note={card.replacesPrimary ? m(msg("Replaces your primary Bot.")) : null}
       changes={botProposalChanges(item.changedFields, m)}
-      busy={sending || creating || saved !== null}
-      saved={saved}
+      busy={sending || creating}
       decline={
         answerable
           ? {
@@ -193,7 +178,6 @@ export function BotChangeCard(props: {
   /** Why this phone cannot answer, or null when it can. */
   readonly problem: string | null;
   readonly busy: boolean;
-  readonly saved: SavedCardAnswer | null;
   readonly onRespond: (decision: "accept" | "decline") => void;
 }) {
   const m = useMessages();
@@ -216,7 +200,6 @@ export function BotChangeCard(props: {
       facts={card.facts.map(({ label, parts }) => ({ label, value: textOf(parts) }))}
       changes={card.changes}
       busy={props.busy}
-      saved={props.saved}
       decline={
         answerable
           ? {
@@ -327,7 +310,6 @@ function BotCard(props: {
   readonly note?: string | null;
   readonly changes: string | null;
   readonly busy: boolean;
-  readonly saved: SavedCardAnswer | null;
   readonly decline: CardAnswer | null;
   readonly accept: CardAnswer | null;
   readonly details: ReactNode;
@@ -384,7 +366,6 @@ function BotCard(props: {
         </Text>
       )}
       {open ? props.details : null}
-      <SavedCardAnswerNote saved={props.saved} />
       {props.accept === null || props.decline === null ? null : (
         <View layout={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
           <Button

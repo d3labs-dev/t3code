@@ -384,7 +384,7 @@ function pruneResolvedQuestionAttachmentDrafts(
  * edit the composer may be showing) with the thread chips they reference and
  * every file or image attached to them.
  */
-export function returnUnsentAnswersToThreadDraft(
+function returnUnsentAnswersToThreadDraft(
   environmentId: EnvironmentId,
   threadId: ThreadId,
   unansweredRequestIds: ReadonlyArray<RuntimeRequestId>,

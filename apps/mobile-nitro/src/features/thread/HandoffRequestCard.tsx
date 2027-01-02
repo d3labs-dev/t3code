@@ -19,11 +19,7 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthAccessWriteScope,
-  type AuthMcpClientAccess,
-  AuthOrchestrationOperateScope,
-} from "@t3tools/contracts/auth";
+import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -41,10 +37,8 @@ import {
   useLinkableMachines,
 } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/server.ts";
+import { useEnvironmentScope } from "../../state/server.ts";
 import { threadOutboxAtom } from "../../state/threadOutbox.ts";
-import { useWaitingCardAnswer } from "../../state/threadRequests.ts";
-import { threadEnvironment } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -52,7 +46,6 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { LINK_ACCESS_CHOICES } from "./LinkRequestCard.tsx";
 import { Card, RequestError, RequestNote, RequestOutcome } from "./RequestCards.tsx";
-import { SavedCardAnswerNote } from "./SavedCardAnswerNote.tsx";
 import { useHandoffProject } from "./useHandoffProject.tsx";
 
 const TITLE = msg("Move this thread");
@@ -146,11 +139,6 @@ function PendingHandoffRequest(props: {
   const [busy, setBusy] = useState<"move" | "decline" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
-  const saved = useWaitingCardAnswer(props.environmentId, item.id);
-  const declineDenied = useEnvironmentScopeDenied(
-    props.environmentId,
-    AuthOrchestrationOperateScope,
-  );
   const outboxWaiting = useAtomValue(threadOutboxAtom, (entries) =>
     entries.some(
       (entry) => entry.environmentId === props.environmentId && entry.threadId === item.threadId,
@@ -375,7 +363,6 @@ function PendingHandoffRequest(props: {
           {chosen?.reason ?? m(msg("No project is available on this machine."))}
         </RequestNote>
       ) : null}
-      <SavedCardAnswerNote saved={saved} />
       <Button
         label={
           busy === "move"
@@ -390,7 +377,6 @@ function PendingHandoffRequest(props: {
         fullWidth
         disabled={
           busy !== null ||
-          saved !== null ||
           outboxWaiting ||
           !canMove ||
           target === undefined ||
@@ -410,18 +396,15 @@ function PendingHandoffRequest(props: {
         label={m(msg("Not now"))}
         tone="text"
         fullWidth
-        disabled={busy !== null || saved !== null || declineDenied}
+        disabled={busy !== null || !canMove}
         onPress={() =>
           void answer("decline", () =>
             runAtomCommand(
               appAtomRegistry,
-              threadEnvironment.answerCard,
+              threadHandoffEnvironment.cancel,
               {
                 environmentId: props.environmentId,
-                input: {
-                  threadId: item.threadId,
-                  answer: { type: "decline-handoff", turnItemId: item.id },
-                },
+                input: { threadId: item.threadId, turnItemId: item.id },
               },
               { reportFailure: false },
             ),

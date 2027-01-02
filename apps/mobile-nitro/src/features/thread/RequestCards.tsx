@@ -13,7 +13,7 @@ import {
   type ThreadUserInputQuestion,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProviderApprovalOption } from "@t3tools/contracts/providerPolicy";
@@ -32,14 +32,13 @@ import {
 
 import { m as mNow, useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { copyText } from "../../platform/native.ts";
-import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/server.ts";
+import { useEnvironmentScope } from "../../state/server.ts";
 import {
   dismissUserInput,
   respondingRequestsAtom,
   respondToApproval,
   userInputDrafts,
   userInputDraftsAtom,
-  useWaitingCardAnswer,
 } from "../../state/threadRequests.ts";
 import { environmentThreadDetails } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
@@ -54,7 +53,6 @@ import { BotChangeCard } from "../bots/BotCards.tsx";
 import { RequestAsker } from "../bots/RequestAsker.tsx";
 import { useScreenSize } from "./embedWidth.ts";
 import { MessageMarkdown } from "./MessageMarkdown.tsx";
-import { SavedCardAnswerNote } from "./SavedCardAnswerNote.tsx";
 
 /** The record a request card shows; null until the thread's detail has loaded it. */
 export function useRuntimeRequest(
@@ -234,6 +232,7 @@ export function PendingApprovalCard(props: {
   readonly approval: ThreadPendingApproval;
   /** What to do about an approval nobody can answer any more. */
   readonly staleNote?: string;
+  readonly canOperate: boolean;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -243,12 +242,7 @@ export function PendingApprovalCard(props: {
     props.threadRef.environmentId,
     AuthSettingsWriteScope,
   );
-  const canOperate = !useEnvironmentScopeDenied(
-    props.threadRef.environmentId,
-    AuthOrchestrationOperateScope,
-  );
   const responding = useAtomValue(respondingRequestsAtom)[approval.requestId] === true;
-  const saved = useWaitingCardAnswer(props.threadRef.environmentId, approval.requestId);
   const [explanationOpen, setExplanationOpen] = useState(false);
   const options: ReadonlyArray<ProviderApprovalOption> = approval.options ?? [
     { decision: "accept", label: m(msg("Allow once")) },
@@ -268,12 +262,11 @@ export function PendingApprovalCard(props: {
         problem={
           !canRespond
             ? (props.staleNote ?? m(NO_LONGER_AVAILABLE))
-            : canOperate
+            : props.canOperate
               ? null
               : m(msg("This connection cannot respond to approvals."))
         }
         busy={responding}
-        saved={saved}
         onRespond={(decision) =>
           void respondToApproval(props.threadRef, approval.requestId, decision)
         }
@@ -346,7 +339,6 @@ export function PendingApprovalCard(props: {
           {warning}
         </Text>
       ) : null}
-      <SavedCardAnswerNote saved={saved} />
       <View layout={{ gap: 8 }}>
         {options
           .filter((option) => option.scope !== "project" || canRememberApproval)
@@ -361,7 +353,7 @@ export function PendingApprovalCard(props: {
                     ? "danger"
                     : "secondary"
               }
-              disabled={!canRespond || responding || !canOperate}
+              disabled={!canRespond || responding || !props.canOperate}
               onPress={() =>
                 void respondToApproval(props.threadRef, approval.requestId, option.decision)
               }
@@ -369,7 +361,7 @@ export function PendingApprovalCard(props: {
             />
           ))}
       </View>
-      {canOperate ? null : (
+      {props.canOperate ? null : (
         <Text fontSize={12} color={theme.muted}>
           {m(msg("This connection cannot respond to approvals."))}
         </Text>
@@ -416,6 +408,7 @@ export function PendingUserInputCard(props: {
   readonly request: ThreadPendingUserInput;
   readonly questionIndex: number;
   readonly folded: boolean;
+  readonly canOperate: boolean;
   readonly optionsDisabled: boolean;
   /** Without it the card stays as it is. */
   readonly onFoldedChange: ((folded: boolean) => void) | undefined;
@@ -426,12 +419,7 @@ export function PendingUserInputCard(props: {
   const m = useMessages();
   const { request, questionIndex, folded, onFoldedChange } = props;
   const drafts = userInputDrafts(useAtomValue(userInputDraftsAtom), props.threadRef, request);
-  const canOperate = !useEnvironmentScopeDenied(
-    props.threadRef.environmentId,
-    AuthOrchestrationOperateScope,
-  );
   const responding = useAtomValue(respondingRequestsAtom)[request.requestId] === true;
-  const saved = useWaitingCardAnswer(props.threadRef.environmentId, request.requestId);
   const canRespond = request.responseCapability !== "not_resumable";
   const disabled = !canRespond || responding || props.optionsDisabled;
   const count = request.questions.length;
@@ -577,18 +565,13 @@ export function PendingUserInputCard(props: {
               </View>
             );
           })}
-          {canOperate ? null : (
+          {props.canOperate ? null : (
             <Text fontSize={12} color={theme.tertiary}>
               {m(msg("This connection cannot submit answers."))}
             </Text>
           )}
         </ScrollViewContent>
       </ScrollView>
-      {saved === null ? null : (
-        <View layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 4 }}>
-          <SavedCardAnswerNote saved={saved} />
-        </View>
-      )}
     </ScreenBoundCard>
   );
 }

@@ -144,6 +144,7 @@ import {
   readEnvironmentScope,
   serverEnvironment,
   useEnvironmentScope,
+  useEnvironmentScopeDenied,
 } from "../../state/server.ts";
 import { shellEnvironment } from "../../state/shell.ts";
 import { resumeThreadRun, stopThread, useThreadRunControls } from "../../state/threadRun.ts";
@@ -596,6 +597,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const requests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(threadRef));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canAnswer = !useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const approval = requests?.approvals[0] ?? null;
   const questions = requests?.userInputs ?? [];
   const userInput = (shell?.captain ? composerQuestions(questions) : questions)[0] ?? null;
@@ -1518,7 +1520,12 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           />
         ) : null}
         {approval ? (
-          <PendingApprovalCard key={approval.requestId} threadRef={threadRef} approval={approval} />
+          <PendingApprovalCard
+            key={approval.requestId}
+            threadRef={threadRef}
+            approval={approval}
+            canOperate={canAnswer}
+          />
         ) : null}
         {approval || userInput ? null : <WaitingRequestCard threadRef={threadRef} />}
         <ReadAloudBar threadRef={threadRef} />
@@ -1528,6 +1535,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       accessory,
       approval,
       backgroundTasks.length,
+      canAnswer,
       canOperate,
       isCaptain,
       openThread,

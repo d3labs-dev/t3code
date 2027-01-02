@@ -1,4 +1,5 @@
 import {
+  RuntimeRequestId,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -65,6 +66,7 @@ import {
 } from "../state/orchestrationV2TestFixtures.ts";
 import { isAtomCommandOutcomeUnknown } from "../state/runtime.ts";
 import {
+  respondToThreadUserInput,
   confirmSideChatTurn,
   forkSideChat,
   interruptThreadTurn,
@@ -858,6 +860,43 @@ describe("V2 environment commands", () => {
       expect(left).toEqual(["held"]);
       expect(commands.map((command) => command.commandId)).toEqual(["held"]);
     }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect(
+    "holds an answer for the next session and sends it once, then fails with a reason",
+    () =>
+      Effect.gen(function* () {
+        const commands: OrchestrationV2Command[] = [];
+        const supervisor = yield* makeSupervisor({ commands, projects: [] });
+        const nextSession = yield* SubscriptionRef.get(supervisor.session);
+        const answer = (name: string) =>
+          respondToThreadUserInput({
+            commandId: CommandId.make(name),
+            threadId: v2ThreadId,
+            requestId: RuntimeRequestId.make("request-1"),
+            answers: { question: "Blue" },
+            waitForSession: true,
+          }).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Effect.exit,
+            Effect.forkChild({ startImmediately: true }),
+          );
+
+        yield* SubscriptionRef.set(supervisor.session, Option.none());
+        const held = yield* answer("held");
+        yield* TestClock.adjust("10 seconds");
+        expect(held.pollUnsafe()).toBeUndefined();
+        yield* SubscriptionRef.set(supervisor.session, nextSession);
+        expect(Exit.isSuccess(yield* Fiber.join(held))).toBe(true);
+
+        yield* SubscriptionRef.set(supervisor.session, Option.none());
+        const returned = yield* answer("returned");
+        yield* TestClock.adjust("15 seconds");
+        const exit = yield* Fiber.join(returned);
+        assert(Exit.isFailure(exit));
+        expect(Cause.squash(exit.cause)).toMatchObject({ _tag: "EnvironmentRpcUnavailableError" });
+        expect(commands.map((command) => command.commandId)).toEqual(["held"]);
+      }).pipe(Effect.provide(layerTestRandom)),
   );
 
   const turnSends = [

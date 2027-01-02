@@ -4,7 +4,6 @@ import {
   EnvironmentId,
   MessageId,
   RunId,
-  RuntimeRequestId,
   ProjectId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
@@ -27,7 +26,6 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import * as RpcClientError from "effect/rpc/RpcClientError";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -40,11 +38,6 @@ import {
 } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { RpcSession } from "../rpc/session.ts";
-import {
-  type CardAnswer,
-  CardAnswerOutboxStore,
-  makeCardAnswerOutboxStore,
-} from "../platform/cardAnswerOutboxStore.ts";
 import {
   makeThreadTriageOutboxStore,
   ThreadTriageOutboxStore,
@@ -60,8 +53,6 @@ import { v2Projection } from "./orchestrationV2TestFixtures.ts";
 import { EMPTY_ENVIRONMENT_THREAD_STATE, type EnvironmentThreadState } from "./threadState.ts";
 import { createThreadEnvironmentAtoms } from "./threadCommands.ts";
 import * as ThreadCommandQueue from "./threadCommandQueue.ts";
-import { savedAnswerText, type SavedCardAnswer } from "./cardAnswers.ts";
-import * as EnvironmentSessions from "./environmentSessions.ts";
 import * as EnvironmentShells from "./environmentShells.ts";
 import * as EnvironmentThreads from "./environmentThreads.ts";
 import type * as ThreadHistoryController from "./threadHistoryController.ts";
@@ -120,8 +111,6 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
   readonly connected?: boolean;
   /** Shared between harnesses to stand in for a restart. */
   readonly storage?: { value: string | null };
-  readonly cardStorage?: { value: string | null };
-  readonly snapshot?: OrchestrationV2ShellSnapshot;
   /** Another tab's writes to `storage`. */
   readonly changes?: Stream.Stream<void>;
   readonly family?: (input: {
@@ -174,14 +163,8 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
       }),
     options?.changes,
   );
-  const cardStorage = options?.cardStorage ?? { value: null };
-  const cardAnswers = makeCardAnswerOutboxStore((next) =>
-    Effect.sync(() => {
-      cardStorage.value = next(cardStorage.value) ?? cardStorage.value;
-    }),
-  );
   const snapshotAtom = Atom.family((_environmentId: EnvironmentId) =>
-    Atom.make<OrchestrationV2ShellSnapshot | null>(options?.snapshot ?? SNAPSHOT),
+    Atom.make<OrchestrationV2ShellSnapshot | null>(SNAPSHOT),
   );
   const statusAtom = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make<EnvironmentShellStatus>(options?.connected === false ? "cached" : "live"),
@@ -233,10 +216,6 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
             SecureRandom.make((size) => new Uint8Array(size).fill(++randomCalls % 256)),
           ),
           Layer.succeed(ThreadTriageOutboxStore, store),
-          Layer.succeed(CardAnswerOutboxStore, cardAnswers),
-          Layer.succeed(EnvironmentSessions.EnvironmentSessions, {
-            authorize: () => Effect.void,
-          } as unknown as EnvironmentSessions.EnvironmentSessions["Service"]),
           Layer.succeed(
             EnvironmentThreads.EnvironmentThreads,
             EnvironmentThreads.EnvironmentThreads.of({
@@ -257,9 +236,6 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
   registry.mount(visibleAtom);
   const pendingSyncAtom = commands.pendingSyncAtom(ENVIRONMENT_ID);
   registry.mount(pendingSyncAtom);
-  const disconnect = SubscriptionRef.set(session, Option.none()).pipe(
-    Effect.andThen(Effect.sync(() => registry.set(statusAtom(ENVIRONMENT_ID), "cached"))),
-  );
   const reconnect = (status: EnvironmentShellStatus = "live") =>
     SubscriptionRef.set(session, liveSession).pipe(
       Effect.andThen(Effect.sync(() => registry.set(statusAtom(ENVIRONMENT_ID), status))),
@@ -272,10 +248,8 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     history,
     visibleAtom,
     pendingSyncAtom,
-    disconnect,
     reconnect,
     store,
-    cardAnswers,
     requests,
     cancelled,
     reconciled,
@@ -1019,192 +993,6 @@ describe("branch pull requests linked elsewhere", () => {
       current = fresh;
       expectFullScanResult(fresh, h.registry.get(h.visibleAtom));
       step(patch(next(), BYSTANDER, { itemCount: 11 }));
-    }),
-  );
-});
-
-// Fork-only tests stay below so upstream syncs merge cleanly.
-describe("card answers while the environment is offline", () => {
-  type Harness = Effect.Success<ReturnType<typeof makeHarness>>;
-  const REQUEST_ID = RuntimeRequestId.make("request");
-  const withRequests = (...ids: RuntimeRequestId[]): OrchestrationV2ShellSnapshot => ({
-    ...SNAPSHOT,
-    threads: [
-      {
-        ...SNAPSHOT.threads[0]!,
-        pendingRequests: ids.map((id) => ({
-          id,
-          kind: "user_input" as const,
-          createdAt: NOW,
-          blocking: true,
-        })),
-      },
-    ],
-  });
-  const typed: CardAnswer = {
-    type: "user-input",
-    requestId: REQUEST_ID,
-    answers: { colour: "Teal, please" },
-    drafts: { colour: { customAnswer: "Teal, please" } },
-  };
-  const dismissal: CardAnswer = { type: "dismiss", requestId: REQUEST_ID };
-  const answer = (h: Harness, cardAnswer: CardAnswer = typed) =>
-    h.commands.answerCard.run(h.registry, {
-      environmentId: ENVIRONMENT_ID,
-      input: { threadId: THREAD_ID, answer: cardAnswer },
-    });
-  const stored = (h: Harness) => h.cardAnswers.update((entries) => entries);
-  const mountSaved = (h: Harness) => h.registry.mount(h.commands.savedCardAnswersAtom);
-  const nothingSaved = (h: Harness) =>
-    waitFor(h.registry, h.commands.savedCardAnswersAtom, (saved) => saved.length === 0);
-  const makeCardHarness = Effect.fn("makeCardHarness")(function* (
-    options: Parameters<typeof makeHarness>[0] = {},
-  ) {
-    const h = yield* makeHarness({ snapshot: withRequests(REQUEST_ID), ...options });
-    mountSaved(h);
-    const undelivered = yield* Queue.unbounded<SavedCardAnswer>();
-    h.commands.onCardAnswerUndelivered(h.registry, (saved) => {
-      Queue.offerUnsafe(undelivered, saved);
-    });
-    return { ...h, undelivered };
-  });
-  /** Commands on one thread go out in order, so this one arrives first only if no other was sent. */
-  const expectNothingSent = Effect.fn("expectNoCardSent")(function* (h: Harness) {
-    const pin = yield* Effect.forkChild(
-      h.commands.pin.run(h.registry, {
-        environmentId: ENVIRONMENT_ID,
-        input: { threadId: THREAD_ID, orderKey: "a" },
-      }),
-      { startImmediately: true },
-    );
-    const request = yield* Queue.take(h.requests);
-    expect(request.command.type).toBe("thread.pin");
-    yield* Deferred.succeed(request.reply, { sequence: 9 });
-    yield* Fiber.join(pin);
-  });
-
-  it.effect.each([
-    ["an answer", typed, { type: "runtime-request.respond", answers: { colour: "Teal, please" } }],
-    ["a dismissal", dismissal, { type: "runtime-request.dismiss" }],
-  ] as const)("keeps %s and sends it once on reconnect", ([, cardAnswer, command]) =>
-    Effect.gen(function* () {
-      const h = yield* makeCardHarness({ connected: false });
-      expect(yield* answer(h, cardAnswer)).toEqual({ savedOnDevice: true });
-      const [saved] = yield* stored(h);
-
-      yield* h.reconnect();
-      const request = yield* Queue.take(h.requests);
-      expect(request.command).toMatchObject({
-        ...command,
-        requestId: REQUEST_ID,
-        commandId: saved!.commandId,
-      });
-      yield* Deferred.succeed(request.reply, { sequence: 2 });
-      yield* nothingSaved(h);
-      yield* h.disconnect;
-      yield* h.reconnect();
-      yield* expectNothingSent(h);
-    }),
-  );
-
-  it.effect(
-    "repeats an answer under its command id when the connection drops during the send",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* makeCardHarness();
-        const sending = yield* Effect.forkChild(answer(h), { startImmediately: true });
-        const first = yield* Queue.take(h.requests);
-        yield* h.disconnect;
-        yield* Deferred.fail(
-          first.reply,
-          new RpcClientError.RpcClientError({
-            reason: new RpcClientError.RpcClientDefect({ message: "closed", cause: null }),
-          }),
-        );
-        expect(yield* Fiber.join(sending)).toEqual({ savedOnDevice: true });
-
-        // The first send closed the card. Only its receipt can say so, so the repeat still goes out.
-        h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), withRequests());
-        yield* h.reconnect();
-        const second = yield* Queue.take(h.requests);
-        expect(second.command.commandId).toBe(first.command.commandId);
-        yield* Deferred.succeed(second.reply, { sequence: 2 });
-        yield* nothingSaved(h);
-        expect(yield* Queue.size(h.undelivered)).toBe(0);
-      }),
-  );
-
-  it.effect("sends an answer saved before a restart", () =>
-    Effect.gen(function* () {
-      const cardStorage = { value: null as string | null };
-      yield* answer(yield* makeCardHarness({ connected: false, cardStorage }));
-
-      const h = yield* makeCardHarness({ connected: false, cardStorage });
-      yield* waitFor(
-        h.registry,
-        h.commands.savedCardAnswersAtom,
-        ([saved]) => saved !== undefined && savedAnswerText(saved)[0] === "Teal, please",
-      );
-      yield* h.reconnect();
-      const request = yield* Queue.take(h.requests);
-      expect(request.command).toMatchObject({ answers: { colour: "Teal, please" } });
-      yield* Deferred.succeed(request.reply, { sequence: 2 });
-      yield* nothingSaved(h);
-      yield* expectNothingSent(h);
-    }),
-  );
-
-  it.effect("gives the text back when another card replaced the answered one", () =>
-    Effect.gen(function* () {
-      const h = yield* makeCardHarness({ connected: false });
-      yield* answer(h);
-      yield* h.reconnect("synchronizing");
-      h.registry.set(
-        h.snapshotAtom(ENVIRONMENT_ID),
-        withRequests(RuntimeRequestId.make("replacement")),
-      );
-      h.registry.set(h.statusAtom(ENVIRONMENT_ID), "live");
-      const returned = yield* Queue.take(h.undelivered);
-      expect(returned.state).toEqual({ type: "closed" });
-      expect(savedAnswerText(returned)).toEqual(["Teal, please"]);
-      expect(yield* stored(h)).toEqual([]);
-      yield* expectNothingSent(h);
-    }),
-  );
-
-  it.effect("sends nothing after the user takes the answer back", () =>
-    Effect.gen(function* () {
-      const h = yield* makeCardHarness({ connected: false });
-      yield* answer(h);
-      const [saved] = yield* stored(h);
-      expect(yield* h.commands.takeBackCardAnswer.run(h.registry, saved!)).toEqual(saved);
-      yield* h.reconnect();
-      yield* expectNothingSent(h);
-    }),
-  );
-
-  it.effect("reports a refusal, whether the answer was sent at once or on reconnect", () =>
-    Effect.gen(function* () {
-      const h = yield* makeCardHarness();
-      const online = yield* Effect.forkChild(Effect.exit(answer(h)), { startImmediately: true });
-      const first = yield* Queue.take(h.requests);
-      yield* Deferred.fail(first.reply, new Error("Pick a colour from the list."));
-      const refused = yield* Fiber.join(online);
-      expect(Exit.isFailure(refused) && Cause.squash(refused.cause)).toMatchObject({
-        message: "Pick a colour from the list.",
-      });
-      expect(yield* stored(h)).toEqual([]);
-
-      yield* h.disconnect;
-      yield* answer(h);
-      yield* h.reconnect();
-      const second = yield* Queue.take(h.requests);
-      yield* Deferred.fail(second.reply, new Error("Pick a colour from the list."));
-      const returned = yield* Queue.take(h.undelivered);
-      expect(returned.state).toEqual({
-        type: "refused",
-        message: "Pick a colour from the list.",
-      });
     }),
   );
 });

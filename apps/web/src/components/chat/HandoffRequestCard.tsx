@@ -12,11 +12,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthAccessWriteScope,
-  type AuthMcpClientAccess,
-  AuthOrchestrationOperateScope,
-} from "@t3tools/contracts/auth";
+import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as Result from "effect/Result";
@@ -27,15 +23,12 @@ import { useRef, useState } from "react";
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
 import { peerLinkEnvironment, useLinkableMachines } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
-import { useWaitingCardAnswer } from "~/state/savedCardAnswers";
-import { useEnvironmentScopeDenied, useEnvironmentsWithScope } from "~/state/session";
+import { useEnvironmentsWithScope } from "~/state/session";
 import { canMoveThreadsAtom, threadHandoffEnvironment } from "~/state/threadHandoff";
-import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { LinkAccessPicker } from "../settings/LinkAccessPicker";
-import { SavedCardAnswerNote } from "./SavedCardAnswerNote";
 import { useHandoffProject } from "./useHandoffProject";
 import { WorkLogRow } from "./WorkLog";
 
@@ -82,12 +75,7 @@ function PendingHandoffRequest(props: {
     }),
   );
   const start = useAtomCommand(threadHandoffEnvironment.start, { reportFailure: false });
-  const answerCard = useAtomCommand(threadEnvironment.answerCard, { reportFailure: false });
-  const saved = useWaitingCardAnswer(props.environmentId, item.id);
-  const declineDenied = useEnvironmentScopeDenied(
-    props.environmentId,
-    AuthOrchestrationOperateScope,
-  );
+  const cancel = useAtomCommand(threadHandoffEnvironment.cancel, { reportFailure: false });
   const link = useAtomCommand(peerLinkEnvironment.link, {
     // The failure cause holds the request, and with it the code; keep it out of the console.
     reportFailure: false,
@@ -131,7 +119,7 @@ function PendingHandoffRequest(props: {
     chosen?.projectChoices,
   );
 
-  const answer = async (send: () => ReturnType<typeof start> | ReturnType<typeof answerCard>) => {
+  const answer = async (send: () => ReturnType<typeof start> | ReturnType<typeof cancel>) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setSubmitting(true);
@@ -144,8 +132,7 @@ function PendingHandoffRequest(props: {
     const failure = squashAtomCommandFailure(result);
     setError(failure instanceof Error ? failure.message : gt`The thread could not be moved.`);
   };
-  const answered = submitting || saved !== null;
-  const disabled = answered || !canMove;
+  const disabled = submitting || !canMove;
 
   const move = (environmentId: EnvironmentId, projectId?: ProjectId) =>
     start({
@@ -282,11 +269,6 @@ function PendingHandoffRequest(props: {
             <T>Only someone who can run agents on this machine can move it or decline.</T>
           </p>
         ) : null}
-        {saved === null ? null : (
-          <div className="px-1">
-            <SavedCardAnswerNote saved={saved} />
-          </div>
-        )}
         <div className="flex flex-wrap items-center justify-end gap-1">
           <Button
             type="button"
@@ -311,15 +293,12 @@ function PendingHandoffRequest(props: {
           <Button
             type="button"
             variant="ghost-muted"
-            disabled={answered || declineDenied}
+            disabled={disabled}
             onClick={() =>
               void answer(() =>
-                answerCard({
+                cancel({
                   environmentId: props.environmentId,
-                  input: {
-                    threadId: item.threadId,
-                    answer: { type: "decline-handoff", turnItemId: item.id },
-                  },
+                  input: { threadId: item.threadId, turnItemId: item.id },
                 }),
               )
             }

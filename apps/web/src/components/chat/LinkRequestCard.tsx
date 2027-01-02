@@ -1,4 +1,5 @@
 import * as Function from "effect/Function";
+import { useAtomValue } from "@effect/atom-react";
 import {
   ANOTHER_ADDRESS,
   type LinkableMachine,
@@ -36,8 +37,6 @@ import {
 } from "../../state/session";
 import { mintPairingCodeOn } from "../../state/peerPairingCode";
 import { peerLinkEnvironment, useLinkableMachines } from "../../state/peerLinks";
-import { useWaitingCardAnswer } from "../../state/savedCardAnswers";
-import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -54,7 +53,6 @@ import { Radio, RadioGroup } from "../ui/radio-group";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { WorkLogRow } from "./WorkLog";
 import { useRuntimeRequest } from "./RequestCard";
-import { SavedCardAnswerNote } from "./SavedCardAnswerNote";
 
 /** Whether the agent left the machine for the user to pick. */
 const picksMachine = (item: LinkRequestItem) =>
@@ -110,26 +108,24 @@ function PendingLinkRequest(props: {
   const [open, setOpen] = useState(false);
   const [declining, setDeclining] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const answerCard = useAtomCommand(threadEnvironment.answerCard, {
+  const answer = useAtomCommand(peerLinkEnvironment.answerRequest, {
     label: "decline link request",
     reportFailure: false,
     reportDefect: false,
   });
-  const canAnswer = !useEnvironmentScopeDenied(props.environmentId, AuthAccessWriteScope);
-  const saved = useWaitingCardAnswer(props.environmentId, item.requestId);
-  const busy = declining || saved !== null;
+  const canAnswer = useAtomValue(
+    peerLinkEnvironment.answerRequest.permissionAtom(props.environmentId),
+  );
   const target = linkRequestTargetName(item, messages);
 
   const decline = async () => {
+    const input = linkRequestAnswerInput(item, { type: "decline" });
+    if (input === null) return;
     setDeclining(true);
     setError(null);
-    const result = await answerCard({
-      environmentId: props.environmentId,
-      input: {
-        threadId: item.threadId,
-        answer: { type: "decline-link", requestId: item.requestId, turnItemId: item.id },
-      },
-    }).finally(() => setDeclining(false));
+    const result = await answer({ environmentId: props.environmentId, input }).finally(() =>
+      setDeclining(false),
+    );
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       Function.pipe(
         squashAtomCommandFailure(result),
@@ -161,19 +157,18 @@ function PendingLinkRequest(props: {
           {error}
         </p>
       ) : null}
-      <SavedCardAnswerNote saved={saved} />
       {canAnswer ? (
         <div className="flex min-w-0 items-center justify-end gap-2">
           <Button
             type="button"
             size="xs"
             variant="ghost-muted"
-            disabled={busy}
+            disabled={declining}
             onClick={() => void decline()}
           >
             <T>Decline</T>
           </Button>
-          <Button type="button" size="xs" disabled={busy} onClick={() => setOpen(true)}>
+          <Button type="button" size="xs" disabled={declining} onClick={() => setOpen(true)}>
             {picksMachine(item) ? gt`Choose machine…` : gt`Review link…`}
           </Button>
         </div>

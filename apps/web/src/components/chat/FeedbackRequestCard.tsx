@@ -15,21 +15,18 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { AgentFeedbackPreview } from "@t3tools/contracts/agentFeedback";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import { CheckIcon, ChevronDownIcon, LockIcon, MessageSquareIcon, MinusIcon } from "lucide-react";
+import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 
-import { useWaitingCardAnswer } from "../../state/savedCardAnswers";
-import { useEnvironmentScopeDenied } from "../../state/session";
-import { threadEnvironment } from "../../state/threads";
+import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Switch } from "../ui/switch";
 import { useRuntimeRequest } from "./RequestCard";
-import { SavedCardAnswerNote } from "./SavedCardAnswerNote";
 import { WorkLogButton } from "./WorkLog";
 
 const TITLE = msg("Feedback for the T3 team");
@@ -81,12 +78,13 @@ function PendingFeedbackRequest(props: {
   readonly item: FeedbackRequestItem;
 }) {
   const m = useMessages();
-  const answerCard = useAtomCommand(threadEnvironment.answerCard, {
+  const answer = useAtomCommand(serverEnvironment.answerFeedbackRequest, {
     label: "answer feedback request",
     reportFailure: false,
   });
-  const canAnswer = !useEnvironmentScopeDenied(props.environmentId, AuthOrchestrationOperateScope);
-  const saved = useWaitingCardAnswer(props.environmentId, props.item.requestId);
+  const canAnswer = useAtomValue(
+    serverEnvironment.answerFeedbackRequest.permissionAtom(props.environmentId),
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [includeConversation, setIncludeConversation] = useState(false);
@@ -98,17 +96,13 @@ function PendingFeedbackRequest(props: {
     inFlight.current = true;
     setSubmitting(true);
     setError(null);
-    const result = await answerCard({
+    const result = await answer({
       environmentId: props.environmentId,
       input: {
         threadId: props.item.threadId,
-        answer: {
-          type: "feedback",
-          requestId: props.item.requestId,
-          turnItemId: props.item.id,
-          answer: reply,
-          includeConversation,
-        },
+        turnItemId: props.item.id,
+        answer: reply,
+        includeConversation,
       },
     }).finally(() => {
       inFlight.current = false;
@@ -121,7 +115,7 @@ function PendingFeedbackRequest(props: {
       setError,
     );
   };
-  const disabled = submitting || saved !== null || !canAnswer;
+  const disabled = submitting || !canAnswer;
 
   return (
     <section
@@ -169,11 +163,6 @@ function PendingFeedbackRequest(props: {
             <T>Only someone who can run agents on this machine can send or decline it.</T>
           </p>
         ) : null}
-        {saved === null ? null : (
-          <div className="px-1">
-            <SavedCardAnswerNote saved={saved} />
-          </div>
-        )}
         <div className="flex flex-wrap items-center justify-end gap-1">
           <Button type="button" disabled={disabled} onClick={() => void send("send")}>
             <T>Send</T>
