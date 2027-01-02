@@ -59,7 +59,7 @@ vi.mock("../state/session", () => ({
   readEnvironmentScopeDenied: (environmentId: string) => !state.granted.has(environmentId),
 }));
 vi.mock("../state/entities", () => ({
-  readEnvironmentLeadsEnabled: () => false,
+  readEnvironmentCaptainsEnabled: () => false,
   readEnvironmentServerConfigLoaded: () => true,
   readEnvironmentSupportsAutoSettleOptOut: () => true,
   readThreadShell: () => ({
@@ -112,10 +112,13 @@ vi.mock("../sidebarProjectGrouping", () => ({
   buildPhysicalToLogicalProjectKeyMap: () => new Map(),
 }));
 vi.mock("../uiStateStore", () => ({
-  useUiStateStore: (select: (store: unknown) => unknown) =>
-    select({
-      markThreadUnread: () => recordEffect("mark-unread"),
-    }),
+  useUiStateStore: Object.assign(
+    (select: (store: unknown) => unknown) =>
+      select({
+        markThreadUnread: () => recordEffect("mark-unread"),
+      }),
+    { getState: () => ({ threadLastVisitedAtById: {} }) },
+  ),
 }));
 vi.mock("../components/ui/toast", () => ({
   stackedThreadToast: (toast: unknown) => toast,
@@ -143,9 +146,10 @@ vi.mock("./useSettings", () => ({
       timestampFormat: "12-hour",
     }),
 }));
-vi.mock("./useMoveToLead", () => ({
-  readLeadsFor: () => [],
-  useMoveToLead: () => vi.fn(),
+vi.mock("./useMoveToCaptain", () => ({
+  captainRefOf: vi.fn(),
+  readCaptainsFor: () => [],
+  useMoveToCaptain: () => vi.fn(),
 }));
 vi.mock("./useThreadActions", () => ({
   canTurnThreadIntoProject: () => false,

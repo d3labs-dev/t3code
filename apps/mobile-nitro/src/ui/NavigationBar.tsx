@@ -509,6 +509,7 @@ export function filterGroup<Value extends string>(
   options: ReadonlyArray<{
     readonly value: Value;
     readonly label: string;
+    readonly subtitle?: string | undefined;
     readonly systemImage?: string;
   }>,
   selected: Value,
@@ -519,6 +520,7 @@ export function filterGroup<Value extends string>(
     items: options.map((option) => ({
       id: id(option.value),
       title: option.label,
+      subtitle: option.subtitle,
       systemImage: option.systemImage,
       group: title,
       on: option.value === selected,

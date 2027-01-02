@@ -25,7 +25,12 @@ import {
 import { OverPicture } from "../ui/theme.ts";
 
 /** How a route appears: pushed (`card`, the default), or presented over the routes before it. */
-export type Presentation = "card" | "formSheet" | "pageSheet" | "fullScreenModal";
+export type Presentation =
+  | "card"
+  | "formSheet"
+  | "pageSheet"
+  | "fullScreenModal"
+  | "inspectorSheet";
 
 export interface SheetStackNavigationOptions extends Omit<StackNavigationOptions, "presentation"> {
   readonly presentation?: Presentation;
@@ -95,7 +100,7 @@ export function GroupStack(props: {
 }
 
 export function PresentedGroup(props: {
-  readonly presentation: Presentation | "inspectorSheet" | "undimmedSheet";
+  readonly presentation: Presentation | "undimmedSheet";
   readonly detents: readonly number[];
   readonly fitsContent?: boolean;
   readonly onDismiss: () => void;

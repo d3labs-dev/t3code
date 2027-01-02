@@ -1,9 +1,4 @@
 import { backgroundCompactionDescription } from "@t3tools/client-runtime/contract-labels";
-import {
-  hiddenSettingInUse,
-  hiddenSettingsTitle,
-  hiddenSettingsVisible,
-} from "@t3tools/client-runtime/hidden-settings";
 import { T, useGT, useMessages } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import { Notice } from "../../components/ui/Notice";
@@ -25,16 +20,15 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ScopedSwitchRow } from "../../components/ui/ScopedSwitchRow";
 import { useEnvironments } from "../../state/environments";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
-import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
-import { useHiddenSettingsState } from "./useHiddenSettings";
+import { type SettingsTarget, useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { managedSettingReason, resolveMobileSettingsTargets } from "./settings-scoped-server";
+import { useEnvironmentSettingSave } from "./useSettingsWriter";
 
 export function SettingsLabsRouteScreen() {
   const m = useMessages();
@@ -42,7 +36,6 @@ export function SettingsLabsRouteScreen() {
   const insets = useSafeAreaInsets();
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const hiddenSettings = useHiddenSettingsState();
   const { environments } = useEnvironments();
   const connected = environments.some(
     (environment) =>
@@ -72,38 +65,6 @@ export function SettingsLabsRouteScreen() {
             onDismiss={() => void savePreferences({ labsWarningAccepted: true })}
           />
         )}
-        {/* First, so opening Labs with the search phrase shows it without scrolling. */}
-        {hiddenSettingsVisible(hiddenSettings) ? (
-          <>
-            <View className="gap-3">
-              <SettingsSection title={m(hiddenSettingsTitle)}>
-                <SettingsSwitchRow
-                  icon="text.bubble"
-                  label={gt`Fold background updates`}
-                  value={hiddenSettings.foldBackgroundUpdates}
-                  onValueChange={(value) => void savePreferences({ foldBackgroundUpdates: value })}
-                />
-              </SettingsSection>
-              <Text className="px-2 text-sm text-foreground-muted">
-                {gt`Collapse short subagent and PR updates once a newer reply arrives.`}
-              </Text>
-            </View>
-            <MachineBetaSection
-              heading={`${m(hiddenSettingsTitle)}: ${gt`T3 Leads`}`}
-              icon="square.stack.3d.up"
-              capability="leads"
-              setting="leadsEnabled"
-              description={gt`Let one thread run your other threads for you.`}
-            />
-            {hiddenSettingInUse(hiddenSettings) ? null : (
-              <Button
-                label={gt`Hide again`}
-                tone="secondary"
-                onPress={() => void savePreferences({ hiddenSettingsUnlocked: false })}
-              />
-            )}
-          </>
-        ) : null}
         <MachineBetaSection
           title={gt`Thread groups`}
           icon="square.grid.2x2"
@@ -129,6 +90,19 @@ export function SettingsLabsRouteScreen() {
             {gt`Connect an environment to try its betas.`}
           </Text>
         )}
+        <View className="gap-3">
+          <SettingsSection title={gt`REALLY EARLY BE WARNED`}>
+            <SettingsSwitchRow
+              icon="text.bubble"
+              label={gt`Fold background updates`}
+              value={preferences.value.foldBackgroundUpdates === true}
+              onValueChange={(value) => void savePreferences({ foldBackgroundUpdates: value })}
+            />
+          </SettingsSection>
+          <Text className="px-2 text-sm text-foreground-muted">
+            {gt`Collapse short subagent and PR updates once a newer reply arrives.`}
+          </Text>
+        </View>
       </ScrollView>
     </SettingsScreen>
   );
@@ -390,46 +364,39 @@ export function NewThreadSettingsSection() {
 type MachineBetaSetting =
   | "deleteOldToolCalls"
   | "threadGroupsEnabled"
-  | "leadsEnabled"
   | "backgroundCompactionEnabled";
 
 /** One switch per connected machine that offers the beta, since each machine's own setting decides. */
 function MachineBetaSection({
   title,
-  heading,
   icon,
   capability,
   setting,
   description,
 }: {
-  /** What the section turns on, shown as "Beta: title". */
-  readonly title?: string;
-  readonly heading?: string;
+  readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-  readonly capability?: "deleteOldToolCalls" | "threadGroups" | "leads";
+  readonly capability?: "deleteOldToolCalls" | "threadGroups";
   readonly setting: MachineBetaSetting;
   readonly description: string;
 }) {
   const gt = useGT();
   const { environments } = useEnvironments();
   const supported = environments.filter(
-    (environment) =>
+    (environment): environment is SettingsTarget =>
       environment.connection.phase === "connected" &&
       environment.serverConfig != null &&
       (capability === undefined ||
         environment.serverConfig.environment.capabilities[capability] === true),
   );
   const writable = useEnvironmentsWithScope(supported, AuthSettingsWriteScope);
-  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
-    label: `${setting} beta update`,
-    reportFailure: true,
-  });
+  const saveSetting = useEnvironmentSettingSave(`${setting} beta update`);
   if (supported.length === 0) return null;
   return (
     <View className="gap-3">
-      <SettingsSection title={heading ?? gt`Beta: ${{ feature: title }}`}>
+      <SettingsSection title={gt`Beta: ${{ feature: title }}`}>
         {supported.map((environment) => {
-          const policy = environment.serverConfig?.managedPolicy;
+          const policy = environment.serverConfig.managedPolicy;
           const managed = isManagedSettingPath(policy, setting);
           return (
             <SettingsSwitchRow
@@ -441,16 +408,9 @@ function MachineBetaSection({
                     subtitle: gt`Managed by ${{ organization: policy?.organization }}.`,
                   }
                 : {})}
-              value={environment.serverConfig?.settings[setting] === true}
+              value={environment.serverConfig.settings[setting] === true}
               disabled={managed || !writable.has(environment.environmentId)}
-              onValueChange={(value) =>
-                void updateSettings({
-                  environmentId: environment.environmentId,
-                  input: {
-                    patch: { [setting]: value },
-                  },
-                })
-              }
+              onValueChange={(value) => void saveSetting(environment, { [setting]: value })}
             />
           );
         })}

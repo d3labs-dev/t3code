@@ -33,7 +33,7 @@ vi.mock(import("../../state/bots"), async (original) => ({
   })) as never,
   useResolvedBotIcon: (() => null) as never,
 }));
-vi.mock(import("../chat/LeadThreadsPanel"), () => ({ LeadThreadsPanel: () => <></> }));
+vi.mock(import("../chat/CaptainThreadsPanel"), () => ({ CaptainThreadsPanel: () => <></> }));
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useQuietThreadShell: (() => null) as never,

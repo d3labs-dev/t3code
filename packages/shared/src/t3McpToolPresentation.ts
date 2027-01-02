@@ -422,8 +422,8 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_thread_search: tool(["Search", "Searching", "Searched", "thread content"], "thread-search"),
   t3_thread_transfers: tool(["Read", "Reading", "Read", "thread transfers"], "thread-transfers"),
   t3_thread_organize: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
-  t3_lead_thread: tool(["Take over", "Taking over", "Took over", "a thread"], "thread-organize"),
-  t3_lead_thread_give_back: tool(
+  t3_captain_thread: tool(["Take over", "Taking over", "Took over", "a thread"], "thread-organize"),
+  t3_captain_thread_give_back: tool(
     ["Give back", "Giving back", "Gave back", "a thread"],
     "thread-organize",
   ),
@@ -473,6 +473,14 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_thread_import: tool(
     ["Import", "Importing", "Imported", "a thread from another environment"],
     "thread-create",
+  ),
+  t3_thread_delegation_claims: tool(
+    ["Update", "Updating", "Updated", "T3 thread metadata"],
+    "thread-update",
+  ),
+  t3_thread_captain_claim: tool(
+    ["Update", "Updating", "Updated", "T3 thread metadata"],
+    "thread-update",
   ),
   t3_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
   t3_project_read: tool(["Read", "Reading", "Read", "a project"], "project-read"),
@@ -588,7 +596,7 @@ const asSummaryInput = (input: unknown): SummaryInput | undefined =>
 /** Action tools present each call as the single-purpose tool its action replaced. */
 const ACTION_TOOLS: Readonly<Record<string, (action: string) => string | undefined>> = {
   preview_act: (action) => `preview_${action}`,
-  t3_lead_thread: (action) => `t3_lead_thread_${action}`,
+  t3_captain_thread: (action) => `t3_captain_thread_${action}`,
   t3_queue: (action) => `t3_queue_${action}`,
   t3_pending_request: (action) => `t3_pending_request_${action}`,
   t3_thread_transfer: (action) =>
@@ -619,7 +627,8 @@ export function resolveT3McpToolDefinition(
   }
   if (
     name === "schedule_task" &&
-    (fields?.scheduledTaskId ?? asSummaryInput(fields?.args)?.scheduledTaskId) != null
+    ((fields?.scheduledTaskId ?? asSummaryInput(fields?.args)?.scheduledTaskId) != null ||
+      (fields?.truncated === true && fields.scheduledTaskUpdate === true))
   ) {
     return T3_MCP_TOOLS.update_scheduled_task!;
   }

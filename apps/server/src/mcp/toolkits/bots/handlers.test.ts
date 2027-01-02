@@ -197,7 +197,14 @@ const withBotTools = <A, E>(
           Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             listLiveNestedThreads: (threadId) =>
-              Effect.succeed([{ threadId: nestedThreadId, parentThreadId: threadId }]),
+              Effect.succeed([
+                {
+                  threadId: nestedThreadId,
+                  parentThreadId: threadId,
+                  projectId: ProjectId.make("project"),
+                  sideChat: false,
+                },
+              ]),
           }),
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           ServerSettings.ServerSettingsService.layerTest(),

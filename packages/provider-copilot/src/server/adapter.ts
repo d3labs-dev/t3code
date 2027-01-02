@@ -32,7 +32,7 @@ import * as BotHarnessResolver from "@t3tools/provider-core/server/BotHarnessRes
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import { AgentScope } from "@t3tools/shared/AgentScope";
-import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
+import { matchSkillMentions } from "@t3tools/shared/composerInlineTokens";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -579,10 +579,7 @@ const expandCommands = Effect.fnUntraced(function* (
   const command = /^\s*\/(\S+)(?:\s+([\s\S]*))?$/u.exec(text);
   // Mentions in inline handoff history are history, not this turn's skill.
   const mentioned = new Set(
-    Array.from(
-      text.slice(inlineContextLength).matchAll(SKILL_MENTION_PATTERN),
-      (match) => match[2] ?? "",
-    ),
+    matchSkillMentions(text.slice(inlineContextLength)).map(({ name }) => name),
   );
   if (command === null && mentioned.size === 0) return text;
   const known = yield* copilotCall("commands.list", () => session.commandNames()).pipe(
@@ -2032,7 +2029,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
         /** What the user allowed for a running call: Copilot asks for a path, then for the call itself. */
         const approved = new Map<string, string>();
         const autoTier = copilotAutoTier(selection);
-        const lead = McpProviderSession.isLeadSession(config.mcp);
+        const captain = McpProviderSession.isCaptainSession(config.mcp);
         return {
           model: copilotModel(selection),
           ...(needsExperimentalMode(autoTier)
@@ -2043,7 +2040,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           ...(autoTier === undefined ? {} : { github: { capi: { autoTier } } }),
           clientName: "t3-code",
           workingDirectory: config.cwd,
-          enableConfigDiscovery: !lead,
+          enableConfigDiscovery: !captain,
           systemMessage: {
             mode: "append",
             content: [config.systemMessage, config.botInstructions]
@@ -2264,7 +2261,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
             disabledServers: [...disabledServers(config.mcp), ...withheldServers],
           },
           skills: {
-            enabled: !lead,
+            enabled: !captain,
             directories: config.user.skillDirectories,
             disabledSkills: [
               ...config.user.disabledSkills,
@@ -2280,7 +2277,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
               : { programmaticToolCalling: { enabled: config.user.programmaticToolCalling } }),
             // It starts whatever command the project's `.github/lsp.json` names.
             ...(config.trusted ? {} : { excludedTools: ["lsp"] }),
-            ...(lead ? { availableTools: ["mcp:*"] } : {}),
+            ...(captain ? { availableTools: ["mcp:*"] } : {}),
           },
           hooks: { enableRepositoryHooks: config.trusted },
           filesystem: {
@@ -2331,7 +2328,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           Effect.map((settings) => settings.agentFeedback.mode),
           Effect.orElseSucceed(() => "off" as const),
         );
-        const lead = McpProviderSession.isLeadSession(mcp);
+        const captain = McpProviderSession.isCaptainSession(mcp);
         const config: SessionConfig = {
           cwd: threadCwd,
           trusted: policy.runtimeMode === "full-access",
@@ -2342,13 +2339,13 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           ),
           systemMessage: [
             t3OrchestrationSystemPrompt(
-              mcp !== undefined && !lead,
+              mcp !== undefined && !captain,
               mcp?.capabilities?.has("device") === true,
               mcp?.capabilities?.has("preview") === true,
             ),
-            mcp === undefined || lead ? undefined : BACKGROUND_WAIT_INSTRUCTIONS,
+            mcp === undefined || captain ? undefined : BACKGROUND_WAIT_INSTRUCTIONS,
             buildRuntimeInstructions({
-              pullRequestLinking: !lead,
+              pullRequestLinking: !captain,
               harness: "GitHub Copilot CLI",
               agentFeedback: mcp === undefined ? "off" : agentFeedback,
               runtimePolicy: policy,
@@ -3132,6 +3129,16 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
                 }
                 turn.interrupted = true;
                 turn.preserveBackgroundAgents = !stopsAll;
+                for (const { request, lane, agent } of pendingRequests.values()) {
+                  if (
+                    lane === turn.lane &&
+                    agent?.background !== true &&
+                    request.item.type === "approval_request" &&
+                    request.toolCallId !== undefined
+                  ) {
+                    projection.markStoppedAwaitingApproval(agent?.lane ?? lane, request.toolCallId);
+                  }
+                }
                 yield* cancelTurnRequests(turn);
                 // Copilot ignores an early abort. Its user.message event delivers a pending Stop.
                 if (turn.prompted) yield* interruptAnswer(session, turn);

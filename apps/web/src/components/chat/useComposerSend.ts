@@ -5,7 +5,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isClearComposerCommand,
   isForkComposerCommand,
-  parseLeadCommand,
+  parseCaptainCommand,
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
@@ -114,7 +114,7 @@ import {
 } from "../../lib/composerContextRecords";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { readEnvironmentLeadsEnabled } from "../../state/entities";
+import { readEnvironmentCaptainsEnabled } from "../../state/entities";
 import { startComposerTurn, threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
 import { runMobileComposerTransition } from "./draftHeroTransition";
@@ -291,8 +291,8 @@ interface ComposerSendInput {
   readonly keepFullHistory: boolean;
   /** `/clear` can arm a fresh session on this thread. */
   readonly freshSessionAvailable: boolean;
-  /** What `/lead` does here; undefined where it is unavailable. Resolves false if refused. */
-  readonly onBecomeLead: (() => Promise<boolean>) | undefined;
+  /** What `/captain` does here; undefined where it is unavailable. Resolves false if refused. */
+  readonly onBecomeCaptain: (() => Promise<boolean>) | undefined;
   readonly onForkLatest: ForkLatest | undefined;
   readonly resumeCompactionTokens: number | null;
   readonly usageLimitsKey: string | null;
@@ -394,7 +394,7 @@ export function useComposerSend(input: ComposerSendInput) {
     panelAnimationDurationMs,
     keepFullHistory,
     freshSessionAvailable,
-    onBecomeLead,
+    onBecomeCaptain,
     onForkLatest,
     resumeCompactionTokens,
     usageLimitsKey,
@@ -462,6 +462,7 @@ export function useComposerSend(input: ComposerSendInput) {
     setThreadError,
   });
   const { sendInFlight: sendInFlightRef } = draftSendState(routeThreadKey);
+  const notSentToastId = `chat-send-draft-not-sent:${draftId}`;
   const composerSendGenerationRef = useRef(0);
   const environmentUnavailableSendToastSlotRef = useRef(0);
   // A send awaits uploads before it declines, so it reads the approvals pending by then.
@@ -543,19 +544,19 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
 
-    const leadCommand =
-      onBecomeLead && !detachedOverride && !directAnnotation
-        ? parseLeadCommand(promptAtSend)
+    const captainCommand =
+      onBecomeCaptain && !detachedOverride && !directAnnotation
+        ? parseCaptainCommand(promptAtSend)
         : null;
-    if (leadCommand && onBecomeLead) {
+    if (captainCommand && onBecomeCaptain) {
       if (sendInFlightRef.current) return;
       sendInFlightRef.current = true;
-      const became = await onBecomeLead().finally(() => {
+      const became = await onBecomeCaptain().finally(() => {
         sendInFlightRef.current = false;
       });
       if (!became || promptRef.current !== promptAtSend) return;
       // The role is set, so only the words after the command are left to send, now or on a retry.
-      promptAtSend = leadCommand.prompt;
+      promptAtSend = captainCommand.prompt;
       setComposerDraftPrompt(composerDraftTarget, promptAtSend);
       if (!writeToEditor(promptAtSend)) return;
       if (promptAtSend === "" && !draftHasNonPromptContent(composerDraftTarget)) return;
@@ -871,8 +872,8 @@ export function useComposerSend(input: ComposerSendInput) {
         if (promptRef.current === promptAtSend) {
           setComposerDraftPrompt(composerDraftTarget, "");
           promptRef.current = "";
+          composerRef.current?.resetCursorState();
         }
-        composerRef.current?.resetCursorState();
       }
       return;
     }
@@ -1722,11 +1723,11 @@ export function useComposerSend(input: ComposerSendInput) {
     let turnStartSucceeded = false;
     if (failure === null && turnAttachmentsResult._tag === "Success") {
       const sendGroup = draftSendGroup(draftThread?.group, environmentId);
-      // Read live: a `/lead` in this same send set it after the last render.
-      const startsAsLead =
+      // Read live: a `/captain` in this same send set it after the last render.
+      const startsAsCaptain =
         draftId !== null &&
-        useComposerDraftStore.getState().getDraftSession(draftId)?.lead === true &&
-        readEnvironmentLeadsEnabled(environmentId);
+        useComposerDraftStore.getState().getDraftSession(draftId)?.captain === true &&
+        readEnvironmentCaptainsEnabled(environmentId);
       const bootstrap =
         isLocalDraftThread || prepareWorktree
           ? {
@@ -1742,7 +1743,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
                       ...(sendGroup ? { group: sendGroup } : {}),
-                      ...(startsAsLead ? { lead: true } : {}),
+                      ...(startsAsCaptain ? { captain: true } : {}),
                     },
                   }
                 : {
@@ -1860,8 +1861,10 @@ export function useComposerSend(input: ComposerSendInput) {
           releaseDraftAttachments(composerAttachmentsSnapshot);
         }
         acknowledgeActiveThreadWoke();
-        // A draft still on screen finalizes once its thread route takes over.
         if (sentDraftThreadRef) {
+          // An earlier send of this draft can report itself not sent while this one prepares.
+          toastManager.close(notSentToastId);
+          // A draft still on screen finalizes once its thread route takes over.
           if (backgroundDraftOpened || currentRouteThreadKeyRef.current !== routeThreadKey) {
             finalizePromotedDraftThreadByRef(sentDraftThreadRef);
           } else {
@@ -2076,7 +2079,6 @@ export function useComposerSend(input: ComposerSendInput) {
   };
 
   const onSendLatest = useStableCallback(onSend);
-  const notSentToastId = `chat-send-draft-not-sent:${draftId}`;
   // Auto balance can move a draft to another machine, and so to another key, while it stays open.
   const isStillOpen = () => currentRouteThreadKeyRef.current !== null;
   const reportDraftChangedBeforeSend = () => {

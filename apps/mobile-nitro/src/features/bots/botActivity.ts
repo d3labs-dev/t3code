@@ -6,5 +6,5 @@ import { environmentThreadShells } from "../../state/threads.ts";
 export const { attentionAtom, workersAtom } = createBotActivityAtoms({
   indexAtom: botsEnvironment.indexAtom,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
-  leadWorkersAtom: environmentThreadShells.leadWorkersAtom,
+  captainWorkersAtom: environmentThreadShells.captainWorkersAtom,
 });

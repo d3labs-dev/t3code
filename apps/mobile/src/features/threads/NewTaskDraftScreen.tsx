@@ -1,5 +1,5 @@
 import { createWorktreeWhileTyping } from "@t3tools/client-runtime/state/vcs";
-import { parseLeadCommand } from "@t3tools/shared/composerTrigger";
+import { parseCaptainCommand } from "@t3tools/shared/composerTrigger";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
@@ -88,6 +88,7 @@ import {
   useRemoteEnvironmentRuntime,
 } from "../../state/use-remote-environment-registry";
 import { useNewTaskFlow } from "./new-task-flow-provider";
+import { useNewTaskProjectScopes } from "./use-new-task-project-scopes";
 import {
   nextEnvironmentId,
   useHardwareKeyboardCommand,
@@ -212,7 +213,8 @@ export function NewTaskDraftScreen(props: {
   const currentRoute = useRoute();
   const flowKey = newTaskFlowKey(currentRoute);
   const { getShare, isLoading: isIncomingShareInboxLoading } = useIncomingShare();
-  const { projectScopes, selectedProject, selectedProjectKey, setProject } = flow;
+  const { selectedProject, selectedProjectKey, setProject } = flow;
+  const projectScopes = useNewTaskProjectScopes();
   // selectedProject falls back to the environment's first project; remember only a chosen one.
   const hasExplicitProject =
     selectedProject !== null &&
@@ -441,7 +443,13 @@ export function NewTaskDraftScreen(props: {
   const isImportingContext = flow.draftKey ? contextImports[flow.draftKey] === true : false;
   const isComposerInteractionLocked =
     isIncomingShareTransferPending || flow.submitting || isImportingContext;
-  const { environments, selectedEnvironmentId, switchEnvironment, switchingToEnvironmentId } = flow;
+  const {
+    environments,
+    machineLocked,
+    selectedEnvironmentId,
+    switchEnvironment,
+    switchingToEnvironmentId,
+  } = flow;
   const cycleEnvironment = () => {
     if (isComposerInteractionLocked) return true;
     const next = nextEnvironmentId(environments, switchingToEnvironmentId ?? selectedEnvironmentId);
@@ -449,7 +457,7 @@ export function NewTaskDraftScreen(props: {
     return true;
   };
   const cycleEnvironmentCommands =
-    isFocused && environments.length > 1 ? (["cycleHost"] as const) : [];
+    isFocused && environments.length > 1 && !machineLocked ? (["cycleHost"] as const) : [];
   useHardwareKeyboardCommand(cycleEnvironmentCommands, cycleEnvironment);
   const preventRemove =
     (isIncomingShareHoldingRoute && !isProjectPickerReturnActive) || flow.submitting;
@@ -692,12 +700,12 @@ export function NewTaskDraftScreen(props: {
       return null;
     }
     if (appAtomRegistry.get(composerContextImportsAtom)[draftKey]) return null;
-    const leadCommand = selectedEnvironmentServerConfig?.settings.leadsEnabled
-      ? parseLeadCommand(getComposerDraftSnapshot(draftKey).text)
+    const captainCommand = selectedEnvironmentServerConfig?.settings.captainsEnabled
+      ? parseCaptainCommand(getComposerDraftSnapshot(draftKey).text)
       : null;
-    if (leadCommand) {
-      updateComposerDraftSettings(draftKey, { lead: true });
-      setComposerDraftText(draftKey, leadCommand.prompt);
+    if (captainCommand) {
+      updateComposerDraftSettings(draftKey, { captain: true });
+      setComposerDraftText(draftKey, captainCommand.prompt);
     }
     const draft = getComposerDraftSnapshot(draftKey);
     const modelSelection =
@@ -805,7 +813,7 @@ export function NewTaskDraftScreen(props: {
       clearWorkspaceSelection: true,
       deferAttachmentCleanup: true,
     });
-    updateComposerDraftSettings(draftKey, { lead: undefined });
+    updateComposerDraftSettings(draftKey, { captain: undefined });
     // The outbox already holds the task; a kill before the debounced save would bring the draft back.
     void flushComposerDrafts().catch((error) => {
       console.warn("[composer-drafts] failed to persist a sent draft", error);
@@ -855,6 +863,7 @@ export function NewTaskDraftScreen(props: {
       label={selectedEnvironmentLabel}
       machineKind={resolveEnvironmentMachineKind(selectedEnvironmentServerConfig)}
       disabled={isComposerInteractionLocked}
+      locked={machineLocked}
       onChooseEnvironment={() => openContextPicker("NewTaskEnvironment")}
     />
   );
@@ -990,11 +999,17 @@ export function NewTaskDraftScreen(props: {
       <View className="min-w-0 shrink">
         <ComposerInlineControl
           accessibilityLabel={
-            showsOffline
-              ? gt`Choose environment, ${{ label: selectedEnvironmentLabel }}, Offline`
-              : environmentConnected
-                ? gt`Choose environment, ${{ label: selectedEnvironmentLabel }}, Connected`
-                : undefined
+            machineLocked
+              ? showsOffline
+                ? gt`${{ label: selectedEnvironmentLabel }}, ${{ status: gt({ context: "connection status" })`Offline` }}`
+                : environmentConnected
+                  ? gt`${{ label: selectedEnvironmentLabel }}, ${{ status: gt({ context: "connection status" })`Connected` }}`
+                  : undefined
+              : showsOffline
+                ? gt`Choose environment, ${{ label: selectedEnvironmentLabel }}, Offline`
+                : environmentConnected
+                  ? gt`Choose environment, ${{ label: selectedEnvironmentLabel }}, Connected`
+                  : undefined
           }
           chevronDirection="right"
           disabled={isComposerInteractionLocked}
@@ -1007,6 +1022,8 @@ export function NewTaskDraftScreen(props: {
           )}
           label={selectedEnvironmentLabel}
           maxWidth="100%"
+          static={machineLocked}
+          showChevron={!machineLocked}
           onPress={() => openContextPicker("NewTaskEnvironment")}
           suffix={
             showsOffline ? <ConnectionStatusDot state="error" pulse={false} size={6} /> : null

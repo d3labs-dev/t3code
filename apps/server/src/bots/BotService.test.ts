@@ -602,7 +602,7 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
           command.type,
           "threadId" in command ? command.threadId : null,
         ]),
-        [["thread.bot-lead.ensure", engineer.threadId]],
+        [["thread.bot-captain.ensure", engineer.threadId]],
       );
 
       const second = (yield* bots.create({ name: "Engineer", modelSelection })).bot;
@@ -656,7 +656,7 @@ it.effect("creates bots with unique slugs, one primary, an idle thread and seede
 );
 
 it.effect(
-  "makes each Bot's thread a lead and rewrites its AGENTS.md on start, without recreating a deleted folder",
+  "makes each Bot's thread a captain and rewrites its AGENTS.md on start, without recreating a deleted folder",
   () =>
     withBots((harness, bots) =>
       Effect.gen(function* () {
@@ -675,10 +675,10 @@ it.effect(
         yield* bots.start();
         assert.strictEqual(yield* fileSystem.readFileString(agentsPath), current);
         assert.isFalse(yield* fileSystem.exists(gone.folderPath));
-        // Bots made before their chats were leads become leads here.
+        // Bots made before their chats were captains become captains here.
         assert.deepStrictEqual(
           harness.dispatched.flatMap((command) =>
-            command.type === "thread.bot-lead.ensure" ? [command.threadId] : [],
+            command.type === "thread.bot-captain.ensure" ? [command.threadId] : [],
           ),
           [scout.threadId, gone.threadId],
         );
@@ -1016,7 +1016,7 @@ it.effect(
           blocking: false,
         });
         const replied = { latestRunCompletedAt: minute(10), lastVisitedAt: minute(5) };
-        // A Bot's chat is a lead, so its latest result is the last turn that showed the user something.
+        // A Bot's chat is a captain, so its latest result is the last turn that showed the user something.
         const quietAfterReplyAt = (minutes: number) => ({
           latestRunQuiet: true,
           lastResultAt: minute(minutes),

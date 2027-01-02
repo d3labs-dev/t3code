@@ -83,10 +83,19 @@ export function createImageCache<
     url: string | null,
     signal: AbortSignal,
   ): Promise<string | null> => {
-    await clearing;
+    // From before the wait: another clear can come during it, and holds for this image too.
     const startGeneration = generation;
     const startEnvironmentGeneration = environmentGeneration(target.environmentId);
+    const isCleared = () =>
+      startGeneration !== generation ||
+      startEnvironmentGeneration !== environmentGeneration(target.environmentId);
+    while (clearing) await clearing;
     await hydrate();
+    if (isCleared()) {
+      // The clear waits for the same read, and only then removes what it brought.
+      while (clearing) await clearing;
+      return peek(target);
+    }
     if (signal.aborted || url === null) return peek(target);
     const key = input.keyFor(target);
     if (input.isMissingImageUrl?.(url)) {
@@ -101,13 +110,7 @@ export function createImageCache<
     }
     try {
       const dataUrl = await input.load(url, signal);
-      if (
-        signal.aborted ||
-        startGeneration !== generation ||
-        startEnvironmentGeneration !== environmentGeneration(target.environmentId)
-      ) {
-        return peek(target);
-      }
+      if (signal.aborted || isCleared()) return peek(target);
       const entry =
         dataUrl === null ? Option.none() : input.decodeEntry(input.entryFor(target, url, dataUrl));
       if (Option.isSome(entry)) {

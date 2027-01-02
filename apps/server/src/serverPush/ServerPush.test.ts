@@ -254,7 +254,7 @@ function toolCall(
   };
 }
 
-/** What a Bot's chat, which is a lead, sends the user. */
+/** What a Bot's chat, which is a captain, sends the user. */
 const sentMessage = (threadId: ThreadId, runId: RunId, text: string, at: DateTime.Utc) =>
   toolCall(
     threadId,
@@ -337,10 +337,10 @@ const makeHarness = Effect.fn("makeHarness")(function* (baseDir: string) {
     }),
   );
 
-  // BotService makes every Bot's thread a lead for as long as the Bot exists.
+  // BotService makes every Bot's thread a captain for as long as the Bot exists.
   const shown = (shell: OrchestrationV2ThreadShell): OrchestrationV2ThreadShell =>
     bots.has(shell.id)
-      ? { ...shell, lead: { promotedAt: DateTime.formatIso(shell.createdAt), bot: true } }
+      ? { ...shell, captain: { promotedAt: DateTime.formatIso(shell.createdAt), bot: true } }
       : shell;
 
   const layer = ServerPush.layer.pipe(
@@ -576,7 +576,7 @@ describe("ServerPush", { concurrent: false }, () => {
               justNow,
             ),
           ]);
-          // A lead's own text never reaches the user, so a turn that sent nothing says nothing.
+          // A captain's own text never reaches the user, so a turn that sent nothing says nothing.
           harness.messages.set(silent, [
             assistantReply(silent, runId, "Checked the release. Nothing changed.", justNow),
           ]);

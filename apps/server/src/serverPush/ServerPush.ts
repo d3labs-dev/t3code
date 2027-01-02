@@ -20,7 +20,11 @@ import {
   type ServerPushDeviceRegistration,
   ServerPushDeviceRegistration as ServerPushDeviceRegistrationSchema,
 } from "@t3tools/contracts/serverPush";
-import { leadMayAnswer, subagentQuestion, subagentUserWait } from "@t3tools/shared/agentAwareness";
+import {
+  captainMayAnswer,
+  subagentQuestion,
+  subagentUserWait,
+} from "@t3tools/shared/agentAwareness";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import { awaitedBotTaskId } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
@@ -320,21 +324,21 @@ export const make = Effect.gen(function* () {
   const findBot = (threadId: ThreadId) =>
     Option.isNone(botStore) ? Effect.succeedNone : botStore.value.findByThreadId(threadId);
 
-  // A lead's threads alert as the lead, whose chat shows what they ask.
-  const leadByWaitingThread = new Map<ThreadId, ThreadId>();
-  const trackLeadThread = Effect.fnUntraced(function* (thread: OrchestrationV2ThreadShell) {
-    const leadId = thread.lineage.parentThreadId;
+  // A captain's threads alert as the captain, whose chat shows what they ask.
+  const captainByWaitingThread = new Map<ThreadId, ThreadId>();
+  const trackCaptainThread = Effect.fnUntraced(function* (thread: OrchestrationV2ThreadShell) {
+    const captainId = thread.lineage.parentThreadId;
     const waits = subagentUserWait(thread) !== null || subagentQuestion(thread) !== null;
-    if (leadId === null || (!waits && !leadByWaitingThread.delete(thread.id))) return;
-    if (waits) leadByWaitingThread.set(thread.id, leadId);
-    yield* enqueueThread(leadId);
+    if (captainId === null || (!waits && !captainByWaitingThread.delete(thread.id))) return;
+    if (waits) captainByWaitingThread.set(thread.id, captainId);
+    yield* enqueueThread(captainId);
   });
 
-  /** The newest thing a lead's thread waits on the user for, by the relay's rules. */
-  const readLeadThreadWait = Effect.fnUntraced(function* (lead: OrchestrationV2ThreadShell) {
-    if (lead.lead == null) return null;
+  /** The newest thing a captain's thread waits on the user for, by the relay's rules. */
+  const readCaptainThreadWait = Effect.fnUntraced(function* (captain: OrchestrationV2ThreadShell) {
+    if (captain.captain == null) return null;
     const waits = yield* Effect.forEach(
-      [...leadByWaitingThread].filter(([, leadId]) => leadId === lead.id),
+      [...captainByWaitingThread].filter(([, captainId]) => captainId === captain.id),
       ([threadId]) => threads.getThreadShell(threadId),
     );
     return (
@@ -344,7 +348,7 @@ export const make = Effect.gen(function* () {
           const question = subagentQuestion(thread);
           const wait =
             subagentUserWait(thread) ??
-            (question === null || leadMayAnswer(lead, question.createdAt)
+            (question === null || captainMayAnswer(captain, question.createdAt)
               ? null
               : { id: question.id, waitsForInput: true });
           return wait === null ? [] : [{ thread, wait }];
@@ -356,7 +360,7 @@ export const make = Effect.gen(function* () {
   });
 
   // The reply is null when the run ended without one, undefined when it could not be read, so the
-  // alert falls back to the status line. A lead replies only with what it sends.
+  // alert falls back to the status line. A captain replies only with what it sends.
   const readLastTurn = (shell: OrchestrationV2ThreadShell) =>
     shell.latestRunId === null
       ? Effect.succeed({ reply: undefined, reports: false })
@@ -370,7 +374,7 @@ export const make = Effect.gen(function* () {
           .pipe(
             Effect.map(({ messages, turnItems }) => ({
               reply:
-                (shell.lead == null
+                (shell.captain == null
                   ? messages.findLast(
                       (message) => message.role === "assistant" && !message.streaming,
                     )?.text
@@ -460,7 +464,7 @@ export const make = Effect.gen(function* () {
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
-    const childWait = Option.isSome(thread) ? yield* readLeadThreadWait(thread.value) : null;
+    const childWait = Option.isSome(thread) ? yield* readCaptainThreadWait(thread.value) : null;
     const snapshot = (shown: typeof thread) =>
       resolveAgentAwarenessRelayPublishSnapshot({
         environmentId,
@@ -557,7 +561,7 @@ export const make = Effect.gen(function* () {
     // `announced` differs from the card's `state` when a Bot answers while older work is open.
     const { thread, waiting, state, announced, waitRequestId, bot, botReply } =
       yield* resolveThreadState(threadId);
-    if (Option.isSome(thread)) yield* trackLeadThread(thread.value);
+    if (Option.isSome(thread)) yield* trackCaptainThread(thread.value);
     const latestRunId = Option.isSome(thread) ? thread.value.latestRunId : null;
     const previous = states.get(threadId);
     if (isTerminalState(state) && previous === undefined) {

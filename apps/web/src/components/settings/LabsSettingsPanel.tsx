@@ -69,7 +69,7 @@ function HiddenSettingsSection() {
         ) : null
       }
     >
-      <LeadsRow />
+      <CaptainsRow />
       <FoldBackgroundUpdatesRow />
     </SettingsSection>
   );
@@ -126,7 +126,7 @@ function ThreadGroupsRow() {
   );
 }
 
-function LeadsRow() {
+function CaptainsRow() {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
@@ -134,15 +134,31 @@ function LeadsRow() {
   return (
     <SettingsRow
       serverScoped
-      {...searchableSetting("leads")}
-      settingKeys={["leadsEnabled"]}
-      description={gt`Let one thread run your other threads for you.`}
+      {...searchableSetting("captains")}
+      settingKeys={["captainsEnabled"]}
+      description={
+        <>
+          {gt`Let one thread run your other threads for you.`}{" "}
+          <T>
+            Inspired by{" "}
+            <a
+              className="underline underline-offset-2 hover:text-foreground"
+              href="https://docs.capy.ai/captains"
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              Captains in Capy
+            </a>
+            .
+          </T>
+        </>
+      }
       control={
         <ScopedSwitch
-          settingKeys={["leadsEnabled"]}
-          checked={settings.leadsEnabled}
-          onCheckedChange={(checked) => updateSettings({ leadsEnabled: Boolean(checked) })}
-          aria-label={gt`T3 Leads`}
+          settingKeys={["captainsEnabled"]}
+          checked={settings.captainsEnabled}
+          onCheckedChange={(checked) => updateSettings({ captainsEnabled: Boolean(checked) })}
+          aria-label={gt`T3 Captains`}
         />
       }
     />
