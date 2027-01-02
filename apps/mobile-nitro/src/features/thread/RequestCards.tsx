@@ -642,11 +642,14 @@ const COMPOSER_RESERVE = 96;
 const MIN_CARD_HEIGHT = 200;
 
 /** Re-renders on every frame of the nav bar and keyboard animations, so call it from a thin wrapper. */
-export function useCardMaxHeight() {
+export function useCardMaxHeight(rowsAroundCard = 0) {
   const { height } = useScreenSize();
   const insets = useSafeArea("top");
   const covered = useBottomInset() + useKeyboardInset();
-  return Math.max(MIN_CARD_HEIGHT, height - insets.top - covered - COMPOSER_RESERVE);
+  return Math.max(
+    MIN_CARD_HEIGHT,
+    height - insets.top - covered - COMPOSER_RESERVE - rowsAroundCard,
+  );
 }
 
 /**
