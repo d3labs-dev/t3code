@@ -13,23 +13,17 @@ const MAX_IDLE_PAGES_PER_UPDATE = 8;
 
 type ListedThread = Pick<EnvironmentThreadShell, "environmentId" | "id" | "settledOverride"> &
   Parameters<typeof isThreadRunWorking>[0] &
-  Parameters<typeof effectiveSnoozed>[0] & {
-    readonly source: Pick<EnvironmentThreadShell["source"], "pendingRequests">;
-  };
+  Parameters<typeof effectiveSnoozed>[0];
 
 interface SeenThread {
   readonly environmentId: EnvironmentId;
   readonly working: boolean;
   readonly runId: string | null;
   readonly finished: boolean;
-  readonly requestId: string | null;
 }
 
-const newestRequestId = (thread: ListedThread) => thread.source.pendingRequests.at(-1)?.id ?? null;
-
 /**
- * The listed threads that stopped working or asked something new since `seen`, and the next
- * `seen`. Threads waiting on the user come first, then the newest.
+ * The listed threads that stopped working since `seen`, newest first, and the next `seen`.
  * An environment's first rows are never returned: at launch that is every row. A finished row that
  * joins them later started and finished since, and one that leaves the list keeps its last state.
  */
@@ -50,18 +44,14 @@ export function threadsThatWentIdle(
     const working = isThreadRunWorking(thread);
     const runId = thread.latestRun?.runId ?? null;
     const finished = (thread.latestRun?.completedAt ?? null) !== null;
-    const requestId = newestRequestId(thread);
     const previous = seen.get(key);
-    next.set(key, { environmentId: thread.environmentId, working, runId, finished, requestId });
+    next.set(key, { environmentId: thread.environmentId, working, runId, finished });
     if (working) continue;
     // A run can start, or resume from a pause, and finish between two updates.
     const unchanged =
       previous === undefined
         ? !finished || !listed.has(thread.environmentId)
-        : !previous.working &&
-          previous.runId === runId &&
-          previous.finished === finished &&
-          (requestId === null || previous.requestId === requestId);
+        : !previous.working && previous.runId === runId && previous.finished === finished;
     if (unchanged) continue;
     if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now })) continue;
     idle.push(thread);
@@ -70,19 +60,15 @@ export function threadsThatWentIdle(
   return {
     seen: next,
     idle: idle
-      .sort(
-        (left, right) =>
-          Number(newestRequestId(right) !== null) - Number(newestRequestId(left) !== null) ||
-          finishedAt(right).localeCompare(finishedAt(left)),
-      )
+      .sort((left, right) => finishedAt(right).localeCompare(finishedAt(left)))
       .slice(0, MAX_IDLE_PAGES_PER_UPDATE)
       .map((thread) => ({ environmentId: thread.environmentId, threadId: thread.id })),
   };
 }
 
 /**
- * Calls `save` for each listed thread as it stops working or asks the user something, whatever
- * screen shows, so its latest page is on the device before the user opens it. Returns the stop.
+ * Calls `save` for each listed thread as it stops working, whatever screen shows, so its latest
+ * page is on the device before the user opens it. Returns the stop.
  */
 export function startIdleThreadPageSaver(input: {
   readonly registry: AtomRegistry.AtomRegistry;

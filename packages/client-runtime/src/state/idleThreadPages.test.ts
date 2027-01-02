@@ -30,7 +30,6 @@ function thread(
     hasPendingApprovals: options.hasPendingApprovals ?? false,
     hasPendingUserInput: false,
     interactionMode: "default" as const,
-    source: { pendingRequests: [] },
     settledOverride: options.settled ? ("settled" as const) : null,
     snoozedUntil: options.snoozedUntil ?? null,
     latestRun: {
