@@ -12,7 +12,8 @@ export default Effect.gen(function* () {
       json_set(payload_json, ${`$.${to}`}, json(payload_json -> ${`$.${from}`})),
       ${`$.${from}`}
     )
-    WHERE ${rows} AND json_type(payload_json, ${`$.${from}`}) IS NOT NULL
+    WHERE ${rows} AND json_valid(payload_json)
+      AND json_type(payload_json, ${`$.${from}`}) IS NOT NULL
   `;
 
   for (const [from, to] of [
@@ -42,7 +43,8 @@ export default Effect.gen(function* () {
   yield* sql`
     UPDATE orchestration_events
     SET payload_json = json_set(payload_json, '$.id', ${captainId(sql`payload_json ->> '$.id'`)})
-    WHERE ${markerEvents} AND payload_json ->> '$.id' LIKE 'turn-item:lead-role:%'
+    WHERE ${markerEvents} AND json_valid(payload_json)
+      AND payload_json ->> '$.id' LIKE 'turn-item:lead-role:%'
   `;
   yield* renameKey(
     "orchestration_v2_projection_turn_items",
@@ -54,7 +56,7 @@ export default Effect.gen(function* () {
     UPDATE orchestration_v2_projection_turn_items
     SET turn_item_id = ${captainId(sql`turn_item_id`)},
       payload_json = json_set(payload_json, '$.id', ${captainId(sql`turn_item_id`)})
-    WHERE ${markers} AND turn_item_id LIKE 'turn-item:lead-role:%'
+    WHERE ${markers} AND json_valid(payload_json) AND turn_item_id LIKE 'turn-item:lead-role:%'
   `;
 
   // Clients resume saved copies from a cursor and would keep the old names. A cursor from a run

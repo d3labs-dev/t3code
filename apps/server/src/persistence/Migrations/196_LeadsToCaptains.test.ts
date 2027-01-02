@@ -93,3 +93,71 @@ it.effect("turns saved leads, their chat markers and their events into captains"
     assert.equal(run?.last, 5);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
+
+it.effect("leaves damaged rows as they were and converts the good ones beside them", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: 195 });
+    const markerOf = (id: string) => `turn-item:lead-role:${id}`;
+    const rows = {
+      good: {
+        thread: JSON.stringify({ lead: { promotedAt: at } }),
+        marker: JSON.stringify({ id: markerOf("good"), leadThread: { taken: true } }),
+      },
+      damaged: { thread: '{"lead":{"promotedAt":', marker: '{"leadThread":{"taken":' },
+    };
+    for (const [id, { thread, marker }] of Object.entries(rows)) {
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_threads (thread_id, project_id, title,
+          default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json)
+        VALUES (${id}, 'project', ${id}, 'codex', 'full-access', 'default', ${at}, ${at}, ${thread})
+      `;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_turn_items (turn_item_id, thread_id, ordinal, type,
+          status, updated_at, payload_json)
+        VALUES (${markerOf(id)}, ${id}, 1, 'system_notice', 'completed', ${at}, ${marker})
+      `;
+      yield* sql`
+        INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version,
+          event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version)
+        VALUES
+          (${`${id}-thread`}, 'thread', ${id}, 1, 'thread.tags-updated', ${at}, 'user', ${thread}, '{}', 2),
+          (${`${id}-marker`}, 'thread', ${id}, 2, 'turn-item.updated', ${at}, 'user', ${marker}, '{}', 2)
+      `;
+    }
+
+    yield* runMigrations();
+
+    const captain = JSON.stringify({ captain: { promotedAt: at } });
+    const captainMarker = JSON.stringify({
+      id: "turn-item:captain-role:good",
+      captainThread: { taken: true },
+    });
+    assert.deepEqual(
+      yield* sql`SELECT thread_id AS id, payload_json AS payload
+        FROM orchestration_v2_projection_threads ORDER BY id`,
+      [
+        { id: "damaged", payload: rows.damaged.thread },
+        { id: "good", payload: captain },
+      ],
+    );
+    assert.deepEqual(
+      yield* sql`SELECT turn_item_id AS id, payload_json AS payload
+        FROM orchestration_v2_projection_turn_items ORDER BY thread_id`,
+      [
+        { id: markerOf("damaged"), payload: rows.damaged.marker },
+        { id: "turn-item:captain-role:good", payload: captainMarker },
+      ],
+    );
+    assert.deepEqual(
+      yield* sql`SELECT event_id AS id, payload_json AS payload
+        FROM orchestration_events ORDER BY id`,
+      [
+        { id: "damaged-marker", payload: rows.damaged.marker },
+        { id: "damaged-thread", payload: rows.damaged.thread },
+        { id: "good-marker", payload: captainMarker },
+        { id: "good-thread", payload: captain },
+      ],
+    );
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
