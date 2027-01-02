@@ -189,17 +189,16 @@ export function CaptainQuestionCard(props: {
   );
 }
 
-// The asker's row above the card, and some of the chat: HybridKeyboardInsetView stops making room
-// for the composer and its cards once they fill all but 48 pt of the chat.
-const CAPTAIN_ROWS_RESERVE = 96;
+// The row with the asker's name above the card, and the gap between them.
+const TITLE_ROW_RESERVE = 40;
 
 /** Re-renders on every frame of the nav bar and keyboard animations, so it holds nothing else. */
 function ScreenBoundCard(props: { readonly children: ReactNode }) {
   const theme = useTheme();
-  const maxHeight = useCardMaxHeight(CAPTAIN_ROWS_RESERVE);
+  const maxHeight = useCardMaxHeight(TITLE_ROW_RESERVE);
   return (
     <View
-      layout={{ padding: 16, borderWidth: 1, maxHeight }}
+      layout={{ padding: 16, borderWidth: 1, maxHeight, flexShrink: 1 }}
       style={{ background: theme.cardAlt, cornerRadius: 20, borderColor: theme.border }}
     >
       {props.children}

@@ -767,6 +767,8 @@ export const Composer = memo(function Composer(props: {
   readonly workspaceMissing?: boolean;
   /** Shown above the draft, like apps/mobile's new-task context controls. */
   readonly accessory?: React.ReactNode;
+  /** The accessory gives up height as the draft grows. */
+  readonly accessoryShrinks?: boolean;
   readonly onFocusChange?: (focused: boolean) => void;
   /** Runs on each edit of the message. */
   readonly onEdit?: () => void;
@@ -2297,8 +2299,10 @@ export const Composer = memo(function Composer(props: {
       right: sides.right + 12,
       bottom: composerBottom,
       gap: 6,
+      // HybridKeyboardInsetView stops making room in the chat for a composer that nearly fills it.
+      ...(props.accessoryShrinks ? { maxHeight: "90%" as const } : {}),
     }),
-    [sides.left, sides.right, composerBottom],
+    [sides.left, sides.right, composerBottom, props.accessoryShrinks],
   );
   const pillContainerLayout = useMemo(
     () => ({

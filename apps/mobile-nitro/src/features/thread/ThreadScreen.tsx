@@ -149,6 +149,7 @@ import { resumeThreadRun, stopThread, useThreadRunControls } from "../../state/t
 import { type PendingThreadMessage, threadPendingMessageAtom } from "../../state/threadOutbox.ts";
 import {
   captainRequestThreadsAtom,
+  shownCaptainRequestAtom,
   composerSettingsAtom,
   environmentProjects,
   environmentThreadDetails,
@@ -426,6 +427,11 @@ const sameIds = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) =>
   (left.length === right.length && left.every((id, index) => id === right[index]));
 
 const NO_REQUEST_THREADS_ATOM = Atom.make<ReadonlyArray<EnvironmentThreadShell>>([]);
+const NO_SHOWN_REQUEST_ATOM = Atom.make<Atom.Type<ReturnType<typeof shownCaptainRequestAtom>>>({
+  index: 0,
+  request: undefined,
+  folded: false,
+});
 const NO_EXPANDED_ROWS: ReadonlyArray<string> = [];
 const NO_APPROVALS: ReadonlyArray<never> = [];
 
@@ -695,6 +701,10 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const isCaptain = shell?.captain != null;
   const captainRequestThreads = useAtomValue(
     isCaptain ? captainRequestThreadsAtom(threadRef) : NO_REQUEST_THREADS_ATOM,
+  );
+  const showsCaptainQuestion = useAtomValue(
+    isCaptain && userInput === null ? shownCaptainRequestAtom(threadRef) : NO_SHOWN_REQUEST_ATOM,
+    ({ request }) => request?.kind === "question",
   );
   const counts =
     shell === null
@@ -1688,6 +1698,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             workspaceMissing={missingWorkspace !== null}
             run={composerRun}
             accessory={composerAccessory}
+            accessoryShrinks={showsCaptainQuestion}
           />
         )}
       </KeyboardInset>

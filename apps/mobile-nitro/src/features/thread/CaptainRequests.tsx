@@ -112,7 +112,7 @@ export function CaptainRequests(props: {
   const pick = (next: number, fold = false) =>
     pickCaptainRequest(appAtomRegistry, props.threadRef, requests[next]!.key, fold);
   return (
-    <View layout={{ gap: 4 }}>
+    <View layout={{ gap: 4, flexShrink: 1 }}>
       <View layout={{ flexDirection: "row", alignItems: "center", minHeight: 36, paddingLeft: 4 }}>
         <Pressable
           disabled={own}
