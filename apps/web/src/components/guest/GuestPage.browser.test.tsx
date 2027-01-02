@@ -1,4 +1,10 @@
-import { GuestShareId, MessageId, RunId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import {
+  GuestShareId,
+  MessageId,
+  RunId,
+  RuntimeRequestId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
 import {
   GUEST_COMMAND_OUTPUT_ROUTE,
   GUEST_HISTORY_ROUTE,
@@ -115,6 +121,15 @@ const items: ReadonlyArray<OrchestrationV2TurnItem> = [
     inputIntent: "turn_start",
     text: "Continue where you left off.",
     attachments: [],
+  },
+  {
+    ...itemBase("secret", 5),
+    status: "waiting",
+    completedAt: null,
+    type: "secret_request",
+    label: "Stripe test key",
+    reason: "",
+    requestId: RuntimeRequestId.make("secret"),
   },
 ];
 
@@ -235,6 +250,9 @@ describe("GuestPage", () => {
       );
     // Guests cannot act on the thread, so no control offers to.
     expect(screen.container.querySelector('[aria-label="Fork from this response"]')).toBeNull();
+    await expect
+      .element(screen.getByText("Stripe test key · Waiting for an answer in the original thread"))
+      .toBeVisible();
     expect(socket).not.toHaveBeenCalled();
     // The composer names the thread's model, as the owner's does, with nothing to pick.
     await expect.element(screen.getByLabelText("Model: GPT-5.4")).toBeVisible();

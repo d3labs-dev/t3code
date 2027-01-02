@@ -213,7 +213,7 @@ export class BotService extends Context.Service<
       readonly includeCodingThreads?: boolean | undefined;
     }) => Effect.Effect<{ readonly matches: ReadonlyArray<BotHistoryMatch> }, BotError>;
     /**
-     * Makes every Bot's thread a lead and rewrites its AGENTS.md to the current template, then
+     * Makes every Bot's thread a captain and rewrites its AGENTS.md to the current template, then
      * starts the reactor: it notifies Bots a person mentions, and blocks tasks whose runs stop
      * short, including runs that ended while it was stopped.
      */
@@ -545,14 +545,14 @@ const make = Effect.gen(function* () {
 
   const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
-  const makeLead = (threadId: ThreadId) =>
+  const makeCaptain = (threadId: ThreadId) =>
     threads
       .dispatch({
-        type: "thread.bot-lead.ensure",
-        commandId: CommandId.make(`bot-lead:${threadId}`),
+        type: "thread.bot-captain.ensure",
+        commandId: CommandId.make(`bot-captain:${threadId}`),
         threadId,
       })
-      .pipe(Effect.mapError(failed("Couldn't make the Bot's thread a lead.")));
+      .pipe(Effect.mapError(failed("Couldn't make the Bot's thread a captain.")));
 
   // Each sync sends the whole list it read, so one that read earlier must not land later.
   const awaitedTasksLock = yield* Semaphore.make(1);
@@ -840,7 +840,7 @@ const make = Effect.gen(function* () {
         creationSource: "server",
       })
       .pipe(Effect.mapError(failed("Couldn't start the Bot's thread.")));
-    yield* makeLead(launched.threadId);
+    yield* makeCaptain(launched.threadId);
 
     const bot: BotRecord = {
       id: botId,
@@ -1279,7 +1279,7 @@ const make = Effect.gen(function* () {
         creationSource: "server",
       })
       .pipe(Effect.mapError(failed("Couldn't start the Bot's new thread.")));
-    yield* makeLead(launched.threadId);
+    yield* makeCaptain(launched.threadId);
     yield* store
       .moveThread({
         botId: bot.id,
@@ -2045,7 +2045,7 @@ const make = Effect.gen(function* () {
     yield* Effect.forEach(
       all,
       (bot) =>
-        makeLead(bot.threadId).pipe(
+        makeCaptain(bot.threadId).pipe(
           Effect.andThen(folders.writeAgentsFile(bot)),
           Effect.catch((cause) =>
             Effect.logWarning("Couldn't bring a Bot up to date.", { botId: bot.id, cause }),

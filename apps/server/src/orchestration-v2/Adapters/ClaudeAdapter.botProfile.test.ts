@@ -65,7 +65,7 @@ const makeOptions = (botProfile?: BotHarnessProfile) =>
     environment: { HOME: "/home/me" },
     mcpServers: { linear: LINEAR_MCP_SERVER, "t3-code": T3_MCP_SERVER },
     toolSearchOverride: "true",
-    ...(botProfile === undefined ? {} : { botProfile, lead: true }),
+    ...(botProfile === undefined ? {} : { botProfile, captain: true }),
   });
 
 describe("ClaudeAdapter bot harness profile", () => {
@@ -80,7 +80,7 @@ describe("ClaudeAdapter bot harness profile", () => {
     assert.notProperty(options.settings, "idleCompaction");
   });
 
-  it("runs a custom-prompt bot lead on ToolSearch, its skills, the user's MCP servers and forwarded auth", () => {
+  it("runs a custom-prompt bot captain on ToolSearch, its skills, the user's MCP servers and forwarded auth", () => {
     const options = makeOptions(BOT_PROFILE);
     assert.deepEqual(options.systemPrompt, {
       type: "custom",

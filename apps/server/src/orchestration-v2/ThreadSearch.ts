@@ -1,3 +1,4 @@
+import * as ProgressBuffer from "./ProgressBuffer.ts";
 import { graphemeBounds } from "@t3tools/shared/graphemes";
 
 import { IsoDateTime, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -139,12 +140,12 @@ const ThreadMessageRow = SearchRow.mapFields(Struct.omit(["projectId", "hasSearc
   Struct.assign({ createdBy: Schema.Literals(["user", "agent"]) }),
 );
 
-const LeadMessagesRequest = Schema.Struct({
+const CaptainMessagesRequest = Schema.Struct({
   projectIds: Schema.NullOr(TokenList),
   excludedThreadIds: TokenList,
   threadIds: Schema.optionalKey(TokenList),
 });
-const LeadMessageRow = Schema.Struct({
+const CaptainMessageRow = Schema.Struct({
   itemId: Schema.String,
   threadId: ThreadId,
   projectId: ProjectId,
@@ -508,14 +509,14 @@ const shownMessageCondition = (
   -- Answers to an agent's question show inside its question card, where
   -- neither find nor a jump can reach them.
   messages.message_id NOT LIKE 'async-answer:%'
-  -- What a lead writes is hidden from the user, so a hit there would show text they never
-  -- saw. leadMessagesQuery reads what it sent them.
+  -- What a captain writes is hidden from the user, so a hit there would show text they never
+  -- saw. captainMessagesQuery reads what it sent them.
   AND NOT (
     messages.role = 'assistant'
     AND EXISTS (
-      SELECT 1 FROM orchestration_v2_projection_threads AS lead
-      WHERE lead.thread_id = messages.thread_id
-        AND messages.created_at >= json_extract(lead.payload_json, '$.lead.promotedAt')
+      SELECT 1 FROM orchestration_v2_projection_threads AS captain
+      WHERE captain.thread_id = messages.thread_id
+        AND messages.created_at >= json_extract(captain.payload_json, '$.captain.promotedAt')
     )
   )
   -- Nor can they reach a rolled-back turn, or a message of a stopped turn
@@ -814,14 +815,14 @@ export const threadHandoffHitsQuery = (
   LIMIT ${MESSAGE_HIT_LIMIT}
 `;
 
-// How many of the newest messages leads sent a search reads. They sit in tool items, outside
-// the message indexes, and only leads have them.
-const LEAD_MESSAGE_LIMIT = 1000;
+// How many of the newest messages captains sent a search reads. They sit in tool items, outside
+// the message indexes, and only captains have them.
+const CAPTAIN_MESSAGE_LIMIT = 1000;
 
-/** What leads told the user. The item index passes over every other item without its payload. */
-const leadMessagesQuery = (
+/** What captains told the user. The item index passes over every other item without its payload. */
+const captainMessagesQuery = (
   sql: SqlClient.SqlClient,
-  { projectIds, excludedThreadIds, threadIds }: typeof LeadMessagesRequest.Encoded,
+  { projectIds, excludedThreadIds, threadIds }: typeof CaptainMessagesRequest.Encoded,
 ) => sql`
   SELECT
     item.turn_item_id AS "itemId",
@@ -838,8 +839,8 @@ const leadMessagesQuery = (
     ON runs.run_id = item.run_id
   WHERE ${searchableThreadCondition(sql, "threads")}
     AND (
-      json_type(threads.payload_json, '$.lead') = 'object'
-      OR json_type(threads.payload_json, '$.leadEndedAt') = 'text'
+      json_type(threads.payload_json, '$.captain') = 'object'
+      OR json_type(threads.payload_json, '$.captainEndedAt') = 'text'
     )
     AND projects.deleted_at IS NULL
     ${projectIds === null ? sql`` : sql`AND threads.project_id IN (SELECT value FROM json_each(${projectIds}))`}
@@ -858,7 +859,7 @@ const leadMessagesQuery = (
       OR json_extract(item.payload_json, '$.toolName') = 'execute'
     )
   ORDER BY item.updated_at DESC
-  LIMIT ${LEAD_MESSAGE_LIMIT}
+  LIMIT ${CAPTAIN_MESSAGE_LIMIT}
 `;
 
 const LatestUserMessageRow = Schema.Struct({
@@ -1103,10 +1104,10 @@ export const make = Effect.gen(function* () {
     execute: (request) => threadHandoffHitsQuery(sql, request),
   });
 
-  const leadMessages = SqlSchema.findAll({
-    Request: LeadMessagesRequest,
-    Result: LeadMessageRow,
-    execute: (request) => leadMessagesQuery(sql, request),
+  const captainMessages = SqlSchema.findAll({
+    Request: CaptainMessagesRequest,
+    Result: CaptainMessageRow,
+    execute: (request) => captainMessagesQuery(sql, request),
   });
 
   const threadOpens = SqlSchema.findAll({
@@ -1203,8 +1204,8 @@ export const make = Effect.gen(function* () {
   );
 
   const read = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    sql.withTransaction(effect).pipe(
-      NodeSqliteClient.readOnly,
+    ProgressBuffer.flush(sql).pipe(
+      Effect.andThen(sql.withTransaction(effect).pipe(NodeSqliteClient.readOnly)),
       Effect.mapError(
         (cause) =>
           new ThreadSearchError({
@@ -1245,7 +1246,7 @@ export const make = Effect.gen(function* () {
           projectIds: input.projectIds,
           excludedThreadIds: [...(input.excludedThreadIds ?? [])],
         };
-        const sent = yield* leadMessages(scope);
+        const sent = yield* captainMessages(scope);
         return [
           ...(yield* searchRows({ ...messageSearch, ...scope })),
           ...sent.flatMap((row): ReadonlyArray<typeof SearchRow.Type> => {
@@ -1670,7 +1671,7 @@ export const make = Effect.gen(function* () {
           shortSpellings: handoffSearch.shortSpellings,
           threadIds,
         });
-        const sent = yield* leadMessages({ projectIds: null, excludedThreadIds: [], threadIds });
+        const sent = yield* captainMessages({ projectIds: null, excludedThreadIds: [], threadIds });
         return [
           ...indexed,
           ...handoffs,

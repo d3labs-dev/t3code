@@ -41,7 +41,7 @@ import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./time
 import {
   MESSAGE_HEADING_LEVEL,
   MessageAuthorHeading,
-  LeadTimelineContext,
+  CaptainTimelineContext,
 } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -173,7 +173,7 @@ export function SentMessageTimelineRow({
 }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
-  const isReply = use(LeadTimelineContext);
+  const isReply = use(CaptainTimelineContext);
   const readAloudId = `${ctx.routeThreadKey}:${row.id}`;
 
   return (

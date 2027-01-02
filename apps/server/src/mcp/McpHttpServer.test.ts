@@ -7,6 +7,7 @@ import { EnvironmentId, EventId, ProjectId, ThreadId } from "@t3tools/contracts/
 import { DeviceId } from "@t3tools/contracts/device";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { PreviewTabId } from "@t3tools/contracts/preview";
+import type { PreviewAutomationRequest } from "@t3tools/contracts/previewAutomation";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -21,6 +22,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
@@ -66,7 +68,7 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
-import { LEAD_TOOL_REFUSAL, LEAD_TOOLS } from "./leadTools.ts";
+import { CAPTAIN_TOOL_REFUSAL, CAPTAIN_TOOLS } from "./captainTools.ts";
 import * as McpClientInput from "./McpClientInput.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -233,11 +235,11 @@ const serveSnapshots = (clientId: string, result: unknown) =>
   Effect.gen(function* () {
     const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
     const connected = yield* Deferred.make<void>();
-    const inputs: Array<unknown> = [];
+    const requests: PreviewAutomationRequest[] = [];
     const events = yield* broker.connect({ clientId, environmentId });
     yield* Stream.runForEach(events, (event) => {
       if (event.type === "connected") return Deferred.succeed(connected, undefined);
-      inputs.push(event.request.input);
+      requests.push(event.request);
       return broker.respond({
         clientId,
         connectionId: event.connectionId,
@@ -247,7 +249,7 @@ const serveSnapshots = (clientId: string, result: unknown) =>
       });
     }).pipe(Effect.forkScoped);
     yield* Deferred.await(connected);
-    return inputs;
+    return requests;
   });
 
 /** Records every span and the order spans start and end in, by span ID. */
@@ -578,11 +580,11 @@ it.effect("advertises the compact input schema for every registered tool", () =>
 it.effect("checks each preview_act action against that action's own input", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const inputs = yield* serveSnapshots("mcp-act-client", {});
+      const requests = yield* serveSnapshots("mcp-act-client", {});
 
       const missingKey = yield* callTool("preview_act", { action: "press" });
       expect(missingKey.isError).toBe(true);
-      expect(inputs).toEqual([]);
+      expect(requests).toEqual([]);
 
       const click = yield* callTool("preview_act", {
         action: "click",
@@ -590,10 +592,16 @@ it.effect("checks each preview_act action against that action's own input", () =
         key: "Enter",
       });
       expect(click.isError).toBe(false);
-      expect(inputs[0]).toEqual({ locator: "text=Send" });
+      expect(requests[0]?.input).toEqual({ locator: "text=Send" });
 
       yield* callTool("preview_act", { action: "type", selector: "#name", text: "Ada" });
-      expect(inputs.at(-2)).toEqual({ selector: "#name", text: "Ada" });
+      expect(requests.at(-2)?.input).toEqual({ selector: "#name", text: "Ada" });
+
+      yield* callTool("preview_act", { action: "press", key: "Enter", timeoutMs: 2_000 });
+      expect(requests.at(-2)).toMatchObject({ operation: "press", timeoutMs: 2_000 });
+
+      yield* callTool("preview_act", { action: "scroll", deltaY: 200, timeoutMs: 30_000 });
+      expect(requests.at(-2)).toMatchObject({ operation: "scroll", timeoutMs: 30_000 });
     }),
   ).pipe(Effect.provide(layerTest)),
 );
@@ -703,6 +711,15 @@ it.effect(
     }).pipe(Effect.provide(layerRecordingTools(calls)));
   },
 );
+
+it("states the t3_thread_search result cap in text the model can see", () => {
+  const tool = ThreadToolkit.tools.t3_thread_search;
+  const schema = advertisedJsonSchema(tool) as {
+    properties: { limit: { description?: string } };
+  };
+  // Codex before 0.180 hides `minimum` and `maximum` from the model.
+  expect(`${tool.description} ${schema.properties.limit.description ?? ""}`).toMatch(/\b50\b/);
+});
 
 it.effect("bounds large ARIA trees without dropping every server locator", () =>
   Effect.scoped(
@@ -1177,6 +1194,112 @@ it.effect("runs work after a written tool reply, never after a cancelled call's 
       expect((yield* call(3, false)).text).toContain('"ok":true');
       yield* Deferred.await(written);
       expect(ran).toEqual([{ hold: false, replyWritten: true }]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("reports progress while a long tool call runs on either protocol", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const registryContext = yield* Layer.build(layerSessionRegistry);
+      const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+      const issued = yield* registry.issue({
+        threadId: ThreadId.make("thread-provider"),
+        providerInstanceId: ProviderInstanceId.make("cursor"),
+        capabilities: new Set(["orchestration"]),
+      });
+      const started = yield* Queue.unbounded<void>();
+      const WaitToolkit = Toolkit.make(
+        Tool.make("wait", {
+          description: "Waits for the user.",
+          success: Schema.Struct({ ok: Schema.Boolean }),
+        }),
+      );
+      const layerServer = McpHttpServer.layerMcpTransport(
+        McpHttpServer.toolkitRegistration(
+          WaitToolkit,
+          McpToolAccess.toLayer(WaitToolkit, {
+            wait: McpToolAccess.reads(() =>
+              Queue.offer(started, undefined).pipe(
+                Effect.andThen(Effect.sleep("75 seconds")),
+                Effect.as({ ok: true }),
+              ),
+            ),
+          }),
+        ),
+      ).pipe(
+        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(Layer.succeedContext(registryContext)),
+      );
+      yield* HttpRouter.serve(layerServer, {
+        disableListenLog: true,
+        disableLogger: true,
+      }).pipe(Layer.build);
+      const httpClient = yield* HttpClient.HttpClient;
+      const post = (message: object, headers: Record<string, string> = {}) =>
+        httpClient.post("/mcp", {
+          headers: {
+            accept: "application/json, text/event-stream",
+            authorization: issued.config.authorizationHeader,
+            ...headers,
+          },
+          body: HttpBody.text(JSON.stringify({ jsonrpc: "2.0", ...message }), "application/json"),
+        });
+      const initialize = yield* post({
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "mcp-test", version: "1.0.0" },
+        },
+      });
+      const progress = (value: number) => ({
+        method: "notifications/progress",
+        params: { progressToken: 0, progress: value },
+      });
+
+      // Effect carries request metadata differently on each protocol. Token 0 is valid.
+      const clients: ReadonlyArray<readonly [Record<string, string>, object]> = [
+        [
+          {
+            "mcp-session-id": initialize.headers["mcp-session-id"]!,
+            "mcp-protocol-version": "2025-06-18",
+          },
+          {},
+        ],
+        [
+          { "mcp-method": "tools/call", "mcp-name": "wait", "mcp-protocol-version": "2026-07-28" },
+          {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        ],
+      ];
+      for (const [headers, meta] of clients) {
+        const pending = yield* post(
+          {
+            id: 2,
+            method: "tools/call",
+            params: { name: "wait", arguments: {}, _meta: { ...meta, progressToken: 0 } },
+          },
+          headers,
+        ).pipe(
+          Effect.flatMap((response) => response.text),
+          Effect.forkScoped,
+        );
+        yield* Queue.take(started);
+        yield* TestClock.adjust("75 seconds");
+        const messages = (yield* Fiber.join(pending))
+          .split("\n")
+          .filter((line) => line !== "")
+          .map((line) => JSON.parse(line.replace(/^data: /u, "")) as unknown);
+        expect(messages).toMatchObject([
+          progress(1),
+          progress(2),
+          { id: 2, result: { structuredContent: { ok: true } } },
+        ]);
+      }
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -2065,14 +2188,14 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
             capabilities: new Set([
               "orchestration",
               "device",
-              ...(name === "leadToken" ? (["lead"] as const) : []),
+              ...(name === "captainToken" ? (["captain"] as const) : []),
             ]),
           })
           .pipe(Effect.map((issued) => issued.config.authorizationHeader.slice("Bearer ".length)));
       const deferringToken = yield* issueFor("deferringToken");
       const proxyToken = yield* issueFor("proxyToken");
       const otherToken = yield* issueFor("otherToken");
-      const leadToken = yield* issueFor("leadToken");
+      const captainToken = yield* issueFor("captainToken");
       const tool = (name: string, description: string) =>
         Tool.make(name, {
           description,
@@ -2259,17 +2382,17 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         "schedule_task",
         "small_budget_tool",
       ]);
-      // A lead has its own short list whatever its client defers, and calls nothing else.
-      const lead = yield* session(leadToken, "deferred-proxy");
-      expect(yield* lead.listed).toEqual(["delegate_task", "schedule_task"]);
-      expect((yield* lead.call("schedule_task", {})).result?.structuredContent).toEqual({
+      // A captain has its own short list whatever its client defers, and calls nothing else.
+      const captain = yield* session(captainToken, "deferred-proxy");
+      expect(yield* captain.listed).toEqual(["delegate_task", "schedule_task"]);
+      expect((yield* captain.call("schedule_task", {})).result?.structuredContent).toEqual({
         ok: true,
       });
       for (const [name, args] of [
         ["preview_open", {}],
         ["tool_call", { name: "preview_open", arguments: {} }],
       ] as const) {
-        expect((yield* lead.call(name, args)).error?.message).toContain("delegate the work");
+        expect((yield* captain.call(name, args)).error?.message).toContain("delegate the work");
       }
       // Unlisted tools stay callable.
       expect((yield* deferring.call("schedule_task", {})).result?.structuredContent).toEqual({
@@ -2397,129 +2520,133 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
 );
 
 // Fork-only tests stay below so upstream syncs merge cleanly.
-it.effect("a lead lists and calls only lead tools, and a Bot's lead the Bot tools too", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const registryContext = yield* Layer.build(layerSessionRegistry);
-      const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
-      const stub = (name: string) =>
-        Tool.make(name, {
-          description: name,
-          success: Schema.Struct({ ok: Schema.Boolean }),
-          failure: OrchestratorMcpFailure,
-          failureMode: "return",
-        });
-      const LeadToolkit = Toolkit.make(...[...LEAD_TOOLS].map(stub));
-      const OtherToolkit = Toolkit.make(
-        ...Object.values(BotsToolkit.tools),
-        ProjectToolkit.tools.t3_thread_launch,
-      );
-      const declines = McpToolAccess.reads(() =>
-        Effect.fail(new OrchestratorMcpFailure({ code: "invalid_request", message: "Declined." })),
-      );
-      const serverLayer = McpHttpServer.layerMcpTransport(
-        Layer.mergeAll(
-          McpHttpServer.toolkitRegistration(
-            LeadToolkit,
-            McpToolAccess.toLayer(
-              LeadToolkit,
-              Object.fromEntries([...LEAD_TOOLS].map((name) => [name, declines])),
-            ),
-          ),
-          McpHttpServer.toolkitRegistration(
-            OtherToolkit,
-            McpToolAccess.toLayer(OtherToolkit, {
-              bot_list: declines,
-              bot_task: declines,
-              bot_done: declines,
-              bot_message: declines,
-              bot_create: declines,
-              bot_update: declines,
-              bot_skill: declines,
-              bot_search_history: declines,
-              t3_thread_launch: declines,
-            }),
-          ),
-          McpHttpServer.layerToolSearch,
-        ),
-      ).pipe(
-        Layer.provide(McpToolAccessTestkit.layerNoBots),
-        Layer.provide(layerLiveThreadShell),
-        Layer.provide(makeLayerMcpSupport("t3-mcp-lead-gate-test-")),
-        Layer.provide(Layer.succeedContext(registryContext)),
-      );
-      yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
-        Layer.build,
-      );
-      const httpClient = yield* HttpClient.HttpClient;
-      const session = (capabilities: ReadonlyArray<McpInvocationContext.McpCapability>) =>
-        Effect.gen(function* () {
-          const issued = yield* registry.issue({
-            threadId: ThreadId.make(`thread-${capabilities.join("-")}`),
-            providerInstanceId: ProviderInstanceId.make("claude"),
-            capabilities: new Set(["orchestration", ...capabilities]),
+it.effect(
+  "a captain lists and calls only captain tools, and a Bot's captain the Bot tools too",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const registryContext = yield* Layer.build(layerSessionRegistry);
+        const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+        const stub = (name: string) =>
+          Tool.make(name, {
+            description: name,
+            success: Schema.Struct({ ok: Schema.Boolean }),
+            failure: OrchestratorMcpFailure,
+            failureMode: "return",
           });
-          const headers = {
-            accept: "application/json, text/event-stream",
-            authorization: issued.config.authorizationHeader,
-          };
-          const initialize = yield* httpClient.post("/mcp", {
-            headers,
-            body: HttpBody.text(
-              `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
-              "application/json",
-            ),
-          });
-          const rpc = (method: string, params: object) =>
-            httpClient
-              .post("/mcp", {
-                headers: {
-                  ...headers,
-                  "mcp-session-id": initialize.headers["mcp-session-id"]!,
-                  "mcp-protocol-version": "2025-06-18",
-                },
-                body: HttpBody.text(
-                  JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
-                  "application/json",
-                ),
-              })
-              .pipe(
-                Effect.flatMap((response) => response.json),
-                Effect.map(
-                  (body) =>
-                    body as {
-                      readonly result?: {
-                        readonly tools?: ReadonlyArray<{ readonly name: string }>;
-                      };
-                      readonly error?: { readonly message: string };
-                    },
-                ),
-              );
-          return {
-            listed: rpc("tools/list", {}).pipe(
-              Effect.map((body) => body.result?.tools?.map((tool) => tool.name).sort()),
-            ),
-            refusal: (name: string) =>
-              rpc("tools/call", { name, arguments: {} }).pipe(
-                Effect.map((body) => body.error?.message),
+        const CaptainToolkit = Toolkit.make(...[...CAPTAIN_TOOLS].map(stub));
+        const OtherToolkit = Toolkit.make(
+          ...Object.values(BotsToolkit.tools),
+          ProjectToolkit.tools.t3_thread_launch,
+        );
+        const declines = McpToolAccess.reads(() =>
+          Effect.fail(
+            new OrchestratorMcpFailure({ code: "invalid_request", message: "Declined." }),
+          ),
+        );
+        const serverLayer = McpHttpServer.layerMcpTransport(
+          Layer.mergeAll(
+            McpHttpServer.toolkitRegistration(
+              CaptainToolkit,
+              McpToolAccess.toLayer(
+                CaptainToolkit,
+                Object.fromEntries([...CAPTAIN_TOOLS].map((name) => [name, declines])),
               ),
-          };
-        });
+            ),
+            McpHttpServer.toolkitRegistration(
+              OtherToolkit,
+              McpToolAccess.toLayer(OtherToolkit, {
+                bot_list: declines,
+                bot_task: declines,
+                bot_done: declines,
+                bot_message: declines,
+                bot_create: declines,
+                bot_update: declines,
+                bot_skill: declines,
+                bot_search_history: declines,
+                t3_thread_launch: declines,
+              }),
+            ),
+            McpHttpServer.layerToolSearch,
+          ),
+        ).pipe(
+          Layer.provide(McpToolAccessTestkit.layerNoBots),
+          Layer.provide(layerLiveThreadShell),
+          Layer.provide(makeLayerMcpSupport("t3-mcp-captain-gate-test-")),
+          Layer.provide(Layer.succeedContext(registryContext)),
+        );
+        yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.build,
+        );
+        const httpClient = yield* HttpClient.HttpClient;
+        const session = (capabilities: ReadonlyArray<McpInvocationContext.McpCapability>) =>
+          Effect.gen(function* () {
+            const issued = yield* registry.issue({
+              threadId: ThreadId.make(`thread-${capabilities.join("-")}`),
+              providerInstanceId: ProviderInstanceId.make("claude"),
+              capabilities: new Set(["orchestration", ...capabilities]),
+            });
+            const headers = {
+              accept: "application/json, text/event-stream",
+              authorization: issued.config.authorizationHeader,
+            };
+            const initialize = yield* httpClient.post("/mcp", {
+              headers,
+              body: HttpBody.text(
+                `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+                "application/json",
+              ),
+            });
+            const rpc = (method: string, params: object) =>
+              httpClient
+                .post("/mcp", {
+                  headers: {
+                    ...headers,
+                    "mcp-session-id": initialize.headers["mcp-session-id"]!,
+                    "mcp-protocol-version": "2025-06-18",
+                  },
+                  body: HttpBody.text(
+                    JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
+                    "application/json",
+                  ),
+                })
+                .pipe(
+                  Effect.flatMap((response) => response.json),
+                  Effect.map(
+                    (body) =>
+                      body as {
+                        readonly result?: {
+                          readonly tools?: ReadonlyArray<{ readonly name: string }>;
+                        };
+                        readonly error?: { readonly message: string };
+                      },
+                  ),
+                );
+            return {
+              listed: rpc("tools/list", {}).pipe(
+                Effect.map((body) => body.result?.tools?.map((tool) => tool.name).sort()),
+              ),
+              refusal: (name: string) =>
+                rpc("tools/call", { name, arguments: {} }).pipe(
+                  Effect.map((body) => body.error?.message),
+                ),
+            };
+          });
 
-      const lead = yield* session(["lead"]);
-      const botLead = yield* session(["lead", "bot"]);
-      expect(yield* lead.listed).toEqual([...LEAD_TOOLS].sort());
-      expect(yield* botLead.listed).toEqual(
-        [...LEAD_TOOLS, ...Object.keys(BotsToolkit.tools)].sort(),
-      );
-      for (const [caller, name, refusal] of [
-        [lead, "delegate_task", undefined],
-        [lead, "bot_list", LEAD_TOOL_REFUSAL],
-        [botLead, "bot_list", undefined],
-        [botLead, "t3_thread_launch", LEAD_TOOL_REFUSAL],
-      ] as const) {
-        expect(yield* caller.refusal(name), name).toBe(refusal);
-      }
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+        const captain = yield* session(["captain"]);
+        const botCaptain = yield* session(["captain", "bot"]);
+        expect(yield* captain.listed).toEqual([...CAPTAIN_TOOLS].sort());
+        expect(yield* botCaptain.listed).toEqual(
+          [...CAPTAIN_TOOLS, ...Object.keys(BotsToolkit.tools)].sort(),
+        );
+        for (const [caller, name, refusal] of [
+          [captain, "delegate_task", undefined],
+          [captain, "bot_list", CAPTAIN_TOOL_REFUSAL],
+          [botCaptain, "bot_list", undefined],
+          [botCaptain, "t3_thread_launch", CAPTAIN_TOOL_REFUSAL],
+        ] as const) {
+          expect(yield* caller.refusal(name), name).toBe(refusal);
+        }
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -343,7 +343,7 @@ it.effect(
             modelSelection,
             runtimeMode: oldShell.runtimeMode,
             interactionMode: oldShell.interactionMode,
-            lead: { bot: true },
+            captain: { bot: true },
           });
           expect(yield* orchestrator.getThreadShell(oldThreadId)).toBeNull();
           expect(yield* orchestrator.getThreadShell(sideChatId)).toBeNull();

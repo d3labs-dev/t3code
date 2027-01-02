@@ -137,7 +137,7 @@ interface ChatEntry {
   readonly text: string;
 }
 
-/** What a lead writes itself is hidden, so its side of the chat is what it sent and asked. */
+/** What a captain writes itself is hidden, so its side of the chat is what it sent and asked. */
 const sentEntries = (
   name: string,
   items: ReadonlyArray<OrchestrationV2TurnItem>,
@@ -158,12 +158,12 @@ const sentEntries = (
 const messageEntries = (
   name: string,
   messages: ReadonlyArray<OrchestrationV2ConversationMessage>,
-  leadSinceMs: number,
+  captainSinceMs: number,
 ): ReadonlyArray<ChatEntry> =>
   messages.flatMap((message) =>
     message.text.trim() === "" ||
     isCompactionCommandMessage(message) ||
-    (message.role === "assistant" && DateTime.toEpochMillis(message.createdAt) >= leadSinceMs)
+    (message.role === "assistant" && DateTime.toEpochMillis(message.createdAt) >= captainSinceMs)
       ? []
       : [
           {
@@ -307,7 +307,7 @@ export const make = Effect.gen(function* () {
       ...messageEntries(
         name,
         messages,
-        thread.lead == null ? Infinity : Date.parse(thread.lead.promotedAt),
+        thread.captain == null ? Infinity : Date.parse(thread.captain.promotedAt),
       ),
       ...sentEntries(name, turnItems),
       ...cardEntries(name, cards, runtimeRequests),

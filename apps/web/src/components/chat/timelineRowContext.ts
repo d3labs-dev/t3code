@@ -45,6 +45,7 @@ export interface TurnItemSource {
 }
 
 export interface TimelineRowSharedState {
+  stale: boolean;
   /** An approval waits on the user above the composer, so nothing is thinking. */
   awaitingApproval: boolean;
   onCiteAssistantText:

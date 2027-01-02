@@ -391,7 +391,7 @@ const THREAD_TASK_COLUMNS = [
   "late_run_id",
 ];
 
-/** A Bot runs its coding threads as a lead does, so only tasks between Bots stay. */
+/** A Bot runs its coding threads as a captain does, so only tasks between Bots stay. */
 const dropThreadTasks = Effect.fn("BotStore.dropThreadTasks")(function* (sql: SqlClient.SqlClient) {
   if (!(yield* hasColumn(sql, "bot_tasks", "kind"))) return;
   yield* sql`DROP INDEX IF EXISTS bot_tasks_thread`;

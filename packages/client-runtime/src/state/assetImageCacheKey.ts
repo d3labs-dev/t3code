@@ -19,7 +19,7 @@ export function assetImageCacheKey(
     case "bot-avatar":
       return resource.avatar;
     case SOURCE_CONTROL_MEDIA_ASSET: {
-      const media = sourceControlClients.mediaUrl(resource.url);
+      const media = sourceControlClients.mediaUrl(resource.url, resource.host);
       return media?.immutable
         ? `t3-media:${JSON.stringify([environmentId, media.fetchUrl])}`
         : undefined;

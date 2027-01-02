@@ -44,29 +44,29 @@ export function useBotForThread(ref: ScopedThreadRef | null): ScopedBotEntry | n
   return useAtomValue(botsEnvironment.botForThreadAtom(ref));
 }
 
-type RunningLead = Pick<EnvironmentThreadShell, "environmentId" | "id"> | null;
+type RunningCaptain = Pick<EnvironmentThreadShell, "environmentId" | "id"> | null;
 
-const runningLeadRef = (lead: RunningLead): ScopedThreadRef | null =>
-  lead === null ? null : scopeThreadRef(lead.environmentId, lead.id);
+const runningCaptainRef = (captain: RunningCaptain): ScopedThreadRef | null =>
+  captain === null ? null : scopeThreadRef(captain.environmentId, captain.id);
 
 /** The Bot behind a thread's cards and questions: its own, or the one whose chat runs it. */
 export function useAskingBot(
   ref: ScopedThreadRef,
-  runningLead: RunningLead,
+  runningCaptain: RunningCaptain,
 ): ScopedBotEntry | null {
   return useAtomValue(botsEnvironment.indexAtom, (index) =>
-    askingBot(index, ref, runningLeadRef(runningLead)),
+    askingBot(index, ref, runningCaptainRef(runningCaptain)),
   );
 }
 
 /** Its name alone, which holds while any Bot's status changes. */
 export function useAskingBotName(
   ref: ScopedThreadRef,
-  runningLead: RunningLead,
+  runningCaptain: RunningCaptain,
 ): string | undefined {
   return useAtomValue(
     botsEnvironment.indexAtom,
-    (index) => askingBot(index, ref, runningLeadRef(runningLead))?.bot.name,
+    (index) => askingBot(index, ref, runningCaptainRef(runningCaptain))?.bot.name,
   );
 }
 

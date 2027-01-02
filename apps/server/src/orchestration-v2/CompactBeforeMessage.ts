@@ -40,14 +40,14 @@ export const serverMayCompactBefore = (command: MessageDispatch): boolean =>
 
 /**
  * Claude records a conversation's prompt and tools until it compacts, so the conversation of a Bot
- * from before Bots were leads keeps the old ones, where `delegate_task` is missing.
+ * from before Bots were captains keeps the old ones, where `delegate_task` is missing.
  */
-export const isBotFirstMessageAsLead = (
+export const isBotFirstMessageAsCaptain = (
   { thread, runs }: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
   command: MessageDispatch,
 ): boolean => {
-  if (thread.lead?.bot !== true) return false;
-  const promotedAtMs = Date.parse(thread.lead.promotedAt);
+  if (thread.captain?.bot !== true) return false;
+  const promotedAtMs = Date.parse(thread.captain.promotedAt);
   const starts = runs.flatMap(({ startedAt }) =>
     startedAt === null ? [] : [DateTime.toEpochMillis(startedAt)],
   );

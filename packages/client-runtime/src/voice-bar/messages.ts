@@ -2,11 +2,11 @@ import type { OrchestrationMessageContext } from "@t3tools/contracts/composerCon
 import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2ThreadProjection,
-  ThreadLead,
+  ThreadCaptain,
 } from "@t3tools/contracts/orchestrationV2";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 
-import { selectLeadConversation } from "../state/lead.ts";
+import { selectCaptainConversation } from "../state/captain.ts";
 
 /** Marks a message as sent by voice mode. The server then asks the agent to answer for the ear. */
 export const voiceMessageContext = (
@@ -21,16 +21,16 @@ export type VoiceMessage = {
 };
 
 /**
- * The agent's finished messages in the thread as its chat shows them, oldest first: a lead's are
+ * The agent's finished messages in the thread as its chat shows them, oldest first: a captain's are
  * what it sent the user. `readId` names one to Read Aloud by its message id, or its tool item's id
  * for a sent message.
  */
 export function voiceMessages(
   rows: OrchestrationV2ThreadProjection["visibleTurnItems"],
-  lead: ThreadLead | null | undefined,
+  captain: ThreadCaptain | null | undefined,
   readId: (id: string) => string,
 ): ReadonlyArray<VoiceMessage> {
-  return selectLeadConversation(rows, lead).flatMap(({ item }) => {
+  return selectCaptainConversation(rows, captain).flatMap(({ item }) => {
     if (item.type === "assistant_message") {
       return !item.streaming && item.text.trim() !== ""
         ? [{ runId: item.runId, readId: readId(item.messageId), markdown: item.text }]

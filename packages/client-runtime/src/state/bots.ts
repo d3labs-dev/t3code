@@ -28,7 +28,7 @@ import { deadlineStore, fromServerClock, toServerClock } from "../clock.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { parseScopedThreadKey, scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
-import type { LeadWorker } from "./lead.ts";
+import type { CaptainWorker } from "./captain.ts";
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { persistQuery } from "./queryPersistence.ts";
 import {
@@ -207,7 +207,7 @@ export function createBotsEnvironmentAtoms<R, E>(
 export function createBotActivityAtoms(input: {
   readonly indexAtom: Atom.Atom<BotsIndex>;
   readonly threadShellAtom: (thread: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
-  readonly leadWorkersAtom: (thread: ScopedThreadRef) => Atom.Atom<ReadonlyArray<LeadWorker>>;
+  readonly captainWorkersAtom: (thread: ScopedThreadRef) => Atom.Atom<ReadonlyArray<CaptainWorker>>;
 }) {
   return {
     /** Keyed by `botKey`. */
@@ -216,11 +216,11 @@ export function createBotActivityAtoms(input: {
     ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("environment-data:bots:attention")),
     /** The threads each unarchived Bot has at work, keyed by `botKey`. */
     workersAtom: Atom.make((get) => {
-      const workers: Record<string, ReadonlyArray<LeadWorker>> = {};
+      const workers: Record<string, ReadonlyArray<CaptainWorker>> = {};
       for (const { environmentId, bot } of get(input.indexAtom).bots) {
         if (bot.archivedAt !== null) continue;
         workers[botKey(environmentId, bot.id)] = get(
-          input.leadWorkersAtom({ environmentId, threadId: bot.threadId }),
+          input.captainWorkersAtom({ environmentId, threadId: bot.threadId }),
         );
       }
       return workers;
@@ -293,7 +293,7 @@ const workItem = (
   };
 };
 
-const leadThreadWork = (workers: ReadonlyArray<LeadWorker>): ReadonlyArray<BotWorkItem> =>
+const captainThreadWork = (workers: ReadonlyArray<CaptainWorker>): ReadonlyArray<BotWorkItem> =>
   workers.map(({ environmentId, threadId, since }) =>
     workItem(
       {
@@ -356,7 +356,7 @@ export function botWorkToday(
   index: BotsIndex,
   environmentId: EnvironmentId,
   peerTasks: ReadonlyArray<BotTask>,
-  workers: Readonly<Record<string, ReadonlyArray<LeadWorker>>>,
+  workers: Readonly<Record<string, ReadonlyArray<CaptainWorker>>>,
   nowMs: number,
 ) {
   const dayStartMs = DateTime.toEpochMillis(
@@ -370,7 +370,7 @@ export function botWorkToday(
     const items = [
       ...(entry.bot.isPrimary
         ? []
-        : leadThreadWork(workers[botKey(environmentId, entry.bot.id)] ?? [])),
+        : captainThreadWork(workers[botKey(environmentId, entry.bot.id)] ?? [])),
       ...peerTaskWork(index.bots, entry, peerTasks),
     ].sort(newestWorkFirst);
     return [{ entry, items }];
@@ -436,11 +436,11 @@ const EMPTY_BOTS_INDEX = indexBotsAcrossEnvironments([]);
 export function askingBot(
   index: BotsIndex,
   thread: ScopedThreadRef,
-  runningLead: ScopedThreadRef | null,
+  runningCaptain: ScopedThreadRef | null,
 ): ScopedBotEntry | null {
   return (
     index.botByThreadKey.get(scopedThreadKey(thread)) ??
-    (runningLead === null ? null : index.botByThreadKey.get(scopedThreadKey(runningLead))) ??
+    (runningCaptain === null ? null : index.botByThreadKey.get(scopedThreadKey(runningCaptain))) ??
     null
   );
 }
