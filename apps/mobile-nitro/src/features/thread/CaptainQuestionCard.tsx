@@ -189,7 +189,8 @@ export function CaptainQuestionCard(props: {
   );
 }
 
-// The row with the asker's name above the card, and the threads button below it.
+// The asker's row above the card, and some of the chat: HybridKeyboardInsetView stops making room
+// for the composer and its cards once they fill all but 48 pt of the chat.
 const CAPTAIN_ROWS_RESERVE = 96;
 
 /** Re-renders on every frame of the nav bar and keyboard animations, so it holds nothing else. */
