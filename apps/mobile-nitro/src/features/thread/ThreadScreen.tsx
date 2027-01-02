@@ -220,7 +220,6 @@ import {
 } from "./threadInspectorContext.ts";
 import { useBotFaceSvg } from "../bots/BotAvatar.tsx";
 import { botPeerMessage } from "../bots/BotMessageCard.tsx";
-import { useBotChatVisits } from "../bots/useBotChatVisits.ts";
 import { BackgroundWorkLines } from "./ThreadBackgroundWorkScreen.tsx";
 import { ThreadGuestShareBar, useThreadGuestShare } from "./ThreadGuestShareBar.tsx";
 import { useCanShareWithGuest } from "./ThreadGuestShareScreen.tsx";
@@ -1370,7 +1369,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       : null;
 
   const askingBotName = useAskingBotName(threadRef, runningCaptain);
-  useBotChatVisits(threadRef, botEntry !== null);
   const botImage = useBotFaceSvg({
     environmentId,
     bot: botEntry?.bot ?? null,
