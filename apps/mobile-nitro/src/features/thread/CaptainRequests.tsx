@@ -11,6 +11,7 @@ import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
+import { useAskingBotName } from "../../state/bots.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import { dismissUserInput, respondingRequestsAtom } from "../../state/threadRequests.ts";
@@ -102,15 +103,16 @@ export function CaptainRequests(props: {
   const requests = useAtomValue(captainRequestsAtom(props.threadRef));
   const inFlight = useAtomValue(respondingRequestsAtom);
   const { index, request, folded } = useAtomValue(shownCaptainRequestAtom(props.threadRef));
+  const botName = useAskingBotName(props.threadRef, null);
   if (request === undefined) return null;
   const { environmentId, id: threadId } = request.thread;
   const own = isCaptainsOwn(request, props.threadRef);
-  const title = own ? m(msg("Captain")) : request.thread.title;
+  const title = own ? (botName ?? m(msg("Captain"))) : request.thread.title;
   const responding = request.kind === "question" && inFlight[request.question.requestId] === true;
   const pick = (next: number, fold = false) =>
     pickCaptainRequest(appAtomRegistry, props.threadRef, requests[next]!.key, fold);
   return (
-    <View layout={{ gap: 4 }}>
+    <View layout={{ gap: 4, flexShrink: 1 }}>
       <View layout={{ flexDirection: "row", alignItems: "center", minHeight: 36, paddingLeft: 4 }}>
         <Pressable
           disabled={own}

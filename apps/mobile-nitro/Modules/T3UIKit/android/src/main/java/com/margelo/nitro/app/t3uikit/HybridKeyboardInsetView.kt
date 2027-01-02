@@ -13,6 +13,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.ScrollView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
@@ -159,7 +160,16 @@ internal class KeyboardInsetHostView(context: Context) : NitroViewGroup(context)
     if (imeWindowPx == ime && navWindowPx == nav) return
     imeWindowPx = ime
     navWindowPx = nav
+    keepFocusedFieldInView()
     applyInsetsToChildren()
+  }
+
+  // As it shrinks, a ScrollView follows its focused field, but an animated scroll lags the keyboard
+  // and ScrollView gives up once the field is out of view.
+  private fun keepFocusedFieldInView() {
+    generateSequence(findFocus()?.parent) { it.parent }
+      .filterIsInstance<ScrollView>()
+      .forEach { it.isSmoothScrollingEnabled = false }
   }
 
   private fun isRiding(child: View): Boolean {
