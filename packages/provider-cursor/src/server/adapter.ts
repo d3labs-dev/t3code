@@ -3395,9 +3395,11 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           readonly summarize?: boolean;
         }) {
           const existing = yield* Ref.get(liveAgent);
-          const captain = McpProviderSession.isCaptainSession(
-            yield* mcpSessions.read(openInput.threadId),
-          );
+          const mcpSession = yield* mcpSessions.read(openInput.threadId);
+          // A Bot also uses the user's own MCP servers and skills.
+          const captain =
+            McpProviderSession.isCaptainSession(mcpSession) &&
+            !McpProviderSession.isBotSession(mcpSession);
           const cwd = openInput.runtimePolicy.cwd ?? process.cwd();
           const storeCwd =
             openInput.storeCwd ??
@@ -3821,10 +3823,11 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               const mcpServers = blocked.has(T3_MCP_SERVER)
                 ? undefined
                 : cursorMcpServers(mcpSession);
-              // A captain gets its own instructions and only T3's tools.
+              // A captain gets its own instructions and, unless it is a Bot's, only T3's tools.
               const { captain } = agent;
+              const isAnyCaptain = McpProviderSession.isCaptainSession(mcpSession);
               const access =
-                mcpServers === undefined || captain
+                mcpServers === undefined || isAnyCaptain
                   ? undefined
                   : {
                       device: mcpSession?.capabilities?.has("device") === true,
@@ -3864,7 +3867,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                           : { ...turnInput, message: { ...turnInput.message, text: goalPrompt } },
                         mcpServers,
                         durable ? undefined : access,
-                        captain,
+                        isAnyCaptain,
                         carried,
                       );
               const compacted = resume === undefined && prompt === undefined;

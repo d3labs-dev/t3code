@@ -14343,7 +14343,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const now = yield* DateTime.now;
     const added = change.type === "add" ? change.linked : undefined;
     if (added !== undefined) {
-      yield* ensureCaptainsOn(command);
+      if (captain.captain?.bot !== true) yield* ensureCaptainsOn(command);
       if (!isCaptainHere(captain) || captain.deletedAt !== null || captain.archivedAt !== null) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,

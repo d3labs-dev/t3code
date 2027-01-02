@@ -51,7 +51,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   const requestCard = turnRequestCard(
     ctx.activeThreadEnvironmentId,
     ctx.markdownCwd,
-    row.projectedItem,
+    { item, visibility },
     row.botProposals,
   );
   if (requestCard !== null) return requestCard;

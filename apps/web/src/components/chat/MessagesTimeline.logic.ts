@@ -2014,7 +2014,7 @@ function timelineRowEntries(
   }
   const ordered = withoutSubagentDelegationRows(settleSupersededReasoning(shown));
   const { pendingRequestIds } = input;
-  if (pendingRequestIds === undefined || pendingRequestIds.size === 0) return ordered;
+  if (pendingRequestIds === undefined) return ordered;
   return ordered.filter((entry) => {
     const row =
       entry.kind === "event"

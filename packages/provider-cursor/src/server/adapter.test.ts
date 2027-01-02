@@ -917,6 +917,14 @@ describe("CursorAdapter", () => {
       assert.deepEqual(turns, [limited, limited, limited]);
       assert.equal(opens, 3, "reopened once for the role, then resumed limited at once");
 
+      // Fork-only: a Bot's captain keeps the user's own servers and skills.
+      yield* seedMcpSession(threadId, { capabilities: ["captain", "bot"] });
+      yield* thread.turn("Check my calendar.");
+      const bot = turns.at(-1)!;
+      assert.isUndefined(bot.tools);
+      assert.includeMembers([...bot.sources], ["project", "user", "plugins"]);
+      assert.isTrue(bot.asks);
+
       yield* seedMcpSession(threadId);
       yield* thread.turn("Do it yourself.");
       const normal = turns.at(-1)!;
