@@ -11,13 +11,13 @@ interface NativeRuntimeScheduler {
   readonly unstable_scheduleCallback: (priority: number, task: () => void) => unknown;
 }
 
-const nativeRuntimeScheduler = () =>
+const findNativeScheduler = () =>
   (globalThis as { nativeRuntimeScheduler?: NativeRuntimeScheduler }).nativeRuntimeScheduler;
 
 // React Native runs due timers before any render that waits, for up to five seconds. A yield
 // there takes its turn behind the renders instead, and timers still run before it.
 const runInHostTurn = (task: () => void): void => {
-  const native = nativeRuntimeScheduler();
+  const native = findNativeScheduler();
   if (native === undefined) setTimeout(task, 0);
   else native.unstable_scheduleCallback(native.unstable_NormalPriority, () => task());
 };
@@ -30,7 +30,7 @@ const MAX_FIBERS_FIRST_MS = 50;
  * soon after if they stay busy.
  */
 export const runWhenFibersWait = (task: () => void): void => {
-  const native = nativeRuntimeScheduler();
+  const native = findNativeScheduler();
   let done = false;
   const run = () => {
     if (done) return;
