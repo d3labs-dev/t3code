@@ -5,7 +5,7 @@ import {
   botSettingsForm,
   type BotSettingsPatch,
 } from "@t3tools/client-runtime/bot-form";
-import { botKey, type ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
+import { activityOf, botKey, type ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
 import { botDocumentChars } from "@t3tools/contracts/bot";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
@@ -26,6 +26,7 @@ import { confirmAlert, dismissKeyboard } from "../../ui/uikit.ts";
 import { HomeEmptyState } from "../home/ThreadListParts.tsx";
 import { ActionRow, Note, SettingsPage, TextBlock, ToggleRow } from "../settings/controls.tsx";
 import { openThreadLink } from "../thread/MessageMarkdown.tsx";
+import { activityAtom } from "./botActivity.ts";
 import { BotAvatar } from "./BotAvatar.tsx";
 import { runBotCommand } from "./botCommands.ts";
 import { BotIconRulesFields } from "./BotIconRules.tsx";
@@ -62,7 +63,8 @@ export function BotSettingsScreen() {
 }
 
 function BotSettings({ entry }: { readonly entry: ScopedBotEntry }) {
-  const { bot, status, environmentId } = entry;
+  const { bot, environmentId } = entry;
+  const { status } = useAtomValue(activityAtom, (activity) => activityOf(activity, entry));
   const theme = useTheme();
   const m = useMessages();
   const locale = useFormattingLocale();

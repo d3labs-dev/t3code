@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { BOT_STATUS_LABEL, type ScopedBotEntry } from "@t3tools/client-runtime/state/bots";
+import {
+  activityOf,
+  BOT_STATUS_LABEL,
+  type ScopedBotEntry,
+} from "@t3tools/client-runtime/state/bots";
 import type { BotStatus } from "@t3tools/contracts/bot";
 import type { EditorId } from "@t3tools/contracts/editor";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
@@ -9,6 +13,7 @@ import { BellIcon, BellOffIcon, Settings2Icon, SettingsIcon, StarIcon } from "lu
 
 import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
+import { useBotActivity } from "../../state/botActivity";
 import { botsEnvironment } from "../../state/bots";
 import { CaptainThreadsPanel } from "../chat/CaptainThreadsPanel";
 import { OpenInPicker } from "../chat/OpenInPicker";
@@ -108,7 +113,8 @@ function BotDetailsHeader(props: {
   const gt = useGT();
   const resolve = useMessages();
   const { entry } = props;
-  const { bot, status, environmentId } = entry;
+  const { bot, environmentId } = entry;
+  const { status } = activityOf(useBotActivity(), entry);
   const canUpdate = useAtomValue(botsEnvironment.updateBot.permissionAtom(environmentId));
   const toggleMuted = useToggleBotMuted();
   return (

@@ -144,43 +144,35 @@ describe("botIconAt", () => {
     needsYou: [{ after: 0, icon: "👋" }],
     idle: [{ after: 1440, icon: "😴" }],
   };
-  const at = (entry: Parameters<typeof botAvatarState>[0], elapsedMs: number) =>
+  const at = (state: ReturnType<typeof botAvatarState>, elapsedMs: number) =>
     botIconAt({
       baseIcon: "cat",
       rules,
-      state: botAvatarState(entry),
+      state,
       sinceMs: since,
       serverNowMs: since + elapsedMs,
     });
   const live = { muted: false, archivedAt: null };
 
   it.each([
-    ["the first step at once", "working", undefined, live, 0, "🧐", since + 30 * MINUTE],
-    ["the step it reached", "working", undefined, live, 45 * MINUTE, "🥵", null],
+    ["the first step at once", "working", false, live, 0, "🧐", since + 30 * MINUTE],
+    ["the step it reached", "working", false, live, 45 * MINUTE, "🥵", null],
     [
       "the base icon before any step",
       "idle",
-      undefined,
+      false,
       live,
       60 * MINUTE,
       "cat",
       since + 1440 * MINUTE,
     ],
     ["the needs-you step for an idle Bot with an unread reply", "idle", true, live, 0, "👋", null],
-    [
-      "the needs-you step for a Bot waiting on an answer",
-      "waiting",
-      undefined,
-      live,
-      0,
-      "👋",
-      null,
-    ],
-    ["the base icon for a state without steps", "error", undefined, live, 90 * MINUTE, "cat", null],
+    ["the needs-you step for a Bot waiting on an answer", "waiting", false, live, 0, "👋", null],
+    ["the base icon for a state without steps", "error", false, live, 90 * MINUTE, "cat", null],
     [
       "a server clock behind `since` as no time spent",
       "working",
-      undefined,
+      false,
       live,
       -5 * MINUTE,
       "🧐",
@@ -189,7 +181,7 @@ describe("botIconAt", () => {
     [
       "the base icon while muted",
       "working",
-      undefined,
+      false,
       { ...live, muted: true },
       45 * MINUTE,
       "cat",
@@ -198,26 +190,25 @@ describe("botIconAt", () => {
     [
       "the base icon once archived",
       "working",
-      undefined,
+      false,
       { ...live, archivedAt: "2026-12-01T00:00:00.000Z" },
       45 * MINUTE,
       "cat",
       null,
     ],
   ] as const)("shows %s", (_name, status, unread, bot, elapsedMs, icon, nextChangeAtMs) => {
-    expect(at({ status, ...(unread ? { unread } : {}), bot }, elapsedMs)).toEqual({
+    expect(at(botAvatarState(bot, status, unread), elapsedMs)).toEqual({
       icon,
       nextChangeAtMs,
     });
   });
 
   it("shows the base icon for a Bot without rules", () => {
-    const entry = { status: "working" as const, bot: live };
     expect(
       botIconAt({
         baseIcon: "cat",
         rules: undefined,
-        state: botAvatarState(entry),
+        state: botAvatarState(live, "working", false),
         sinceMs: since,
         serverNowMs: since + 45 * MINUTE,
       }),

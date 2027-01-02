@@ -158,10 +158,7 @@ import {
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
-import {
-  threadTriagePermitted,
-  useOrchestrationCommand,
-} from "../../state/use-orchestration-command";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   threadContextsOutsideEnvironment,
@@ -578,7 +575,7 @@ export function useComposerSend(input: ComposerSendInput) {
     // An answer responds to the open request rather than starting a turn, so the new-message
     // guards below (loading, busy, provider) must not swallow it.
     if (answeringQuestion && !startsSideChat && !directAnnotation) {
-      if (threadTriagePermitted(environmentId) && activeThread) {
+      if (readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) && activeThread) {
         onAdvanceActivePendingUserInput();
       }
       return;

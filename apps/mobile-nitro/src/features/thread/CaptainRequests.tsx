@@ -13,7 +13,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
 import { useAskingBotName } from "../../state/bots.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { useEnvironmentScope } from "../../state/server.ts";
+import { useEnvironmentScopeDenied } from "../../state/server.ts";
 import { dismissUserInput, respondingRequestsAtom } from "../../state/threadRequests.ts";
 import { captainRequestsAtom, shownCaptainRequestAtom } from "../../state/threads.ts";
 import { Icon } from "../../ui/Icon.tsx";
@@ -31,7 +31,7 @@ const NOOP_SELECT = () => {};
 function RequestBody({ request }: { readonly request: CaptainRequest }) {
   const m = useMessages();
   const { environmentId, id: threadId } = request.thread;
-  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canOperate = !useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const threadRef = { environmentId, threadId };
   const staleNote = m(
     msg("Its session ended before you answered. Ask the captain to pick it up again."),
@@ -51,6 +51,7 @@ function RequestBody({ request }: { readonly request: CaptainRequest }) {
         <PendingApprovalCard
           threadRef={threadRef}
           approval={request.approval}
+          canOperate={canOperate}
           staleNote={staleNote}
         />
       );

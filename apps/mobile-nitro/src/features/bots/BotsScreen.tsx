@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  attentionOf,
+  activityOf,
+  type BotActivity,
   type BotAttention,
   botKey,
   botSubtitle,
@@ -38,7 +39,7 @@ import { useTextRoles } from "../../ui/typography.ts";
 import { impactHaptic, setLongPressAction } from "../../ui/uikit.ts";
 import { FoldHeader, HomeEmptyState } from "../home/ThreadListParts.tsx";
 import { currentMeasureAtom, shownBackgroundAtom } from "../phone-background/phoneBackground.ts";
-import { attentionAtom } from "./botActivity.ts";
+import { activityAtom } from "./botActivity.ts";
 import { BotAvatar } from "./BotAvatar.tsx";
 import { runBotCommand } from "./botCommands.ts";
 
@@ -70,7 +71,7 @@ export function BotsScreen() {
   const environments = useAtomValue(workspaceConnections.environmentsAtom);
   const index = useAtomValue(botsEnvironment.indexAtom);
   const pending = useAtomValue(botsEnvironment.rosterPendingAtom);
-  const attention = useAtomValue(attentionAtom);
+  const activity = useAtomValue(activityAtom);
   const [query, setQuery] = useState("");
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [showsArchived, setShowsArchived] = useState(false);
@@ -80,7 +81,7 @@ export function BotsScreen() {
   const archived = matches.filter(({ bot }) => bot.archivedAt !== null);
   const { waiting, primary, groups } = groupBotsForSidebar(
     matches,
-    attention,
+    activity,
     search === "" ? index.groups : [],
   );
   const named = groups.some((group) => group.name !== null);
@@ -97,7 +98,7 @@ export function BotsScreen() {
     <BotRow
       key={keyOf(entry)}
       entry={entry}
-      attention={attentionOf(attention, entry)}
+      activity={activityOf(activity, entry)}
       featured={entry === primary}
       selected={inSidebar && openChat === entry.bot.threadId}
       onPress={() =>
@@ -348,7 +349,7 @@ function NoBots(props: {
 
 function BotRow(props: {
   readonly entry: ScopedBotEntry;
-  readonly attention: BotAttention;
+  readonly activity: BotActivity;
   readonly featured: boolean;
   readonly selected: boolean;
   readonly onPress: () => void;
@@ -357,9 +358,10 @@ function BotRow(props: {
   const theme = useTheme();
   const m = useMessages();
   const size = useTextRoles();
-  const { bot, status } = props.entry;
+  const { bot } = props.entry;
+  const { status, attention } = props.activity;
   const archived = bot.archivedAt !== null;
-  const subtitle = botSubtitle(props.entry, props.attention, m);
+  const subtitle = botSubtitle(props.entry, props.activity, m);
   return (
     <Pressable
       ref={(row) => {
@@ -411,7 +413,7 @@ function BotRow(props: {
           </Text>
         )}
       </View>
-      {archived ? <RestoreButton entry={props.entry} /> : <AttentionMark {...props} />}
+      {archived ? <RestoreButton entry={props.entry} /> : <AttentionMark attention={attention} />}
     </Pressable>
   );
 }

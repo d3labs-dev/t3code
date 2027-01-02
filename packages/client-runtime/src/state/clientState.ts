@@ -2,7 +2,6 @@ import * as Layer from "effect/Layer";
 
 import * as AssetUrlMinter from "./assetUrlMinter.ts";
 import * as EnvironmentServers from "./environmentServers.ts";
-import * as EnvironmentSessions from "./environmentSessions.ts";
 import * as EnvironmentShells from "./environmentShells.ts";
 import * as EnvironmentThreads from "./environmentThreads.ts";
 import * as ProjectFaviconUrls from "./projectFaviconUrls.ts";
@@ -16,7 +15,6 @@ export const layer = (subscription?: EnvironmentServers.ServerConfigSubscription
     ThreadCommandQueue.layer.pipe(
       Layer.provideMerge(EnvironmentShells.layer),
       Layer.provideMerge(EnvironmentThreads.layer),
-      Layer.provide(EnvironmentSessions.layer),
     ),
     EnvironmentServers.layer(subscription),
     VcsStatuses.layer,

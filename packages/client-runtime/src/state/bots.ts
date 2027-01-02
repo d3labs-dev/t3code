@@ -1,5 +1,6 @@
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  type BotIconRulesResult,
   type BotId,
   BotListResult,
   type BotRosterEntry,
@@ -11,7 +12,6 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   headlinePendingRequest,
   type OrchestrationV2PendingRequestSummary,
-  type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as DateTime from "effect/DateTime";
@@ -28,14 +28,28 @@ import { deadlineStore, fromServerClock, toServerClock } from "../clock.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { parseScopedThreadKey, scopedProjectKey, scopedThreadKey } from "../environment/scoped.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
-import type { CaptainWorker } from "./captain.ts";
-import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
+import {
+  type CaptainWorker,
+  captainRowStatus,
+  captainWork,
+  withCaptainRequests,
+} from "./captain.ts";
+import {
+  type EnvironmentThreadShell,
+  type PendingSubagentRequest,
+  resolveThreadWorkingStartedAt,
+} from "./models.ts";
 import { persistQuery } from "./queryPersistence.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
+import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+  type ThreadListStatus,
+} from "./threadStatus.ts";
 
 const NO_BOT = Atom.make(null).pipe(Atom.withLabel("environment-data:bots:no-bot"));
 
@@ -75,36 +89,6 @@ export function createBotsEnvironmentAtoms<R, E>(
   // Archived Bots too, so their settings edit the rules they keep.
   const iconRulesOf = (environmentId: EnvironmentId) =>
     botIconRules({ environmentId, input: { includeArchived: true } });
-  /**
-   * The icon a Bot's rules show now, or null when its base icon applies. One per Bot, so all its
-   * avatars share one timer for the next step.
-   */
-  const resolvedBotIcon = Atom.family(
-    (target: { readonly environmentId: EnvironmentId; readonly botId: BotId }) =>
-      Atom.make((get): string | null => {
-        const { environmentId, botId } = target;
-        const entry = AsyncResult.getOrElse(get(rosterOf(environmentId)), () => null)?.bots.find(
-          ({ bot }) => bot.id === botId,
-        );
-        const state = entry === undefined ? null : botAvatarState(entry);
-        if (entry === undefined || state === null) return null;
-        const rules = AsyncResult.getOrElse(get(iconRulesOf(environmentId)), () => null)?.[botId];
-        if (rules?.[state] === undefined) return null;
-        const { icon, nextChangeAtMs } = botIconAt({
-          baseIcon: entry.bot.icon,
-          rules,
-          state,
-          sinceMs: entry.since * 1000,
-          // oxlint-disable-next-line effecttsgo/global-date -- botIconAt compares against the live clock to schedule its next refresh.
-          serverNowMs: toServerClock(environmentId, Date.now()),
-        });
-        if (nextChangeAtMs !== null) {
-          const changeAtMs = Math.ceil(fromServerClock(environmentId, nextChangeAtMs));
-          get.addFinalizer(deadlineStore(changeAtMs).subscribe(() => get.refreshSelf()));
-        }
-        return icon === entry.bot.icon ? null : icon;
-      }).pipe(Atom.withLabel(`environment-data:bots:resolved-icon:${target.botId}`)),
-  );
   // Every emission decodes fresh objects, so equal rosters must compare structurally to keep the index.
   // A roster outlives its connection, so Bot chats stay hidden while their environment reconnects.
   const rostersAtom = Atom.make((get) => {
@@ -153,11 +137,6 @@ export function createBotsEnvironmentAtoms<R, E>(
     /** Null until the thread's environment has loaded its roster. */
     isBotChatAtom: (ref: ScopedThreadRef | null): Atom.Atom<boolean | null> =>
       ref === null ? NO_BOT : isBotChatByThreadKeyAtom(scopedThreadKey(ref)),
-    /** The icon the Bot's rules show now in place of its own, or null when its own applies. */
-    resolvedBotIconAtom: (owner: BotAvatarOwner | null): Atom.Atom<string | null> =>
-      owner === null
-        ? NO_BOT
-        : resolvedBotIcon({ environmentId: owner.environmentId, botId: owner.bot.id }),
     createBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:bots:create",
       tag: WS_METHODS.botsCreate,
@@ -206,14 +185,65 @@ export function createBotsEnvironmentAtoms<R, E>(
 /** What the Bots' threads show now. Apart from the roster, whose index the thread shells read. */
 export function createBotActivityAtoms(input: {
   readonly indexAtom: Atom.Atom<BotsIndex>;
+  readonly iconRulesAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<AsyncResult.AsyncResult<BotIconRulesResult, unknown>>;
   readonly threadShellAtom: (thread: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
   readonly captainWorkersAtom: (thread: ScopedThreadRef) => Atom.Atom<ReadonlyArray<CaptainWorker>>;
+  readonly captainRequestThreadsAtom: (
+    thread: ScopedThreadRef,
+  ) => Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>;
 }) {
+  const activityAtom = Atom.make((get) => {
+    const activity: Record<string, BotActivity> = {};
+    for (const { environmentId, bot } of get(input.indexAtom).bots) {
+      const ref = { environmentId, threadId: bot.threadId };
+      const thread = get(input.threadShellAtom(ref));
+      if (thread === null) continue;
+      activity[botKey(environmentId, bot.id)] = botActivity(
+        thread,
+        get(input.captainWorkersAtom(ref)),
+        get(input.captainRequestThreadsAtom(ref)),
+      );
+    }
+    return activity;
+  }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("environment-data:bots:activity"));
+  /** One per Bot, so all its avatars share one timer for the next step. */
+  const resolvedBotIcon = Atom.family((key: string) =>
+    Atom.make((get): string | null => {
+      const entry = get(input.indexAtom).bots.find(
+        ({ environmentId, bot }) => botKey(environmentId, bot.id) === key,
+      );
+      const activity = get(activityAtom)[key];
+      if (entry === undefined || activity === undefined) return null;
+      const { environmentId, bot } = entry;
+      const state = botAvatarState(bot, activity.status, activity.attention.kind === "unread");
+      if (state === null) return null;
+      const rules = AsyncResult.getOrElse(get(input.iconRulesAtom(environmentId)), () => null)?.[
+        bot.id
+      ];
+      if (rules?.[state] === undefined) return null;
+      const { icon, nextChangeAtMs } = botIconAt({
+        baseIcon: bot.icon,
+        rules,
+        state,
+        sinceMs: activity.sinceMs,
+        // oxlint-disable-next-line effecttsgo/global-date -- botIconAt compares against the live clock to schedule its next refresh.
+        serverNowMs: toServerClock(environmentId, Date.now()),
+      });
+      if (nextChangeAtMs !== null) {
+        const changeAtMs = Math.ceil(fromServerClock(environmentId, nextChangeAtMs));
+        get.addFinalizer(deadlineStore(changeAtMs).subscribe(() => get.refreshSelf()));
+      }
+      return icon === bot.icon ? null : icon;
+    }).pipe(Atom.withLabel(`environment-data:bots:resolved-icon:${key}`)),
+  );
   return {
     /** Keyed by `botKey`. */
-    attentionAtom: Atom.make((get) =>
-      botAttentionByKey(get(input.indexAtom), (thread) => get(input.threadShellAtom(thread))),
-    ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("environment-data:bots:attention")),
+    activityAtom,
+    /** The icon the Bot's rules show now in place of its own, or null when its own applies. */
+    resolvedBotIconAtom: (owner: BotAvatarOwner | null): Atom.Atom<string | null> =>
+      owner === null ? NO_BOT : resolvedBotIcon(botKey(owner.environmentId, owner.bot.id)),
     /** The threads each unarchived Bot has at work, keyed by `botKey`. */
     workersAtom: Atom.make((get) => {
       const workers: Record<string, ReadonlyArray<CaptainWorker>> = {};
@@ -228,7 +258,7 @@ export function createBotActivityAtoms(input: {
   };
 }
 
-export type ScopedBotEntry = Pick<BotRosterEntry, "bot" | "status" | "unread"> & {
+export type ScopedBotEntry = BotRosterEntry & {
   readonly environmentId: EnvironmentId;
 };
 
@@ -237,6 +267,23 @@ export const BOT_STATUS_LABEL: { readonly [Status in BotStatus]: string | Msg } 
   working: msg({ context: "Bot status" })`Working`,
   waiting: msg({ context: "Bot status" })`Waiting`,
   error: msg({ context: "Bot status" })`Error`,
+};
+
+const STATUS_OF_ROW: { readonly [Status in ThreadListStatus]: BotStatus } = {
+  approval: "waiting",
+  input: "waiting",
+  action: "waiting",
+  request: "waiting",
+  preparing: "working",
+  working: "working",
+  waiting: "working",
+  // Only a thread with work in progress shows its connection.
+  connecting: "working",
+  reconnecting: "working",
+  offline: "working",
+  failed: "error",
+  limited: "error",
+  ready: "idle",
 };
 
 const BOT_TASK_STATUS_LABEL: { readonly [Status in BotTaskStatus]: string | Msg } = {
@@ -420,8 +467,8 @@ export function indexBotsAcrossEnvironments(
       backingProjectKeys.add(projectKey(environmentId, result.backingProjectId));
     }
     for (const name of result.groups) groups.push({ environmentId, name });
-    for (const { bot, status, unread } of result.bots) {
-      const entry = { environmentId, bot, status, ...(unread ? { unread } : {}) };
+    for (const { bot } of result.bots) {
+      const entry = { environmentId, bot };
       bots.push(entry);
       botByThreadKey.set(scopedThreadKey({ environmentId, threadId: bot.threadId }), entry);
     }
@@ -530,14 +577,10 @@ const SUBAGENT_WAITING_FOR: { readonly [Request in PendingSubagentRequest]: BotW
   user_input: "question",
 };
 
-type AttentionThread = Pick<EnvironmentThreadShell, "pendingSubagentRequest"> & {
-  readonly source: Pick<OrchestrationV2ThreadShell, "pendingRequests">;
-};
-
 /**
  * A Bot waits on the user while its thread or the threads it runs have an open request, as its
- * thread's own row does. Otherwise it is unread when the roster says its chat shows something new
- * since the last visit.
+ * thread's own row does. Otherwise it is unread when its chat shows something new since the last
+ * visit.
  */
 export type BotAttention =
   | { readonly kind: "waiting"; readonly count: number; readonly waitingFor: BotWaitingFor }
@@ -548,14 +591,11 @@ const NO_ATTENTION: BotAttention = { kind: "none" };
 const UNREAD: BotAttention = { kind: "unread" };
 
 /** A waiting subagent counts once, as its parent's row in the thread list does. */
-export function botAttention(
-  entry: Pick<ScopedBotEntry, "unread">,
-  botThread: AttentionThread | null,
-): BotAttention {
-  const requests = (botThread?.source.pendingRequests ?? []).filter(
+function botAttention(thread: EnvironmentThreadShell): BotAttention {
+  const requests = thread.source.pendingRequests.filter(
     (request) => WAITING_FOR[request.kind] !== null,
   );
-  const subagent = botThread?.pendingSubagentRequest ?? null;
+  const subagent = thread.pendingSubagentRequest ?? null;
   const headline = headlinePendingRequest(requests);
   const waitingFor =
     headline !== undefined
@@ -566,40 +606,65 @@ export function botAttention(
   if (waitingFor !== null) {
     return { kind: "waiting", count: requests.length + (subagent === null ? 0 : 1), waitingFor };
   }
-  return entry.unread === true ? UNREAD : NO_ATTENTION;
+  return thread.latestRun?.status !== "failed" && hasUnseenCompletion(thread)
+    ? UNREAD
+    : NO_ATTENTION;
 }
 
-/** Keyed by `botKey`. */
-export function botAttentionByKey(
-  index: BotsIndex,
-  threadOf: (thread: ScopedThreadRef) => AttentionThread | null,
-): Readonly<Record<string, BotAttention>> {
-  const attention: Record<string, BotAttention> = {};
-  for (const entry of index.bots) {
-    const { environmentId, bot } = entry;
-    attention[botKey(environmentId, bot.id)] = botAttention(
-      entry,
-      threadOf({ environmentId, threadId: bot.threadId }),
-    );
-  }
-  return attention;
+export interface BotActivity {
+  readonly status: BotStatus;
+  /** When the Bot entered `status`, on the server's clock. */
+  readonly sinceMs: number;
+  readonly attention: BotAttention;
 }
 
-export const attentionOf = (
-  attention: Readonly<Record<string, BotAttention>>,
+const NO_ACTIVITY: BotActivity = { status: "idle", sinceMs: 0, attention: NO_ATTENTION };
+
+/** What the row of a Bot's thread says, read as a captain's row in the thread list is. */
+export function botActivity(
+  botThread: EnvironmentThreadShell,
+  workers: ReadonlyArray<CaptainWorker>,
+  requestThreads: ReadonlyArray<EnvironmentThreadShell>,
+): BotActivity {
+  const thread = withCaptainRequests(botThread, requestThreads);
+  const row = captainRowStatus(
+    resolveThreadListRowStatus(thread),
+    thread,
+    captainWork(workers, requestThreads),
+  );
+  const status = STATUS_OF_ROW[row.status];
+  const { latestRun } = thread;
+  const startedAt =
+    status === "waiting"
+      ? thread.source.pendingRequests[0] &&
+        DateTime.formatIso(thread.source.pendingRequests[0].createdAt)
+      : status === "working"
+        ? (row.workingSince ?? resolveThreadWorkingStartedAt(thread))
+        : null;
+  return {
+    status,
+    sinceMs: Date.parse(
+      startedAt ?? latestRun?.completedAt ?? latestRun?.requestedAt ?? thread.createdAt,
+    ),
+    attention: botAttention(thread),
+  };
+}
+
+export const activityOf = (
+  activity: Readonly<Record<string, BotActivity>>,
   entry: ScopedBotEntry,
-): BotAttention => attention[botKey(entry.environmentId, entry.bot.id)] ?? NO_ATTENTION;
+): BotActivity => activity[botKey(entry.environmentId, entry.bot.id)] ?? NO_ACTIVITY;
 
 /** The line under a Bot's name: what it waits on you for, else its status and role. */
 export function botSubtitle(
-  entry: ScopedBotEntry,
-  attention: BotAttention,
+  { bot }: ScopedBotEntry,
+  { status, attention }: BotActivity,
   resolve: M = mSource,
 ): string | null {
   if (attention.kind === "waiting") return resolve(WAITING_LABEL[attention.waitingFor]);
-  const role = entry.bot.role.trim();
-  if (entry.status === "idle") return role || null;
-  const statusLabel = resolve(BOT_STATUS_LABEL[entry.status]);
+  const role = bot.role.trim();
+  if (status === "idle") return role || null;
+  const statusLabel = resolve(BOT_STATUS_LABEL[status]);
   return role ? `${statusLabel} · ${role}` : statusLabel;
 }
 
@@ -632,10 +697,10 @@ export interface BotSidebar {
  */
 export function groupBotsForSidebar(
   bots: ReadonlyArray<ScopedBotEntry>,
-  attention: Readonly<Record<string, BotAttention>>,
+  activity: Readonly<Record<string, BotActivity>>,
   listedGroups: BotsIndex["groups"] = [],
 ): BotSidebar {
-  const countOf = (entry: ScopedBotEntry) => waitingCount(attentionOf(attention, entry));
+  const countOf = (entry: ScopedBotEntry) => waitingCount(activityOf(activity, entry).attention);
   const unarchived = bots.filter(({ bot }) => bot.archivedAt === null);
   const waiting = unarchived
     .filter((entry) => countOf(entry) > 0)

@@ -33,5 +33,4 @@ Prevent cancelled or older scopes from overwriting newer data.
 
 A subscription keeps a provider alive. [Background reads](../../packages/client-runtime/src/state/environmentThreads.ts)
 use bounded HTTP. Skip active readers, wait for pending saves and check freshness at write time.
-Preserve loaded history when refreshing the latest page. A thread that waits on the user is saved
-while its run is still going, or the next open hides the question until it catches up.
+Preserve loaded history when refreshing the latest page.

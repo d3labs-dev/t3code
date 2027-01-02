@@ -14,6 +14,7 @@ import {
   respondingRequestsAtom,
   selectUserInputOption,
   setUserInputCustomAnswer,
+  alertUnsentAnswer,
   submitUserInput,
   userInputDrafts,
   userInputDraftsAtom,
@@ -176,7 +177,11 @@ export function CaptainQuestionCard(props: {
             fullWidth
             tone={answers ? "primary" : "secondary"}
             disabled={!props.canOperate || disabled || answers === null}
-            onPress={() => void submitUserInput(props.threadRef, request)}
+            onPress={() =>
+              void submitUserInput(props.threadRef, request).then(
+                (result) => result && alertUnsentAnswer(result),
+              )
+            }
           />
           {props.canOperate ? null : (
             <Text fontSize={12} color={theme.tertiary}>

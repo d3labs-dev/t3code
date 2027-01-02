@@ -7,6 +7,7 @@ import {
   captainStatusText,
   selectCaptainConversation,
 } from "@t3tools/client-runtime/state/captain";
+import { activityOf } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { cutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
@@ -143,6 +144,7 @@ import {
   readEnvironmentScope,
   serverEnvironment,
   useEnvironmentScope,
+  useEnvironmentScopeDenied,
 } from "../../state/server.ts";
 import { shellEnvironment } from "../../state/shell.ts";
 import { resumeThreadRun, stopThread, useThreadRunControls } from "../../state/threadRun.ts";
@@ -219,8 +221,8 @@ import {
   type ThreadInspectorPreviewTarget,
 } from "./threadInspectorContext.ts";
 import { useBotFaceSvg } from "../bots/BotAvatar.tsx";
+import { activityAtom } from "../bots/botActivity.ts";
 import { botPeerMessage } from "../bots/BotMessageCard.tsx";
-import { useBotChatVisits } from "../bots/useBotChatVisits.ts";
 import { BackgroundWorkLines } from "./ThreadBackgroundWorkScreen.tsx";
 import { ThreadGuestShareBar, useThreadGuestShare } from "./ThreadGuestShareBar.tsx";
 import { useCanShareWithGuest } from "./ThreadGuestShareScreen.tsx";
@@ -595,6 +597,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const requests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(threadRef));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canAnswer = !useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const approval = requests?.approvals[0] ?? null;
   const questions = requests?.userInputs ?? [];
   const userInput = (shell?.captain ? composerQuestions(questions) : questions)[0] ?? null;
@@ -1370,12 +1373,14 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       : null;
 
   const askingBotName = useAskingBotName(threadRef, runningCaptain);
-  useBotChatVisits(threadRef, botEntry !== null);
+  const botStatus = useAtomValue(activityAtom, (activity) =>
+    botEntry === null ? null : activityOf(activity, botEntry).status,
+  );
   const botImage = useBotFaceSvg({
     environmentId,
     bot: botEntry?.bot ?? null,
     size: 32,
-    status: botEntry?.status ?? null,
+    status: botStatus,
     muted: botEntry?.bot.muted ?? false,
   });
   const title = botEntry?.bot.name ?? shell?.title ?? params.title;
@@ -1515,7 +1520,12 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           />
         ) : null}
         {approval ? (
-          <PendingApprovalCard key={approval.requestId} threadRef={threadRef} approval={approval} />
+          <PendingApprovalCard
+            key={approval.requestId}
+            threadRef={threadRef}
+            approval={approval}
+            canOperate={canAnswer}
+          />
         ) : null}
         {approval || userInput ? null : <WaitingRequestCard threadRef={threadRef} />}
         <ReadAloudBar threadRef={threadRef} />
@@ -1525,6 +1535,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       accessory,
       approval,
       backgroundTasks.length,
+      canAnswer,
       canOperate,
       isCaptain,
       openThread,

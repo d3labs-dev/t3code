@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
   buildPendingUserInputAnswers,
   type PendingUserInputDraftAnswer,
@@ -7,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/pending-user-input";
 import {
   atomCommandFailureMessage,
+  type AtomCommandResult,
   isAtomCommandInterrupted,
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
@@ -25,15 +25,6 @@ import {
   unsentCustomAnswers,
   userInputDraftKey,
 } from "@t3tools/client-runtime/state/thread-requests";
-import {
-  type CardAnswer,
-  cardAnswerKey,
-  isWaitingCardAnswer,
-  savedAnswerText,
-  type SavedCardAnswer,
-  undeliveredCardAnswerNotice,
-  waitingCardAnswer,
-} from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import * as Atom from "effect/reactivity/Atom";
@@ -53,50 +44,15 @@ import {
 
 type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 
-type UserInputDrafts = Record<string, Record<string, PendingUserInputDraftAnswer>>;
+/** Edited answers per request; suggested answers show until the user changes them. */
+export const userInputDraftsAtom = Atom.make<
+  Record<string, Record<string, PendingUserInputDraftAnswer>>
+>({}).pipe(Atom.keepAlive);
 
-const editedDraftsAtom = Atom.make<UserInputDrafts>({}).pipe(Atom.keepAlive);
-
-const draftKeyOf = ({ environmentId, threadId }: ThreadRef, requestId: RuntimeRequestId) =>
-  userInputDraftKey(environmentId, threadId, requestId);
-
-const waitingAnswersAtom = Atom.make((get) =>
-  get(threadEnvironment.savedCardAnswersAtom).filter(isWaitingCardAnswer),
-).pipe(Atom.keepAlive);
-
-/**
- * Edited answers per request, and those saved until the server reconnects; suggested answers show
- * until the user changes them.
- */
-export const userInputDraftsAtom = Atom.make((get): UserInputDrafts => {
-  const edited = get(editedDraftsAtom);
-  const saved = get(waitingAnswersAtom).flatMap((entry) =>
-    entry.answer.type === "user-input"
-      ? [[draftKeyOf(entry, entry.answer.requestId), entry.answer.drafts] as const]
-      : [],
-  );
-  return saved.length === 0 ? edited : { ...edited, ...Object.fromEntries(saved) };
-}).pipe(Atom.keepAlive);
-
-const inFlightRequestsAtom = Atom.make<Readonly<Record<string, true>>>({}).pipe(Atom.keepAlive);
-
-/** Cards whose answer is in flight or saved until the server reconnects, so their buttons disable. */
-export const respondingRequestsAtom = Atom.make((get): Readonly<Record<string, true>> => {
-  const inFlight = get(inFlightRequestsAtom);
-  const saved = get(waitingAnswersAtom);
-  return saved.length === 0
-    ? inFlight
-    : {
-        ...inFlight,
-        ...Object.fromEntries(saved.map(({ answer }) => [cardAnswerKey(answer), true as const])),
-      };
-}).pipe(Atom.keepAlive);
-
-/** The answer a card waits to send, or null. */
-export const useWaitingCardAnswer = (environmentId: EnvironmentId, cardKey: string | undefined) =>
-  useAtomValue(threadEnvironment.savedCardAnswersAtom, (answers) =>
-    waitingCardAnswer(answers, environmentId, cardKey),
-  );
+/** The request a response is in flight for, so its buttons disable until the server answers. */
+export const respondingRequestsAtom = Atom.make<Readonly<Record<string, true>>>({}).pipe(
+  Atom.keepAlive,
+);
 
 function returnToComposer(ref: ThreadRef, answers: ReadonlyArray<string>) {
   void waitForComposerDraftsLoaded().then(() => {
@@ -108,36 +64,12 @@ function returnToComposer(ref: ThreadRef, answers: ReadonlyArray<string>) {
 // Another device, an interrupt or the turn ending can resolve a request; its drafts go with it.
 // Stop, expiry or dismissal sent nothing, so typed answers move to the thread's composer first.
 onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unansweredRequestIds }) => {
-  const drafts = appAtomRegistry.get(editedDraftsAtom);
+  const drafts = appAtomRegistry.get(userInputDraftsAtom);
   const unsentAnswers = unsentCustomAnswers(drafts, environmentId, threadId, unansweredRequestIds);
   if (unsentAnswers.length > 0) returnToComposer({ environmentId, threadId }, unsentAnswers);
   const pruned = pruneResolvedUserInputDrafts(drafts, environmentId, threadId, pendingRequestIds);
-  if (pruned !== drafts) appAtomRegistry.set(editedDraftsAtom, pruned);
+  if (pruned !== drafts) appAtomRegistry.set(userInputDraftsAtom, pruned);
 });
-
-/** Puts a saved answer back where the user wrote it: the open question, or the message box. */
-function restoreAnswer(saved: SavedCardAnswer) {
-  const { answer } = saved;
-  if (answer.type === "user-input" && saved.state.type !== "closed") {
-    const key = draftKeyOf(saved, answer.requestId);
-    appAtomRegistry.update(editedDraftsAtom, (all) => ({ ...all, [key]: answer.drafts }));
-    return;
-  }
-  const text = savedAnswerText(saved);
-  if (text.length > 0) returnToComposer(saved, text);
-}
-
-export async function takeBackCardAnswer(saved: SavedCardAnswer) {
-  const result = await runAtomCommand(appAtomRegistry, threadEnvironment.takeBackCardAnswer, saved);
-  if (result._tag === "Success" && result.value !== null) restoreAnswer(result.value);
-}
-
-/** Gives back, with a notice, each saved answer the server did not take. */
-export const installUndeliveredCardAnswers = () =>
-  threadEnvironment.onCardAnswerUndelivered(appAtomRegistry, (saved) => {
-    restoreAnswer(saved);
-    alert(undeliveredCardAnswerNotice(saved, m), "");
-  });
 
 /** The question drafts the card shows: edits over the provider's suggested answers. */
 export function userInputDrafts(
@@ -147,7 +79,7 @@ export function userInputDrafts(
 ): Record<string, PendingUserInputDraftAnswer> {
   return seedUserInputDraftAnswers(
     request.questions,
-    drafts[draftKeyOf(ref, request.requestId)] ?? {},
+    drafts[userInputDraftKey(ref.environmentId, ref.threadId, request.requestId)] ?? {},
   );
 }
 
@@ -157,10 +89,10 @@ function updateDraft(
   question: ThreadUserInputQuestion,
   change: (draft: PendingUserInputDraftAnswer | undefined) => PendingUserInputDraftAnswer,
 ) {
-  const all = appAtomRegistry.get(editedDraftsAtom);
-  const key = draftKeyOf(ref, request.requestId);
+  const all = appAtomRegistry.get(userInputDraftsAtom);
+  const key = userInputDraftKey(ref.environmentId, ref.threadId, request.requestId);
   const seeded = userInputDrafts(all, ref, request)[question.id];
-  appAtomRegistry.set(editedDraftsAtom, {
+  appAtomRegistry.set(userInputDraftsAtom, {
     ...all,
     [key]: { ...all[key], [question.id]: change(seeded) },
   });
@@ -209,27 +141,19 @@ export function keepUserInputCustomAnswer(
 }
 
 async function whileResponding<A>(requestId: RuntimeRequestId, run: () => Promise<A>) {
-  if (appAtomRegistry.get(respondingRequestsAtom)[requestId]) return undefined;
-  appAtomRegistry.update(inFlightRequestsAtom, (current) => ({
-    ...current,
-    [requestId]: true as const,
-  }));
+  const current = appAtomRegistry.get(respondingRequestsAtom);
+  if (current[requestId]) return undefined;
+  appAtomRegistry.set(respondingRequestsAtom, { ...current, [requestId]: true });
   try {
     return await run();
   } finally {
-    appAtomRegistry.update(inFlightRequestsAtom, ({ [requestId]: _done, ...rest }) => rest);
+    const { [requestId]: _done, ...rest } = appAtomRegistry.get(respondingRequestsAtom);
+    appAtomRegistry.set(respondingRequestsAtom, rest);
   }
 }
 
-const answerCard = ({ environmentId, threadId }: ThreadRef, answer: CardAnswer) =>
-  runAtomCommand(appAtomRegistry, threadEnvironment.answerCard, {
-    environmentId,
-    input: { threadId, answer },
-  });
-
 /** For the cards that have no line of their own for an error. */
-async function answerCardOrAlert(ref: ThreadRef, answer: CardAnswer) {
-  const result = await answerCard(ref, answer);
+export function alertUnsentAnswer<A, E>(result: AtomCommandResult<A, E>) {
   if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
     alert(m(msg("Could not send your answer.")), atomCommandFailureMessage(result, m));
   }
@@ -247,12 +171,16 @@ export function respondToApproval(
     ?.approvals.find((entry) => entry.requestId === requestId);
   if (approval?.responseCapability !== "live") return Promise.resolve(undefined);
   return whileResponding(requestId, () =>
-    answerCardOrAlert(ref, {
-      type: "approval",
-      requestId,
-      decision,
-      ...(feedback === undefined ? {} : { feedback }),
-    }),
+    runAtomCommand(appAtomRegistry, threadEnvironment.respondToApproval, {
+      environmentId: ref.environmentId,
+      input: {
+        threadId: ref.threadId,
+        requestId,
+        decision,
+        ...(feedback === undefined ? {} : { feedback }),
+        waitForSession: true,
+      },
+    }).then(alertUnsentAnswer),
   );
 }
 
@@ -279,8 +207,10 @@ export async function declineForSend(
 }
 
 export function submitUserInput(ref: ThreadRef, request: ThreadPendingUserInput) {
-  const drafts = userInputDrafts(appAtomRegistry.get(userInputDraftsAtom), ref, request);
-  const answers = buildPendingUserInputAnswers(request.questions, drafts);
+  const answers = buildPendingUserInputAnswers(
+    request.questions,
+    userInputDrafts(appAtomRegistry.get(userInputDraftsAtom), ref, request),
+  );
   if (answers === null || request.responseCapability === "not_resumable") {
     return Promise.resolve(undefined);
   }
@@ -288,19 +218,17 @@ export function submitUserInput(ref: ThreadRef, request: ThreadPendingUserInput)
   const pick = appAtomRegistry.get(composerSettingsAtom(ref)).modelSelection;
   const selection = questionAnswerModel(request, thread?.projection.thread.modelSelection, pick);
   return whileResponding(request.requestId, async () => {
-    const result = await answerCard(ref, {
-      type: "user-input",
-      requestId: request.requestId,
-      answers,
-      ...selection,
-      drafts,
+    const result = await runAtomCommand(appAtomRegistry, threadEnvironment.respondToUserInput, {
+      environmentId: ref.environmentId,
+      input: {
+        threadId: ref.threadId,
+        requestId: request.requestId,
+        answers,
+        ...selection,
+        waitForSession: true,
+      },
     });
-    if (result._tag !== "Success") return result;
-    if (result.value.savedOnDevice) {
-      // The saved answer holds them now, and a second copy would come back twice.
-      const key = draftKeyOf(ref, request.requestId);
-      appAtomRegistry.update(editedDraftsAtom, ({ [key]: _saved, ...others }) => others);
-    } else if (selection.modelSelection && result.value.sequence !== null) {
+    if (result._tag === "Success" && selection.modelSelection) {
       reconcileAnswerModel(ref, selection.modelSelection, result.value.sequence);
     }
     return result;
@@ -309,6 +237,9 @@ export function submitUserInput(ref: ThreadRef, request: ThreadPendingUserInput)
 
 export function dismissUserInput(ref: ThreadRef, request: ThreadPendingUserInput) {
   return whileResponding(request.requestId, () =>
-    answerCardOrAlert(ref, { type: "dismiss", requestId: request.requestId }),
+    runAtomCommand(appAtomRegistry, threadEnvironment.dismissRequest, {
+      environmentId: ref.environmentId,
+      input: { threadId: ref.threadId, requestId: request.requestId, waitForSession: true },
+    }).then(alertUnsentAnswer),
   );
 }

@@ -45,7 +45,6 @@ import {
 } from "~/questionAttachments";
 import { derivePendingUserInputs } from "~/session-logic";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { forgetQuestionDrafts, useWaitingCardAnswer } from "~/state/savedCardAnswers";
 import { useEnvironmentScope } from "~/state/session";
 import { captainRequestsAtom, shownCaptainRequestAtom, threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -93,10 +92,8 @@ function QuestionBody({
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const stale = pending.responseCapability === "not_resumable";
   const canRespond = canOperate && !stale;
-  const answerCard = useAtomCommand(threadEnvironment.answerCard, { reportFailure: false });
-  const saved = useWaitingCardAnswer(environmentId, pending.requestId);
-  const [sending, setSending] = useState(false);
-  const responding = sending || saved !== null;
+  const respond = useAtomCommand(threadEnvironment.respondToUserInput, { reportFailure: false });
+  const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const draftKey = userInputDraftKey(environmentId, threadId, pending.requestId);
   const stored = usePendingUserInputAnswers((state) => state[draftKey] ?? NO_ANSWERS);
@@ -105,15 +102,12 @@ function QuestionBody({
   const progress = derivePendingUserInputProgress(pending.questions, answers, index);
   const active = progress.activeQuestion;
 
-  const send = async (input: Parameters<typeof answerCard>[0]) => {
+  const send = async (input: Parameters<typeof respond>[0]) => {
     if (responding || !canRespond) return;
-    setSending(true);
+    setResponding(true);
     setError(null);
-    const result = await answerCard(input);
-    setSending(false);
-    if (result._tag === "Success" && result.value.savedOnDevice) {
-      forgetQuestionDrafts(environmentId, threadId, pending.requestId);
-    }
+    const result = await respond(input);
+    setResponding(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       setError(
         thrownErrorMessage(squashAtomCommandFailure(result), m) ??
@@ -159,18 +153,14 @@ function QuestionBody({
       environmentId,
       input: {
         threadId,
-        answer: {
-          type: "user-input",
-          requestId: pending.requestId,
-          answers: resolved,
-          ...(Object.keys(attachmentsByQuestionId).length > 0 ? { attachmentsByQuestionId } : {}),
-          ...questionAnswerModel(
-            pending,
-            thread.modelSelection,
-            pickedModel(scopeThreadRef(environmentId, threadId)),
-          ),
-          drafts: usePendingUserInputAnswers.getState()[draftKey] ?? NO_ANSWERS,
-        },
+        requestId: pending.requestId,
+        answers: resolved,
+        ...(Object.keys(attachmentsByQuestionId).length > 0 ? { attachmentsByQuestionId } : {}),
+        ...questionAnswerModel(
+          pending,
+          thread.modelSelection,
+          pickedModel(scopeThreadRef(environmentId, threadId)),
+        ),
       },
     });
   };
@@ -284,7 +274,7 @@ function QuestionActions({ request }: { readonly request: QuestionRequest }) {
   const { thread, question: pending } = request;
   const { environmentId, id: threadId } = thread;
   const canRespond = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const answerCard = useAtomCommand(threadEnvironment.answerCard, "question dismissal");
+  const dismiss = useAtomCommand(threadEnvironment.dismissRequest, "question dismissal");
   const [dismissing, setDismissing] = useState(false);
   const draftKey = userInputDraftKey(environmentId, threadId, pending.requestId);
   const index = usePendingUserInputQuestionIndex((state) => state[draftKey] ?? 0);
@@ -304,10 +294,7 @@ function QuestionActions({ request }: { readonly request: QuestionRequest }) {
           disabled={dismissing || !canRespond}
           onClick={async () => {
             setDismissing(true);
-            await answerCard({
-              environmentId,
-              input: { threadId, answer: { type: "dismiss", requestId: pending.requestId } },
-            });
+            await dismiss({ environmentId, input: { threadId, requestId: pending.requestId } });
             setDismissing(false);
           }}
         >

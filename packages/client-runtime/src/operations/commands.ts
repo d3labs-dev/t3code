@@ -46,6 +46,7 @@ import type { ThreadLinkedPullRequest } from "@t3tools/contracts/threadPullReque
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Exit from "effect/Exit";
@@ -270,26 +271,25 @@ export interface InterruptThreadTurnInput extends ThreadCommandInput {
   readonly turnId?: string;
 }
 
-export interface RespondToThreadApprovalInput extends ThreadCommandInput {
+interface ThreadAnswerInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
+  /** Without a session, waits up to 15 seconds for the next one, as a message does. */
+  readonly waitForSession?: boolean;
+}
+
+export interface RespondToThreadApprovalInput extends ThreadAnswerInput {
   readonly decision: ProviderApprovalDecision;
   readonly feedback?: string;
 }
 
-export interface RespondToThreadUserInputInput extends ThreadCommandInput {
-  readonly requestId: RuntimeRequestId;
+export interface RespondToThreadUserInputInput extends ThreadAnswerInput {
   readonly answers: ProviderUserInputAnswers;
   readonly modelSelection?: ModelSelection;
   readonly attachmentsByQuestionId?: import("@t3tools/contracts/providerPolicy").UserInputAttachments;
 }
 
-export interface DismissThreadRequestInput extends ThreadCommandInput {
-  readonly requestId: RuntimeRequestId;
-}
-
-export interface CreateProposedBotInput extends ThreadCommandInput {
-  readonly requestId: RuntimeRequestId;
-}
+export type DismissThreadRequestInput = ThreadAnswerInput;
+export type CreateProposedBotInput = ThreadAnswerInput;
 
 export interface RevertThreadCheckpointInput extends ThreadCommandInput {
   readonly restoreFiles?: boolean;
@@ -438,7 +438,11 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
   A,
   E,
   R,
->(attempt: Effect.Effect<A, E, R>, kind: "command" | "read" = "command") {
+>(
+  attempt: Effect.Effect<A, E, R>,
+  kind: "command" | "read" = "command",
+  maxWait: Duration.Input = Duration.infinity,
+) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   for (let resends = 0; ; resends += 1) {
     const attemptSession = yield* SubscriptionRef.get(supervisor.session);
@@ -451,13 +455,47 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
     const usedBy = kind === "command" ? [supervisor.target.environmentId] : [];
     const replacement = yield* Effect.acquireUseRelease(
       Effect.sync(() => setBackgroundUse(resend, usedBy)),
-      () => nextSession(supervisor, attemptSession),
+      () =>
+        nextSession(supervisor, attemptSession).pipe(
+          Effect.timeoutOption(maxWait),
+          Effect.map(Option.flatten),
+        ),
       () => Effect.sync(() => setBackgroundUse(resend, [])),
     );
     if (Option.isNone(replacement)) return yield* exit;
   }
 });
 export { resendAfterSocketLoss };
+
+/** The server takes one answer per request, so an answer sent again never arrives twice. */
+const dispatchAnswer = Effect.fn("EnvironmentCommands.dispatchAnswer")(function* (
+  input: ThreadAnswerInput,
+  command: Extract<
+    OrchestrationV2Command,
+    { type: "runtime-request.respond" | "runtime-request.dismiss" }
+  >,
+) {
+  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  if (input.waitForSession) yield* awaitSession();
+  return yield* (
+    input.waitForSession
+      ? resendAfterSocketLoss(dispatch(command), "command", UNSENT_MESSAGE_WAIT)
+      : dispatch(command)
+  ).pipe(
+    // Callers say nothing about an interrupt, which is how a request ends with its socket.
+    Effect.catchCauseIf(
+      (cause) => isLostTransportCause(cause),
+      () =>
+        Effect.fail(
+          new EnvironmentRpcUnavailableError({
+            environmentId: supervisor.target.environmentId,
+            outcomeUnknown: true,
+            ...translatableMessage(msg("The connection dropped before this finished.")),
+          }),
+        ),
+    ),
+  );
+});
 
 // Checking a thread's items on every update costs too much for a send whose reply is on time.
 const LATE_REPLY_DELAY = "1 second";
@@ -1273,7 +1311,7 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
 
 export const respondToThreadApproval = Effect.fn("EnvironmentCommands.respondToThreadApproval")(
   function* (input: RespondToThreadApprovalInput) {
-    return yield* dispatch({
+    return yield* dispatchAnswer(input, {
       type: "runtime-request.respond",
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
@@ -1286,7 +1324,7 @@ export const respondToThreadApproval = Effect.fn("EnvironmentCommands.respondToT
 
 export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondToThreadUserInput")(
   function* (input: RespondToThreadUserInputInput) {
-    return yield* dispatch({
+    return yield* dispatchAnswer(input, {
       type: "runtime-request.respond",
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
@@ -1302,7 +1340,7 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
 
 export const dismissThreadRequest = Effect.fn("EnvironmentCommands.dismissThreadRequest")(
   function* (input: DismissThreadRequestInput) {
-    return yield* dispatch({
+    return yield* dispatchAnswer(input, {
       type: "runtime-request.dismiss",
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
@@ -1315,7 +1353,7 @@ export const dismissThreadRequest = Effect.fn("EnvironmentCommands.dismissThread
 export const createProposedBot = Effect.fn("EnvironmentCommands.createProposedBot")(function* (
   input: CreateProposedBotInput,
 ) {
-  return yield* dispatch({
+  return yield* dispatchAnswer(input, {
     type: "runtime-request.respond",
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,

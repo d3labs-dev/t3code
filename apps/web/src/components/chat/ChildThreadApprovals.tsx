@@ -14,8 +14,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState, type ReactNode } from "react";
-import { useWaitingCardAnswer } from "../../state/savedCardAnswers";
-import { useEnvironmentScopeDenied } from "../../state/session";
+import { useEnvironmentScope } from "../../state/session";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ApprovalText } from "./ApprovalText";
@@ -23,7 +22,6 @@ import { InlineButton } from "../ui/button";
 import { BotChangeApprovalCard } from "./BotProposalCards";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
-import { SavedCardAnswerNote } from "./SavedCardAnswerNote";
 
 /** What a child asks to do and the answers to it, without saying which child. */
 export function ChildApprovalBody({
@@ -34,28 +32,20 @@ export function ChildApprovalBody({
   /** What to do when the session that asked is gone. */
   staleNote?: ReactNode;
 }) {
-  const canRespond = !useEnvironmentScopeDenied(
-    entry.thread.environmentId,
-    AuthOrchestrationOperateScope,
-  );
-  const answerCard = useAtomCommand(threadEnvironment.answerCard, { reportFailure: false });
-  const saved = useWaitingCardAnswer(entry.thread.environmentId, entry.approval.requestId);
+  const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
+  const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
   const gt = useGT();
   const messages = useMessages();
-  const [sending, setSending] = useState(false);
-  const responding = sending || saved !== null;
+  const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { approval } = entry;
   const respondTo = async (requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => {
     if (!canRespond || responding) return;
-    setSending(true);
+    setResponding(true);
     setError(null);
-    const result = await answerCard({
+    const result = await respond({
       environmentId: entry.thread.environmentId,
-      input: {
-        threadId: entry.thread.threadId,
-        answer: { type: "approval", requestId, decision },
-      },
+      input: { threadId: entry.thread.threadId, requestId, decision },
     });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
@@ -63,7 +53,7 @@ export function ChildApprovalBody({
         failure instanceof Error ? failure.message : gt`Failed to submit approval decision.`,
       );
     }
-    setSending(false);
+    setResponding(false);
     return result;
   };
   const live = approval.responseCapability === "live";
@@ -78,7 +68,6 @@ export function ChildApprovalBody({
         environmentId={entry.thread.environmentId}
         change={approval.botChange}
         busy={responding}
-        saved={saved}
         onRespond={
           live && canRespond
             ? (decision) => void respondTo(approval.requestId, decision)
@@ -106,11 +95,6 @@ export function ChildApprovalBody({
           {fullAccessOverrideExplanation(approval.fullAccessOverride, messages)}
         </p>
       ) : null}
-      {saved === null ? null : (
-        <div className="mt-2">
-          <SavedCardAnswerNote saved={saved} />
-        </div>
-      )}
       <div className="mt-2 flex flex-wrap gap-2">
         <ComposerPendingApprovalActions
           environmentId={entry.thread.environmentId}

@@ -389,11 +389,7 @@ export const saveLatestThreadPage = Effect.fn("EnvironmentThreads.saveLatestThre
   );
   if (result._tag !== "present" || result.history === undefined) return;
   const history = historyMetaFromSnapshot({ ...result.snapshot, ...result.history });
-  // A run stays running while its question waits for an answer.
-  const waiting = result.snapshot.projection.runtimeRequests.some(
-    (request) => request.status === "pending",
-  );
-  if (!waiting && !shouldPersistThread(result.snapshot.projection, history)) return;
+  if (!shouldPersistThread(result.snapshot.projection, history)) return;
   const page = snapshotToPersist(
     result.snapshot.snapshotSequence,
     result.snapshot.eventLogId,
